@@ -1,7 +1,7 @@
 /*
  * The process network keeps diagram-js' own look of its viewer (selection, canvas, popups) on
  * every page (M5 §5), as `src/components/bpmn-canvas.css` keeps bpmn-io's for the BPMN canvas. The
- * value chain renderer's stylesheet (0.11.1) maps bpmn-io's tokens and diagram-js' variables onto
+ * value chain renderer's stylesheet (0.13.0) maps bpmn-io's tokens and diagram-js' variables onto
  * the Miragon CD roles on every page (`:root, [data-cd-theme], .bio-theme-parent.bio-theme-parent`
  * and `.djs-parent.djs-parent`, unlayered, specificity 0,2,0), and it stays loaded for the rest of
  * the session once the chain page has been opened. These rules repeat its selectors one class

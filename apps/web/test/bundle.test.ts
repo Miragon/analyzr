@@ -194,7 +194,9 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * 235.2 KB after M5 S5 (2026-12-23; raw 781.98 to 782.77 kB): the analysis's parameters in the
  * map's URL rules (`lib/network-search.ts`: `upTo`, `ANALYSIS_KEYS`), their defaults and caps in
  * `lib/limits.ts`, and `PickerList`'s `shown`; the panel's questions and answers load with the
- * map's lazy chunks only.
+ * map's lazy chunks only. 237.5 KB (243,193 B) once S3 to S5 were on `main` (2026-12-27), whose own
+ * entry the npm updates of that day (radix-ui 1.9.1, lucide-react 1.94.0) took from 233.1 to
+ * 235.3 KB (240,932 B): 2.5 KB are left.
  */
 const ENTRY_CEILING = 240 * 1024;
 

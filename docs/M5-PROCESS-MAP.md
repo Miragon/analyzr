@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 built on its branch `dominikhorn93/m5-s3-routes` (decision 45 (2), §9 "S3 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`, so the integrate plugin is at a provisional 0.1.14); S4 built on its branch `dominikhorn93/m5-s4-map`, stacked on S3 (decision 46 (1), §9 "S4 as delivered"; no pull request until S3 to S5 are done); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); S5 built on its branch `dominikhorn93/m5-s5-impact`, stacked on S4 (decision 49 (1), §9 "S5 as delivered"; no pull request until S3 to S5 are done and 0.1.13 is on `main`); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 next, on a branch stacked on S5 (decision 50 (1)); Q10 is asked with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 next, from a branch of its own (decision 50 (1)); Q10 is asked with S3 to S5's pull request (§13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -873,10 +873,10 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
     counted from the page's and the canvas' dynamic imports. diagram-js stays in the shared
     chunk (76.1 KB gzip today), which the chain's budget leaves out (the shared diagram-js and
     diagram-js-direct-editing closure, `bundle.test.ts` "keeps the chain-only code within 40 KB");
-    the chain-only code is 24.3 of its 40 KB.
+    the chain-only code is 33.3 of its 40 KB since renderer 0.13.0 (24.3 at `bd0347d`).
   - The ELK worker asset at most 480 KB gzip, reachable from the map's chunk only.
   - Still exactly one diagram-js (15.30.1, which bpmn-js 18.33.1 and the value chain renderer
-    0.11.1 share) and one zod 4.
+    0.13.0 share) and one zod 4.
   - No `.analyzr-net` rule in the main CSS.
   - `@analyzr/contracts/network-layout` joins the guard's list of contracts modules in the bundle
     and the ESLint list of allowed subpaths (`CONTRACTS_RESTRICTION` in `eslint.config.js`). The
@@ -1737,9 +1737,8 @@ rules) followed; their fixes are in, none moved a threshold, and D14 to D17 reco
 **S3 as delivered** (2026-12-21, branch `dominikhorn93/m5-s3-routes`, decision 45 (2); with the
 fixes of four reviews and the check after them, D10 to D18). The three network routes over S1's
 core, with `headTopology`, the use cases, `NetworkMemo` and the ETag. No migration, dependency,
-MCP tool, prompt or web change; `FindingKind` and the landscape are unchanged. No pull request
-yet: S3 to S5 go into one (decision 42 (4)) once 0.1.13 is on `main`, so the plugin version here
-is provisional (below).
+MCP tool, prompt or web change; `FindingKind` and the landscape are unchanged. S3 to S5 are one
+pull request, after 0.1.13 (decision 42 (4)), and one plugin version, 0.1.14 (D9).
 
 - **Code:**
   - `packages/contracts/src/api/network.ts`: `ProcessNetwork`, `NetworkImpact`, `NetworkPaths`
@@ -1769,8 +1768,8 @@ is provisional (below).
     `getProject` (the policy check and the project row) only, for `If-None-Match: *` after the
     answer (D14).
   - `MAX_NETWORK_EDGES` 1,000 (D1).
-  - The integrate plugin: `analyzr.mjs` regenerated, `plugin.json` at the PROVISIONAL 0.1.14 with
-    its `RELEASES` row (D9).
+  - The integrate plugin: `analyzr.mjs` regenerated, `plugin.json` at 0.1.14 with its `RELEASES`
+    row (D9).
 - **Tests:** 31 in `apps/server`, 3 in `packages/contracts` and 1 in `packages/relations`.
   - `test/integration/network.test.ts` (14, Testcontainers) on the event-253 fixture
     (`nordwind-handel`'s corpus models plus the fixture's relations and findings):
@@ -1876,15 +1875,14 @@ is provisional (below).
   - D8. `NETWORK_VERSION` is pinned as `{version: hash}` over the fixture's overview, every
     focus, impact and path answer: a change of the projection fails the pin until the version
     moves and its hash is added.
-  - D9. The plugin version is the PROVISIONAL 0.1.14 with a `RELEASES` row that says so: 0.1.13
-    is reserved for the bundled dependency bumps (decision 42 (8), branch
-    `dominikhorn93/deps-bundled-0.1.13`), and S3 to S5 ship as one version after it (decision 42
-    (4)). The bumps change `analyzr.mjs` too, so the row's hash is regenerated when S3 to S5
-    rebase onto 0.1.13. The bundle's diff against `main` (+363, −23 lines): the network's
-    schemas, queries and three route configs with `IF_NONE_MATCH` and `NETWORK_ETAG`; zod's
-    `partialRecord` (`byKind`); `FindingKind` named once, since `NetworkOpenEndKind` derives
-    from it (its values unchanged); and rolldown's renumbered `count$n` helpers. No command,
-    skill, reference or other script changed. The fixes of D10 to D18 left it unchanged.
+  - D9. The plugin version is 0.1.14: 0.1.13 has the bundled dependency bumps (decision 42 (8)), and
+    S3 to S5 ship as one version after it (decision 42 (4)). The bumps change `analyzr.mjs` too, so
+    the script is generated again, and its row's hash replaced, on top of 0.1.13. The bundle's diff
+    against `main` as S3 was built (+363, −23 lines): the network's schemas, queries and three route
+    configs with `IF_NONE_MATCH` and `NETWORK_ETAG`; zod's `partialRecord` (`byKind`); `FindingKind`
+    named once, since `NetworkOpenEndKind` derives from it (its values unchanged); and rolldown's
+    renumbered `count$n` helpers. No command, skill, reference or other script changed. The fixes of
+    D10 to D18 left it unchanged.
   - D10. One cold read in flight per project and `seq`: a request that finds no entry it can
     use waits for the read of the same `seq` already running and answers from its projection; a
     failed read fails its waiters and is not kept. At the read bounds no entry fits the memo, so
@@ -1966,12 +1964,11 @@ is provisional (below).
   the commits) and `oasdiff` by hand are run before the push; HANDOFF records the result when
   the owner merges.
 
-**S4 as delivered** (built, branch `dominikhorn93/m5-s4-map`, stacked on S3 at `c4f1c24`;
-decision 46: (1) „S4 auf Branch beginnen“, no pull request until S3 to S5 are done and 0.1.13 is
-on `main`; (2) Q9 „Kappe auf 60 Kanten, Lesbarkeit entscheidet“). Built in three stages: (1) Q9,
-the page with its data, panel, search, filters, list, states and entry points over a canvas
-contract and a placeholder canvas; (2) the diagram-js canvas with the ELK worker, the bundle
-guard and CSS; (3) Playwright and the gates.
+**S4 as delivered** (branch `dominikhorn93/m5-s4-map`, built on S3's branch, in one pull request
+with S3 and S5; decision 46: (1) „S4 auf Branch beginnen“; (2) Q9 „Kappe auf 60 Kanten, Lesbarkeit
+entscheidet“). Built in three stages: (1) Q9, the page with its data, panel, search, filters, list,
+states and entry points over a canvas contract and a placeholder canvas; (2) the diagram-js canvas
+with the ELK worker, the bundle guard and CSS; (3) Playwright and the gates.
 
 - **Q9** (decision 46 (2)): `NETWORK_OVERVIEW_CAP.edges` is 60 (`network-layout.ts`); every place
   that named 56 as the cap says 60 (§6.1, §11, S3's D1, DEVELOPMENT.md, eval/README.md).
@@ -1988,7 +1985,7 @@ guard and CSS; (3) Playwright and the gates.
     D1): 24 / 60 median fit 0.302 (min 0.243; 8 of 16 seeds at 0.3 or more), slowest seed 191
     ms; 36 / 60 0.307 (0.229; 11), 99 ms; 48 / 60 0.363 (0.280; 13), 77 ms.
   - `pnpm --filter @analyzr/integrate generate` leaves `plugins/` as it is: the CLI does not
-    import `network-layout` (§8 item 2), so the provisional 0.1.14 row keeps its hash.
+    import `network-layout` (§8 item 2), so the 0.1.14 row keeps its hash.
 - **Deviations and choices** (D1, …):
   - D1. The gated synthetic sizes lay out seeds 1 to 16, the grid's, not 1 to 8. At the cap's 60
     edges, seeds 1 to 8 of 24 / 60 have a median fit of 0.294 (2 of 8 at 0.3 or more), which
@@ -2580,16 +2577,15 @@ guard and CSS; (3) Playwright and the gates.
     einpassen“), fixed. The owner's screenshots `m5-01` to `m5-08` taken again. The stack, its
     volumes, its network and the image were removed.
 
-**S5 as delivered** (built, branch `dominikhorn93/m5-s5-impact`, stacked on S4 at `e44842c`;
-decision 49: (1) S5 on its own branch on S4, no pull request until S3 to S5 are done and 0.1.13
-is on `main`; (2) Q7 „Je Art, mit Antwortregel“, depth 3 by default, what S1 built). Stage 1
-built the web: the URL state, the data, the panel's three questions and their answers, and the
-marks on the canvas, with jsdom tests and the bundle guard. Stage 2 ran Playwright on its own
-stack, fixed the panel's controls beside „Liste“ (D10) and a flaky pixel comparison, and ran the
-gates. A review round (four reviews: the spec, an adversarial one, UX and accessibility, the
-rules) then fixed what they found; this section describes the result, and what needs the
-owner is listed under "For the owner". No server, MCP or route contract changed; the plugin
-stays at S3's provisional 0.1.14.
+**S5 as delivered** (branch `dominikhorn93/m5-s5-impact`, built on S4's branch, in one pull request
+with S3 and S4; decision 49: (1) S5 on its own branch on S4; (2) Q7 „Je Art, mit Antwortregel“,
+depth 3 by default, what S1 built). Stage 1 built the web: the URL state, the data, the panel's
+three questions and their answers, and the marks on the canvas, with jsdom tests and the bundle
+guard. Stage 2 ran Playwright on its own stack, fixed the panel's controls beside „Liste“ (D10) and
+a flaky pixel comparison, and ran the gates. A review round (four reviews: the spec, an adversarial
+one, UX and accessibility, the rules) then fixed what they found; this section describes the result,
+and what needs the owner is listed under "For the owner". No server, MCP or route contract changed;
+the plugin stays at S3's 0.1.14.
 
 - **URL state** (`lib/network-search.ts`): `impact=dependents|dependencies` with `depth` (1 to
   10, without it 3), or `to=<process ref>` with `maxHops` (1 to 10, without it 6), and
@@ -2822,12 +2818,19 @@ stays at S3's provisional 0.1.14.
 - **Handed on**: to S6, whose „Schritt“ joins the overview's panel: beside „Liste“ the process view
   and both answers now fill the panel's ten controls too, so a control S6 adds to the process view
   or the answers needs room made for it; a step's dimming and an analysis's marks must not meet
-  unexplained. To S3 to S5's pull request: "For the owner" above, Q10, the rebase onto `main` (S5
-  stays on S4 at `e44842c` until then), the plugin's provisional 0.1.14.
+  unexplained. To S3 to S5's pull request: "For the owner" above and Q10.
 - **Gates**: the gate runner's 17 steps on the review round's head before the push, after this
   text was written: install, §6.7's gates with `eval:network`, the reports' diff, the plugin,
   procedure and client generators, the notices, a clean tree and the plugin's validation. S3 to
   S5's pull request quotes their `summary.txt`.
+- **The pull request of S3 to S5** (2026-12-27): one squash of the three branches on `main` after
+  0.1.13, with the client, the plugin's scripts and the notices generated again. It also takes two
+  fixes from S6's reviews to S4's and S5's code: Esc in „Weg suchen“'s „Nach …“ closes the list and
+  no longer collapses a phone's sheet, and the map drops a link's `process`, `edge` or `to` only on
+  a settled overview, as a cached one may lack what came since. With `main`'s updates since the
+  slices were built, the chain-only code is 33.3 KB of 40 (renderer 0.13.0) and the entry 237.5 KB
+  of 240, of which `main` alone has 235.3 (233.1 before the npm updates of 2026-12-27); the map-only
+  code is 29.6 KB of 30, 392 B below its budget.
 - **Decision 50** (2026-12-23, after S5's final check): (1) S6 next, on its own branch stacked on
   S5, and HANDOFF's pull request for decisions 49 and 50 beside it; (2) Q8 „Ansichten als Link,
   ohne gespeicherte Positionen“, so S8 is not built; (3) the manual relation's reason reads „über

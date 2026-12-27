@@ -12,7 +12,7 @@ export interface Probe {
 }
 
 /**
- * bpmn-io's tokens and the bpmn-js variables built on them that renderer 0.11.1's global CD theme
+ * bpmn-io's tokens and the bpmn-js variables built on them that renderer 0.13.0's global CD theme
  * would change (M4 §5, owner decision 2026-12-07: kept to the chain page), read where bpmn-js
  * reads them: on its container (`.bjs-container`) and on the canvas (`.djs-container`).
  */
