@@ -34,7 +34,8 @@ import {
  * name so it is drawn above it. From 0.3 to 0.85 „2×“ (18 px tall) cannot always sit on its
  * edge's middle, which can run 15 px beside a box: {@link countPlaces} puts it at the middle of
  * the edge's longest segment or beside it, else on another segment, clear of every box. The
- * stylesheet lets every click and hover through the overlays to the drawing below.
+ * stylesheet lets every click and hover through the overlays to the drawing below, but for „2×“:
+ * it reads as a button, so a click on it selects its own edge, not the line or box under it.
  *
  * An impact's distance (M5 §4.8), and „Ziel“ on the paths' target, is a tag of the same size at
  * the count tag's place, inside the process's own box at its right end, from 0.3 at every zoom:
@@ -273,7 +274,8 @@ export interface OverlayView {
  * with an analysis its tag there and no count tag, and „2×“ at its place; from 0.85 (`lines`)
  * an analysis's tag, „2 offen“ on the box's border and „2×“ on its edge's middle; below 0.3
  * (`far`) no open ends and no analysis's tag (no box shows a name there, and „2 offen“ fully
- * above a box covered the box above it, S1) and „2×“ on its edge's middle.
+ * above a box covered the box above it, S1) and „2×“ on its edge's middle. `pick` gets a click on
+ * a „2×“.
  */
 export function applyOverlays(
   overlays: Overlays,
@@ -281,6 +283,7 @@ export function applyOverlays(
   state: DrawingState,
   elementOf: (id: string) => Element | undefined,
   view: OverlayView = { mode: 'lines' },
+  pick?: (edge: string) => void,
 ): () => void {
   for (const node of drawing.nodes) {
     const element = elementOf(node.id);
@@ -334,6 +337,7 @@ export function applyOverlays(
     const top = place.at.y - Math.min(...edge.points.map((p) => p.y));
     const html = span('analyzr-net-count', text);
     html.dataset['side'] = place.side;
+    html.onclick = () => pick?.(edge.id);
     overlays.add(element, OVERLAY_TYPE, { position: { top, left }, html, scale: false });
   }
   return () => overlays.remove({ type: OVERLAY_TYPE });
@@ -361,6 +365,7 @@ export interface OverlayZoom {
 export function createOverlayZoom(
   overlays: Overlays,
   elementOf: (id: string) => Element | undefined,
+  pick?: (edge: string) => void,
 ): OverlayZoom {
   let clear: (() => void) | null = null;
   let drawing: Drawing | null = null;
@@ -379,10 +384,8 @@ export function createOverlayZoom(
     if (drawing === null || state === null) return;
     if (mode === 'line' && places === null && measure !== null)
       places = countPlaces(drawing, state, measure);
-    clear = applyOverlays(overlays, drawing, state, elementOf, {
-      mode,
-      counts: places ?? new Map(),
-    });
+    const view = { mode, counts: places ?? new Map() };
+    clear = applyOverlays(overlays, drawing, state, elementOf, view, pick);
   };
   return {
     drawn(next, m) {

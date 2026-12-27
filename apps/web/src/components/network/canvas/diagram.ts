@@ -30,9 +30,9 @@ import {
  * modules: overlays, `MoveCanvas` (drag to pan), `ZoomScroll` (wheel and the „+“ / „−“ steps)
  * and selection. diagram-js 15.30.1 has no touch pan and no pinch, and the map adds no touch
  * handling (§4.7): on a phone the drawing fits the screen and the zoom buttons are buttons.
- * Clicks are the map's own: a click on a process or an edge picks it, one on the empty canvas
- * picks nothing; the page decides, and the selection comes back as `state.selected`. The boxes'
- * names follow the zoom (decisions 47 and 48, `createNameZoom`): two lines from 0.85, one line of
+ * Clicks are the map's own: a click on a process, an edge or its „2×“ picks it, one on the empty
+ * canvas picks nothing; the page decides, and the selection comes back as `state.selected`. The
+ * boxes' names follow the zoom (decisions 47 and 48, `createNameZoom`): two lines from 0.85, one line of
  * 11 px from 0.3 with the open ends as a tag inside the box, below it only the overlay labels of
  * the hits, the selection and its neighbours. The overlays are set again when the zoom crosses
  * 0.3 or 0.85: the tags and „2×“ at its places, „2 offen“ and „2×“ on its edge's middle, or that
@@ -114,7 +114,11 @@ export function createNetworkDiagram(
 
   // every change of the viewbox reports its scale
   const names = createNameZoom(container, (id) => registry.getGraphics(id) ?? undefined);
-  const shown = createOverlayZoom(overlays, (id) => registry.get(id) as Element);
+  const shown = createOverlayZoom(
+    overlays,
+    (id) => registry.get(id) as Element,
+    (id) => onPick({ kind: 'edge', id }),
+  );
   eventBus.on<{ viewbox: { scale: number } }>('canvas.viewbox.changed', ({ viewbox }) => {
     names.zoomed(viewbox.scale);
     shown.zoomed(viewbox.scale);
@@ -168,7 +172,7 @@ export function createNetworkDiagram(
           waypoints: edge.points.map((p) => ({ x: p.x, y: p.y })),
           source: source as unknown as Element,
           target: target as unknown as Element,
-          net: { kind: 'edge', edge, status: 'accepted' },
+          net: { kind: 'edge', edge, status: edge.status },
         });
         canvas.addConnection(connection, root);
       }

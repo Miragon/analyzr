@@ -174,6 +174,49 @@ describe('line ends and dashes (§4.4)', () => {
     expect(path.hasAttribute('stroke-dasharray')).toBe(false);
   });
 
+  it('draws every line at least 1 px wide on screen, with the legend’s dashes at every width', () => {
+    /** A width of the stylesheet: „max(drawing, calc(screen / zoom))“. */
+    const width = (rule: RegExp) => {
+      const found = new RegExp(
+        `${rule.source}max\\(([\\d.]+)px, calc\\(([\\d.]+)px / var\\(--analyzr-net-zoom, 1\\)\\)\\)`,
+      ).exec(css);
+      expect(found, rule.source).not.toBeNull();
+      const [drawing, least] = [Number(found![1]), Number(found![2])];
+      return { drawing, at: (zoom: number) => Math.max(drawing * zoom, least) };
+    };
+    const plain = width(/--analyzr-net-plain: /);
+    const thin = width(/\[data-thin='true'\] \{\s*stroke-width: var\(--analyzr-net-wide, /);
+    const hit = width(/\.analyzr-net-hit \{\s*--analyzr-net-wide: /);
+    const way = width(/\.analyzr-net-way \{\s*--analyzr-net-wide: /);
+    const selected = width(/\.selected \{\s*--analyzr-net-wide: /);
+    // the overview's fits at 1280 and 1440 (0.323, 0.394) had 0.48 and 0.59 px
+    for (const zoom of [0.2, 0.3, 0.323, 0.394, 0.6, 0.85, 1, 1.5, 4]) {
+      const at = [plain, hit, way, selected].map((w) => w.at(zoom));
+      expect(at[0], `${zoom}`).toBeGreaterThanOrEqual(1);
+      expect(thin.at(zoom), `${zoom}`).toBeGreaterThanOrEqual(1);
+      expect(at, `${zoom}`).toEqual([...at].sort((a, b) => a - b));
+      expect(new Set(at).size, `${zoom}`).toBe(4);
+    }
+    // later rules win where an edge is several of them: found, on an analysis's way, selected
+    const order = ['hit', 'way'].map((c) => css.indexOf(`.analyzr-net-${c} {`));
+    expect(order.every((at, i) => at > (order[i - 1] ?? 0))).toBe(true);
+    expect(css.indexOf('.selected {')).toBeGreaterThan(order[1]!);
+    // the dashes in widths of the plain line: at 1.5 px the legend's
+    const factors = (status: string) =>
+      /dasharray: ([^;]+);/
+        .exec(css.slice(css.indexOf(`.analyzr-net-line[data-status='${status}']`)))![1]!
+        .replaceAll(/\s+/g, ' ');
+    expect(factors('proposed')).toBe(
+      'calc(4 * var(--analyzr-net-plain)) calc(8 / 3 * var(--analyzr-net-plain))',
+    );
+    expect(LINE_DASH.proposed).toBe(`${4 * plain.drawing} ${(8 / 3) * plain.drawing}`);
+    // dotted with round ends: the gap is the plain width more than the line's, so it stays open
+    expect(factors('held')).toBe(
+      'var(--analyzr-net-plain) calc(var(--analyzr-net-plain) + var(--analyzr-net-wide, var(--analyzr-net-plain)))',
+    );
+    expect(LINE_DASH.held).toBe(`${plain.drawing} ${2 * plain.drawing}`);
+  });
+
   it('draws an edge by its strongest status the filters show', () => {
     const edge = networkEdge({
       type: 'call',
@@ -589,6 +632,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
           { x: 244, y: 442 },
           { x: 342, y: 442 },
         ],
+        status: 'proposed',
       },
     ],
     texts: [],
@@ -666,7 +710,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
           expect(o.position).toEqual(badgeAnchor(n.box));
           const size = overlaySize(text, measure);
           const left = (n.box.x + o.position.left) * zoom - size.width;
-          const top = (n.box.y + o.position.top) * zoom - 0.7 * size.height;
+          const top = (n.box.y + o.position.top) * zoom - 0.5 * size.height;
           rect = { left, top, right: left + size.width, bottom: top + size.height };
         } else {
           const points = crowd.edges.find((e) => e.id === element.id)!.points;
@@ -799,7 +843,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
   });
 
   it('shows „2 offen“ from 0.85 on its box’s top border, and no open ends below 0.3', () => {
-    // D29's place from 0.85: 12.6 px above the border, 5.4 px on it, right of the two lines' start
+    // from 0.85 centred on the border: 9 px above it, 9 px on it, right of the two lines' start
     const shown = added({ mode: 'lines' }, 0.85).filter((o) => o.className === 'analyzr-net-badge');
     expect(shown.map((o) => o.text)).toEqual([
       '1 offen',
@@ -814,9 +858,11 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     for (const o of shown) {
       const node = crowd.nodes.find((n) => n.id === o.id)!;
       const own = onScreen(node.box, 0.85);
-      expect(o.rect.bottom - own.top).toBeCloseTo(0.3 * 18, 9);
+      expect(o.rect.bottom - own.top).toBeCloseTo(9, 9);
       // the first of its two lines starts about 12.5 px of the drawing below the box's top
       expect(o.rect.bottom).toBeLessThan(own.top + (nameBaseline(52, 2) - 0.73 * 13) * 0.85);
+      // a focus view's boxes stand 12 px of the drawing apart: clear of the one above there too
+      expect(own.top - o.rect.top).toBeLessThan(12 * 0.85);
       // and clear of the box above, 18 px of the drawing away
       const above = crowd.nodes.filter((n) => n.box.x === node.box.x && n.box.y < node.box.y);
       for (const a of above)
@@ -828,7 +874,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     expect(far.map((o) => o.className)).toEqual(['analyzr-net-count']);
     // the stylesheet: on the border from 0.85, no other place
     expect(css).toMatch(
-      /\.analyzr-net \.analyzr-net-badge \{\s*position: relative;\s*z-index: 1;\s*transform: translate\(-100%, -70%\);/,
+      /\.analyzr-net \.analyzr-net-badge \{\s*position: relative;\s*z-index: 1;\s*transform: translate\(-100%, -50%\);/,
     );
     expect(css).not.toMatch(/\[data-names='far'\] \.analyzr-net-badge/);
     expect(badgeAnchor(crowd.nodes[1]!.box)).toEqual({ top: 0, left: 220 - BADGE_INSET });
@@ -888,6 +934,28 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
         return Math.hypot(dx, dy);
       }),
     );
+
+  it('a click on „2×“ picks its own edge, and only „2×“ takes a click (D42)', () => {
+    const picked: string[] = [];
+    const add = (_element: unknown, _type: string, { html }: { html: HTMLElement }) => html.click();
+    const overlays = { add, remove: vi.fn() };
+    applyOverlays(
+      overlays as never,
+      crowd,
+      quiet,
+      (id) => ({ id }) as never,
+      { mode: 'lines' },
+      (edge) => picked.push(edge),
+    );
+    expect(picked).toEqual(['edge-0']);
+    const rule = (name: string) =>
+      [...css.matchAll(new RegExp(`\\.analyzr-net-${name} \\{([^}]*)\\}`, 'g'))]
+        .map((m) => m[1])
+        .join('');
+    expect(rule('count')).toMatch(/pointer-events: auto;\s*cursor: pointer;/);
+    for (const other of ['badge', 'tag', 'mark', 'far'])
+      expect(rule(other), other).not.toMatch(/pointer-events: auto/);
+  });
 
   it('keeps „2×“ clear of every box from 0.3 to 0.85, on its line or 2 px beside it', () => {
     const counts = countPlaces(crowd, quiet, mono6);
@@ -1290,8 +1358,9 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     }
     // an edge the analysis goes over: darker and thicker than the others, thinner than selected
     expect(css).toMatch(
-      /\.analyzr-net-way \.analyzr-net-line \{\s*stroke: var\(--cd-schwarz\);\s*stroke-width: 2.5px;/,
+      /\.analyzr-net-way \{\s*--analyzr-net-wide: max\(2\.5px, calc\(1\.75px \/ var\(--analyzr-net-zoom, 1\)\)\);/,
     );
+    expect(css).toMatch(/\.analyzr-net-way \.analyzr-net-line \{\s*stroke: var\(--cd-schwarz\);/);
     const tag = markTag({ distance: 3, look: 'open', target: false })!;
     expect(tag.className).toBe('analyzr-net-mark');
     expect(tag.dataset['look']).toBe('open');
@@ -1692,6 +1761,20 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
   const idOf = (ref: string) => drawing.nodes.find((n) => n.ref === ref)!.id;
   const edgeId = (key: string) => drawing.edges.find((e) => e.key === key)!.id;
   const base = { filters: filters(), selection: null, hits: new Set<string>() };
+
+  it('keeps the dashes of an edge the filters hide, and hides it for good (B1)', () => {
+    // drawn with its own status, before any filter is applied
+    const drawn = (key: string) => drawing.edges.find((e) => e.key === key)!.status;
+    expect(drawn('message|b#P|a#P')).toBe('proposed');
+    expect(drawn('flow|c#P|d#P')).toBe('accepted');
+    const state = drawingState(drawing, network, { ...base, filters: filters(['accepted']) });
+    const hidden = edgeId('message|b#P|a#P');
+    expect(state.hidden.has(hidden)).toBe(true);
+    expect(state.status.get(hidden)).toBe('proposed');
+    expect(state.status.size).toBe(drawing.edges.length);
+    // diagram-js writes `display: block` inline on every element it draws: only this beats it
+    expect(css).toMatch(/\.djs-element\.analyzr-net-hidden \{\s*display: none !important;/);
+  });
 
   it('hides edges the filters leave out and dims processes left without one', () => {
     const state = drawingState(drawing, network, base);

@@ -8,7 +8,7 @@ import {
   type Viewport,
 } from '@analyzr/contracts/network-layout';
 
-import { drawnCount, drawnStatus, sortNodes, type NetworkFilters } from '@/lib/network';
+import { drawnCount, drawnStatus, filtersOf, sortNodes, type NetworkFilters } from '@/lib/network';
 
 import type { DrawnStatus } from '../edge-style';
 import type { NetworkAnalysisMarks, NetworkMark, NetworkSelection } from '../network-canvas-types';
@@ -45,6 +45,8 @@ export interface DrawnEdge {
   readonly from: string;
   readonly to: string;
   readonly points: readonly Point[];
+  /** The status its line tells without a filter: drawn with it, so never solid for a moment. */
+  readonly status: DrawnStatus;
 }
 
 /** A text row of the drawing: a focus group's header, its „und n weitere“, the strip's header. */
@@ -79,6 +81,21 @@ const edgeOf = (network: ProcessNetwork) => {
   return (key: string): NetworkEdge | undefined => byKey.get(key);
 };
 
+/** The lines of a layout with their edges; one whose edge the answer does not hold is left out. */
+function drawnEdges(
+  network: ProcessNetwork,
+  lines: readonly { readonly key: string; readonly points: readonly Point[] }[],
+): DrawnEdge[] {
+  const edge = edgeOf(network);
+  return lines.flatMap(({ key, points }, i) => {
+    const e = edge(key);
+    if (!e) return [];
+    const { type, from, to } = e;
+    const status = drawnStatus(e, filtersOf({})) ?? 'proposed';
+    return [{ id: `edge-${i}`, key, type, from, to, points, status }];
+  });
+}
+
 /**
  * The overview: ELK's boxes and lines; with `unconnected` the processes without a live
  * connection as a strip below, by name in German order (`compareNames`).
@@ -90,7 +107,6 @@ export function overviewDrawing(
   wrap: Wrap,
 ): Drawing {
   const node = nodeOf(network);
-  const edge = edgeOf(network);
   const nodes: DrawnNode[] = geometry.nodes.map((box, i) => {
     const n = node(box.ref);
     const name = n?.name ?? '';
@@ -104,12 +120,7 @@ export function overviewDrawing(
       strip: false,
     };
   });
-  const edges: DrawnEdge[] = geometry.edges.flatMap((line, i) => {
-    const e = edge(line.key);
-    return e
-      ? [{ id: `edge-${i}`, key: e.key, type: e.type, from: e.from, to: e.to, points: line.points }]
-      : [];
-  });
+  const edges = drawnEdges(network, geometry.edges);
   const texts: DrawnText[] = [];
   let width = geometry.width;
   let height = geometry.height;
@@ -158,7 +169,6 @@ export function focusDrawing(
   wrap: Wrap,
 ): Drawing {
   const node = nodeOf(network);
-  const edge = edgeOf(network);
   const boxes = [layout.process, ...layout.groups.flatMap((g) => g.nodes)];
   const nodes: DrawnNode[] = boxes.map((box, i) => {
     const n = node(box.ref);
@@ -191,12 +201,7 @@ export function focusDrawing(
         ]
       : []),
   ]);
-  const edges: DrawnEdge[] = layout.edges.flatMap((line, i) => {
-    const e = edge(line.key);
-    return e
-      ? [{ id: `edge-${i}`, key: e.key, type: e.type, from: e.from, to: e.to, points: line.points }]
-      : [];
-  });
+  const edges = drawnEdges(network, layout.edges);
   return {
     kind: 'focus',
     width: layout.width,
@@ -232,7 +237,7 @@ export interface DrawingState {
   readonly labelled: ReadonlySet<string>;
   /** The selected element's id, if it is drawn. */
   readonly selected: string | null;
-  /** Each drawn edge's line status and its „2×“ count under the filters. */
+  /** Each edge's line status under the filters (a hidden one's own) and its „2×“ count there. */
   readonly status: ReadonlyMap<string, DrawnStatus>;
   readonly counts: ReadonlyMap<string, number>;
   /**
@@ -274,11 +279,11 @@ export function drawingState(
   for (const d of drawing.edges) {
     const e = edge(d.key);
     const s = e ? drawnStatus(e, input.filters) : null;
+    status.set(d.id, s ?? d.status);
     if (e === undefined || s === null) {
       hidden.add(d.id);
       continue;
     }
-    status.set(d.id, s);
     counts.set(d.id, drawnCount(e, input.filters));
     for (const ref of [d.from, d.to]) touching.set(ref, [...(touching.get(ref) ?? []), d]);
   }

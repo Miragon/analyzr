@@ -5,7 +5,7 @@ import './network-canvas.css';
 
 import type { ProcessNetwork } from '@analyzr/client';
 import { fitScale, type NetworkGeometry, type Viewport } from '@analyzr/contracts/network-layout';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import { fitArea, freeViewport } from '../free-canvas';
 import type {
@@ -127,6 +127,11 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     /** Moves when a resize changes the focus view's layout (columns against the column). */
     const [relayout, setRelayout] = useState(0);
     const identity = identityOf(props);
+    /** Styles what is drawn by the filters, the selection, the search and the analysis now. */
+    const restyle = useCallback(({ drawing, network }: Drawn) => {
+      stateRef.current = drawingState(drawing, network, latest.current);
+      diagram.current?.apply(stateRef.current);
+    }, []);
 
     // One viewer per mount; clicks go to the page as a selection.
     useEffect(() => {
@@ -195,6 +200,8 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         d.draw(drawing, lineMeasure.current, overlayMeasure.current, m);
         const next = { drawing, network: view.network, identity, viewport, geometry: laidOut };
         drawnRef.current = next;
+        // at once: no frame shows a line the filters hide
+        restyle(next);
         setDrawn(next);
         if (first) {
           d.fit(
@@ -226,17 +233,8 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
 
     // Filters, the selection, the search and an analysis restyle what is drawn.
     useEffect(() => {
-      const d = diagram.current;
-      if (!d || !drawn) return;
-      const state = drawingState(drawn.drawing, drawn.network, {
-        filters,
-        selection,
-        hits,
-        analysis,
-      });
-      stateRef.current = state;
-      d.apply(state);
-    }, [drawn, filters, selection, hits, analysis]);
+      if (drawn) restyle(drawn);
+    }, [restyle, drawn, filters, selection, hits, analysis]);
 
     // The container changes size with the window and the panel's sheet: diagram-js must know, a
     // focus view may switch between three columns and the stacked column, and an overview that

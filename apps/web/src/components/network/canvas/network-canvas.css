@@ -58,21 +58,36 @@
   fill: var(--cd-schwarz);
 }
 
-/* An edge: the line's dashes tell the status (set by the renderer), its end the type. */
+/*
+ * An edge: the line's dashes tell the status, its end the type. A line is at least 1 px wide on
+ * screen at every zoom (`--analyzr-net-zoom`; 1.5 px of the drawing were 0.59 px at the overview's
+ * fit), a hit, a line of an analysis and the selected one wider still by `--analyzr-net-wide` (on
+ * the element). The dashes follow the plain line's width, so they stay the legend's (`LINE_DASH`:
+ * 6 4 and 1.5 3 at 1.5 px): dotted, the gap grows with the line, whose round ends would close it.
+ */
+.analyzr-net .analyzr-net-line,
+.analyzr-net .analyzr-net-glyph {
+  --analyzr-net-plain: max(1.5px, calc(1px / var(--analyzr-net-zoom, 1)));
+}
 .analyzr-net .analyzr-net-line {
   fill: none;
   stroke: var(--cd-text-leise);
-  stroke-width: 1.5px;
+  stroke-width: var(--analyzr-net-wide, var(--analyzr-net-plain));
+}
+.analyzr-net .analyzr-net-line[data-status='proposed'] {
+  stroke-dasharray: calc(4 * var(--analyzr-net-plain)) calc(8 / 3 * var(--analyzr-net-plain));
 }
 .analyzr-net .analyzr-net-line[data-status='held'] {
   stroke-linecap: round;
+  stroke-dasharray: var(--analyzr-net-plain)
+    calc(var(--analyzr-net-plain) + var(--analyzr-net-wide, var(--analyzr-net-plain)));
 }
 .analyzr-net .analyzr-net-line[data-thin='true'] {
-  stroke-width: 1px;
+  stroke-width: var(--analyzr-net-wide, max(1px, calc(1px / var(--analyzr-net-zoom, 1))));
 }
 .analyzr-net .analyzr-net-glyph {
   stroke: var(--cd-text-leise);
-  stroke-width: 1.5px;
+  stroke-width: var(--analyzr-net-plain);
   stroke-linejoin: round;
 }
 .analyzr-net .analyzr-net-glyph[data-paint='solid'] {
@@ -90,7 +105,6 @@
 }
 .analyzr-net .djs-element.selected .analyzr-net-line {
   stroke: var(--cd-blau);
-  stroke-width: 3px;
 }
 .analyzr-net .djs-element.selected .analyzr-net-glyph {
   stroke: var(--cd-blau);
@@ -99,9 +113,11 @@
   fill: var(--cd-blau);
 }
 /* An edge the search found by a message or signal name: blue, thinner than the selection. */
+.analyzr-net .djs-element.analyzr-net-hit {
+  --analyzr-net-wide: max(2px, calc(1.5px / var(--analyzr-net-zoom, 1)));
+}
 .analyzr-net .djs-element.analyzr-net-hit .analyzr-net-line {
   stroke: var(--cd-blau);
-  stroke-width: 2px;
 }
 .analyzr-net .djs-element.analyzr-net-hit .analyzr-net-glyph {
   stroke: var(--cd-blau);
@@ -110,9 +126,12 @@
   fill: var(--cd-blau);
 }
 
-/* The filters hide an edge; the selection dims all but its neighbours. */
+/*
+ * The filters hide an edge, its hit area included; the selection dims all but its neighbours.
+ * `!important`: diagram-js writes `display: block` on every element it draws, inline.
+ */
 .analyzr-net .djs-element.analyzr-net-hidden {
-  display: none;
+  display: none !important;
 }
 .analyzr-net .djs-element.analyzr-net-dim {
   opacity: 0.25;
@@ -130,7 +149,8 @@
  * „2×“ from 0.3. Top-aligned in diagram-js' overlay box: on its baseline an overlay sat about
  * 4 px below its anchor, which the transforms below do not reckon with. diagram-js' box around
  * each (`.djs-overlay`) stays at the anchor, untransformed, beside a tag or a badge over the
- * edges leaving the box: it lets clicks and hovers through, as the overlays do.
+ * edges leaving the box: it lets clicks and hovers through, as the overlays do but for „2×“, which
+ * takes the click and selects its own edge (`overlays.ts`).
  */
 .analyzr-net .djs-overlay-analyzr-net {
   pointer-events: none;
@@ -154,15 +174,23 @@
   box-shadow: var(--cd-shadow-1);
   pointer-events: none;
 }
-/* From 0.85 on the box's top border, mostly above it (below 0.3 none is set). */
+/*
+ * From 0.85 centred on the box's top border (below 0.3 none is set): clear of the box above in a
+ * focus view, whose boxes stand 12 px of the drawing apart, and of the box's own two lines.
+ */
 .analyzr-net .analyzr-net-badge {
   position: relative;
   z-index: 1;
-  transform: translate(-100%, -70%);
+  transform: translate(-100%, -50%);
 }
 /* „2×“ on its point or 2 px (`OVERLAY_GAP`) beside it, by its side (`countRect`). */
 .analyzr-net .analyzr-net-count {
   transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.analyzr-net .analyzr-net-count:hover {
+  border-color: var(--cd-schwarz);
 }
 .analyzr-net .analyzr-net-count[data-side='above'] {
   transform: translate(-50%, calc(-100% - 2px));
@@ -273,9 +301,11 @@
   background: var(--cd-blau);
   color: var(--cd-weiss);
 }
+.analyzr-net .djs-element.analyzr-net-way {
+  --analyzr-net-wide: max(2.5px, calc(1.75px / var(--analyzr-net-zoom, 1)));
+}
 .analyzr-net .djs-element.analyzr-net-way .analyzr-net-line {
   stroke: var(--cd-schwarz);
-  stroke-width: 2.5px;
 }
 .analyzr-net .djs-element.analyzr-net-way .analyzr-net-glyph {
   stroke: var(--cd-schwarz);
@@ -291,4 +321,8 @@
 }
 .analyzr-net .djs-element.analyzr-net-way.analyzr-net-hit .analyzr-net-glyph[data-paint='solid'] {
   fill: var(--cd-blau);
+}
+/* Last, so the selected line is the widest also where the search found it. */
+.analyzr-net .djs-element.selected {
+  --analyzr-net-wide: max(3px, calc(2px / var(--analyzr-net-zoom, 1)));
 }

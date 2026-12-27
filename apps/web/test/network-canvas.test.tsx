@@ -34,6 +34,8 @@ const fake = vi.hoisted(() => ({
   gates: [] as (() => void)[],
   hold: false,
   fail: false,
+  /** What reached the diagram, and where the task that drew ended. */
+  log: [] as string[],
   layouts: 0,
   terminated: 0,
 }));
@@ -52,9 +54,15 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
     };
     fake.diagrams.push(d);
     return {
-      draw: (drawing: { kind: string; nodes: unknown[] }) =>
-        d.draws.push({ kind: drawing.kind, nodes: drawing.nodes.length }),
-      apply: () => void (d.applies += 1),
+      draw: (drawing: { kind: string; nodes: unknown[] }) => {
+        d.draws.push({ kind: drawing.kind, nodes: drawing.nodes.length });
+        fake.log.push('draw');
+        queueMicrotask(() => fake.log.push('drawn'));
+      },
+      apply: (state: { hidden: ReadonlySet<string> }) => {
+        d.applies += 1;
+        fake.log.push(`apply, ${state.hidden.size} hidden`);
+      },
       fit: (_box: unknown, _area: unknown, min = 0) => {
         d.fits += 1;
         d.floors.push(min);
@@ -178,6 +186,16 @@ describe('NetworkCanvas', () => {
     expect(d.fits).toBe(1);
     expect(p.onLaidOut).toHaveBeenCalledTimes(1);
     expect(fake.layouts).toBe(1);
+  });
+
+  it('styles a drawing with the filters of the moment as it draws it, not a frame later', async () => {
+    fake.log = [];
+    const p = props({
+      filters: { statuses: new Set(['accepted']), types: new Set(['message']) },
+    });
+    render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalled());
+    expect(fake.log.slice(0, 3)).toEqual(['draw', `apply, ${edges.length} hidden`, 'drawn']);
   });
 
   it('fits the whole overview never below 0.3, a focus view and a selection without that floor', async () => {
