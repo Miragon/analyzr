@@ -655,6 +655,9 @@ export const ANALYSIS_TEXTS = {
   /** „Weg suchen“'s commit: the arrow keys only move the choice in „Nach …“. */
   go: 'Wege zeigen',
   include: 'Nur über geltende Relationen',
+  /** What „Status“ and „Art“ take off the drawing of an answer, which the panel shows whole. */
+  hidden: (n: number) =>
+    `In der Zeichnung blenden die Filter ${formatCount(n)} ${n === 1 ? 'Verbindung' : 'Verbindungen'} dazu aus.`,
   pending: 'Wird berechnet …',
   failed: 'Das Ergebnis konnte nicht geladen werden',
 } as const;

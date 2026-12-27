@@ -1049,9 +1049,9 @@ describe('the process network map', () => {
     expect(await screen.findByTestId('network-process')).toBeTruthy();
   }, 30_000);
 
-  it('leads on from an edge to either process by its name, the focus on the edge’s row there', async () => {
-    const edge = `edge=${encodeURIComponent(SHIPPED.key)}`;
-    const { router, user } = setup(`/projects/demo/network?${edge}`);
+  it('leads on from an edge to either process by its name: the heading of another, its own row back', async () => {
+    const at = { process: SHIP.ref, edge: SHIPPED.key };
+    const { router, user } = setup(`/projects/demo/network?${new URLSearchParams(at)}`);
     await canvas();
     const names = async () =>
       within(await screen.findByTestId('network-edge-summary')).getAllByRole('button');
@@ -1062,9 +1062,18 @@ describe('the process network map', () => {
     (await names())[1]!.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(router.state.location.search).toEqual({ process: RECHNUNG.ref }));
-    expect((await screen.findByTestId('network-process-name')).textContent).toBe(
-      'Rechnungsstellung',
+    // on to the other process: its heading, not the row that leads straight back
+    const name = await screen.findByTestId('network-process-name');
+    expect(name.textContent).toBe('Rechnungsstellung');
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    // back to the process the edge was opened from: the edge's row there
+    await user.click(
+      within(screen.getByTestId('network-incoming')).getByRole('button', {
+        name: 'Parcel shipping',
+      }),
     );
+    (await names())[1]!.focus();
+    await user.keyboard('{Enter}');
     await waitFor(() =>
       expect(document.activeElement?.getAttribute('data-focus-key')).toBe(SHIPPED.key),
     );
@@ -1937,6 +1946,41 @@ describe('impact and paths on the map (M5 §4.8, S5)', () => {
     );
     expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(KREDIT.ref);
     expect(document.body.textContent).not.toMatch(/rel_|prj_|mdl_/);
+  }, 30_000);
+
+  it('says how many of the answer’s connections the filters take off the drawing', async () => {
+    const at = `/projects/demo/network?process=${encodeURIComponent(KREDIT.ref)}&impact=dependents`;
+    const { router, user } = setup(at, {
+      routes: {
+        [`GET ${IMPACT}`]: () => json(IMPACT_KREDIT),
+        [`GET ${PATHS_URL}`]: () => json(PATHS),
+      },
+    });
+    const view = await screen.findByTestId('network-impact', {}, SLOW);
+    expect(await within(view).findAllByTestId('network-impact-row')).toHaveLength(3);
+    const said = () => screen.queryByTestId('network-analysis-hidden')?.textContent;
+    expect(said()).toBeUndefined();
+    const filter = (search: object) =>
+      act(() => router.navigate({ to: '.', search: (prev: object) => ({ ...prev, ...search }) }));
+    // the answer stays whole; „Order handling“ to „Rechnungsstellung“ is only proposed
+    await filter({ status: 'accepted' });
+    await waitFor(() =>
+      expect(said()).toBe('In der Zeichnung blenden die Filter 1 Verbindung dazu aus.'),
+    );
+    expect(within(view).getAllByTestId('network-impact-row')).toHaveLength(3);
+    // beside „Liste“ nothing is drawn
+    await user.click(screen.getByTestId('network-view-list'));
+    await screen.findByTestId('network-list');
+    expect(said()).toBeUndefined();
+    await user.click(screen.getByTestId('network-view-net'));
+    // a path: neither its message, its in-model flow nor the message after it is a call
+    await filter({ process: ORDER.ref, impact: undefined, to: RECHNUNG.ref, status: undefined });
+    await screen.findAllByTestId('network-path');
+    expect(said()).toBeUndefined();
+    await filter({ types: 'call' });
+    await waitFor(() =>
+      expect(said()).toBe('In der Zeichnung blenden die Filter 3 Verbindungen dazu aus.'),
+    );
   }, 30_000);
 
   it('lists the dependencies the other way: calls, signals and manual relations', async () => {

@@ -40,7 +40,7 @@ import { BackButton, NetworkLegend, type Picking } from './network-panel';
  * The selected process's analyses in the panel (M5 §4.3, §4.8): the three questions below
  * „Offene Enden“ and the frame of their answers (the way back, the heading, „Nur über geltende
  * Relationen“). The answers themselves (`network-analysis-answers.tsx`) are a chunk of their own,
- * so opening the map loads none of them (the bundle guard's 30 KB): the process view loads it
+ * so opening the map loads none of them (the bundle guard's 32 KB): the process view loads it
  * once a process is selected, a link's answer view at once, and the view shows an answer as soon
  * as both are there, without a Suspense fallback whose reveal React holds 300 ms (§9 "S5 as
  * delivered" D12).
@@ -268,17 +268,23 @@ interface FrameProps {
   nameOf: (ref: string) => string;
   /** Beside „Liste“: no legend, as in the other views. */
   list: boolean;
+  /** The connections of the answer that „Status“ and „Art“ take off the drawing. */
+  hidden: number;
   onInclude: (accepted: boolean) => void;
   onBack: () => void;
 }
 
-/** The frame both answers share: the way back, the heading, „Nur über geltende Relationen“. */
+/**
+ * The frame both answers share: the way back, the heading, „Nur über geltende Relationen“, and how
+ * many of the answer's connections the filters hide, as the drawing then shows a way with gaps.
+ */
 function Frame({
   testId,
   title,
   node,
   include,
   list,
+  hidden,
   onInclude,
   onBack,
   children,
@@ -308,6 +314,11 @@ function Frame({
         />
         <label htmlFor={id}>{ANALYSIS_TEXTS.include}</label>
       </div>
+      {hidden > 0 ? (
+        <p className="text-sm text-muted-foreground" data-testid="network-analysis-hidden">
+          {ANALYSIS_TEXTS.hidden(hidden)}
+        </p>
+      ) : null}
       {children}
       {list ? null : <NetworkLegend />}
     </div>

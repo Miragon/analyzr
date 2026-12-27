@@ -68,6 +68,7 @@ import {
   EDGE_TYPE_ORDER,
   analysisKey,
   NETWORK_STATUS_ORDER,
+  edgePasses,
   edgeSummary,
   edgeTotal,
   filtersOf,
@@ -581,6 +582,13 @@ export function NetworkPage() {
       return answers(pathsData, pathsAsked) ? pathMarks(pathsData) : null;
     return null;
   }, [edgeKey, impactAsked, impactData, pathsAsked, pathsData]);
+  /** The marked connections „Status“ and „Art“ take off the drawing: the panel says how many. */
+  const hiddenWays =
+    drawing && analysisMarks !== null
+      ? canvasView.network.edges.filter(
+          (e) => analysisMarks.edges.has(e.key) && !edgePasses(e, filters, false),
+        ).length
+      : 0;
   const allNodes = useMemo(() => [...nodes.values()], [nodes]);
   const backFromAnalysis = () => go(NO_ANALYSIS);
   const onInclude = (accepted: boolean) => go({ include: accepted ? 'accepted' : undefined }, true);
@@ -615,8 +623,9 @@ export function NetworkPage() {
       : listedEdge;
 
   // The panel's view changed and took the focused button with it (a row, „Zur Übersicht“): the
-  // focus goes to the row of what was left when going back, else to the new view's heading, so
-  // a keyboard user goes on in the panel instead of at the top of the page.
+  // focus goes to the row of what was left when going back (to the process it was left from, or to
+  // the overview), else to the new view's heading, so a keyboard user goes on in the panel instead
+  // of at the top of the page.
   const panelView = edge
     ? `edge:${edge.key}`
     : node
@@ -627,20 +636,21 @@ export function NetworkPage() {
           : `process:${node.ref}`
       : 'overview';
   const panelBody = useRef<HTMLDivElement>(null);
-  const lastView = useRef<string | null>(null);
+  const lastView = useRef<{ view: string; process: string | null } | null>(null);
   useEffect(() => {
     const before = lastView.current;
-    lastView.current = panelView;
+    lastView.current = { view: panelView, process };
     const body = panelBody.current;
-    if (before === null || before === panelView || !body) return;
+    if (before === null || before.view === panelView || !body) return;
     const active = document.activeElement;
     if (active !== null && active !== document.body && active.isConnected) return;
-    const left = before.slice(before.indexOf(':') + 1);
+    const left = before.view.slice(before.view.indexOf(':') + 1);
+    const back = process === null || process === before.process;
     const row = [...body.querySelectorAll<HTMLElement>('[data-focus-key]')].find(
-      (el) => el.dataset['focusKey'] === left,
+      (el) => back && el.dataset['focusKey'] === left,
     );
     (row ?? body.querySelector<HTMLElement>('[data-panel-heading]'))?.focus();
-  }, [panelView]);
+  }, [panelView, process]);
   const unconnected = useMemo(
     () => sortNodes((net?.nodes ?? []).filter((n) => !n.connected)),
     [net],
@@ -760,6 +770,7 @@ export function NetworkPage() {
               edges={edges}
               nameOf={nameOf}
               list={listMode}
+              hidden={hiddenWays}
               onInclude={onInclude}
               onSelect={chooseProcess}
               onBack={backFromAnalysis}
@@ -772,6 +783,7 @@ export function NetworkPage() {
               result={paths}
               nameOf={nameOf}
               list={listMode}
+              hidden={hiddenWays}
               onInclude={onInclude}
               onBack={backFromAnalysis}
             />
