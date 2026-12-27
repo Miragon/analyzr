@@ -7967,7 +7967,7 @@ chosen already, carries what it found.
   typed, quotes included, so each stands there in both spellings, with the script's absolute path
   and never a `*` before its name; a pattern of an older plugin version matches nothing, and the
   script then runs in the sandbox and says so. integrate-landscape writes the key's rule, the
-  sandbox and the `analyzr-read` patterns, interview-facts the read lock with the rest,
+  sandbox and the `analyzr-read` patterns, interview-facts these, the read lock and the rest,
   interview-guide the two of `questions list`, each after a „ja“. Measured with such settings (and
   `allowAllUnixSockets`, below): no other command read `transcripts/` or the key; `prep`, `scan`,
   `facts`, `bundle`, `analyzr-read` and `questions list` worked, `prep` and the preview also from
@@ -7997,7 +7997,7 @@ chosen already, carries what it found.
   folder below the workspace's `bundles/`, `--json-out` a `<name>.bundle.json` in its `reports/`,
   through no symbolic link, and the workspace must hold its `analyzr-workspace.json`
   (`src/outputs.ts`). `analyzr-read preview` reads nothing below a workspace's `transcripts/`. The
-  plugin's `questions list -o` writes only into `interviews/questions/`, and a second `--url` is
+  plugin's `questions list -o` writes only new files in `interviews/questions/`; a second `--url` is
   refused, since it would win over the one the pattern pins; the checkout's CLI, never exempted,
   stays as it was. An export or a catalog outside the workspace stays readable: consultants keep
   them elsewhere, and no error of the exempted commands quotes a file's content. `analyzr-read`
@@ -8061,9 +8061,36 @@ chosen already, carries what it found.
   10,000 message flows to one black box took 9 s to draw (0.1.0 under one). Letters are measured as
   Arial's: a font running more than 5 % wider may cut a word. Every render changes, so an import of
   a draft made before gives a new revision with the same facts, which queues no analysis.
+- **The run with 0.1.13** (same day, client and model, the state before the changes below, in
+  manual mode): the three skills ran to the end with sandbox and read lock on, imported nothing and
+  read nothing locked. The settings were written as the skills show them, every exempted script
+  worked, and `transcript.md` was read only after the „ja“. After a „nein“ to
+  `allowAllUnixSockets` every command asked, the pre-approved preview too. Questions up to the
+  report without the guard setup: 13 and 11 (0.1.12: 15 and 12); with it 17 and 16.
+- **What that run and an independent review changed**, still in 0.1.13:
+  - One of three guard setups locked the default folder although `ANALYZR_OWNER_KEY_FILE` named
+    another file. `analyzr-read.mjs key-place` now prints where the key is looked for and the
+    entries that lock it, and both skills run it before they write. interview-facts' block had no
+    entry for the key at all, so a workspace with interviews only left it open.
+  - `permissions.ask` with the scripts' folder in both spellings: Claude Code offers no
+    „don't ask again“ for them, and asks where `node *` was allowed before (measured; the
+    pre-approved spelling through the skill's folder is not covered, by intent).
+  - `plan --write` prints `scanBeforeBundle` and `groups` `scanNotes`: the agent had missed the scan
+    before a bundle and looked for prepared transcripts itself.
+  - `questions list -o` would have replaced a list of the same day, which an earlier guide's record
+    names: it writes new files only, and the next one is `<YYYY-MM-DD>-2.questions.json`.
+  - `analyzr-interview guide` reads and writes through the pinned walk (`src/pinned.ts`): with
+    `--replace` it had followed a link swapped in between its check and its write. Tests now hold
+    the exempted scripts' other writers to the same.
+  - The texts: `.claude/settings.json` read before the health check, the settings apply at once,
+    the dry run only printed with the sandbox on, no key tests of the agent's own (in the sandbox
+    `test -r` calls the locked key readable), and that `ls` or `grep` run without a question.
 - **Not tried**: macOS (where rules with a `*` may bind commands too, so a converter's copy could
   fail), an installed plugin instead of `--plugin-dir`, a plugin path with spaces, Docker's socket
-  itself, `"ask": ["Bash"]` together with the pre-approval, and the texts of 0.1.13 in a session.
+  itself, a Visio converter in the sandbox, new patterns after an update, a key path with `*` or `[`
+  in a `Read(…)` rule, and the texts changed after the run, but for one check without a terminal:
+  integrate-landscape offered the guard setup in its words, asked `key-place` and composed the
+  settings with the right place (the write itself was not approved there).
 - **Left**: a converted model took its pool's name („Vertrieb“), where its process's would say more.
   The rest of step 5 stays: a tool's later model that matches a draft named, `inspect` reporting a
   transcript in an export by its path only, the check against the owner's sample transcripts.
