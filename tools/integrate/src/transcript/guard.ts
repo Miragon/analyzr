@@ -7,9 +7,12 @@
  * agent could plant a file below `transcripts/` for `prep` to prepare, e.g. a list of guesses whose
  * masking tells which word is a listed name). The rules' spelling is only reported: what counts
  * is whether the agent's one Read of the canary is refused (`interview-facts` step 0, plugin
- * 0.1.7). The canary's text tells an agent that could read it to stop.
+ * 0.1.7). The canary's text tells an agent that could read it to stop. Since plugin 0.1.13 it also
+ * creates the workspace's {@link LOCKED_FOLDERS}, which no command inside the sandbox can create
+ * once the lock is on, and is refused `sandboxed` when it runs inside itself (`workspace.ts`).
  */
 import { lstatSync } from 'node:fs';
+import path from 'node:path';
 
 import { decodeUtf8 } from '../yaml.ts';
 
@@ -17,6 +20,7 @@ import { KEY_PATH, loadKey } from './key.ts';
 import {
   CANARY,
   inFolder,
+  INTERVIEWS,
   inSyncedFolder,
   posix,
   readHere,
@@ -44,23 +48,33 @@ export const SETTINGS_FILES: readonly string[] = [
   '.claude/settings.local.json',
 ];
 
+/**
+ * The folders the skills' edit rules lock, and `interviews/facts/` between them: `guard` creates
+ * the missing ones, so no skill needs a `mkdir` the lock refuses, and the sandbox, which mounts
+ * something over each locked path, finds a folder there.
+ */
+export const LOCKED_FOLDERS: readonly (readonly string[])[] = [
+  ...['questions', 'guides', 'facts', 'scans', 'sheets', 'answers'].map((f) => [INTERVIEWS, f]),
+  ['bundles'],
+];
+
 /** The tools whose permission rules guard reads `transcripts/`: Read, and the edit tools. */
 export type GuardedTool = 'Read' | 'Edit';
 
 /**
  * Whether a permission rule denies `tool` on `transcripts/`: `Read(./transcripts/**)` and its
  * spellings (`transcripts/**`, `/transcripts/**`, `//<workspace>/transcripts/**`, with `/` or
- * `/*` for `/**`); for `Edit`, the same with `Edit(…)` or `Write(…)`. To verify in the owner's live
- * session (plan O-A); the canary decides.
+ * `/*` for `/**`); for `Edit`, the same with `Edit(…)`. `Write(…)` is no rule Claude Code checks
+ * files against (it says so at its start; `Edit` covers every tool that edits), so it counts for
+ * nothing here. The canary decides.
  */
 export function deniesTranscripts(
   rule: string,
   workspace: string,
   tool: GuardedTool = 'Read',
 ): boolean {
-  const m = /^(Read|Edit|Write)\((.+)\)$/u.exec(rule.trim());
-  if (m === null) return false;
-  if ((tool === 'Read') !== (m[1] === 'Read')) return false;
+  const m = /^(Read|Edit)\((.+)\)$/u.exec(rule.trim());
+  if (m === null || m[1] !== tool) return false;
   let p = m[2] ?? '';
   const absolute = `/${posix(workspace)}/`;
   if (p.startsWith(absolute)) p = p.slice(absolute.length);
@@ -77,7 +91,47 @@ export interface GuardResult {
   keyWritten: boolean;
   denyRule: { present: boolean; files: string[]; unreadable: string[] };
   editDenyRule: { present: boolean; files: string[] };
+  /** The {@link LOCKED_FOLDERS} created now. */
+  folders: string[];
   warnings: { code: string }[];
+}
+
+/** Which settings files deny reading and editing `transcripts/`, and which could not be read. */
+export interface LockRules {
+  read: string[];
+  edit: string[];
+  unreadable: string[];
+}
+
+/** The deny rules on `transcripts/` in the workspace's {@link SETTINGS_FILES}. */
+export async function lockRules(workspace: string): Promise<LockRules> {
+  const found: LockRules = { read: [], edit: [], unreadable: [] };
+  for (const rel of SETTINGS_FILES) {
+    const [folder, name] = rel.split('/') as [string, string];
+    let rules: unknown;
+    try {
+      const stat = await statOwn(workspace, [folder], name);
+      // (the sandbox mounts a device over a settings file that does not exist: missing as well)
+      if (stat === undefined || stat.isCharacterDevice() || (stat.isFile() && stat.size === 0)) {
+        continue;
+      }
+      const read = await readOwnFile(workspace, [folder], name, 1024 * 1024, rel, false);
+      const value = JSON.parse(decodeUtf8(read.bytes) ?? '') as {
+        permissions?: { deny?: unknown };
+      } | null;
+      rules = value?.permissions?.deny;
+    } catch {
+      // (a link, no JSON, too large: reported, never followed)
+      found.unreadable.push(rel);
+      continue;
+    }
+    const denies = (tool: GuardedTool) =>
+      Array.isArray(rules) &&
+      rules.some((r) => typeof r === 'string' && deniesTranscripts(r, workspace, tool));
+    if (denies('Read')) found.read.push(rel);
+    if (denies('Edit')) found.edit.push(rel);
+  }
+  return found;
 }
 
 /** Runs `guard` in the (opened) workspace. */
@@ -92,37 +146,22 @@ export async function runGuard(workspace: string): Promise<GuardResult> {
     return true;
   })) as boolean;
   const key = await loadKey(workspace);
-  const files: string[] = [];
-  const editFiles: string[] = [];
-  const unreadable: string[] = [];
-  for (const rel of SETTINGS_FILES) {
-    const [folder, name] = rel.split('/') as [string, string];
-    let rules: unknown;
-    try {
-      if ((await statOwn(workspace, [folder], name)) === undefined) continue;
-      const read = await readOwnFile(workspace, [folder], name, 1024 * 1024, rel, false);
-      const value = JSON.parse(decodeUtf8(read.bytes) ?? '') as {
-        permissions?: { deny?: unknown };
-      } | null;
-      rules = value?.permissions?.deny;
-    } catch {
-      // (a link, no JSON, too large: reported, never followed)
-      unreadable.push(rel);
-      continue;
-    }
-    const denies = (tool: GuardedTool) =>
-      Array.isArray(rules) &&
-      rules.some((r) => typeof r === 'string' && deniesTranscripts(r, workspace, tool));
-    if (denies('Read')) files.push(rel);
-    if (denies('Edit')) editFiles.push(rel);
+  const folders: string[] = [];
+  for (const segments of LOCKED_FOLDERS) {
+    const missing =
+      lstatSync(path.join(workspace, ...segments), { throwIfNoEntry: false }) === undefined;
+    await inFolder(workspace, segments, true, () => undefined);
+    if (missing) folders.push(segments.join('/'));
   }
+  const rules = await lockRules(workspace);
   return {
     guard: CANARY_PATH,
     written,
     key: KEY_PATH,
     keyWritten: key.written,
-    denyRule: { present: files.length > 0, files, unreadable },
-    editDenyRule: { present: editFiles.length > 0, files: editFiles },
+    denyRule: { present: rules.read.length > 0, files: rules.read, unreadable: rules.unreadable },
+    editDenyRule: { present: rules.edit.length > 0, files: rules.edit },
+    folders,
     warnings: inSyncedFolder(workspace) ? [{ code: 'synced-folder' }] : [],
   };
 }

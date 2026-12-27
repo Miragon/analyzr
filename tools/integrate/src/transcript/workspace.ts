@@ -9,10 +9,11 @@
  * lstat'ed, entered and checked to be the folder lstat'ed; no symbolic link followed, no hard
  * link read or replaced, a pipe or device refused before anything is read); this module adds what
  * depends on `transcripts/`: a folder below it is never named in a refusal, and `EACCES`/`EPERM`
- * below it is `read-denied` (the sandbox of the interview guard may lock the script out too:
- * then the consultant runs it in a terminal of their own).
+ * below it is `read-denied`. The read lock's sandbox locks the script out too when Claude Code
+ * runs it inside: on macOS with `EPERM`, on Linux by an empty file system over `transcripts/`,
+ * which {@link assertNotMasked} refuses as `sandboxed` before anything is read or written there.
  */
-import { existsSync, lstatSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, statfsSync, type Stats } from 'node:fs';
 import path from 'node:path';
 
 import { checkoutOf, resolvedPath, TRANSCRIPTS_FOLDER, WORKSPACE_FILE } from '../guards.ts';
@@ -61,6 +62,64 @@ export function openWorkspace(dir: string): string {
     );
   }
   return resolved;
+}
+
+/**
+ * What lets this script out of the sandbox, as every refusal of a locked `transcripts/` says it:
+ * the rule Claude Code compares with the command as it was typed (measured in the live session,
+ * plugin 0.1.13).
+ */
+export const SANDBOX_CAUSE =
+  'the read lock is on and this command ran inside Claude Code\'s sandbox: no pattern of sandbox.excludedCommands in .claude/settings.json matches the command as typed (node "<absolute path of transcript-prep.mjs, without ..>" *); compare the two and run it again, or the consultant runs it in a terminal of their own';
+
+/** What {@link isMask} looks at: `transcripts/` and the workspace it lies in. */
+export interface MountFacts {
+  /** The devices of the workspace and of `transcripts/`. */
+  workspaceDev: number;
+  dev: number;
+  /** `transcripts/`'s file system type (`statfs`), and how many entries it holds. */
+  type: number;
+  entries: number;
+}
+
+/** `statfs` type of a tmpfs (Linux). */
+const TMPFS = 0x01021994;
+
+/**
+ * Whether `transcripts/` is the empty tmpfs bubblewrap mounts over a folder the sandbox may not
+ * read: a file system of its own, in memory, with nothing in it. Reads see an empty folder there
+ * and writes succeed and vanish with the command, so nothing the script reports would hold. An
+ * encrypted volume of the consultant's is no tmpfs, and one in memory is empty only until the
+ * first transcript lies in it.
+ */
+export const isMask = (m: MountFacts): boolean =>
+  m.dev !== m.workspaceDev && m.type === TMPFS && m.entries === 0;
+
+/**
+ * Refuses `sandboxed` when the sandbox masks `transcripts/` ({@link isMask}).
+ *
+ * @throws {Refusal}
+ */
+export function assertNotMasked(workspace: string): void {
+  const folder = path.join(workspace, TRANSCRIPTS);
+  let masked = false;
+  try {
+    const stat = lstatSync(folder);
+    const workspaceDev = lstatSync(workspace).dev;
+    if (stat.isDirectory() && stat.dev !== workspaceDev) {
+      const entries = readdirSync(folder).length;
+      masked = isMask({ workspaceDev, dev: stat.dev, type: statfsSync(folder).type, entries });
+    }
+  } catch {
+    // (missing or not to be read: the walk says so)
+    return;
+  }
+  if (masked) {
+    throw new Refusal(
+      'sandboxed',
+      `transcripts/ is masked here, so nothing was read or written: ${SANDBOX_CAUSE}`,
+    );
+  }
 }
 
 /** Path segments that start the name of a synced folder (iCloud, OneDrive, Dropbox, Google Drive …). */
@@ -123,7 +182,7 @@ function folderRefusal(segments: readonly string[], index: number): Refusal {
 const readDenied = (what: string) => (code: string) =>
   new Refusal(
     'read-denied',
-    `${what} may not be read here (${code}): the sandbox may lock transcripts/; run the command in a terminal of your own`,
+    `${what} may not be read here (${code}). If its own permissions are right: ${SANDBOX_CAUSE}`,
   );
 
 /**

@@ -9,7 +9,7 @@
 // other scripts (D7, R57) leaving the prepared workspace's transcripts/ to this one. The bundle
 // (scripts/transcript-prep.mjs, plugin 0.1.7) is pinned by the drift test's transcript-prep
 // block, as every bundle is.
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import {
@@ -30,8 +30,9 @@ import { promisify } from 'node:util';
 
 import { describe, expect, it } from 'vitest';
 
-import { CANARY_TEXT, deniesTranscripts } from '../src/transcript/guard.ts';
+import { CANARY_TEXT, deniesTranscripts, LOCKED_FOLDERS } from '../src/transcript/guard.ts';
 import { keyText } from '../src/transcript/key.ts';
+import { isMask } from '../src/transcript/workspace.ts';
 import { TRANSCRIPT_PREP_VERSION } from '../src/version.ts';
 
 import { PACKAGE_ROOT, REPO_ROOT, tempDir } from './support.ts';
@@ -89,6 +90,13 @@ async function outputs(w: TranscriptWorkspace, sourceId: string): Promise<Record
   for (const f of OUTPUTS) out[f] = await readFile(path.join(w.interviews, sourceId, f), 'utf8');
   return out;
 }
+
+/** Expects the run refused with `code`, its output naming nothing of the transcripts. */
+const refused = async (r: Promise<Ran>, code: string): Promise<Ran> => {
+  const ran = swept(await r);
+  expect(ran, ran.stdout + ran.stderr).toMatchObject({ code: 1, json: { refused: code } });
+  return ran;
+};
 
 interface Segment {
   id: string;
@@ -708,12 +716,6 @@ describe('prep', () => {
 });
 
 describe('the refusals', () => {
-  const refused = async (r: Promise<Ran>, code: string): Promise<Ran> => {
-    const ran = swept(await r);
-    expect(ran, ran.stdout + ran.stderr).toMatchObject({ code: 1, json: { refused: code } });
-    return ran;
-  };
-
   // (four tests, each with its own workspace: as one, its 21 runs of the script took 14 to 17 s
   // on an idle machine and more than the package's 30 s under the load of several gates at once;
   // each of the four runs it up to eight times, so each gets a minute)
@@ -1227,8 +1229,23 @@ describe('guard', () => {
       keyWritten: true,
       denyRule: { present: false, files: [], unreadable: [] },
       editDenyRule: { present: false, files: [] },
+      // every folder the edit rules lock, so no skill needs a mkdir the lock refuses (0.1.13)
+      folders: [
+        'interviews/questions',
+        'interviews/guides',
+        'interviews/facts',
+        'interviews/scans',
+        'interviews/sheets',
+        'interviews/answers',
+        'bundles',
+      ],
       warnings: [],
     });
+    for (const segments of LOCKED_FOLDERS) {
+      expect((await stat(path.join(w.ws, ...segments))).isDirectory(), segments.join('/')).toBe(
+        true,
+      );
+    }
     expect(await readFile(path.join(w.transcripts, '.analyzr-guard'), 'utf8')).toBe(CANARY_TEXT);
     // the folder and the files the script creates are the owner's alone
     expect((await stat(w.transcripts)).mode & 0o777).toBe(0o700);
@@ -1258,7 +1275,13 @@ describe('guard', () => {
         unreadable: ['.claude/settings.local.json'],
       },
       editDenyRule: { present: true, files: ['.claude/settings.json'] },
+      folders: [],
       warnings: [],
+    });
+    // an empty settings.local.json holds no rule and is none that cannot be read
+    await writeFile(path.join(w.ws, '.claude', 'settings.local.json'), '');
+    expect((await transcriptPrep(['guard', '--workspace', w.ws])).json).toMatchObject({
+      denyRule: { present: true, files: ['.claude/settings.json'], unreadable: [] },
     });
     expect(await readFile(path.join(w.transcripts, '.analyzr-key'), 'utf8')).toBe(key);
     await writeFile(path.join(w.transcripts, '.analyzr-guard'), 'verändert');
@@ -1296,12 +1319,19 @@ describe('guard', () => {
     ]) {
       expect(deniesTranscripts(rule, ws), rule).toBe(false);
     }
-    // the edit rules: Edit(…) or Write(…), in the same spellings
-    for (const rule of ['Edit(./transcripts/**)', 'Write(transcripts/**)', 'Edit(/transcripts/)']) {
+    // the edit rules: Edit(…), in the same spellings; Write(…) is none Claude Code checks files
+    // against (the live session: "is not matched by file permission checks")
+    for (const rule of ['Edit(./transcripts/**)', 'Edit(transcripts/**)', 'Edit(/transcripts/)']) {
       expect(deniesTranscripts(rule, ws, 'Edit'), rule).toBe(true);
     }
-    for (const rule of ['Read(./transcripts/**)', 'Edit(./interviews/**)']) {
+    for (const rule of [
+      'Read(./transcripts/**)',
+      'Edit(./interviews/**)',
+      'Write(./transcripts/**)',
+      'Write(transcripts/**)',
+    ]) {
       expect(deniesTranscripts(rule, ws, 'Edit'), rule).toBe(false);
+      if (rule.startsWith('Write')) expect(deniesTranscripts(rule, ws), rule).toBe(false);
     }
   });
 
@@ -1313,6 +1343,98 @@ describe('guard', () => {
       warnings: [{ code: 'synced-folder' }],
     });
   });
+});
+
+/** The deny rules the skill writes for `transcripts/` (interview-facts step 0). */
+const LOCK = JSON.stringify({
+  permissions: { deny: ['Read(./transcripts/**)', 'Edit(./transcripts/**)'] },
+});
+
+/** Runs transcript-prep as Claude Code's sandbox does on Linux: `binds` over the whole machine. */
+const inBubblewrap = (binds: readonly string[], args: readonly string[]) =>
+  promisify(execFile)('bwrap', [
+    ...['--bind', '/', '/', '--dev', '/dev', '--proc', '/proc'],
+    ...binds,
+    process.execPath,
+    path.join(PACKAGE_ROOT, 'src/cli/transcript-prep.ts'),
+    ...args,
+  ]).then(
+    ({ stdout }) => ({ code: 0, stdout }),
+    (err: { code?: number; stdout?: string }) => ({
+      code: err.code ?? -1,
+      stdout: err.stdout ?? '',
+    }),
+  );
+
+/** Whether bubblewrap may make a sandbox here (not installed, or refused by AppArmor: no). */
+const bubblewrap =
+  process.platform === 'linux' &&
+  spawnSync('bwrap', ['--bind', '/', '/', '--dev', '/dev', 'true']).status === 0;
+
+describe('the read lock’s sandbox around the script itself (plugin 0.1.13)', () => {
+  it('takes only an empty file system in memory of its own for the mask', () => {
+    const mask = { workspaceDev: 43, dev: 91, type: 0x01021994, entries: 0 };
+    expect(isMask(mask)).toBe(true);
+    // the workspace's own folder, a mounted disk or encrypted volume, a filled one in memory
+    expect(isMask({ ...mask, dev: 43 })).toBe(false);
+    expect(isMask({ ...mask, type: 0xef53 })).toBe(false);
+    expect(isMask({ ...mask, entries: 2 })).toBe(false);
+  });
+
+  it('names the likely cause when the transcript does not exist and the lock is on', async () => {
+    const w = await transcriptWorkspace();
+    const before = await refused(prep(w, 'fehlt.vtt'), 'not-found');
+    expect(before.json['message']).toBe('the transcript does not exist');
+    await mkdir(path.join(w.ws, '.claude'));
+    await writeFile(path.join(w.ws, '.claude', 'settings.json'), LOCK);
+    const locked = await refused(prep(w, 'fehlt.vtt'), 'not-found');
+    expect(locked.json['message']).toMatch(
+      /^the transcript does not exist\. If the consultant sees it there: the read lock is on .* sandbox\.excludedCommands .* matches the command as typed/u,
+    );
+    expect(locked.stdout).not.toContain('fehlt');
+  });
+
+  it.skipIf(!bubblewrap)(
+    'refuses `sandboxed` behind the mask and claims nothing written; a masked settings file is a missing one',
+    async () => {
+      const w = await transcriptWorkspace();
+      await mkdir(path.join(w.ws, '.claude'));
+      await writeFile(path.join(w.ws, '.claude', 'settings.json'), LOCK);
+      const scans = path.join(w.interviews, 'scans');
+      await mkdir(scans, { recursive: true });
+      const record = path.join(scans, '000000000000.scan.json');
+      await writeFile(record, '{}');
+      const before = (await readdir(w.ws, { recursive: true })).sort();
+      const masked = ['--tmpfs', w.transcripts];
+      const input = w.input('2026-10-27-lager.vtt');
+      for (const args of [
+        ['guard', '--workspace', w.ws],
+        ['prep', input, '--workspace', w.ws],
+        ['scan', '--workspace', w.ws, path.join(w.ws, 'interviews')],
+      ]) {
+        const r = await inBubblewrap(masked, args);
+        expect(r.code, r.stdout).toBe(1);
+        const json = JSON.parse(r.stdout) as Record<string, unknown>;
+        expect(Object.keys(json)).toEqual(['refused', 'message']);
+        expect(json['refused']).toBe('sandboxed');
+        expect(json['message']).toMatch(
+          /nothing was read or written: .*sandbox\.excludedCommands/u,
+        );
+      }
+      // (scan deletes the records of a missing role file: not on the word of a mask)
+      expect((await readdir(w.ws, { recursive: true })).sort()).toEqual(before);
+
+      const local = path.join(w.ws, '.claude', 'settings.local.json');
+      const r = await inBubblewrap(
+        ['--ro-bind', '/dev/null', local],
+        ['guard', '--workspace', w.ws],
+      );
+      expect(r.code, r.stdout).toBe(0);
+      expect(JSON.parse(r.stdout)).toMatchObject({
+        denyRule: { present: true, files: ['.claude/settings.json'], unreadable: [] },
+      });
+    },
+  );
 });
 
 /** Whether the temporary folder's file system ignores letter case (macOS, Windows, casefold). */
