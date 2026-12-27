@@ -465,6 +465,18 @@ describe('plugins/analyzr-integrate generated files', () => {
     expect(code).not.toMatch(/seedCommand|@modelcontextprotocol|eval\/corpus|cli-main|main\.ts"/);
     expect(code).not.toContain('import.meta');
   });
+
+  it('bundle one zod into analyzr.mjs, its ES module build, for zod-to-openapi too', () => {
+    const code = fresh.files.get(`${PLUGIN_DIR}/scripts/analyzr.mjs`) ?? '';
+    const zod = [...code.matchAll(/^\/\/#region (zod@[^\n]*)$/gm)].map((m) => m[1] ?? '');
+    expect(zod.length).toBeGreaterThan(0);
+    expect(new Set(zod.map((region) => region.slice(0, region.indexOf('/'))))).toEqual(
+      new Set([`zod@${fresh.packages.find((p) => p.name === 'zod')?.version}`]),
+    );
+    // zod's CommonJS build (`*.cjs`) would be a second zod, run at load: what zod-to-openapi's
+    // CommonJS `main` requires (`resolve.mainFields` in scripts/bundle.ts)
+    expect(zod.filter((region) => !region.endsWith('.js'))).toEqual([]);
+  });
 });
 
 describe('the bundled scripts, copied away from node_modules', () => {
