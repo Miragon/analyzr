@@ -13,11 +13,12 @@ import tseslint from 'typescript-eslint';
 const CHAIN_CHUNK_PACKAGES = [
   '@miragon/value-chain-renderer',
   '@miragon/value-chain-schema-model',
+  '@miragon/modeler-diagram-js',
   'diagram-js',
   'zod',
 ];
 const CHAIN_CHUNK_MESSAGE =
-  'Only the lazy chain chunk (src/components/value-chain/canvas/) may import the value chain renderer, schema-model, diagram-js or zod (M4 §5); diagram-js also the lazy canvas chunk of the process network (src/components/network/canvas/, M5 §5).';
+  'Only the lazy chain chunk (src/components/value-chain/canvas/) may import the value chain renderer, schema-model, modeler-diagram-js, diagram-js or zod (M4 §5); diagram-js also the lazy canvas chunk of the process network (src/components/network/canvas/, M5 §5).';
 
 /** Packages whose values only the lazy canvas chunk of the process network may import. */
 const NETWORK_CHUNK_PACKAGES = ['elkjs'];
@@ -146,11 +147,11 @@ export default defineConfig(
     // …/impact-merge (M6 S2b follow-up), …/network-layout (M5, the lazy chunks of the map:
     // its page and its canvas) and …/import-manifest (UX8, a dynamic import) are the runtime
     // imports.
-    // The value chain renderer, schema-model (with zod) and diagram-js belong to
-    // the lazy chain chunk only (M4 §5): values from them are allowed in
-    // src/components/value-chain/canvas/** alone (override below). elkjs belongs
-    // to the process network's lazy canvas chunk, which shares diagram-js with the
-    // chain (M5 §5): src/components/network/canvas/** (override below), and no
+    // The value chain renderer, schema-model (with zod), modeler-diagram-js and
+    // diagram-js belong to the lazy chain chunk only (M4 §5): values from them are
+    // allowed in src/components/value-chain/canvas/** alone (override below). elkjs
+    // belongs to the process network's lazy canvas chunk, which shares diagram-js with
+    // the chain (M5 §5): src/components/network/canvas/** (override below), and no
     // module outside that folder imports a value from it (M5 §4.1).
     files: ['apps/web/src/**/*.{ts,tsx}'],
     rules: {
@@ -173,7 +174,11 @@ export default defineConfig(
           patterns: [
             ...CONTRACTS_RESTRICTION.patterns,
             {
-              group: ['diagram-js/*', '@miragon/value-chain-renderer/*'],
+              group: [
+                'diagram-js/*',
+                '@miragon/value-chain-renderer/*',
+                '@miragon/modeler-diagram-js/*',
+              ],
               message: CHAIN_CHUNK_MESSAGE,
               allowTypeImports: true,
             },
@@ -190,8 +195,8 @@ export default defineConfig(
     },
   },
   {
-    // The lazy chain chunk: renderer, schema-model, diagram-js and zod are its own; elkjs is
-    // the map's canvas chunk's alone.
+    // The lazy chain chunk: renderer, schema-model, modeler-diagram-js, diagram-js and zod are
+    // its own; elkjs is the map's canvas chunk's alone.
     files: ['apps/web/src/components/value-chain/canvas/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
@@ -215,7 +220,7 @@ export default defineConfig(
   },
   {
     // The process network's lazy canvas chunk: diagram-js (shared with the chain) and elkjs
-    // are its own; the chain's renderer, schema-model and zod are not.
+    // are its own; the chain's renderer, schema-model, modeler-diagram-js and zod are not.
     files: ['apps/web/src/components/network/canvas/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
@@ -232,7 +237,7 @@ export default defineConfig(
           patterns: [
             ...CONTRACTS_RESTRICTION.patterns,
             {
-              group: ['@miragon/value-chain-renderer/*'],
+              group: ['@miragon/value-chain-renderer/*', '@miragon/modeler-diagram-js/*'],
               message: CHAIN_CHUNK_MESSAGE,
               allowTypeImports: true,
             },
