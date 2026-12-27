@@ -9,6 +9,8 @@
 
 .analyzr-net .djs-container {
   font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  /* a drag pans and selects no text, which the browser would drag in place of the next pan */
+  user-select: none;
 }
 /* diagram-js' outline and its colours stay off: the map marks the selection itself. */
 .analyzr-net .djs-outline {

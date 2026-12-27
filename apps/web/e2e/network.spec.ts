@@ -1203,6 +1203,53 @@ test('a click on „2×“ selects its own connection, a drag from it pans, at b
   }
 });
 
+test('a drag that ends over the panel or the header selects no text, and the next one pans', async ({
+  page,
+}) => {
+  const at = () =>
+    page.evaluate(() => {
+      const m = document.querySelector<SVGGraphicsElement>('.analyzr-net svg .viewport')!.getCTM()!;
+      return [Math.round(m.e), Math.round(m.f)] as const;
+    });
+  /** How far a drag moved the drawing, the pointer moved on after it: `[dx, dy]` when it pans. */
+  const drag = async ([x, y]: readonly [number, number], [dx, dy]: readonly [number, number]) => {
+    const before = await at();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 12 });
+    await page.mouse.up();
+    // a drag the browser takes for one of selected text has no mouseup: the drawing follows then
+    await page.mouse.move(x + dx - 30, y + dy + 30, { steps: 2 });
+    const after = await at();
+    return [after[0] - before[0], after[1] - before[1]];
+  };
+  const selected = () => page.evaluate(() => getSelection()?.toString().trim());
+  const focus = `?focus=1&process=${encodeURIComponent(byName('Order handling').ref)}`;
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const search of ['', focus])
+      for (const [from, by] of [
+        [[width - 718, height - 180] as const, [310, -20] as const],
+        [[400, height - 250] as const, [-150, 330 - height] as const],
+      ] as const) {
+        const label = `${width} × ${height} ${search}: ${from.join()} by ${by.join()}`;
+        await openMap(page, search);
+        await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+        expect(await drag(from, by), label).toEqual(by);
+        expect(await selected(), label).toBe('');
+        expect(await drag([500, 500], [80, 40]), label).toEqual([80, 40]);
+      }
+  }
+  // Ctrl+A takes none of the drawing's text; the panel's can still be selected
+  await page.keyboard.press('Control+A');
+  expect(await drag([500, 500], [80, 40])).toEqual([80, 40]);
+  await page.getByTestId('network-process-name').click({ clickCount: 3 });
+  expect(await selected()).toBe('Order handling');
+});
+
 test('a process picked on the canvas, then an edge from its panel with its relations and links', async ({
   page,
 }) => {

@@ -1804,6 +1804,10 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(css).toMatch(/\.djs-element\.analyzr-net-hidden \{\s*display: none !important;/);
   });
 
+  it('lets no drag select the drawing’s text, which the browser would drag from then on', () => {
+    expect(css).toMatch(/\.analyzr-net \.djs-container \{[^}]*\buser-select: none;/);
+  });
+
   it('takes a drawing no smaller than 0.3, but a focus view as small as its fit needs (N1)', () => {
     const [large, small] = [1, 0.2].map((s) => ({
       width: s * drawing.width + 2 * NETWORK_FIT_INSET,
