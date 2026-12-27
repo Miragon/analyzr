@@ -79,7 +79,7 @@ const BUDGET = 40 * 1024;
 /**
  * The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's: 30 KB until
  * 2026-12-27, 32 KB since (decision 55, M5 §9 "The look at the map"), which took it from 30,328 B
- * to 31,216 B.
+ * to 31,216 B, and 31,454 B with the independent check's fixes.
  */
 const NETWORK_BUDGET = 32 * 1024;
 /**

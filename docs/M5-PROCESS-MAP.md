@@ -710,7 +710,8 @@ selection.
   and nothing moves while the zoom changes (§9 D34, D40, D43); from 0.85 at its edge's middle. A
   fit of the whole overview never goes below 0.3: one that would need less, with the strip „Ohne
   Verbindung im Netz“, keeps its top in view and the strip runs on below (§9 D36). „−“ and the
-  wheel stop there too (decision 55); a focus view goes down to diagram-js' own 0.2.
+  wheel stop there too, in a focus view as well, or at its fit in a window so small that the whole
+  of it needs less (decision 55).
 - The line end tells the type: Aufruf a filled arrow; Nachricht an open arrow from a small circle;
   Signal a hollow arrow; Auslöser a dot; Manuell a bar; Im Modell a thin open arrow.
 - The line tells the status: Angenommen solid, Vorgeschlagen dashed, Vorgemerkt dotted. It is 1.5 px
@@ -722,7 +723,7 @@ selection.
   does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count tag
   above), an impact's distances and „Ziel“ on a path's target (§9 "S5 as delivered" D3). Clicks and
   hovers go through them, and through diagram-js' box around each, to the drawing below, but for
-  „2×“: a click on it selects its own edge (§9 D42, decision 55).
+  „2×“: a click on it selects its own edge, and a drag from it pans (§9 D42, decision 55).
 - Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`,
   told apart where they meet by the border's width on screen, the hit's ring outside the box and
   the tint, and an analysis's lines in schwarz (§9 "S5 as delivered" D2). Never colour alone.
@@ -755,10 +756,12 @@ selection.
   case are folded, as `matchesName` does.
 - Hits get an outline, and the counter reads „3 Treffer“. First come the processes whose own name is
   the text searched for, then those whose name starts with it, then those whose name holds every
-  word, then the rest, each in German order; „Nach …“ lists its targets the same way. A hit found by
-  something else says by what: „Modell „…““, „Kurzname „…““ or „Nachricht „…““ below it, the pool in
-  its title. Enter selects the first (decision 55; until then the first by name, so four of the 32
-  full names opened another process).
+  word, then the rest, each in German order; of one name the shorter „Kurzname“ comes first, as a
+  filed version carries the longer one (`einkauf/archiv/bestellfreigabe-2019`). „Nach …“ lists its
+  targets the same way. The pool stands in a hit's title; a hit found by what the title does not
+  hold says by what below it: „Modell „…““, „Kurzname „…““, „Nachricht „…““ or „Signal „…““. Enter
+  selects the first (decision 55; until then the first by name, so four of the 32 full names opened
+  another process).
 - The first eight hits are listed as buttons; beside „Liste“ the first five, in place of „Am
   stärksten verbunden“ (§4.6's 60 controls), and on a phone above „Liste“ while the sheet is
   collapsed. Without a hit: „Kein Prozess passt“ with „Alle zeigen“.
@@ -827,6 +830,10 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
   - „Mehr Wege als gezeigt.“;
   - „Kein Weg von „A“ nach „B“.“ with one of „Über geltende Relationen gibt es keinen Weg, über
     offene schon.“, „In Gegenrichtung gibt es einen Weg.“ and „Nur über abgelehnte Relationen.“
+- „Status“ and „Art“ filter the drawing, not the answer: the panel keeps every row and path, and
+  where the filters take connections of the answer off the drawing it says so below „Nur über
+  geltende Relationen“: „In der Zeichnung blenden die Filter 3 Verbindungen dazu aus.“ Beside
+  „Liste“ nothing is drawn, so nothing is said.
 
 ### 4.9 States
 
@@ -891,7 +898,7 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
   - No network module, no elk-api and no `network-layout` in the entry's static closure.
   - Map-only code: a budget `NETWORK_BUDGET` of its own, 32 KB gzip (30 KB by Q3, decision 42 (3),
     raised by decision 55), counted from the page's and the canvas' dynamic imports; the CSS does
-    not count. diagram-js stays in the shared chunk (76.1 KB gzip today), which the chain's budget
+    not count. diagram-js stays in the shared chunk (75.4 KB gzip today), which the chain's budget
     leaves out (the shared diagram-js and diagram-js-direct-editing closure, `bundle.test.ts` "keeps
     the chain-only code within 40 KB"); the chain-only code is 33.3 of its 40 KB since renderer
     0.13.0 (24.3 at `bd0347d`).
@@ -1116,12 +1123,14 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
     and after each „Vergrößern“ below 0.85: one line each, every box with open ends its count
     tag inside its own box, no text below 11 px on screen, no tag, „2 offen“ or „2×“ over a
     name, each „2×“ on its line or at most 2.5 px from it; below 0.3 no open ends; the focus
-    views' mode at their fit and, zoomed out to below 0.3 (both sizes), their text rows' letters
-    inside their rows and on no box or line; no overlay's box but „2×“'s catching a pointer, and
-    a click beside a count tag selecting the line leaving the box there;
+    views' mode at their fit and, zoomed out as far as they go (0.3 at both sizes, the fit in a
+    small window), their text rows' letters inside their rows and on no box or line; no overlay's
+    box but „2×“'s catching a pointer, and a click beside a count tag selecting the line leaving
+    the box there;
   - what the look at the map asked for (§9), each on what shows and what a click reaches: the
     lines filters hide, by hand and from the URL; every line's width and gaps on screen; „n offen“
-    clear of the box above; „2×“ on its own edge; the phone's hits and search card; long names.
+    clear of the box above; „2×“ on its own edge, and a drag from it; the phone's hits and search
+    card; long names; the connections of an answer that the filters hide, counted in the panel.
 - `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
   list, a control budget of its own and no ids.
 - `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
@@ -2829,7 +2838,7 @@ the plugin stays at S3's 0.1.14.
      50 (4)): „Eigene Grenze 4 KB“; the bundle guard holds it, the map's 30 KB unchanged (32 KB
      since decision 55, M5).
   2. D11: the labels kept below 0.3 can overlap (S4's, seen again with an analysis). Decided: the
-     overview stops at 0.3 (N1); a focus view zoomed out by hand can still show it.
+     overview stops at 0.3 (N1), and since the independent check a focus view too.
   3. Past `MAX_NETWORK_PROCESSES`, a path through a process outside the overview's first 2,000
      that is no neighbour of the start names that hop „unbekannter Prozess“ (adversarial review,
      from code): `NetworkHop` carries no name. Hop names in `NetworkPaths` would be a contract
@@ -2910,18 +2919,37 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   - M5. `NETWORK_BUDGET` 32 KB (32,768 B) instead of 30 (point k): the fixes did not fit the 392 B
     left. The bundle guard holds it.
   - M6. A click on „2×“ selects its own edge. This takes D42 back for „2×“ alone: it reads as a
-    button; tags, badges and distances still let every pointer through.
+    button; tags, badges and distances still let every pointer through. A drag from it pans.
   - M7. Both names in the edge view's heading lead to their processes, so a way through the network
-    goes on from there, also by keyboard; the focus lands on that edge's row.
+    goes on from there, also by keyboard: the focus lands on the heading of the other process, and
+    back at the process one came from on that edge's row.
   - M8. The phone's search card stays on the screen: a hit with a long pool name had pushed it to
     421 px of 390.
   - M9. Names without a break wrap in the edge view, „Liste“ and „Zurück zu „…““.
   - N1. The overview stops at zoom 0.3, for „−“ and the wheel (`leastZoom`); diagram-js' own floor
     of 0.2 is private to its `ZoomScroll`, so the map caps `canvas.zoom`. This also settles D11 and
-    D45's alternative for the overview.
+    D45's alternative. A focus view stops at 0.3 too, or at its fit where that is smaller.
   - N2. A name two processes share reads with its „Kurzname“ (§4.3): „Bestellfreigabe“ and its
     archived version of 2019. The drawing still shows both alike.
   - N3. A cut name is its box's tooltip (§4.4): at the fits 28 and 31 of the 32 names are cut.
+- **The independent check** (an agent that had written none of it, on the finished branch) would
+  have merged it and named eight minor points. Six are fixed, each with a test that fails without
+  its fix:
+  - An analysis under a filter drew a way with gaps while the panel said „2 Wege“: the panel now
+    counts the connections the filters hide (§4.8).
+  - Enter on „Bestellfreigabe“ opened the archived version of 2019, as ties went by ref: the shorter
+    „Kurzname“ comes first (§4.5).
+  - A focus view could be zoomed out by hand to 0.2, its kept labels over each other: N1 as above.
+  - A name in the edge view (M7) led to the other process, but the focus to the row of the edge one
+    came from: to the heading now, as from every other link onwards.
+  - A hit found by its pool named the pool twice, in its title and below it (§4.5).
+  - A drag from „2×“ did not pan (M6's doing). It selected the drawing's text besides, which the
+    browser then dragged at every further drag, so the drawing stood still until it was unselected.
+
+  Of the other two, §5's size of the diagram-js chunk is measured again, and N1's cap and M8's grid
+  had only browser tests, which CI does not run: `network-diagram.test.ts` now holds the cap and the
+  drag from „2×“ with the real diagram-js in jsdom. M8's grid stays with `network.spec` alone, as
+  jsdom lays nothing out and a class name pinned there would say nothing of the width.
 - **Decided to stay:** the look of „2×“ beside a tag (render 6), the tint of open ones (S5's item
   5), the ring near a selected hit's border (S5's item 8); Q10 (§13).
 - **Open, for later:** what a screen reader gets of the drawing, whose tab stop also does nothing
@@ -2935,11 +2963,12 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   3 + 6 in its panel (connections), „Failed to fetch dynamically imported module“ in English when
   offline, and a wrong `impact=` in a link reported as a process that is gone. The server sends its
   files uncompressed, which is not the map's.
-- **Numbers.** The map-only code 31,216 B gzip of 32,768 (30.5 of 32 KB: the page 14,453 B, the
-  canvas 10,215 B, the chunk both share 6,548 B), 1,552 B free; 30,328 B before. The answers 2,964 B
-  of 4,096, the entry 243,185 B of 245,760 (243,193 before), the chain-only code 34,060 B of 40,960.
-  The web suite 889 tests in 55 files. „Liste“ with a search and a full page: 59 controls at 1440 ×
-  900, 54 at 390 × 844 and 58 there with the sheet expanded, where the hits fold.
+- **Numbers.** The map-only code 31,454 B gzip of 32,768 (30.7 of 32 KB: the page 14,542 B, the
+  canvas 10,305 B, the chunk both share 6,607 B), 1,314 B free; 31,216 B before the independent
+  check, 30,328 B before the look. The answers 2,966 B of 4,096, the entry 243,190 B of 245,760
+  (243,193 before the look), the chain-only code 34,065 B of 40,960. The web suite 893 tests in 56
+  files. „Liste“ with a search and a full page: 59 controls at 1440 × 900, 54 at 390 × 844 and 58
+  there with the sheet expanded, where the hits fold.
 - **Playwright** with Chromium's sandbox (no `--no-sandbox` in the process listing) on a rebuilt
   `analyzr-m5` (`nordwind-handel` at event 253), 97 passed in one run: `network-harness` 5,
   `network.spec` 28 (eight new), `ui-load` 34, `smoke` 5 and the four `value-chain` specs 25 (one
@@ -2949,7 +2978,9 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   again. The implementing agent looked at the pictures at the three sizes: they showed two faults of
   the fixes themselves, quotes alone on a line in the edge view's heading and „Esc“ broken into
   three lines, both fixed and tested. Not checked: a real phone or screen reader, other browsers.
-  The stack, its volumes and its image were removed.
+  The stack, its volumes and its image were removed. After the independent check's fixes, on a new
+  stack: `network.spec` 28 (its tests extended), `network-harness` 5, `ui-load` 34 and `smoke` 5
+  passed; `value-chain` did not run again, `demo.spec` had passed in the check (10).
 
 ## 10. Out of scope
 
