@@ -129,6 +129,7 @@ export function compactBundle(result: BundleResult): Record<string, unknown> {
       ...(f.encoding === 'utf-8' ? {} : { encoding: f.encoding }),
       ...(f.compact ? { compact: true } : {}),
       ...(f.losses.length === 0 ? {} : { losses: f.losses }),
+      ...(f.commentsDropped === 0 ? {} : { commentsDropped: f.commentsDropped }),
       ...(f.idRewrites.length === 0 ? {} : { idRewrites: f.idRewrites.length }),
       ...(f.ambiguousReferences.length === 0
         ? {}
@@ -156,6 +157,7 @@ export function compactBundle(result: BundleResult): Record<string, unknown> {
       ambiguousReferences: sum(result.files.map((f) => f.ambiguousReferences.length)),
       parseWarnings: sum(result.files.map((f) => f.parseWarnings.length)),
       layoutMissing: sum(result.files.map((f) => f.layoutMissing.length)),
+      commentsDropped: sum(result.files.map((f) => f.commentsDropped)),
       blackBoxParticipants: sum(result.files.map((f) => f.blackBoxParticipants.length)),
       collapsedSubprocesses: sum(result.files.map((f) => f.collapsedSubprocesses.length)),
     },

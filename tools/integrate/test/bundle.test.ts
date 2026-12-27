@@ -244,6 +244,12 @@ describe('writeBundle: what the report needs', () => {
     ]);
     expect(bonitaet?.layoutIdRewrites).toBe(2);
     expect(bonitaet?.losses).toEqual([{ code: 'id-rewritten', count: 4 }]);
+    // its comment is lost with the conversion: in the report, not among the declared losses
+    expect(bonitaet?.commentsDropped).toBe(1);
+    expect(result.files.filter((f) => f.kind === 'export').map((f) => f.commentsDropped)).toEqual([
+      0, 0, 0,
+    ]);
+    expect(JSON.stringify(result.manifest)).not.toContain('comment');
   });
 
   it('leaves out the folders keymap.json excludes and lists them', async () => {

@@ -246,6 +246,8 @@ export interface BundledFile {
   ambiguousReferences: AmbiguousReference[];
   compact: boolean;
   losses: Loss[];
+  /** XML comments a conversion left out (`NormalizeResult.commentsDropped`): report only. */
+  commentsDropped: number;
   parseWarnings: string[];
   layoutMissing: string[];
   processes: { id: string; name: string | null }[];
@@ -484,6 +486,7 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
       ambiguousReferences: result.ambiguousReferences,
       compact: result.compact,
       losses: result.losses,
+      commentsDropped: result.commentsDropped,
       parseWarnings: result.parseWarnings,
       layoutMissing: result.layoutMissing,
       processes: result.summary.processes.map(({ id, name }) => ({ id, name })),

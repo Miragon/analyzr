@@ -176,6 +176,8 @@ describe('normalize-bpmn', () => {
     expect(JSON.parse(bundle.stdout)).toMatchObject({
       counts: { models: 6, export: 3, converted: 3, failed: 0, skipped: 1 },
       losses: { 'id-rewritten': 6 },
+      // reported per file and in all, and declared nowhere: the import reads no comments
+      totals: { commentsDropped: 3 },
       calls: { one: 1 },
       failed: { count: 0, items: [] },
       manifest: path.join(out, 'analyzr-import.json'),

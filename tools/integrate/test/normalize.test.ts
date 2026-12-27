@@ -389,6 +389,31 @@ describe('normalizeBpmn: losses', () => {
     expect(idWarnings(await extract(result.bytes))).toEqual([]);
   });
 
+  it('counts the XML comments a conversion leaves out, and calls them no loss (plugin 0.1.13)', async () => {
+    const commented = (id: string) =>
+      bpmn(
+        `<!-- Stand 2026 --><task id="${id}" name="Prüfen"><documentation><![CDATA[kein <!-- Kommentar -->]]></documentation></task>`,
+        { di: shape(id) },
+      )
+        .replace('<definitions', '<!-- vor der Wurzel -->\n<definitions')
+        .concat('\n<!-- nach der Wurzel -->\n');
+    const lost = await normalizeBpmn(utf8(commented('T 1')));
+    expect(lost).toMatchObject({ kind: 'converted', commentsDropped: 3 });
+    expect(lost.losses.map((l) => l.code)).not.toContain('element-dropped');
+    expect(text(lost.bytes)).toContain('kein &lt;!-- Kommentar --&gt;');
+    // the same file without its comments: the same bytes and losses, so only the report differs
+    const bare = await normalizeBpmn(
+      utf8(
+        commented('T 1').replace(/<!-- (?:Stand 2026|vor der Wurzel|nach der Wurzel) -->/gu, ''),
+      ),
+    );
+    expect(bare).toEqual({ ...lost, commentsDropped: 0 });
+    // a file passed through keeps its comments
+    const kept = await normalizeBpmn(utf8(commented('T1')));
+    expect(kept).toMatchObject({ kind: 'export', commentsDropped: 0 });
+    expect(text(kept.bytes)).toContain('<!-- Stand 2026 -->');
+  });
+
   it('reports bpmn-moddle warnings of an unchanged file as analyzr will', async () => {
     const input = utf8(
       bpmn('<task id="T"><foo:bar xmlns:foo="urn:foo" /></task>', { di: shape('T') }),

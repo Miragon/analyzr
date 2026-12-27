@@ -21,7 +21,10 @@
  * `element-dropped` and `attribute-dropped` (content bpmn-moddle dropped
  * while converting) and `layout-missing` (elements without a DI shape or
  * edge, which the model view cannot draw). References to a duplicated id that
- * cannot be told apart are listed (`ambiguousReferences`). The written bytes
+ * cannot be told apart are listed (`ambiguousReferences`). XML comments, which
+ * bpmn-moddle does not keep, are counted apart (`commentsDropped`) and are no
+ * loss: they are no content of the model, analyzr and bpmn-js never show them,
+ * and a loss would mark every hand-commented file in the import. The written bytes
  * are reproducible: no timestamps, the same input gives the same output (M6
  * §3.4 rule 3).
  */
@@ -48,6 +51,7 @@ import {
   XmlSyntaxError,
   type TextEdit,
   type XmlAttribute,
+  type XmlDocument,
   type XmlElement,
 } from './xml.ts';
 
@@ -108,6 +112,11 @@ export interface NormalizeResult {
   compact: boolean;
   /** Counted losses, codes in a fixed order, only codes with a count. */
   losses: Loss[];
+  /**
+   * XML comments (`<!-- … -->`) the conversion left out; 0 for `export`. For the report only,
+   * never among the `losses` the manifest declares.
+   */
+  commentsDropped: number;
   /**
    * bpmn-moddle's warnings for the written bytes, one line each (at most
    * 100): what analyzr's extractor reports as `parse-warning`
@@ -549,7 +558,7 @@ function withoutLayout(analysis: Analysis, resolver: TypeResolver): string[] {
   return missing;
 }
 
-function readDocument(text: string): XmlElement {
+function readDocument(text: string): XmlDocument {
   if (DOCTYPE.test(text)) {
     throw new NormalizeError('doctype-forbidden', 'the file has a DOCTYPE, which analyzr refuses');
   }
@@ -577,7 +586,7 @@ function readDocument(text: string): XmlElement {
       `root element <${doc.root.name}> is not a BPMN 2.0 <definitions>`,
     );
   }
-  return doc.root;
+  return doc;
 }
 
 async function moddleWarnings(text: string, extension: ModdleExtension): Promise<string[]> {
@@ -609,7 +618,7 @@ export async function normalizeBpmn(input: Uint8Array): Promise<NormalizeResult>
       err instanceof EncodingError ? err.message : String(err),
     );
   }
-  const root = readDocument(text);
+  const { root, comments } = readDocument(text);
   const extension = extensionOf(root);
   const resolver = new TypeResolver(moddleFor(extension));
   const analysis = analyze(root, resolver);
@@ -631,6 +640,7 @@ export async function normalizeBpmn(input: Uint8Array): Promise<NormalizeResult>
       ambiguousReferences: [],
       compact: false,
       losses: losses([], missing.length, 0),
+      commentsDropped: 0,
       parseWarnings: (await moddleWarnings(text, extension)).slice(0, MAX_LISTED),
       layoutMissing: missing.slice(0, MAX_LISTED),
       summary: summarizeBpmn(root),
@@ -652,7 +662,7 @@ export async function normalizeBpmn(input: Uint8Array): Promise<NormalizeResult>
   if (bytes.byteLength > MAX_BYTES) throw tooLarge(bytes.byteLength, ' after normalizing');
 
   // What analyzr will read: the written document.
-  const outRoot = readDocument(written);
+  const { root: outRoot, comments: keptComments } = readDocument(written);
   const outAnalysis = analyze(outRoot, resolver);
   for (const [id, list] of outAnalysis.occurrences) {
     if (!isSafeId(id) || list.length > 1) {
@@ -675,6 +685,7 @@ export async function normalizeBpmn(input: Uint8Array): Promise<NormalizeResult>
     ambiguousReferences: ambiguous.slice(0, MAX_LISTED),
     compact,
     losses: losses(conversionWarnings, missing.length, rewrites.length),
+    commentsDropped: comments - keptComments,
     parseWarnings: (await moddleWarnings(written, extension)).slice(0, MAX_LISTED),
     layoutMissing: missing.slice(0, MAX_LISTED),
     summary: summarizeBpmn(outRoot),
