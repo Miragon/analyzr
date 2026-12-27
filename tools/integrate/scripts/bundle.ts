@@ -10,10 +10,10 @@
  * `src/cli/transcript-prep.ts` as `transcript-prep.mjs`, the one script that
  * opens anything below a workspace's `transcripts/` (D7). Used by
  * `generate.ts` (writes) and the drift test (compares); the output depends
- * only on the sources and the lockfile: rolldown's `//#region <path>`
- * comments are rewritten to `<package>@<version>/<file>` (or `src/…` for this
- * package), so neither the pnpm store layout nor a home directory ends up in
- * the bundles.
+ * only on the sources and the lockfile: rolldown's module comments (`// <path>`
+ * since rolldown 1.3) are written as `//#region <package>@<version>/<file>`
+ * (or `src/…` for this package) … `//#endregion`, so neither the pnpm store
+ * layout nor a home directory ends up in the bundles.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
@@ -153,12 +153,45 @@ export function regionName(region: string): string {
   return path.resolve(owner.dir) === path.resolve(PACKAGE_ROOT) ? inside : `${owner.id}/${inside}`;
 }
 
-/** Rewrites every `//#region <path>` comment with {@link regionName}. */
-export function rewriteRegions(code: string): string {
-  return code.replace(
-    /^\/\/#region (.+)$/gm,
-    (_, region: string) => `//#region ${regionName(region)}`,
-  );
+/** A module id as rolldown names it in its module comment: relative to this package, `\0` as text. */
+function commentPath(moduleId: string): string {
+  if (moduleId.startsWith('\0')) return `\\0${moduleId.slice(1)}`;
+  return path.relative(PACKAGE_ROOT, moduleId).split(path.sep).join('/');
+}
+
+/**
+ * Writes rolldown's module comments as regions named with {@link regionName}. rolldown up to
+ * 1.2 wrote `//#region <path>` … `//#endregion`; since 1.3 it writes only a line `// <path>`
+ * where a module's code starts. Such a line (one naming a module of `moduleIds`) becomes
+ * `//#region <name>`, and `//#endregion` closes the code before it (unless only the banner and
+ * the imports precede it) and the code before the chunk's closing `export`, as rolldown 1.2
+ * did, so the bundles keep their regions and the drift test reads them as before.
+ */
+export function rewriteRegions(code: string, moduleIds: readonly string[]): string {
+  const marked = new Set(moduleIds.map(commentPath));
+  const lines = code.split('\n');
+  let last = lines.length - 1;
+  while (last > 0 && lines[last] === '') last--;
+  const out: string[] = [];
+  let open = false;
+  for (const [i, line] of lines.entries()) {
+    const marker = /^\/\/ (.+)$/.exec(line)?.[1];
+    if (marker !== undefined && marked.has(marker)) {
+      if (open) out.push('//#endregion');
+      out.push(`//#region ${regionName(marker)}`);
+      open = true;
+      continue;
+    }
+    if (i === last && open && /^export \{.*\};$/.test(line)) {
+      out.push('//#endregion');
+      open = false;
+    } else if (!open && !/^(?:#!|\/\/ |import |$)/.test(line)) {
+      // code before the first module comment (rolldown leaves out the first one at times)
+      open = true;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
 }
 
 /** True for a module of rolldown's runtime (helpers it injects into a chunk). */
@@ -234,7 +267,7 @@ export async function build(): Promise<BuildResult> {
       if (external.length > 0 || dynamic.length > 0) {
         throw new Error(`${entry}: the bundle imports ${[...external, ...dynamic].join(', ')}`);
       }
-      files.set(`${PLUGIN_DIR}/scripts/${script}`, rewriteRegions(chunk.code));
+      files.set(`${PLUGIN_DIR}/scripts/${script}`, rewriteRegions(chunk.code, chunk.moduleIds));
       const dirs = new Set<string>();
       for (const id of chunk.moduleIds) {
         if (isRuntime(id)) dirs.add(path.join(PACKAGE_ROOT, 'node_modules', 'rolldown'));
