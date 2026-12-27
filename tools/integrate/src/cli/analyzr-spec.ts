@@ -18,6 +18,7 @@ import {
   type KeyRule,
   type RebuildReport,
 } from '../keymap.ts';
+import { assertBundleTargets, writeOutputFile } from '../outputs.ts';
 import { existingKeysOf, identitiesOf, readJson, readKeymap, writeDetails } from '../plan-args.ts';
 import {
   planSpecFolder,
@@ -65,9 +66,11 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            it) records the plan in keymap.json. A folder of as-told drafts is
            refused beside other specs, outside --system interview and at keys other
            than interview/<process> (--prefix interview on the system's first plan).
-bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
-           every spec rendered at its key's path, analyzr-import.json, and
-           inventory.json with --inventory. Every spec needs a confirmed key. A spec
+bundle     writes the import bundle (analyzr-import/1) into the empty folder --out
+           names, below <workspace>/bundles/ and nowhere else: every spec rendered at
+           its key's path, analyzr-import.json, and inventory.json with --inventory.
+           --json-out names a <name>.bundle.json in <workspace>/reports/. Every spec
+           needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
            in the workspace holds the recorded bytes and the spec is unchanged.
@@ -263,6 +266,7 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
   assertSpecOutput(workspace, '--workspace', { specs: specDir });
   assertSpecOutput(out, '--out', places);
   if (values['json-out'] !== undefined) assertSpecOutput(values['json-out'], '--json-out', places);
+  await assertBundleTargets(workspace, out, values['json-out']);
   const { keymap } = await readKeymap(workspace);
   const inventory =
     values.inventory === undefined ? null : parseInventory(await readJson(values.inventory));
@@ -275,7 +279,8 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
     exportedAt: values['exported-at'] ?? null,
     inventory,
   });
-  const details = await writeDetails(values['json-out'], result);
+  const details =
+    values['json-out'] === undefined ? null : await writeOutputFile(values['json-out'], result);
   process.stdout.write(
     formatCompactJson({
       ...compactSpecBundle(result),

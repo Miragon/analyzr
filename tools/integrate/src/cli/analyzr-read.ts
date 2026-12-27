@@ -1,8 +1,7 @@
 // Entry of plugins/analyzr-integrate/scripts/analyzr-read.mjs (M6 S2b follow-up step 4, owner
 // decision 29 (2)): the skill's pre-approved way to analyzr. It reads a project's models and
 // identities and previews an import bundle, and cannot import (src/analyzr.ts).
-import { constants } from 'node:fs';
-import { open, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 
 import {
@@ -17,7 +16,8 @@ import {
   type Analyzr,
 } from '../analyzr.ts';
 import { formatCompactJson } from '../compact.ts';
-import { assertOutputFile } from '../guards.ts';
+import { assertOutputFile, assertOutsideTranscripts } from '../guards.ts';
+import { writeOutputFile } from '../outputs.ts';
 import { compactPreview, previewBundle } from '../preview.ts';
 import { ANALYZR_READ_VERSION } from '../version.ts';
 
@@ -81,21 +81,6 @@ async function connect(base: URL): Promise<Analyzr> {
   return { base, credential: await readCredential(process.env, homedir(), process.cwd()) };
 }
 
-/** Writes a file `assertOutputFile` let through: no folder created, no symbolic link followed. */
-async function writeJson(file: string, value: unknown): Promise<string> {
-  const handle = await open(
-    file,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
-    0o644,
-  );
-  try {
-    await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
-  } finally {
-    await handle.close();
-  }
-  return file;
-}
-
 const OPTIONS = {
   project: { type: 'string', short: 'p' },
   url: { type: 'string' },
@@ -116,7 +101,11 @@ async function modelsCommand(argv: readonly string[]): Promise<void> {
   const file = jsonOut(values['json-out'], '.models.json');
   const models = await listModels(await connect(base), project);
   process.stdout.write(
-    formatCompactJson({ project, models: models.length, written: await writeJson(file, models) }),
+    formatCompactJson({
+      project,
+      models: models.length,
+      written: await writeOutputFile(file, models),
+    }),
   );
 }
 
@@ -141,7 +130,7 @@ async function externalIdsCommand(argv: readonly string[]): Promise<void> {
       project,
       models: list.items.length,
       bySystem,
-      written: await writeJson(file, list),
+      written: await writeOutputFile(file, list),
     }),
   );
 }
@@ -151,6 +140,8 @@ async function previewCommand(argv: readonly string[]): Promise<void> {
   if (positionals.length !== 1) throw new UsageError('preview expects one <bundle>');
   const bundle = positionals[0] ?? '';
   const { project, base } = target(values);
+  // (this script leaves Claude Code's sandbox: no bundle is read where only transcript-prep reads)
+  assertOutsideTranscripts(bundle, '<bundle>');
   const file =
     values['json-out'] === undefined
       ? undefined
@@ -160,7 +151,7 @@ async function previewCommand(argv: readonly string[]): Promise<void> {
   }
   const api = await connect(base);
   const preview = await previewBundle(api, project, bundle);
-  const details = file === undefined ? null : await writeJson(file, preview.summary);
+  const details = file === undefined ? null : await writeOutputFile(file, preview.summary);
   process.stdout.write(
     formatCompactJson(compactPreview(preview, { credential: api.credential.kind, details })),
   );

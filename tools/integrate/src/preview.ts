@@ -30,6 +30,7 @@ import {
 
 import { dryRunImport, type Analyzr } from './analyzr.ts';
 import { capped } from './compact.ts';
+import { foldedName, TRANSCRIPTS_FOLDER, WORKSPACE_FILE } from './guards.ts';
 
 /** Most files of one import request (`MAX_IMPORT_FILES` of the contracts). */
 export const MAX_IMPORT_FILES = 50;
@@ -178,7 +179,8 @@ export async function readBundleManifest(dir: string): Promise<BundleManifest> {
 /**
  * Every file below `dir` the shared file rule picks up, sorted by path, as
  * the CLI's `findBpmnFiles`: hidden files and folders, `node_modules` and
- * symbolic links left out.
+ * symbolic links left out; and, unlike it, a workspace's `transcripts/`,
+ * unopened, as `listExport` leaves it out (M6 S6 D7).
  *
  * @throws {Error} if `dir` is not a directory
  */
@@ -190,8 +192,10 @@ export async function findBpmnFiles(dir: string): Promise<BundleFile[]> {
   const found: string[] = [];
   async function walk(rel: string): Promise<void> {
     const entries = await readdir(path.join(root, rel), { withFileTypes: true });
+    const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
     for (const e of entries) {
       const child = rel === '' ? e.name : `${rel}/${e.name}`;
+      if (workspace && foldedName(e.name) === TRANSCRIPTS_FOLDER) continue;
       if (e.isDirectory()) {
         if (!e.name.startsWith('.') && !SKIPPED_DIRS.has(e.name)) await walk(child);
       } else if (e.isFile() && isImportPath(child)) {

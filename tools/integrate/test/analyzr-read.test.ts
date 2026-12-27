@@ -763,6 +763,29 @@ describe('analyzr-read refuses', () => {
     await expect(stat(path.join(exportDir, 'e.models.json'))).rejects.toThrow(/ENOENT/);
   }, 60_000);
 
+  it('a bundle below a workspace’s transcripts/, and leaves that folder of a workspace out (plugin 0.1.13)', async () => {
+    const other = path.join(dir, 'mit-transkripten');
+    const transcripts = path.join(other, 'transcripts');
+    await cp(SIGNAVIO_BUNDLE, path.join(transcripts, 'bundle'), { recursive: true });
+    await cp(SIGNAVIO_BUNDLE, other, { recursive: true });
+    await writeFile(path.join(other, 'analyzr-workspace.json'), '{}');
+    const before = server.log.length;
+    for (const bundle of [transcripts, path.join(transcripts, 'bundle')]) {
+      const r = await read(['preview', bundle, '-p', 'kunde-x', '--url', server.url]);
+      expect(r).toEqual({
+        code: 1,
+        stdout: '',
+        stderr:
+          "analyzr-read: <bundle> lies below a workspace's transcripts/, which only transcript-prep opens\n",
+      });
+    }
+    expect(server.log.length).toBe(before);
+    // (six models in the bundle, the same six again below transcripts/, which it never opens)
+    const r = await read(['preview', other, '-p', 'kunde-x', '--url', server.url]);
+    expect(r, r.stderr).toMatchObject({ code: 0 });
+    expect(server.log.at(-1)?.files).toHaveLength(6);
+  });
+
   it('every option it does not know: no --create, no --name, no other command', async () => {
     const before = server.log.length;
     for (const args of [

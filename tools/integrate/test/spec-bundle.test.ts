@@ -1780,7 +1780,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
           '--system',
           'images',
           '--out',
-          path.join(w.ws, 'bundles', 'img2'),
+          path.join(inner, 'bundles', 'img2'),
         ],
       ]) {
         const r = await spec(command);
@@ -1788,7 +1788,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
         expect(r.stderr).toMatch(/^analyzr-spec: the workspace lies inside another workspace/u);
       }
       expect(existsSync(path.join(inner, 'keymap.json'))).toBe(false);
-      expect(existsSync(path.join(w.ws, 'bundles'))).toBe(false);
+      for (const ws of [w.ws, inner]) expect(existsSync(path.join(ws, 'bundles'))).toBe(false);
       await rm(path.join(inner, 'analyzr-workspace.json'));
       // the outer workspace with a file the skills do not write
       for (const text of [

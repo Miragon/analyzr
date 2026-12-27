@@ -473,7 +473,8 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
     const target = `${planned.key}.bpmn`;
     const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
-    await writeFile(absolute, result.bytes);
+    // (into a folder that was empty: a file that appeared meanwhile is never written through)
+    await writeFile(absolute, result.bytes, { flag: 'wx' });
     files.push({
       source: planned.path,
       path: target,
@@ -542,10 +543,12 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory), {
+      flag: 'wx',
+    });
     coverage = coverageOf(options.inventory, names);
   }
-  await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
+  await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest), { flag: 'wx' });
   return {
     bundle: options.outDir,
     manifest,

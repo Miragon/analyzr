@@ -116,6 +116,7 @@ describe('normalize-bpmn', () => {
 
   it('plan: writes keymap.json only with --write; bundle needs confirmed keys', async () => {
     const ws = await tempDir();
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
     const args = [
       SIGNAVIO_EXPORT,
       '--workspace',
@@ -346,8 +347,9 @@ describe('normalize-bpmn', () => {
 
   it('bundle: exits 1 when files failed, with a bundle of all others', async () => {
     const dir = await tempDir();
-    const exportPath = path.join(dir, 'export');
-    await mkdir(exportPath);
+    await writeFile(path.join(dir, 'analyzr-workspace.json'), WORKSPACE_JSON);
+    const exportPath = path.join(dir, 'exports', '2026-10-14-tool');
+    await mkdir(exportPath, { recursive: true });
     await writeFile(path.join(exportPath, 'ok.bpmn'), bpmn('<task id="T" />'));
     await writeFile(
       path.join(exportPath, 'dtd.bpmn'),
@@ -474,6 +476,7 @@ describe('output size for a landscape of 200 models', () => {
   it('stays short on stdout; the details go to --json-out', async () => {
     const exportPath = await largeExport(200);
     const ws = path.dirname(path.dirname(exportPath));
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
     const reports = path.join(ws, 'reports');
     const limit = 20 * 1024;
 

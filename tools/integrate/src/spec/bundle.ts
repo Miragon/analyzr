@@ -754,7 +754,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
     const target = `${planned.key}.bpmn`;
     const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
-    await writeFile(absolute, rendered.bytes);
+    await writeFile(absolute, rendered.bytes, { flag: 'wx' });
     const { source } = spec;
     const losses = sumLosses(recorded?.losses ?? [], rendered.losses);
     files.push({
@@ -822,11 +822,13 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory), {
+      flag: 'wx',
+    });
     coverage = coverageOf(options.inventory, names);
   }
   const written = formatJson(manifest);
-  await writeFile(path.join(outDir, MANIFEST_FILE), written);
+  await writeFile(path.join(outDir, MANIFEST_FILE), written, { flag: 'wx' });
   return {
     bundle: options.outDir,
     manifest,

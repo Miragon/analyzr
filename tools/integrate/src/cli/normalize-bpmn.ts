@@ -22,6 +22,7 @@ import {
   type RebuildReport,
 } from '../keymap.ts';
 import { normalizeBpmn } from '../normalize.ts';
+import { assertBundleTargets, writeOutputFile } from '../outputs.ts';
 import { existingKeysOf, identitiesOf, readJson, readKeymap, writeDetails } from '../plan-args.ts';
 import { NORMALIZE_BPMN_VERSION } from '../version.ts';
 
@@ -62,9 +63,11 @@ plan       plans the model key of every BPMN file of <export> against
            the model ids of --existing); only --write records it. --reset drops the system's rule and keys, only while nothing
            of the system is imported (other systems' keys stay taken).
 bundle     writes the import bundle (analyzr-import/1) into the empty folder
-           <dir>: every model normalized at its key's path, analyzr-import.json,
-           and inventory.json with --inventory. Every model needs a confirmed
-           key. Exit 1 when files failed: the bundle holds all others.
+           --out names, below <workspace>/bundles/ and nowhere else: every model
+           normalized at its key's path, analyzr-import.json, and inventory.json
+           with --inventory. Every model needs a confirmed key. --json-out names
+           a <name>.bundle.json in <workspace>/reports/. Exit 1 when files
+           failed: the bundle holds all others.
 inventory  turns a process catalog (CSV, UTF-8 or Windows-1252, ; , or tab)
            into analyzr-inventory/1, taking only the named columns.
 
@@ -219,6 +222,7 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
   if (values['json-out'] !== undefined) {
     assertWritable(values['json-out'], '--json-out', exportPath);
   }
+  await assertBundleTargets(workspace, out, values['json-out']);
   const { keymap } = await readKeymap(workspace);
   const inventory =
     values.inventory === undefined ? null : parseInventory(await readJson(values.inventory));
@@ -230,7 +234,8 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
     exportedAt: values['exported-at'] ?? null,
     inventory,
   });
-  const details = await writeDetails(values['json-out'], result);
+  const details =
+    values['json-out'] === undefined ? null : await writeOutputFile(values['json-out'], result);
   process.stdout.write(
     formatCompactJson({
       ...compactBundle(result),
