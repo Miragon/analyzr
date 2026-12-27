@@ -213,13 +213,7 @@ describe('prepareRevision: version, schema and cross-field rules', () => {
 
   it('refuses an assignment between two steps', () => {
     expect(
-      reasons(
-        edit((d) =>
-          d.connections.push(
-            conn('as-x', 'assignment', 'step-a', 'step-b') as Doc['connections'][number],
-          ),
-        ),
-      ),
+      reasons(edit((d) => d.connections.push(conn('as-x', 'assignment', 'step-a', 'step-b')))),
     ).toEqual(['connection-not-allowed']);
   });
 });

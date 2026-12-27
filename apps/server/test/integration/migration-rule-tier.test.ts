@@ -122,7 +122,7 @@ describe('migration 0018 on existing rules', () => {
     expect(rows.rows).toEqual([
       { rule_id: 'aar_t1', revision: 1, proposed_by: 'agent', derived_kind: null, converter: null },
     ]);
-    const heads = await createStore(database.db).read((tx) => tx.autoAcceptRules.heads(P as never));
+    const heads = await createStore(database.db).read((tx) => tx.autoAcceptRules.heads(P));
     expect(heads).toMatchObject([
       { ruleId: 'aar_t1', proposedBy: 'agent', derivedKind: null, converter: null },
     ]);
@@ -183,7 +183,7 @@ describe('migration 0018 on existing rules', () => {
       );
     }
     const stored = await createStore(database.db).read((tx) =>
-      tx.autoAcceptRules.find(P as never, 'aar_t9'),
+      tx.autoAcceptRules.find(P, 'aar_t9'),
     );
     expect(stored?.revisions.map((r) => [r.proposedBy, r.derivedKind, r.converter])).toEqual([
       ['rule', 'export', null],

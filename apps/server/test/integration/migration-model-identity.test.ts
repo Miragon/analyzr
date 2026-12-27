@@ -15,7 +15,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import type { ModelId, ProjectId } from '@analyzr/contracts';
+import type { ModelId } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import pg from 'pg';
@@ -236,7 +236,7 @@ describe('migrations 0021 and 0022 on existing models', () => {
   });
 
   it('answers every reader as before: the uploaded head’s declaration, else the newest declared one', async () => {
-    const sources = await store().read((tx) => tx.revisions.uploadedSources(P as ProjectId));
+    const sources = await store().read((tx) => tx.revisions.uploadedSources(P));
     // The live models (M4 deleted): identity from the rows, the rest from the uploaded head.
     expect([...sources.keys()].sort()).toEqual([
       'a/eins',
@@ -276,9 +276,9 @@ describe('migrations 0021 and 0022 on existing models', () => {
 
   it('gives Model.identity from the newest row, and the newest rows of deleted models too', async () => {
     const views = await store().read(async (tx) => ({
-      two: await tx.models.view(P as ProjectId, model(2) as ModelId),
-      three: await tx.models.view(P as ProjectId, model(3) as ModelId),
-      newest: await tx.identities.newest(P as ProjectId, [
+      two: await tx.models.view(P, model(2) as ModelId),
+      three: await tx.models.view(P, model(3) as ModelId),
+      newest: await tx.identities.newest(P, [
         model(1) as ModelId,
         model(3) as ModelId,
         model(4) as ModelId,

@@ -92,7 +92,10 @@ function reason(err: unknown, endpoint: string): string {
     return `analyzr at ${endpoint} answered HTTP ${http.status}${http.detail ? `: ${http.detail}` : ''}`;
   }
   if (err instanceof Error) {
-    const cause = err.cause instanceof Error ? `: ${err.cause.message}` : '';
+    // fetch says why in its cause; the SDK's own errors (since 2.6) carry a cause their message
+    // already ends with.
+    const said = err.cause instanceof Error ? err.cause.message : '';
+    const cause = err.message.includes(said) ? '' : `: ${said}`;
     return `cannot reach analyzr at ${endpoint}: ${err.message}${cause}`;
   }
   return `analyzr at ${endpoint}: ${String(err)}`;
