@@ -10,6 +10,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -487,6 +488,81 @@ describe('analyzr-read preview', () => {
       stderr: matching(/is not a directory/),
     });
     expect(server.log.length).toBe(before + 1);
+  });
+});
+
+// In a live session the guard setup locked the default folder while ANALYZR_OWNER_KEY_FILE named
+// another file, so nothing kept the agent from the key (plugin 0.1.13).
+describe('analyzr-read key-place', () => {
+  const DEFAULT_RULE = 'Read(~/.local/state/analyzr/**)';
+  const DEFAULT_PATH = { path: '~/.local/state/analyzr', mode: 'deny' };
+  const HOME_ENV = { HOME: '/home/u' };
+  const place = async (env: Record<string, string>): Promise<unknown> => {
+    const r = await read(['key-place'], { ...HOME_ENV, ...env });
+    expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
+    expect(r.stdout).not.toContain(OWNER_KEY_PREFIX);
+    return JSON.parse(r.stdout);
+  };
+
+  it('names the place the credential is read from, and the entries that lock it beside the default', async () => {
+    expect(await place({ [OWNER_KEY_FILE_ENV]: '' })).toEqual({
+      ownerKeyFile: '/home/u/.local/state/analyzr/owner-key',
+      from: 'default',
+      deny: [DEFAULT_RULE],
+      credentials: [DEFAULT_PATH],
+    });
+    // an absolute path starts with `//` in a rule, else Claude Code reads it from the workspace
+    expect(await place({})).toEqual({
+      ownerKeyFile: keyFile,
+      from: 'ANALYZR_OWNER_KEY_FILE',
+      deny: [DEFAULT_RULE, `Read(/${keyFile})`],
+      credentials: [DEFAULT_PATH, { path: keyFile, mode: 'deny' }],
+    });
+    const relative = path.relative(await realpath(ws), await realpath(keyFile));
+    expect(await place({ [OWNER_KEY_FILE_ENV]: relative })).toMatchObject({
+      ownerKeyFile: await realpath(keyFile),
+    });
+    expect(await place({ [OWNER_KEY_FILE_ENV]: '', XDG_STATE_HOME: '/state/' })).toEqual({
+      ownerKeyFile: '/state/analyzr/owner-key',
+      from: 'XDG_STATE_HOME',
+      deny: [DEFAULT_RULE, 'Read(//state/analyzr/**)'],
+      credentials: [DEFAULT_PATH, { path: '/state/analyzr', mode: 'deny' }],
+    });
+    // a file in a locked folder needs no entry of its own
+    const inside = '/home/u/.local/state/analyzr/kopie';
+    expect(await place({ [OWNER_KEY_FILE_ENV]: inside })).toMatchObject({
+      deny: [DEFAULT_RULE],
+      credentials: [DEFAULT_PATH],
+    });
+  });
+
+  it('locks the file a link names as well', async () => {
+    const linked = path.join(dir, 'state', 'link');
+    await symlink(keyFile, linked);
+    const target = await realpath(keyFile);
+    expect(await place({ [OWNER_KEY_FILE_ENV]: linked })).toMatchObject({
+      ownerKeyFile: linked,
+      deny: [DEFAULT_RULE, `Read(/${linked})`, `Read(/${target})`],
+      credentials: [DEFAULT_PATH, { path: linked }, { path: target }],
+    });
+  });
+
+  it('never opens the key, asks analyzr nothing, and prints no key given as its path', async () => {
+    const locked = path.join(dir, 'state', 'gesperrt');
+    await writeFile(locked, KEY);
+    await chmod(locked, 0);
+    const before = server.log.length;
+    await place({ [OWNER_KEY_FILE_ENV]: locked });
+    await place({ [OWNER_KEY_FILE_ENV]: path.join(dir, 'fehlt') });
+    expect(server.log.length).toBe(before);
+    const models = ['models', '-p', 'kunde-x', '--url', server.url, '--json-out'];
+    for (const args of [['key-place'], [...models, reports('x.models.json')]]) {
+      const r = await read(args, { [OWNER_KEY_FILE_ENV]: KEY });
+      expect(r).toMatchObject({ code: 1, stdout: '' });
+      expect(r.stderr).toContain('holds the owner key, not the path of its file');
+      expect(r.stderr).not.toContain(KEY);
+    }
+    expect(await read(['key-place', 'x'])).toMatchObject({ code: 2, stdout: '' });
   });
 });
 

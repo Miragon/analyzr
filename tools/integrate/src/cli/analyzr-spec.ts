@@ -10,6 +10,7 @@ import { isModelKey } from '@analyzr/contracts/paths';
 import { parseInventory } from '../bundle.ts';
 import { formatCompactJson } from '../compact.ts';
 import { assertOutsideTranscripts } from '../guards.ts';
+import { preparedSourceIds } from '../interview/sources.ts';
 import {
   applyPlan,
   formatKeymap,
@@ -63,7 +64,9 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            replaces-known-model when it takes the key of a model with a tool id, of
            one without unless this folder wrote the system's last plan, or a key
            analyzr has (--existing). --write (only after the consultant confirmed
-           it) records the plan in keymap.json. A folder of as-told drafts is
+           it) records the plan in keymap.json; "scanBeforeBundle" true: the workspace
+           holds prepared transcripts, so bundle needs a transcript-prep scan of the
+           folder first. A folder of as-told drafts is
            refused beside other specs, outside --system interview and at keys other
            than interview/<process> (--prefix interview on the system's first plan).
 bundle     writes the import bundle (analyzr-import/1) into the empty folder --out
@@ -243,6 +246,16 @@ async function planCommand(argv: readonly string[]): Promise<void> {
       ...compactSpecPlan(specPlan, specPlan.scanned, rebuilt),
       keymap: file,
       written,
+      // (what `bundle` refuses later, said when the keys are written; a workspace whose
+      // transcripts cannot be listed needs it too)
+      ...(written === null
+        ? {}
+        : {
+            scanBeforeBundle: await preparedSourceIds(path.resolve(workspace)).then(
+              (ids) => ids.length > 0,
+              () => true,
+            ),
+          }),
       details,
     }),
   );

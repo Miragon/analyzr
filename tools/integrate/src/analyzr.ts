@@ -20,6 +20,8 @@ import path from 'node:path';
 import { stripTrailingSlashes } from '@analyzr/contracts/paths';
 import { retryAfterNotice } from '@analyzr/contracts/retry-after';
 
+import { resolvedPath } from './guards.ts';
+
 /** The REST API's prefix (`API_PREFIX` of the contracts). */
 export const API_PREFIX = '/api/v1';
 /** Most items of one page (`MAX_PAGE_LIMIT` of the contracts). */
@@ -179,6 +181,65 @@ export function defaultOwnerKeyFile(env: Record<string, string | undefined>, hom
   return `${stripTrailingSlashes(base, true)}/analyzr/owner-key`;
 }
 
+type KeyOrigin = 'ANALYZR_OWNER_KEY_FILE' | 'XDG_STATE_HOME' | 'default';
+
+/** Where the owner key is looked for: `ANALYZR_OWNER_KEY_FILE` (relative to `cwd`), else the default file. */
+function ownerKeyFile(
+  env: Record<string, string | undefined>,
+  home: string,
+  cwd: string,
+): { file: string; from: KeyOrigin } {
+  const explicit = env[OWNER_KEY_FILE_ENV];
+  if (explicit) {
+    // (a key pasted there would be printed as a path)
+    if (explicit.includes(OWNER_KEY_PREFIX)) {
+      throw new RefusedError(`${OWNER_KEY_FILE_ENV} holds the owner key, not the path of its file`);
+    }
+    return { file: path.resolve(cwd, explicit), from: OWNER_KEY_FILE_ENV };
+  }
+  const xdg = env['XDG_STATE_HOME']?.startsWith('/') === true;
+  return { file: defaultOwnerKeyFile(env, home), from: xdg ? 'XDG_STATE_HOME' : 'default' };
+}
+
+/** What `analyzr-read key-place` prints: where the key is looked for, and the entries that lock it. */
+export interface KeyPlace {
+  ownerKeyFile: string;
+  from: KeyOrigin;
+  /** Claude Code's `permissions.deny` rules. */
+  deny: string[];
+  /** Claude Code's `sandbox.credentials.files`. */
+  credentials: { path: string; mode: 'deny' }[];
+}
+
+/**
+ * The entries that keep the owner key from Claude Code's file tools and its sandbox (the skills'
+ * guard setup; plugin 0.1.13): in a live session the agent wrote the default folder although
+ * `ANALYZR_OWNER_KEY_FILE` named another file, so the script that finds the key says where it is.
+ * The default folder always (an analyzr of this machine may keep its key there as well), the one
+ * of `XDG_STATE_HOME`, and the key's own file outside them, also as its links resolve. Looks
+ * paths up, never opens the key. An absolute path starts with `//` in a rule.
+ */
+export function keyPlace(
+  env: Record<string, string | undefined>,
+  home: string,
+  cwd: string,
+): KeyPlace {
+  const { file, from } = ownerKeyFile(env, home, cwd);
+  const own = path.dirname(path.resolve(defaultOwnerKeyFile({}, home)));
+  const state = path.dirname(path.resolve(defaultOwnerKeyFile(env, home)));
+  const folders = ['~/.local/state/analyzr', ...(state === own ? [] : [state])];
+  const files = [...new Set([path.resolve(file), resolvedPath(file)])].filter(
+    (f) => ![own, state].includes(path.dirname(f)),
+  );
+  const rule = (p: string) => `Read(${p.startsWith('/') ? '/' : ''}${p})`;
+  return {
+    ownerKeyFile: file,
+    from,
+    deny: [...folders.map((f) => rule(`${f}/**`)), ...files.map(rule)],
+    credentials: [...folders, ...files].map((p) => ({ path: p, mode: 'deny' })),
+  };
+}
+
 /**
  * The credential, as the `analyzr` CLI picks it for a read or a dry run:
  * `ANALYZR_TOKEN` when set (an agent token; the owner key there is refused),
@@ -208,8 +269,7 @@ export async function readCredential(
     }
     return { kind: 'agent-token', secret: token };
   }
-  const explicit = env[OWNER_KEY_FILE_ENV];
-  const file = explicit ? path.resolve(cwd, explicit) : defaultOwnerKeyFile(env, home);
+  const { file } = ownerKeyFile(env, home, cwd);
   let info;
   try {
     info = await stat(file);

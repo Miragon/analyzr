@@ -95,7 +95,8 @@ asked; --include-agent adds the agents' questions on their proposals.
 groups  prints the file's contact groups (the step owners, else the lanes, else „Ohne
         Ansprechpartner“) with their slug and the count of questions a guide would ask,
         and what no guide asks (informational, answered, technical: work for you in
-        analyzr, agent, proposal).
+        analyzr, agent, proposal). "scanNotes" true: the workspace holds prepared
+        transcripts, so guide takes a notes file only after a clean scan.
 guide   writes the German interview guide of the groups --group names by slug (repeat
         for several; never a label) into <guide.md> (default
         <dir>/interviews/guides/<date>-<slugs>.md), and its record <name>.guide.json:
@@ -218,7 +219,6 @@ function ownFile(
   return { resolved, stat };
 }
 
-interface Loaded {
 /**
  * The bytes of a file {@link ownFile} let through, read by the pinned walk (`pinned.ts`): with the
  * read lock on, this script runs outside Claude Code's sandbox, so a folder or file swapped for a
@@ -234,6 +234,7 @@ async function readOwnFile(
   return readPinnedFile(ws.dir, segments.slice(0, -1), segments.at(-1) ?? '', max, what);
 }
 
+interface Loaded {
   file: QuestionsFile;
   path: string;
   bytes: Uint8Array;
@@ -295,12 +296,15 @@ async function groupsCommand(argv: readonly string[]): Promise<void> {
   const loaded = await loadQuestions(positionals[0] ?? '', ws);
   const options = { includeAgent: values['include-agent'] === true };
   const groups = countGroups(loaded.file, options);
+  const prepared = await preparedSourceIds(ws.dir);
   printJson({
     input: loaded.file.input,
     questionsFile: posix(path.relative(ws.dir, loaded.path)),
     questions: groups.reduce((n, g) => n + g.count, 0),
     groups: groups.map((g) => ({ slug: g.slug, label: g.label, count: g.count })),
     leftOut: leftOutCounts(loaded.file, options),
+    // (what `guide --notes` asks for beside prepared transcripts, said before the agent needs it)
+    scanNotes: prepared.length > 0,
     warnings: loaded.file.warnings,
   });
 }

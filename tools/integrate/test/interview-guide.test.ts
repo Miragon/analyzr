@@ -364,8 +364,13 @@ describe('analyzr-interview.mjs from source', () => {
         { slug: 'ohne-ansprechpartner', label: 'Ohne Ansprechpartner', count: 1 },
       ],
       leftOut: { informational: 1, answered: 1, technical: 1, agent: 1, proposal: 1 },
+      scanNotes: false,
       warnings: [],
     });
+    // beside a prepared transcript a notes file needs a scan first (the agent lists nothing there)
+    await mkdir(path.join(w.ws, 'interviews', 'src-0123456789ab'));
+    const after = await interview(['groups', w.questions('json'), '--workspace', w.ws]);
+    expect(JSON.parse(after.stdout)).toMatchObject({ scanNotes: true });
   });
 
   it('takes groups by slug only, never a label', async () => {
@@ -633,11 +638,6 @@ describe('analyzr-interview.mjs from source', () => {
     expect((await readdir(w.guides)).sort()).toEqual(['b.md', 'eigene.md']);
   });
 
-  it('checks the size before it reads, and reads the notes as strict UTF-8', async () => {
-    const w = await interviewWorkspace();
-    const big = path.join(w.ws, 'interviews', 'questions', '2026-10-28.questions.json');
-    await writeFile(big, '');
-    await truncate(big, 21 * 1024 * 1024);
   // With the read lock on, the script runs outside Claude Code's sandbox (plugin 0.1.13): a file
   // swapped for a link after its check must lead neither a read nor a write elsewhere.
   it('follows no link swapped in between its check and its read or write', async () => {
@@ -692,6 +692,11 @@ syncBuiltinESMExports();
     }
   });
 
+  it('checks the size before it reads, and reads the notes as strict UTF-8', async () => {
+    const w = await interviewWorkspace();
+    const big = path.join(w.ws, 'interviews', 'questions', '2026-10-28.questions.json');
+    await writeFile(big, '');
+    await truncate(big, 21 * 1024 * 1024);
     const r = await interview(['groups', big, '--workspace', w.ws]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('22020096 bytes; a questions file holds at most 20971520');

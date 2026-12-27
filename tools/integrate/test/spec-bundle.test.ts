@@ -1488,6 +1488,10 @@ describe('as-told bundles (M6 S6 step 4)', () => {
     expect(refused.stderr).toMatch(/inventur\.spec\.yaml: source\.externalPath: key \(/);
     const plan = await spec(['plan', ...common, '--prefix', 'interview', '--write']);
     expect(plan, plan.stderr).toMatchObject({ code: 0 });
+    // the scan bundle asks for next is announced where the keys are written, and only there
+    expect(JSON.parse(plan.stdout)).toMatchObject({ scanBeforeBundle: true });
+    const dry = await spec(['plan', ...common]);
+    expect(JSON.parse(dry.stdout)).not.toHaveProperty('scanBeforeBundle');
     const out = path.join(w.ws, 'bundles', '2026-10-27-interview');
     // not scanned yet: the drafts and the keys plan --write wrote are refused (round 9)
     const unscanned = await spec(['bundle', ...common, '--out', out]);

@@ -10,6 +10,7 @@ import {
   bypassEnvProxy,
   isProjectKey,
   isSourceSystem,
+  keyPlace,
   listExternalIds,
   listModels,
   readCredential,
@@ -28,6 +29,7 @@ const USAGE = `Usage:
   node analyzr-read.mjs external-ids -p <project> --url <url> [--system <system>]
       --json-out <file.external-ids.json>
   node analyzr-read.mjs preview <bundle> -p <project> --url <url> [--json-out <file.preview.json>]
+  node analyzr-read.mjs key-place
 
 models        writes the project's models (every page of GET …/models) into <file>,
               as analyzr models list --json prints them: normalize-bpmn plan
@@ -41,8 +43,12 @@ preview       previews the import of <bundle> (a folder with analyzr-import.json
               manifest, to POST …/imports?dryRun=true. Prints the outcomes, what
               the import would change and the agent work it sets off; --json-out
               writes the complete result (as analyzr import --dry-run --json).
+key-place     prints where the owner key is looked for and Claude Code's settings
+              that lock it: "deny" for permissions.deny, "credentials" for
+              sandbox.credentials.files. Never opens the key, sends nothing.
 
-Reads only: these three requests are all it can send (no import, no --create).
+Reads only: the first three send the three requests above, all the script can send
+(no import, no --create).
 <url> is analyzr on this machine (http://127.0.0.1:<port>, http://[::1]:<port>,
 http://localhost:<port>); redirects are refused, a proxy is never used (NO_PROXY=*),
 and Node's proxy support (NODE_USE_ENV_PROXY or --use-env-proxy with HTTP_PROXY) is
@@ -158,6 +164,13 @@ async function previewCommand(argv: readonly string[]): Promise<void> {
   if (preview.summary.counts.failed > 0) process.exitCode = 1;
 }
 
+/** Where the owner key is looked for, and the settings that lock it: paths, never the key. */
+function keyPlaceCommand(argv: readonly string[]): void {
+  const { positionals } = parse(argv, {});
+  if (positionals.length > 0) throw new UsageError('key-place takes no arguments');
+  process.stdout.write(formatCompactJson(keyPlace(process.env, homedir(), process.cwd())));
+}
+
 // Before any request: Node's proxy support never sees the credential (src/analyzr.ts).
 const proxyEnv = { ...process.env };
 bypassEnvProxy(process.env);
@@ -179,6 +192,8 @@ run('analyzr-read', USAGE, async () => {
       return externalIdsCommand(rest);
     case 'preview':
       return previewCommand(rest);
+    case 'key-place':
+      return keyPlaceCommand(rest);
     default:
       throw new UsageError(
         command === undefined ? 'a command is required' : `unknown command ${command}`,
