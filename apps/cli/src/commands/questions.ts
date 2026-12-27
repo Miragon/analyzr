@@ -29,9 +29,11 @@
  * writes to a file instead of stdout. The list shows every group unless
  * `--group` narrows it, and the summary counts them; the export (md, csv)
  * holds only `ask` without `--group` (the customer's sheet, owner decision
- * 26), unless `--kind` or `--source` names what to export.
+ * 26), unless `--kind` or `--source` names what to export. The integrate plugin's CLI writes `-o`
+ * only into a workspace's `interviews/questions/` ({@link assertQuestionsFile}).
  */
-import { writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -78,6 +80,11 @@ export interface QuestionsOptions extends CredentialOptions {
   format?: string;
   /** Output file; default stdout. */
   output?: string;
+  /**
+   * The integrate plugin's CLI (plugin 0.1.13): `output` is only a file of a workspace's
+   * `interviews/questions/` ({@link assertQuestionsFile}).
+   */
+  outputInWorkspace?: boolean;
 }
 
 /** `--format` → a format; unknown values are refused before any request. */
@@ -422,12 +429,61 @@ async function exportBytes(
 }
 
 /**
+ * The integrate plugin's bound on `-o`. Its guard setup runs `questions list` outside Claude
+ * Code's sandbox (it reads the owner key, and the sandbox keeps `interviews/questions/`
+ * read-only), so the command itself writes nowhere else: a `.json`, `.md`, `.csv` or `.txt` file
+ * in the `interviews/questions/` of a workspace (an existing folder; the workspace holds
+ * `analyzr-workspace.json`), neither folder a symbolic link, the file new or a regular file of
+ * its own.
+ *
+ * @throws {CliError}
+ */
+async function assertQuestionsFile(file: string, given: string): Promise<void> {
+  const refused = new CliError(
+    `-o ${given} is refused: this CLI writes the open questions only to <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`,
+    2,
+  );
+  const kind = async (p: string) => lstat(p).catch(() => null);
+  const folder = path.dirname(file);
+  const interviews = path.dirname(folder);
+  if (
+    !/^[^.].*\.(?:json|md|csv|txt)$/u.test(path.basename(file)) ||
+    path.basename(folder) !== 'questions' ||
+    path.basename(interviews) !== 'interviews' ||
+    (await kind(folder))?.isDirectory() !== true ||
+    (await kind(interviews))?.isDirectory() !== true ||
+    (await kind(path.join(path.dirname(interviews), 'analyzr-workspace.json')))?.isFile() !== true
+  ) {
+    throw refused;
+  }
+  const existing = await kind(file);
+  if (existing !== null && (!existing.isFile() || existing.nlink > 1)) throw refused;
+}
+
+/** Writes the output file; the plugin's through no symbolic link that appeared meanwhile. */
+async function writeOutput(
+  file: string,
+  content: Uint8Array | string,
+  noFollow = false,
+): Promise<void> {
+  const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = constants;
+  await writeFile(
+    file,
+    content,
+    noFollow ? { flag: O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW } : {},
+  );
+}
+
+/**
  * `analyzr questions -p <project> [--model] [--kind] [--source] [--ask-who]
  * [--state] [--group …] [--format text|md|csv|json] [-o <file>]`.
  */
 export async function questionsCommand(io: CliIo, opts: QuestionsOptions): Promise<void> {
   const format = parseFormat(opts.format);
   const filter = parseFilter(opts);
+  if (opts.output !== undefined && opts.outputInWorkspace === true) {
+    await assertQuestionsFile(path.resolve(io.cwd, opts.output), opts.output);
+  }
   const api = createApi(io, opts.url, await anyCredential(io, opts));
 
   let bytes: Uint8Array | null = null;
@@ -455,6 +511,6 @@ export async function questionsCommand(io: CliIo, opts: QuestionsOptions): Promi
     io.stdout(text);
     return;
   }
-  await writeFile(path.resolve(io.cwd, opts.output), bytes ?? text);
+  await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.outputInWorkspace);
   io.stdout(`wrote the open questions of ${scope(opts.project, filter)} to ${opts.output}\n`);
 }
