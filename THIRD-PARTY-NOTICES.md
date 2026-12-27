@@ -195,7 +195,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## Apache-2.0
 
-### `@modelcontextprotocol/client@2.5.0`, `@modelcontextprotocol/core@2.5.0`, `@modelcontextprotocol/server@2.5.0`
+### `@modelcontextprotocol/client@2.6.0`, `@modelcontextprotocol/core@2.6.0`, `@modelcontextprotocol/server@2.6.0`
 
 LICENSE:
 
@@ -2644,7 +2644,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### `lucide-react@1.91.0`
+### `lucide-react@1.94.0`
 
 LICENSE:
 
@@ -3281,7 +3281,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `@radix-ui/react-accessible-icon@1.2.3`, `@radix-ui/react-accordion@1.3.4`, `@radix-ui/react-alert-dialog@1.2.4`, `@radix-ui/react-arrow@1.1.20`, `@radix-ui/react-aspect-ratio@1.2.3`, `@radix-ui/react-avatar@1.3.4`, `@radix-ui/react-checkbox@1.4.4`, `@radix-ui/react-collapsible@1.2.4`, `@radix-ui/react-collection@1.2.3`, `@radix-ui/react-compose-refs@1.1.7`, `@radix-ui/react-context@1.3.2`, `@radix-ui/react-context-menu@2.4.4`, `@radix-ui/react-dialog@1.3.4`, `@radix-ui/react-direction@1.2.2`, `@radix-ui/react-dismissable-layer@1.2.4`, `@radix-ui/react-dropdown-menu@2.2.4`, `@radix-ui/react-focus-guards@1.2.2`, `@radix-ui/react-focus-scope@1.3.4`, `@radix-ui/react-form@0.3.3`, `@radix-ui/react-hover-card@1.2.4`, `@radix-ui/react-id@1.1.6`, `@radix-ui/react-label@2.1.20`, `@radix-ui/react-menu@2.2.4`, `@radix-ui/react-menubar@1.2.4`, `@radix-ui/react-navigation-menu@1.4.4`, `@radix-ui/react-one-time-password-field@0.2.4`, `@radix-ui/react-password-toggle-field@0.2.4`, `@radix-ui/react-popover@1.3.4`, `@radix-ui/react-popper@1.4.3`, `@radix-ui/react-portal@1.2.3`, `@radix-ui/react-presence@1.1.13`, `@radix-ui/react-primitive@2.2.3`, `@radix-ui/react-progress@1.2.4`, `@radix-ui/react-radio-group@1.5.4`, `@radix-ui/react-roving-focus@1.2.4`, `@radix-ui/react-scroll-area@1.4.3`, `@radix-ui/react-select@2.4.4`, `@radix-ui/react-separator@1.2.3`, `@radix-ui/react-slider@1.6.4`, `@radix-ui/react-slot@1.5.3`, `@radix-ui/react-switch@1.4.4`, `@radix-ui/react-tabs@1.2.4`, `@radix-ui/react-toast@1.3.4`, `@radix-ui/react-toggle@1.2.4`, `@radix-ui/react-toggle-group@1.2.4`, `@radix-ui/react-toolbar@1.2.4`, `@radix-ui/react-tooltip@1.4.4`, `@radix-ui/react-use-callback-ref@1.1.7`, `@radix-ui/react-use-controllable-state@1.3.3`, `@radix-ui/react-use-effect-event@0.0.7`, `@radix-ui/react-use-escape-keydown@1.1.8`, `@radix-ui/react-use-is-hydrated@0.1.5`, `@radix-ui/react-use-layout-effect@1.1.6`, `@radix-ui/react-use-previous@1.1.6`, `@radix-ui/react-use-size@1.1.7`, `@radix-ui/react-visually-hidden@1.2.16`, `@radix-ui/utils@0.0.5`, `radix-ui@1.8.4`
+### `@radix-ui/react-accessible-icon@1.2.5`, `@radix-ui/react-accordion@1.3.6`, `@radix-ui/react-alert-dialog@1.2.6`, `@radix-ui/react-arrow@1.1.21`, `@radix-ui/react-aspect-ratio@1.2.4`, `@radix-ui/react-avatar@1.3.5`, `@radix-ui/react-checkbox@1.4.6`, `@radix-ui/react-collapsible@1.2.6`, `@radix-ui/react-collection@1.2.4`, `@radix-ui/react-compose-refs@1.1.7`, `@radix-ui/react-context@1.3.2`, `@radix-ui/react-context-menu@2.5.1`, `@radix-ui/react-dialog@1.3.6`, `@radix-ui/react-direction@1.2.2`, `@radix-ui/react-dismissable-layer@1.2.5`, `@radix-ui/react-dropdown-menu@2.3.1`, `@radix-ui/react-focus-guards@1.2.2`, `@radix-ui/react-focus-scope@1.3.5`, `@radix-ui/react-form@0.3.5`, `@radix-ui/react-hover-card@1.3.1`, `@radix-ui/react-id@1.1.7`, `@radix-ui/react-label@2.1.21`, `@radix-ui/react-menu@2.3.1`, `@radix-ui/react-menubar@1.3.1`, `@radix-ui/react-navigation-menu@1.4.6`, `@radix-ui/react-one-time-password-field@0.2.6`, `@radix-ui/react-password-toggle-field@0.2.6`, `@radix-ui/react-popover@1.4.1`, `@radix-ui/react-popper@1.5.1`, `@radix-ui/react-portal@1.3.1`, `@radix-ui/react-presence@1.1.15`, `@radix-ui/react-primitive@2.2.4`, `@radix-ui/react-progress@1.2.5`, `@radix-ui/react-radio-group@1.5.6`, `@radix-ui/react-roving-focus@1.2.6`, `@radix-ui/react-scroll-area@1.4.5`, `@radix-ui/react-select@2.5.1`, `@radix-ui/react-separator@1.2.4`, `@radix-ui/react-slider@1.7.1`, `@radix-ui/react-slot@1.5.4`, `@radix-ui/react-switch@1.4.6`, `@radix-ui/react-tabs@1.2.6`, `@radix-ui/react-toast@1.3.6`, `@radix-ui/react-toggle@1.2.5`, `@radix-ui/react-toggle-group@1.2.6`, `@radix-ui/react-toolbar@1.2.6`, `@radix-ui/react-tooltip@1.5.1`, `@radix-ui/react-use-callback-ref@1.1.7`, `@radix-ui/react-use-controllable-state@1.3.4`, `@radix-ui/react-use-effect-event@0.0.7`, `@radix-ui/react-use-escape-keydown@1.1.8`, `@radix-ui/react-use-is-hydrated@0.1.5`, `@radix-ui/react-use-layout-effect@1.1.6`, `@radix-ui/react-use-previous@1.1.6`, `@radix-ui/react-use-size@1.1.8`, `@radix-ui/react-visually-hidden@1.2.17`, `@radix-ui/utils@0.0.6`, `radix-ui@1.9.1`
 
 LICENSE:
 
@@ -3381,7 +3381,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `@tanstack/history@1.162.5`, `@tanstack/query-core@5.108.7`, `@tanstack/react-query@5.108.7`, `@tanstack/react-router@1.171.0`, `@tanstack/router-core@1.172.0`
+### `@tanstack/history@1.162.5`, `@tanstack/query-core@5.108.9`, `@tanstack/react-query@5.108.9`, `@tanstack/react-router@1.171.0`, `@tanstack/router-core@1.172.0`
 
 LICENSE:
 
@@ -6756,7 +6756,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `tw-animate-css@1.4.0`
+### `tw-animate-css@1.5.0`
 
 LICENSE:
 

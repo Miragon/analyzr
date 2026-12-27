@@ -4445,7 +4445,7 @@ requires:
   properties;
 - `import type` for types (`verbatimModuleSyntax`).
 
-TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.75 supports `<6.1`.
+TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.76 supports `<6.1`.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
@@ -4510,13 +4510,19 @@ and on 2026-12-19 from
 [#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
 (owner decision 42 (8); after #51 Dependabot replaced it with
 [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52),
-the same versions without the two Hono packages), for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7
+the same versions without the two Hono packages) and on 2026-12-27 from
+[#63 fix(deps): bump the npm-minor-patch group across 1 directory with 14 updates](https://github.com/Miragon/analyzr/pull/63)
+(its other eight updates landing on their own, as #48's and #52's did; Dependabot replaced it the
+same day with
+[#72 fix(deps): bump the npm-minor-patch group across 1 directory with 18 updates](https://github.com/Miragon/analyzr/pull/72),
+with the same held-back versions), for the next plugin version, M6 S6 step 5's 0.1.13: zod 4.6.7
 (with the override), commander 15.1.0, bpmn-moddle 10.4.0, zeebe-bpmn-moddle 2.1.0 (#48: 2.0.1),
-`@asteasolutions/zod-to-openapi` 9.2.0 and rolldown 1.5.0 (#48: 1.4.0). zod-to-openapi 9.2.0
-takes `z.registry()` from zod instead of carrying its own copy, so `analyzr.mjs` then also bundles
-zod's CommonJS build, beside the ES module zod of the contracts, and runs it at load (669,527 to
-1,460,820 bytes). #48's versions are prepared on the branch `dominikhorn93/deps-bundled-0.1.13`
-(every gate green on 2026-12-18; rebase it for that step and move it to #50's): rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
+`@asteasolutions/zod-to-openapi` 9.2.0 (#63: 9.3.0) and rolldown 1.5.0 (#48: 1.4.0, #63: 1.5.1).
+zod-to-openapi 9.2.0 takes `z.registry()` from zod instead of carrying its own copy, so
+`analyzr.mjs` then also bundles zod's CommonJS build, beside the ES module zod of the contracts, and
+runs it at load (669,527 to 1,460,820 bytes). #48's versions are prepared on the branch
+`dominikhorn93/deps-bundled-0.1.13` (every gate green on 2026-12-18; rebase it for that step and
+move it to #50's): rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
 `//#endregion`, so `rewriteRegions` in `tools/integrate/scripts/bundle.ts` writes those lines as
 regions again (without it the bundles carry pnpm store paths and the drift test's region checks
 find nothing); bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only
@@ -4525,15 +4531,15 @@ moves to 13.0.0, and by decision 41 (4) a test pins that an id such as `construc
 is read as an element while `FACTS_VERSION` stays `1`), and whose writer escapes namespace URIs
 and reference ids (GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0). Only `tools/integrate`
 writes BPMN with moddle (`normalize-bpmn.mjs`, `analyzr-spec.mjs`); the server and the web only
-read, so until 0.1.13 the advisory concerns those two scripts. radix-ui is 1.8.4 since
-2026-12-18: the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came
-from the tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale
-toasts inside `startTransition`, after that test's dialog opened, and the topmost dismissable
-layer, a toast, took Escape; `apps/web/test/setup.ts` dismisses every toast after each test. The
-same transition counts a new toast, and until it commits the toast's region keeps
-`pointer-events: none`: on a loaded machine (#49's first CI run) a test clicked a toast's action
-too early, so `findToast` in `apps/web/test/support/render.tsx` waits until the toast takes
-clicks. A version pinned on purpose before it is a day old goes under
+read, so until 0.1.13 the advisory concerns those two scripts. radix-ui is 1.9.1 since
+2026-12-27 (1.8.4 since 2026-12-18): the Escape flake that kept it at 1.6.7 (with 1.8.1 on
+2026-12-06 and 2026-12-07) came from the tests: the toast store outlived a test, react-toast 1.3
+mounts a later test's stale toasts inside `startTransition`, after that test's dialog opened,
+and the topmost dismissable layer, a toast, took Escape; `apps/web/test/setup.ts` dismisses
+every toast after each test. The same transition counts a new toast, and until it commits the
+toast's region keeps `pointer-events: none`: on a loaded machine (#49's first CI run) a test
+clicked a toast's action too early, so `findToast` in `apps/web/test/support/render.tsx` waits
+until the toast takes clicks. A version pinned on purpose before it is a day old goes under
 `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
 itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
 to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`

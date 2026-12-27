@@ -157,6 +157,31 @@ describe('analyzr mcp bridge', () => {
     expect(logs.join('\n')).toContain('dropped a notification');
   });
 
+  it('logs the cause of a failure once', async () => {
+    const logs: string[] = [];
+    const dropped = new ReadableStream({
+      start: (c) => c.error(new TypeError('terminated')),
+    });
+    const streamHeaders = { 'content-type': 'text/event-stream' };
+    const refused = new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED') });
+    const answers = [
+      () => Promise.resolve(new Response(dropped, { headers: streamHeaders })),
+      () => Promise.reject(refused),
+    ];
+    const client = bridge(() => (answers.shift() as () => Promise<Response>)(), logs);
+    void client.request('tools/list');
+    const res = await client.request('tools/list');
+    expect(res['error']).toMatchObject({
+      message:
+        'cannot reach analyzr at http://127.0.0.1:7400/mcp: fetch failed: connect ECONNREFUSED',
+    });
+    client.close();
+    await Promise.all(running.splice(0));
+    expect(logs).toContain(
+      'analyzr mcp: cannot reach analyzr at http://127.0.0.1:7400/mcp: SSE stream disconnected: TypeError: terminated',
+    );
+  });
+
   it('builds the endpoint from ANALYZR_URL', () => {
     expect(mcpEndpoint('http://127.0.0.1:7400').href).toBe('http://127.0.0.1:7400/mcp');
     expect(mcpEndpoint('https://analyzr.example/base/').href).toBe(

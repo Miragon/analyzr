@@ -126,8 +126,7 @@ afterAll(async () => {
   await rm(before, { recursive: true, force: true });
 });
 
-const trustRows = () =>
-  createStore(database.db).read((tx) => tx.revisions.headTrustRows(P as never));
+const trustRows = () => createStore(database.db).read((tx) => tx.revisions.headTrustRows(P));
 
 describe('migrations 0019 and 0020 on existing models', () => {
   it('apply; a revision stored before the trust rule still reads as such', async () => {
