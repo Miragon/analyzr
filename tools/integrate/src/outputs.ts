@@ -9,7 +9,7 @@
  * `assertSpecOutput`).
  */
 import { constants, lstatSync } from 'node:fs';
-import { mkdir, open } from 'node:fs/promises';
+import { mkdir, open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { assertOutputFile, PathGuardError, resolvedPath, WORKSPACE_FILE } from './guards.ts';
@@ -84,6 +84,13 @@ export async function assertBundleTargets(
   await mkdir(path.join(root, REPORTS_FOLDER), { recursive: true });
   assertOutputFile(jsonOut, '--json-out', BUNDLE_DETAILS_SUFFIX);
 }
+
+/**
+ * Writes a file of a bundle, whose folder was empty when it was checked: a file or link that
+ * appeared there meanwhile is an error (`EEXIST`), never written over or through.
+ */
+export const writeNewFile = (file: string, content: string | Uint8Array): Promise<void> =>
+  writeFile(file, content, { flag: 'wx' });
 
 /**
  * Writes `value` as JSON (two-space indent) to a file {@link assertOutputFile} let through: no

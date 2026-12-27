@@ -7,10 +7,12 @@ import { createHash } from 'node:crypto';
 import {
   copyFile,
   link,
+  lstat,
   mkdir,
   readdir,
   readFile,
   rename,
+  rm,
   symlink,
   truncate,
   writeFile,
@@ -636,6 +638,60 @@ describe('analyzr-interview.mjs from source', () => {
     const big = path.join(w.ws, 'interviews', 'questions', '2026-10-28.questions.json');
     await writeFile(big, '');
     await truncate(big, 21 * 1024 * 1024);
+  // With the read lock on, the script runs outside Claude Code's sandbox (plugin 0.1.13): a file
+  // swapped for a link after its check must lead neither a read nor a write elsewhere.
+  it('follows no link swapped in between its check and its read or write', async () => {
+    const w = await interviewWorkspace();
+    await mkdir(w.guides, { recursive: true });
+    const elsewhere = await tempDir();
+    const own = path.join(elsewhere, 'eigene.md');
+    const args = ['guide', w.questions('json'), '--workspace', w.ws, '--group', 'lanes-lager'];
+    const notes = path.join(w.guides, 'x.notes.yaml');
+    for (const [swapped, more] of [
+      [path.join(w.guides, 'x.md'), ['--replace']],
+      [path.join(w.guides, 'x.guide.json'), ['--replace']],
+      [notes, ['--notes', notes]],
+      [w.questions('json'), []],
+    ] as const) {
+      const before = await readFile(w.questions('json'));
+      await writeFile(own, 'format: analyzr-guide-notes/1\nknown: [Meins]\n');
+      if (swapped !== w.questions('json')) await writeFile(swapped, 'format: x\n');
+      // (loaded first: puts the link there right before `name` is opened, however it is opened)
+      const hook = path.join(elsewhere, 'swap.mjs');
+      await writeFile(
+        hook,
+        `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+import path from 'node:path';
+let done = false;
+for (const name of ['open', 'readFile', 'writeFile']) {
+  const real = fs.promises[name];
+  fs.promises[name] = (file, ...rest) => {
+    if (!done && path.basename(String(file)) === ${JSON.stringify(path.basename(swapped))}) {
+      done = true;
+      fs.renameSync(${JSON.stringify(swapped)}, ${JSON.stringify(path.join(elsewhere, 'alt'))});
+      fs.symlinkSync(${JSON.stringify(own)}, ${JSON.stringify(swapped)});
+    }
+    return real(file, ...rest);
+  };
+}
+syncBuiltinESMExports();
+`,
+      );
+      const r = await interview([...args, '--out', path.join(w.guides, 'x.md'), ...more], {
+        node: ['--import', hook],
+      });
+      expect(r, swapped).toMatchObject({ code: 1, stdout: '' });
+      expect(r.stderr, swapped).toContain('is a symbolic link');
+      expect(await readFile(own, 'utf8'), swapped).toContain('known: [Meins]');
+      expect((await lstat(swapped)).isSymbolicLink(), 'the swap happened').toBe(true);
+      await rm(w.guides, { recursive: true });
+      await mkdir(w.guides);
+      await rm(w.questions('json'));
+      await writeFile(w.questions('json'), before);
+    }
+  });
+
     const r = await interview(['groups', big, '--workspace', w.ws]);
     expect(r.code).toBe(1);
     expect(r.stderr).toContain('22020096 bytes; a questions file holds at most 20971520');

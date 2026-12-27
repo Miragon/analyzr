@@ -61,12 +61,12 @@ const run = promisify(execFile);
 /** Runs `script` (default: analyzr-interview from source) with Node; the exit code instead of a throw. */
 export async function interview(
   args: readonly string[],
-  options: { cwd?: string; script?: string } = {},
+  options: { cwd?: string; script?: string; node?: readonly string[] } = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
     const { stdout, stderr } = await run(
       process.execPath,
-      [options.script ?? INTERVIEW_ENTRY, ...args],
+      [...(options.node ?? []), options.script ?? INTERVIEW_ENTRY, ...args],
       { cwd: options.cwd ?? PACKAGE_ROOT, env: { PATH: process.env['PATH'] ?? '' } },
     );
     return { code: 0, stdout, stderr };

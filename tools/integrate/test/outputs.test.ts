@@ -9,6 +9,8 @@ import { promisify } from 'node:util';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { writeNewFile, writeOutputFile } from '../src/outputs.ts';
+
 import { SPEC_FIXTURES } from './spec-support.ts';
 import { bpmn, PACKAGE_ROOT, tempDir, WORKSPACE_JSON } from './support.ts';
 
@@ -36,6 +38,32 @@ async function cli(
 /** Every path below `dir`, sorted: what a refused run may not change. */
 const tree = async (dir: string): Promise<string[]> =>
   (await readdir(dir, { recursive: true })).sort();
+
+// The commands check their targets first (below); these flags hold for what appears after that.
+describe('the writers of the bundles and the details', () => {
+  it('follow no link that appeared since the check, and a bundle’s file is always new', async () => {
+    const dir = await tempDir();
+    const mine = path.join(dir, 'meins.json');
+    await writeFile(mine, 'meins');
+    const planted = path.join(dir, 'x.bpmn');
+    await symlink(mine, planted);
+    const dangling = path.join(dir, 'y.bpmn');
+    await symlink(path.join(dir, 'neu.json'), dangling);
+    for (const file of [planted, dangling]) {
+      await expect(writeOutputFile(file, {}), file).rejects.toMatchObject({ code: 'ELOOP' });
+      await expect(writeNewFile(file, 'x'), file).rejects.toMatchObject({ code: 'EEXIST' });
+    }
+    await expect(writeNewFile(mine, 'x')).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(await readFile(mine, 'utf8')).toBe('meins');
+    expect((await readdir(dir)).sort()).toEqual(['meins.json', 'x.bpmn', 'y.bpmn']);
+    // both bundles write through it alone
+    for (const file of ['bundle.ts', 'spec/bundle.ts']) {
+      const source = await readFile(path.join(PACKAGE_ROOT, 'src', file), 'utf8');
+      expect(source, file).toContain('writeNewFile(');
+      expect(source, file).not.toMatch(/\bwriteFile\b/);
+    }
+  });
+});
 
 for (const entry of ['normalize-bpmn', 'analyzr-spec'] as const) {
   describe(`${entry} bundle`, () => {
