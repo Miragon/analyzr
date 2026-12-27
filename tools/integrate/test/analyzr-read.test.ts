@@ -567,7 +567,7 @@ describe('analyzr-read key-place', () => {
     });
   });
 
-  it('never opens the key, asks analyzr nothing, and prints no key given as its path', async () => {
+  it('never opens the key and asks analyzr nothing', async () => {
     const locked = path.join(dir, 'state', 'gesperrt');
     await writeFile(locked, KEY);
     await chmod(locked, 0);
@@ -575,14 +575,35 @@ describe('analyzr-read key-place', () => {
     await place({ [OWNER_KEY_FILE_ENV]: locked });
     await place({ [OWNER_KEY_FILE_ENV]: path.join(dir, 'fehlt') });
     expect(server.log.length).toBe(before);
+    expect(await read(['key-place', 'x'])).toMatchObject({ code: 2, stdout: '' });
+  });
+
+  it('prints no credential given as a path, and takes a file named like one', async () => {
     const models = ['models', '-p', 'kunde-x', '--url', server.url, '--json-out'];
     for (const args of [['key-place'], [...models, reports('x.models.json')]]) {
-      const r = await read(args, { [OWNER_KEY_FILE_ENV]: KEY });
-      expect(r).toMatchObject({ code: 1, stdout: '' });
-      expect(r.stderr).toContain('holds the owner key, not the path of its file');
-      expect(r.stderr).not.toContain(KEY);
+      for (const secret of [KEY, TOKEN]) {
+        for (const [name, value] of [
+          [OWNER_KEY_FILE_ENV, secret],
+          [OWNER_KEY_FILE_ENV, `/keys/${secret}\n`],
+          ['XDG_STATE_HOME', `/${secret}`],
+          ['HOME', `/${secret}`],
+        ] as const) {
+          const r = await read(args, { [OWNER_KEY_FILE_ENV]: '', [name]: value });
+          expect(r, name).toMatchObject({ code: 1, stdout: '' });
+          expect(r.stderr).toContain(`${name} holds an owner key or an agent token, not a path`);
+          expect(r.stderr).not.toContain(secret);
+        }
+      }
     }
-    expect(await read(['key-place', 'x'])).toMatchObject({ code: 2, stdout: '' });
+    for (const name of [`${OWNER_KEY_PREFIX}key`, `${AGENT_TOKEN_PREFIX}kunde-x`]) {
+      const file = path.join(dir, 'state', name);
+      await cp(keyFile, file);
+      const env = { [OWNER_KEY_FILE_ENV]: file };
+      expect(JSON.parse((await read(['key-place'], env)).stdout)).toMatchObject({
+        ownerKeyFile: file,
+      });
+      expect(await read([...models, reports('x.models.json')], env)).toMatchObject({ code: 0 });
+    }
   });
 });
 

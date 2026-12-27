@@ -33,6 +33,8 @@ export const AGENT_TOKEN_PREFIX = 'analyzr_at_';
 export const AGENT_TOKEN_ENV = 'ANALYZR_TOKEN';
 /** An agent token's shape: the prefix and base62 (`apps/server/src/domain/agent-token-secret.ts`). */
 const AGENT_TOKEN_PATTERN = /^analyzr_at_[0-9A-Za-z]+$/;
+/** A whole owner key or agent token (43 and 6 characters of checksum) anywhere in a value. */
+const CREDENTIAL = /analyzr_ok_[A-Za-z0-9_-]{43}|analyzr_at_[0-9A-Za-z]{49}/;
 
 /** How long one request may take (a dry run of 50 files on a large project takes seconds). */
 const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
@@ -189,14 +191,14 @@ function ownerKeyFile(
   home: string,
   cwd: string,
 ): { file: string; from: KeyOrigin } {
-  const explicit = env[OWNER_KEY_FILE_ENV];
-  if (explicit) {
-    // (a key pasted there would be printed as a path)
-    if (explicit.includes(OWNER_KEY_PREFIX)) {
-      throw new RefusedError(`${OWNER_KEY_FILE_ENV} holds the owner key, not the path of its file`);
+  // (a credential pasted there would be printed as a path)
+  for (const name of [OWNER_KEY_FILE_ENV, 'XDG_STATE_HOME', 'HOME']) {
+    if (CREDENTIAL.test(env[name] ?? '')) {
+      throw new RefusedError(`${name} holds an owner key or an agent token, not a path`);
     }
-    return { file: path.resolve(cwd, explicit), from: OWNER_KEY_FILE_ENV };
   }
+  const explicit = env[OWNER_KEY_FILE_ENV];
+  if (explicit) return { file: path.resolve(cwd, explicit), from: OWNER_KEY_FILE_ENV };
   const xdg = env['XDG_STATE_HOME']?.startsWith('/') === true;
   return { file: defaultOwnerKeyFile(env, home), from: xdg ? 'XDG_STATE_HOME' : 'default' };
 }

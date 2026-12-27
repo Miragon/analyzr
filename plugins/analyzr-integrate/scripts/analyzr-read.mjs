@@ -305,6 +305,7 @@ const OWNER_KEY_FILE_ENV = "ANALYZR_OWNER_KEY_FILE";
 const AGENT_TOKEN_PREFIX = "analyzr_at_";
 const AGENT_TOKEN_ENV = "ANALYZR_TOKEN";
 const AGENT_TOKEN_PATTERN = /^analyzr_at_[0-9A-Za-z]+$/;
+const CREDENTIAL = /analyzr_ok_[A-Za-z0-9_-]{43}|analyzr_at_[0-9A-Za-z]{49}/;
 const REQUEST_TIMEOUT_MS = 3e5;
 const MAX_PAGES = 1e3;
 const LOOPBACK_HOSTS = new Set([
@@ -372,14 +373,16 @@ function defaultOwnerKeyFile(env, home) {
 	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
 }
 function ownerKeyFile(env, home, cwd) {
+	for (const name of [
+		OWNER_KEY_FILE_ENV,
+		"XDG_STATE_HOME",
+		"HOME"
+	]) if (CREDENTIAL.test(env[name] ?? "")) throw new RefusedError(`${name} holds an owner key or an agent token, not a path`);
 	const explicit = env[OWNER_KEY_FILE_ENV];
-	if (explicit) {
-		if (explicit.includes("analyzr_ok_")) throw new RefusedError(`${OWNER_KEY_FILE_ENV} holds the owner key, not the path of its file`);
-		return {
-			file: path.resolve(cwd, explicit),
-			from: OWNER_KEY_FILE_ENV
-		};
-	}
+	if (explicit) return {
+		file: path.resolve(cwd, explicit),
+		from: OWNER_KEY_FILE_ENV
+	};
 	const xdg = env["XDG_STATE_HOME"]?.startsWith("/") === true;
 	return {
 		file: defaultOwnerKeyFile(env, home),
