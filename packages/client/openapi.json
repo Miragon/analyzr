@@ -8478,6 +8478,8 @@
             "maximum": 1
           }
         ],
+        "minItems": 5,
+        "maxItems": 5,
         "description": "[type, from, to, basis, score]"
       },
       "ClaimEndpoint": {
