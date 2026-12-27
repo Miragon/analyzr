@@ -20,6 +20,7 @@ import {
   drawingState,
   drawnOverviewFits,
   focusDrawing,
+  leastZoom,
   overviewDrawing,
   type Drawing,
   type DrawingState,
@@ -29,7 +30,6 @@ import {
   LABEL_PX,
   LINE_FONT_CSS,
   NAME_FONT_CSS,
-  ONE_LINE_MIN_ZOOM,
   OVERLAY_FONT_CSS,
   textMeasure,
   wrapName,
@@ -53,10 +53,10 @@ import { chooseFocusLayout } from './layout';
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
  * Filters, the selection, the search and the selected process's impact or paths only restyle
  * (`drawingState`), never lay out again; the zoom changes only how the boxes show their names,
- * the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and 48). A fit of
- * the whole overview („Einpassen“, and when it is first drawn) never goes below 0.3
- * (`fitViewbox`): only the strip „Ohne Verbindung im Netz“ can need less, and it then runs on
- * below the canvas.
+ * the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and 48). The
+ * overview never goes below 0.3, by a fit of its whole („Einpassen“, and when it is first drawn;
+ * `fitViewbox`) or by hand (`leastZoom`): only the strip „Ohne Verbindung im Netz“ can need less,
+ * and it then runs on below the canvas.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -71,9 +71,6 @@ function identityOf(props: NetworkCanvasProps): string {
 function sizeOf(el: HTMLElement): Viewport {
   return { width: el.clientWidth, height: el.clientHeight };
 }
-
-/** The least zoom a fit of the whole drawing takes: the overview's, so that it opens with names. */
-const fitMin = (drawing: Drawing) => (drawing.kind === 'overview' ? ONE_LINE_MIN_ZOOM : 0);
 
 /**
  * Waits (briefly) for the name's font, so the names wrap and cut, and the overlays are placed,
@@ -207,7 +204,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           d.fit(
             { x: 0, y: 0, width: drawing.width, height: drawing.height },
             fitArea(sizeOf(el), viewport),
-            fitMin(drawing),
+            leastZoom(drawing),
           );
           reported.current = identity;
           latest.current.onLaidOut({
@@ -292,7 +289,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         d.fit(
           box ?? whole,
           fitArea(sizeOf(el), current.viewport),
-          box ? 0 : fitMin(current.drawing),
+          box ? 0 : leastZoom(current.drawing),
         );
       };
       return {

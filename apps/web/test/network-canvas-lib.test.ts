@@ -14,6 +14,7 @@ import {
   GROUP_TITLE,
   boxAround,
   drawingState,
+  leastZoom,
   drawnOverviewFits,
   edgeLabelPoint,
   focusDrawing,
@@ -282,6 +283,27 @@ describe('names (§4.4)', () => {
     expect(flags).toHaveLength(2);
     // a flag is two regional indicators, four UTF-16 units: none is left alone
     for (const line of flags) expect(line.replace(ELLIPSIS, '').length % 4).toBe(0);
+  });
+
+  it('offers a name that does not show whole as the box’s tooltip, and only then', () => {
+    const long = 'Abstimmung Lieferantenbewertung Rohstoffe Ausland';
+    const box = { x: 0, y: 0, width: NETWORK_NODE_WIDTH, height: NETWORK_NODE_HEIGHT };
+    const tooltip = (name: string, zoom: number) => {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const node = { id: 'n', ref: 'n', box, lines: wrapName(name, mono), name, openEnds: 0 };
+      drawNode(g, box as never, { ...node, strip: false });
+      const names = createNameZoom(document.createElement('div'), () => g);
+      names.drawn([{ ...node, strip: false }], [], mono, mono);
+      names.zoomed(zoom);
+      return g.querySelector('title')!.textContent;
+    };
+    expect(wrapName(long, mono).at(-1)).toMatch(/…$/);
+    expect(tooltip(long, 1)).toBe(long);
+    expect(tooltip(long, 0.4)).toBe(long);
+    expect(tooltip('Order handling', 1)).toBe('');
+    expect(tooltip('Druck', 0.4)).toBe('');
+    // below 0.3 no box shows its name
+    expect(tooltip('Druck', 0.25)).toBe('Druck');
   });
 
   it('centres one or two lines in the box', () => {
@@ -1774,6 +1796,11 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(state.status.size).toBe(drawing.edges.length);
     // diagram-js writes `display: block` inline on every element it draws: only this beats it
     expect(css).toMatch(/\.djs-element\.analyzr-net-hidden \{\s*display: none !important;/);
+  });
+
+  it('takes an overview no smaller than 0.3, a focus view as small as it needs', () => {
+    expect(leastZoom(drawing)).toBe(0.3);
+    expect(leastZoom({ ...drawing, kind: 'focus' })).toBe(0);
   });
 
   it('hides edges the filters leave out and dims processes left without one', () => {

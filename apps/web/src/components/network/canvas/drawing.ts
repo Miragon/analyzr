@@ -1,5 +1,6 @@
 import type { NetworkEdge, NetworkEdgeType, NetworkNode, ProcessNetwork } from '@analyzr/client';
 import {
+  OVERVIEW_MIN_SCALE,
   overviewFits,
   type Box,
   type FocusLayout,
@@ -220,6 +221,14 @@ export function focusDrawing(
 export function drawnOverviewFits(geometry: NetworkGeometry, free: Viewport): boolean {
   return overviewFits(geometry, free);
 }
+
+/**
+ * The least zoom a drawing takes, by a fit of its whole and by hand: the overview's 0.3, where
+ * every box still shows its name (decisions 47 and 48); a focus view has none, as a small window
+ * can need less.
+ */
+export const leastZoom = (drawing: Drawing): number =>
+  drawing.kind === 'overview' ? OVERVIEW_MIN_SCALE : 0;
 
 // ---------------------------------------------------------------- state
 

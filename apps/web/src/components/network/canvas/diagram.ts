@@ -13,7 +13,7 @@ import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
 import type ZoomScroll from 'diagram-js/lib/navigation/zoomscroll/ZoomScroll';
 
-import type { Drawing, DrawingState } from './drawing';
+import { leastZoom, type Drawing, type DrawingState } from './drawing';
 import type { Measure } from './labels';
 import { fitViewbox } from './layout';
 import { createOverlayZoom } from './overlays';
@@ -64,7 +64,7 @@ export interface NetworkDiagram {
    * never below `min` (`fitViewbox`).
    */
   fit(box: Box, area: Box, min?: number): void;
-  /** One of ZoomScroll's steps, around the canvas's centre. */
+  /** One of ZoomScroll's steps, around the canvas's centre, never below `leastZoom`. */
   zoom(direction: 1 | -1): void;
   /** The current zoom. */
   scale(): number;
@@ -111,6 +111,12 @@ export function createNetworkDiagram(
 
   let drawn: Drawing | null = null;
   let destroyed = false;
+
+  // „−“ and the wheel both end in `canvas.zoom`: diagram-js stops them at 0.2, the map at the
+  // drawing's own least zoom
+  const zoomTo = canvas.zoom.bind(canvas);
+  canvas.zoom = (scale, centre) =>
+    zoomTo(typeof scale === 'number' && drawn ? Math.max(leastZoom(drawn), scale) : scale, centre);
 
   // every change of the viewbox reports its scale
   const names = createNameZoom(container, (id) => registry.getGraphics(id) ?? undefined);

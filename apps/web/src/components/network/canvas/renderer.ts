@@ -17,6 +17,7 @@ import {
   CAPTION_INK_DESCENT,
   CAPTION_SIZE,
   CAPTION_X,
+  ELLIPSIS,
   NAME_FONT,
   NAME_LINE_HEIGHT,
   captionFontSize,
@@ -178,7 +179,8 @@ export function drawNode(gfx: SVGElement, shape: Shape, node: DrawnNode): SVGEle
  * left of an analysis's distance tag, M5 §4.8), from 0.3 its one line at 11 px on screen
  * (`measure` at 11 px), cut to the room the box leaves beside its count tag or distance tag `tag`
  * px wide on screen (0 for none; the tags are overlays, `overlays.ts`), below 0.3 neither (an
- * overlay labels the hits, the selection and its neighbours there). `gfx` holds what
+ * overlay labels the hits, the selection and its neighbours there). A name not shown whole is the
+ * box's tooltip (an SVG `title`), so the pointer reads it without a click. `gfx` holds what
  * {@link drawNode} drew; the text that does not show gets `display="none"`.
  */
 export function showName(
@@ -192,27 +194,24 @@ export function showName(
 ): void {
   const lines = gfx.querySelector<SVGTextElement>('.analyzr-net-name');
   const line = gfx.querySelector('.analyzr-net-line-name');
+  /** The end of what shows: „…“ where the name is cut or, below 0.3, not shown at all. */
+  let end = ELLIPSIS;
   if (mode === 'lines') {
-    if (lines)
-      setLines(
-        lines,
-        wrapped?.lines ?? node.lines,
-        wrapped?.centre ?? node.box.width / 2,
-        node.box.height,
-      );
+    const two = wrapped?.lines ?? node.lines;
+    if (lines) setLines(lines, two, wrapped?.centre ?? node.box.width / 2, node.box.height);
     lines?.removeAttribute('display');
+    end = two.at(-1) ?? '';
   } else lines?.setAttribute('display', 'none');
-  if (!line) return;
-  if (mode !== 'line') {
-    line.setAttribute('display', 'none');
-    return;
-  }
-  const size = lineFontSize(zoom);
-  line.setAttribute('font-size', String(size));
-  line.setAttribute('x', String(lineRoom(zoom, tag).centre));
-  line.setAttribute('y', String(lineBaseline(node.box.height, size)));
-  line.textContent = oneLineName(node.name, zoom, measure, tag);
-  line.removeAttribute('display');
+  if (mode === 'line' && line) {
+    const size = lineFontSize(zoom);
+    line.setAttribute('font-size', String(size));
+    line.setAttribute('x', String(lineRoom(zoom, tag).centre));
+    line.setAttribute('y', String(lineBaseline(node.box.height, size)));
+    line.textContent = end = oneLineName(node.name, zoom, measure, tag);
+    line.removeAttribute('display');
+  } else line?.setAttribute('display', 'none');
+  const title = gfx.querySelector('title') ?? svg('title', {}, gfx);
+  title.textContent = end.endsWith(ELLIPSIS) ? node.name : '';
 }
 
 /**
