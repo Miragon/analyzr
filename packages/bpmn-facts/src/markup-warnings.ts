@@ -28,7 +28,7 @@ import { BpmnInputError } from './errors.ts';
  * bpmn-moddle is pinned in package.json; a test compares these with the
  * installed ones, so an update is checked against both files first.
  */
-export const FOLLOWED_READER = { saxen: '11.2.0', 'moddle-xml': '12.3.1' } as const;
+export const FOLLOWED_READER = { saxen: '11.2.0', 'moddle-xml': '13.0.0' } as const;
 
 /**
  * Characters of start tags that the warnings about attributes of one

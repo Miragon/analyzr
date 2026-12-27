@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 import { isSafeId, MAX_ID_LENGTH, sanitizeId, uniqueId } from '../src/ids.ts';
 
-/** moddle-xml's check in `addElement` (`illegal ID <…>`), copied from moddle-xml 12.3.1. */
+/**
+ * moddle-xml's check in `addElement` (`illegal ID <…>`), copied from moddle-xml 12.3.1 and
+ * unchanged in 13.0.0.
+ */
 const MODDLE_ID = /^([a-z][\w-.]*:)?[a-z_][\w-.]*$/i;
 
 const SAMPLES = [
