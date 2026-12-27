@@ -47,6 +47,9 @@ const SYSTEM = 'signavio';
  */
 const CONVERTER_OUTPUTS: Readonly<Record<string, string>> = {
   '0.1.0': '8866a48abada375525a38abbfb6c10b0e3ce8193df081c006179afece409d31f',
+  // The same bytes: this export holds none of the inputs 0.1.1 converts differently (src/version.ts);
+  // normalize.test.ts pins those ("what 0.1.1 converts differently").
+  '0.1.1': '8866a48abada375525a38abbfb6c10b0e3ce8193df081c006179afece409d31f',
 };
 
 async function confirmedKeymap(
@@ -120,7 +123,7 @@ describe('writeBundle on the Signavio-style fixture', () => {
       system: 'signavio',
       systemVersion: '19.6.0',
       exportedAt: '2026-10-14T00:00:00Z',
-      importer: { name: 'analyzr-integrate/normalize-bpmn', version: '0.1.0' },
+      importer: { name: 'analyzr-integrate/normalize-bpmn', version: '0.1.1' },
     });
     expect(manifest.files.map((f) => [f.key, f.derived.kind, f.losses ?? []])).toEqual([
       ['archiv/auftragsabwicklung-alt', 'export', []],
@@ -136,7 +139,7 @@ describe('writeBundle on the Signavio-style fixture', () => {
       expect(f.derived).toEqual(
         f.derived.kind === 'export'
           ? { kind: 'export', converter: null, llmModel: null, from: [] }
-          : { kind: 'converted', converter: 'normalize-bpmn@0.1.0', llmModel: null, from: [] },
+          : { kind: 'converted', converter: 'normalize-bpmn@0.1.1', llmModel: null, from: [] },
       );
       const bytes = await readFile(path.join(SIGNAVIO_BUNDLE, f.path));
       expect(f.sha256).toBe(createHash('sha256').update(bytes).digest('hex'));

@@ -16,7 +16,17 @@
  */
 export const INSPECT_VERSION = '0.1.0';
 export const ANALYZR_READ_VERSION = '0.1.1';
-export const NORMALIZE_BPMN_VERSION = '0.1.0';
+
+/**
+ * The version of normalize-bpmn, as the rule above moves it. 0.1.1 (plugin 0.1.13, with moddle-xml
+ * 13.0.0 and zeebe-bpmn-moddle 2.1.0): a converted file keeps an element whose id names an
+ * `Object.prototype` member (`constructor`), its children and the references to it (before:
+ * `element-dropped`, the references written as `undefined`) and `zeebe:case` and `zeebe:stage`
+ * (before: `element-dropped`), a namespace URI is written escaped (`&#38;`, before: a bare `&`), and
+ * `variableNames` of a `zeebe:conditionalFilter` follows its other attributes. The other models come
+ * out byte for byte as from 0.1.0; a file passed through (`export`) is never changed.
+ */
+export const NORMALIZE_BPMN_VERSION = '0.1.1';
 
 /** `name@version` of normalize-bpmn, as `derived.converter` names it. */
 export const NORMALIZE_BPMN_CONVERTER = `normalize-bpmn@${NORMALIZE_BPMN_VERSION}`;

@@ -6,12 +6,12 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs, types } from "node:util";
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { lstat, mkdir, open as open$1, readdir, stat, writeFile } from "node:fs/promises";
 import { crc32, inflateRawSync } from "node:zlib";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 //#region \0rolldown/runtime.js
 var __defProp = Object.defineProperty;
@@ -23,15 +23,15 @@ var __esmMin = (fn, res, err) => () => {
 		throw err = [e], e;
 	}
 };
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
-var __exportAll = (all, no_symbols) => {
-	let target = {};
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
+var __exportAll = (all, flags) => {
+	let target = Object.setPrototypeOf({}, null);
 	for (var name in all) __defProp(target, name, {
 		get: all[name],
 		enumerable: true
 	});
-	if (!no_symbols) __defProp(target, Symbol.toStringTag, { value: "Module" });
-	return target;
+	if (!(flags & 1)) __defProp(target, Symbol.toStringTag, { value: "Module" });
+	return flags & 2 ? target : Object.preventExtensions(target);
 };
 var __require = (() => createRequire(import.meta.url))();
 //#endregion
@@ -77,10 +77,11 @@ var init_sandbox = __esmMin((() => {
 		LC_ALL: "C"
 	};
 	PLATFORM_ENV = new Set(["__CF_USER_TEXT_ENCODING"]);
-})), NORMALIZE_BPMN_VERSION, SPEC_FORMAT, SPEC_EXPORTER, ANALYZR_CONVERT_VERSION;
+}));
+//#endregion
+//#region src/version.ts
+var SPEC_FORMAT, SPEC_EXPORTER, ANALYZR_CONVERT_VERSION;
 var init_version = __esmMin((() => {
-	NORMALIZE_BPMN_VERSION = "0.1.0";
-	`${NORMALIZE_BPMN_VERSION}`;
 	SPEC_FORMAT = "analyzr-spec/1";
 	SPEC_EXPORTER = "analyzr-spec";
 	ANALYZR_CONVERT_VERSION = "0.1.0";
@@ -735,7 +736,7 @@ function nearestFolder(p, holds) {
 		if (path.dirname(dir) === dir) return null;
 	}
 }
-function identityOf$1(p) {
+function identityOf(p) {
 	try {
 		const info = statSync(p, { bigint: true });
 		return `${info.dev}:${info.ino}`;
@@ -750,7 +751,7 @@ function exportsPlace(p) {
 	const onTheWay = new Set();
 	let own = null;
 	for (let dir = existing;; dir = path.dirname(dir)) {
-		const id = identityOf$1(dir);
+		const id = identityOf(dir);
 		if (id !== null) {
 			onTheWay.add(id);
 			if (dir === existing && missing === "") own = id;
@@ -763,7 +764,7 @@ function exportsPlace(p) {
 		workspaces,
 		inExports(workspace, strictly) {
 			const exports = path.join(workspace, "exports");
-			const id = identityOf$1(exports);
+			const id = identityOf(exports);
 			if (id === null) {
 				const rel = path.relative(exports, resolved);
 				return rel === "" ? !strictly : rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -891,93 +892,8 @@ var init_files = __esmMin((() => {
 }));
 //#endregion
 //#region src/keymap.ts
-function emptyKeymap() {
-	return {
-		format: KEYMAP_FORMAT,
-		systems: {}
-	};
-}
-function assertSystem(system) {
-	if (!SYSTEM_PATTERN.test(system)) throw new KeymapError(`invalid system ${JSON.stringify(system)}: a lowercase slug such as signavio or aris`);
-}
-function assertFolders(folders, option) {
-	for (const f of folders) if (f === "" || /^\/|\/$|\\/.test(f)) throw new KeymapError(`invalid ${option} folder ${JSON.stringify(f)}: a folder path below the export, / separated`);
-}
-function assertRule(rule) {
-	if (rule.prefix !== null && !isModelKey(rule.prefix)) throw new KeymapError(`invalid key prefix ${JSON.stringify(rule.prefix)}: a model key such as signavio`);
-	if (rule.strip !== null && !isStripFolder(rule.strip)) throw new KeymapError(`invalid strip folder ${JSON.stringify(rule.strip)}: a folder path below the export, / separated`);
-}
-function parseKeymap(value) {
-	if (!isObject$1(value) || value["format"] !== "analyzr-keymap/1" || !isObject$1(value["systems"])) throw new KeymapError(`not a key map: expected {"format": "${KEYMAP_FORMAT}", "systems": {…}}`);
-	const systems = {};
-	const keys = new Map();
-	for (const [system, raw] of Object.entries(value["systems"])) {
-		assertSystem(system);
-		if (!isObject$1(raw) || !isObject$1(raw["rule"]) || !Array.isArray(raw["entries"])) throw new KeymapError(`system ${system}: expected rule and entries`);
-		const ruleRaw = raw["rule"];
-		if (!isStringOrNull(ruleRaw["strip"]) || !isStringOrNull(ruleRaw["prefix"])) throw new KeymapError(`system ${system}: rule.strip and rule.prefix are strings or null`);
-		const rule = {
-			strip: ruleRaw["strip"],
-			prefix: ruleRaw["prefix"]
-		};
-		assertRule(rule);
-		const scopeRaw = raw["scope"] ?? null;
-		if (scopeRaw !== null && (!Array.isArray(scopeRaw) || !scopeRaw.every((s) => typeof s === "string"))) throw new KeymapError(`system ${system}: scope is a list of tool folders or null`);
-		if (scopeRaw !== null) assertFolders(scopeRaw, "scope");
-		const excludeRaw = raw["exclude"] ?? [];
-		if (!Array.isArray(excludeRaw) || !excludeRaw.every((s) => typeof s === "string")) throw new KeymapError(`system ${system}: exclude is a list of tool folders`);
-		const exclude = excludeRaw;
-		assertFolders(exclude, "exclude");
-		const lastExport = raw["lastExport"] ?? null;
-		if (!isStringOrNull(lastExport)) throw new KeymapError(`system ${system}: lastExport is a string or null`);
-		const entries = [];
-		const identities = new Set();
-		for (const e of raw["entries"]) {
-			if (!isObject$1(e) || typeof e["key"] !== "string" || !isStringOrNull(e["externalId"]) || typeof e["externalPath"] !== "string") throw new KeymapError(`system ${system}: every entry has key, externalId and externalPath`);
-			const entry = {
-				key: e["key"],
-				externalId: e["externalId"],
-				externalPath: e["externalPath"]
-			};
-			if (!isModelKey(entry.key)) throw new KeymapError(`system ${system}: ${JSON.stringify(entry.key)} is no valid model key`);
-			const holder = keys.get(entry.key);
-			if (holder !== void 0) throw new KeymapError(`key ${entry.key} appears twice (${holder} and ${system}: ${entry.externalPath})`);
-			keys.set(entry.key, `${system}: ${entry.externalPath}`);
-			const identity = identityOf(entry);
-			if (identities.has(identity)) throw new KeymapError(`system ${system}: ${identity} appears twice`);
-			identities.add(identity);
-			entries.push(entry);
-		}
-		systems[system] = {
-			rule,
-			scope: scopeRaw,
-			exclude,
-			lastExport,
-			entries
-		};
-	}
-	return {
-		format: KEYMAP_FORMAT,
-		systems
-	};
-}
-function identityOf(m) {
-	return m.externalId !== null ? `id:${m.externalId}` : `path:${m.externalPath}`;
-}
-var KEYMAP_FORMAT, KeymapError, SYSTEM_PATTERN, isStripFolder, isObject$1, isStringOrNull;
 var init_keymap = __esmMin((() => {
 	init_paths();
-	KEYMAP_FORMAT = "analyzr-keymap/1";
-	KeymapError = class extends Error {
-		constructor(message) {
-			super(message);
-			this.name = "KeymapError";
-		}
-	};
-	SYSTEM_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-	isStripFolder = (strip) => strip !== "" && !/^\/|\/$|\\/.test(strip);
-	isObject$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-	isStringOrNull = (v) => v === null || typeof v === "string";
 }));
 //#endregion
 //#region src/bundle.ts
@@ -1014,11 +930,7 @@ var init_bundle = __esmMin((() => {
 //#endregion
 //#region src/compact.ts
 var compact_exports$1 = __exportAll({
-	archiveLike: () => archiveLike,
 	capped: () => capped,
-	compactBundle: () => compactBundle,
-	compactInspect: () => compactInspect,
-	compactPlan: () => compactPlan,
 	formatCompactJson: () => formatCompactJson
 });
 function capped(items, max) {
@@ -1043,154 +955,7 @@ function formatCompactJson(value) {
 	};
 	return `${render(value, "")}\n`;
 }
-function compactPlan(plan, rebuilt) {
-	const attention = plan.files.filter((f) => f.status === "moved" || f.flags.length > 0 || f.collidesWith !== void 0 || f.status === "new" && !plan.firstImport).map((f) => ({
-		path: f.path,
-		key: f.key,
-		status: f.status,
-		...f.previousPath === void 0 ? {} : { previousPath: f.previousPath },
-		...f.collidesWith === void 0 ? {} : { collidesWith: f.collidesWith },
-		...f.flags.length === 0 ? {} : { flags: f.flags }
-	}));
-	return {
-		system: plan.system,
-		rule: plan.rule,
-		scope: plan.scope,
-		exclude: plan.exclude,
-		firstImport: plan.firstImport,
-		reset: plan.reset,
-		...rebuilt === void 0 ? {} : { rebuilt: {
-			restored: rebuilt.restored,
-			entries: rebuilt.entries.length,
-			rule: rebuilt.rule,
-			ruleFits: rebuilt.ruleFits,
-			duplicates: capped(rebuilt.duplicates, SHORT_LIST$1),
-			skipped: capped(rebuilt.skipped, SHORT_LIST$1),
-			conflicts: capped(rebuilt.conflicts, SHORT_LIST$1)
-		} },
-		counts: {
-			models: plan.files.length,
-			...plan.counts
-		},
-		examples: plan.examples,
-		attention: capped(attention, LIST$1),
-		absent: capped(plan.absent.map((e) => ({
-			key: e.key,
-			externalPath: e.externalPath
-		})), LIST$1),
-		excluded: capped(plan.excluded, SHORT_LIST$1)
-	};
-}
-function compactBundle(result) {
-	const losses = {};
-	for (const f of result.files) for (const l of f.losses) losses[l.code] = (losses[l.code] ?? 0) + l.count;
-	const calls = result.files.flatMap((f) => f.callActivities);
-	const noteworthy = result.files.filter((f) => f.kind === "converted" || f.losses.length > 0 || f.parseWarnings.length > 0 || f.ambiguousReferences.length > 0).map((f) => ({
-		source: f.source,
-		key: f.key,
-		kind: f.kind,
-		...f.encoding === "utf-8" ? {} : { encoding: f.encoding },
-		...f.compact ? { compact: true } : {},
-		...f.losses.length === 0 ? {} : { losses: f.losses },
-		...f.idRewrites.length === 0 ? {} : { idRewrites: f.idRewrites.length },
-		...f.ambiguousReferences.length === 0 ? {} : { ambiguousReferences: f.ambiguousReferences.length },
-		...f.parseWarnings.length === 0 ? {} : { parseWarnings: f.parseWarnings.length },
-		...f.layoutMissing.length === 0 ? {} : { layoutMissing: f.layoutMissing.length }
-	}));
-	const coverage = result.coverage;
-	return {
-		bundle: result.bundle,
-		counts: {
-			models: result.files.length,
-			export: result.files.filter((f) => f.kind === "export").length,
-			converted: result.files.filter((f) => f.kind === "converted").length,
-			failed: result.failed.length,
-			skipped: result.skipped.length,
-			excluded: result.excluded.length,
-			absent: result.absent.length
-		},
-		losses,
-		totals: {
-			idRewrites: sum(result.files.map((f) => f.idRewrites.length)),
-			layoutIdRewrites: sum(result.files.map((f) => f.layoutIdRewrites)),
-			calledElementRewrites: sum(result.files.map((f) => f.calledElementRewrites.length)),
-			ambiguousReferences: sum(result.files.map((f) => f.ambiguousReferences.length)),
-			parseWarnings: sum(result.files.map((f) => f.parseWarnings.length)),
-			layoutMissing: sum(result.files.map((f) => f.layoutMissing.length)),
-			blackBoxParticipants: sum(result.files.map((f) => f.blackBoxParticipants.length)),
-			collapsedSubprocesses: sum(result.files.map((f) => f.collapsedSubprocesses.length))
-		},
-		calls: {
-			one: calls.filter((c) => c.match === "one").length,
-			none: calls.filter((c) => c.match === "none").length,
-			several: calls.filter((c) => c.match === "several").length,
-			expression: calls.filter((c) => c.match === "expression").length,
-			empty: calls.filter((c) => c.match === "empty").length
-		},
-		files: capped(noteworthy, LIST$1),
-		failed: capped(result.failed, LIST$1),
-		skipped: capped(result.skipped, SHORT_LIST$1),
-		excluded: capped(result.excluded, SHORT_LIST$1),
-		absent: capped(result.absent.map((e) => ({
-			key: e.key,
-			externalPath: e.externalPath
-		})), LIST$1),
-		coverage: coverage === null ? null : {
-			items: coverage.items,
-			matched: coverage.matched.length,
-			proposed: capped(coverage.proposed, SHORT_LIST$1),
-			missing: capped(coverage.missing, SHORT_LIST$1)
-		}
-	};
-}
-function archiveLike(paths) {
-	const found = new Set();
-	for (const p of paths) {
-		const segments = p.split("/");
-		const at = segments.findIndex((s) => ARCHIVE_LIKE.test(s.replace(/\.[^.]*$/, "")));
-		if (at >= 0) found.add(segments.slice(0, at + 1).join("/"));
-	}
-	return [...found].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-}
-function compactInspect(report) {
-	const folders = new Map();
-	for (const f of report.files) {
-		const slash = f.path.lastIndexOf("/");
-		const folder = slash < 0 ? "." : f.path.slice(0, slash);
-		const entry = folders.get(folder) ?? {
-			files: 0,
-			byKind: {}
-		};
-		entry.files++;
-		entry.byKind[f.kind] = (entry.byKind[f.kind] ?? 0) + 1;
-		folders.set(folder, entry);
-	}
-	const notable = report.files.filter((f) => f.kind !== "bpmn" || f.notes.length > 0).map((f) => ({
-		path: f.path,
-		kind: f.kind,
-		size: f.size,
-		...f.notes.length === 0 ? {} : { notes: f.notes }
-	}));
-	return {
-		format: report.format,
-		inspector: report.inspector,
-		totals: report.totals,
-		tools: report.tools,
-		folders: capped([...folders].map(([folder, v]) => ({
-			folder,
-			...v
-		})), LIST$1),
-		archiveLike: capped(archiveLike(report.files.map((f) => f.path)), SHORT_LIST$1),
-		notable: capped(notable, LIST$1)
-	};
-}
-var LIST$1, SHORT_LIST$1, sum, ARCHIVE_LIKE;
-var init_compact$1 = __esmMin((() => {
-	LIST$1 = 30;
-	SHORT_LIST$1 = 20;
-	sum = (values) => values.reduce((a, b) => a + b, 0);
-	ARCHIVE_LIKE = /(?:^|[^\p{L}\p{N}])(?:archiv|archive|archived|alt|old|kopie|copy|backup|sicherung|entwurf|draft|papierkorb|trash|veraltet|deprecated)(?:$|[^\p{L}\p{N}])/iu;
-}));
+var init_compact$1 = __esmMin((() => {}));
 //#endregion
 //#region src/spec/declared.ts
 function externalIdProblem(value) {
@@ -1260,7 +1025,7 @@ async function hashRegularFile(absolute, max) {
 	if (info.size > max) return { problem: `larger than ${max} bytes` };
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch {
 		return { problem: "not readable as a regular file" };
 	}
@@ -1297,97 +1062,10 @@ var init_record = __esmMin((() => {
 //#region src/spec/compact.ts
 var compact_exports = __exportAll({
 	compactConvert: () => compactConvert,
-	compactSpecBundle: () => compactSpecBundle,
-	compactSpecPlan: () => compactSpecPlan,
-	compactValidation: () => compactValidation,
-	foldersOf: () => foldersOf,
 	problemLine: () => problemLine
 });
 function problemLine(file, problem) {
 	return problem.path === "" ? `${file}: ${problem.message}` : `${file}: ${problem.path}: ${problem.message}`;
-}
-function compactValidation(specs, skipped = [], folderErrors = []) {
-	const errors = [...folderErrors, ...specs.flatMap((s) => s.errors.map((p) => problemLine(s.file, p)))];
-	const warnings = specs.flatMap((s) => s.warnings.map((p) => problemLine(s.file, p)));
-	return {
-		specs: specs.length,
-		valid: specs.filter((s) => s.spec !== null && s.errors.length === 0).length,
-		errors: capped(errors, PROBLEMS),
-		warnings: capped(warnings, PROBLEMS),
-		...skipped.length === 0 ? {} : { skipped: capped([...skipped], SHORT_LIST) }
-	};
-}
-function foldersOf(paths) {
-	const folders = new Map();
-	for (const p of paths) {
-		const slash = p.lastIndexOf("/");
-		const folder = slash < 0 ? "." : p.slice(0, slash);
-		folders.set(folder, (folders.get(folder) ?? 0) + 1);
-	}
-	return [...folders].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([folder, models]) => ({
-		folder,
-		models
-	}));
-}
-function compactSpecPlan({ plan }, scanned, rebuilt) {
-	const paths = scanned.specs.flatMap((s) => s.spec === null ? [] : [s.spec.source.externalPath]);
-	return {
-		...compactPlan(plan, rebuilt),
-		replacesKnownModel: plan.files.filter((f) => f.flags.includes("replaces-known-model")).length,
-		folders: capped(foldersOf(paths), LIST),
-		archiveLike: capped(archiveLike(paths), SHORT_LIST),
-		warnings: scanned.specs.reduce((n, s) => n + s.warnings.length, 0)
-	};
-}
-function compactSpecBundle(result) {
-	const losses = {};
-	for (const f of result.files) for (const l of f.losses) losses[l.code] = (losses[l.code] ?? 0) + l.count;
-	const coverage = result.coverage;
-	return {
-		bundle: result.bundle,
-		manifestSha256: result.manifestSha256,
-		counts: {
-			models: result.files.length,
-			reconstructed: result.files.filter((f) => f.kind === "reconstructed").length,
-			converted: result.files.filter((f) => f.kind === "converted").length,
-			asTold: result.files.filter((f) => f.kind === "as-told").length,
-			failed: result.failed.length,
-			excluded: result.excluded.length,
-			absent: result.absent.length
-		},
-		losses: Object.fromEntries(Object.entries(losses).sort(([a], [b]) => a < b ? -1 : 1)),
-		calls: capped(result.files.flatMap((f) => f.calls.map((c) => ({
-			key: f.key,
-			node: c.node,
-			target: c.target
-		}))), LIST),
-		notes: result.files.reduce((n, f) => n + f.notes.length, 0),
-		files: capped(result.files.map((f) => ({
-			spec: f.spec,
-			key: f.key,
-			kind: f.kind,
-			name: f.modelName,
-			losses: f.losses
-		})), LIST),
-		failed: capped(result.failed.map(({ spec, key, code, message }) => ({
-			spec,
-			key,
-			code,
-			message
-		})), LIST),
-		skipped: capped(result.skipped, SHORT_LIST),
-		excluded: capped(result.excluded, SHORT_LIST),
-		absent: capped(result.absent.map((e) => ({
-			key: e.key,
-			externalPath: e.externalPath
-		})), LIST),
-		coverage: coverage === null ? null : {
-			items: coverage.items,
-			matched: coverage.matched.length,
-			proposed: capped(coverage.proposed, SHORT_LIST),
-			missing: capped(coverage.missing, SHORT_LIST)
-		}
-	};
 }
 function compactConvert(result) {
 	const { record } = result;
@@ -1427,23 +1105,16 @@ function compactConvert(result) {
 		zipRefused: capped(record.zipRefused, SHORT_LIST)
 	};
 }
-var LIST, SHORT_LIST, PROBLEMS;
+var LIST, SHORT_LIST;
 var init_compact = __esmMin((() => {
 	init_compact$1();
 	init_record();
 	LIST = 30;
 	SHORT_LIST = 20;
-	PROBLEMS = 50;
 }));
 //#endregion
 //#region src/spec/guards.ts
-var guards_exports = __exportAll({
-	assertSpecOutput: () => assertSpecOutput,
-	workspaceOf: () => workspaceOf
-});
-function workspaceOf(p) {
-	return nearestFolder(p, (dir) => existsSync(path.join(dir, WORKSPACE_FILE)));
-}
+var guards_exports = __exportAll({ assertSpecOutput: () => assertSpecOutput });
 function assertSpecOutput(target, option, places) {
 	assertOutsideTranscripts(target, option);
 	if (places.specs !== void 0 && isInside(target, places.specs)) throw new PathGuardError(`${option} ${target} lies inside the spec folder ${places.specs}: write into the workspace (bundles/, reports/)`);
@@ -1496,7 +1167,7 @@ function readZipDirectory(bytes, limits = ZIP_LIMITS) {
 	const count = view.getUint16(eocd + 10, true);
 	const cdSize = view.getUint32(eocd + 12, true);
 	const cdOffset = view.getUint32(eocd + 16, true);
-	if (count === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) return refused("a ZIP64 archive");
+	if (count === 65535 || cdSize === 0xffffffff || cdOffset === 0xffffffff) return refused("a ZIP64 archive");
 	if (disk !== 0 || cdDisk !== 0 || onDisk !== count) return refused("a split archive");
 	if (count > limits.entries) return refused(`more than ${limits.entries} entries`);
 	if (cdOffset + cdSize > eocd) return refused("the central directory lies outside the archive");
@@ -1530,7 +1201,7 @@ function readZipDirectory(bytes, limits = ZIP_LIMITS) {
 		}
 		p = end;
 		const shown = JSON.stringify(name.slice(0, 80));
-		if (compressedSize === 4294967295 || size === 4294967295 || localOffset === 4294967295) return refused("a ZIP64 archive");
+		if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) return refused("a ZIP64 archive");
 		const nameProblem = entryNameProblem(name);
 		if (nameProblem !== null) return refused(`${nameProblem}: ${shown}`);
 		if (flags & 1) return refused(`an encrypted entry: ${shown}`);
@@ -1594,8 +1265,8 @@ var init_unzip = __esmMin((() => {
 	};
 	LOCAL = 67324752;
 	CENTRAL = 33639248;
-	EOCD = 101010256;
-	ZIP64_LOCATOR = 117853008;
+	EOCD = 0x6054b50;
+	ZIP64_LOCATOR = 0x7064b50;
 	UNIX_TYPE = 61440;
 	UNIX_LINK = 40960;
 	HOST_UNIX = 3;
@@ -2981,13 +2652,13 @@ var require_stringifyPair = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/log.js
 var require_log = __commonJSMin(((exports) => {
-	var node_process$2 = __require("process");
+	var node_process = __require("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
 	function warn(logLevel, warning) {
 		if (logLevel === "debug" || logLevel === "warn") {
-			if (typeof node_process$2.emitWarning === "function") node_process$2.emitWarning(warning);
+			if (typeof node_process.emitWarning === "function") node_process.emitWarning(warning);
 			else console.warn(warning);
 		}
 	}
@@ -4236,14 +3907,6 @@ var require_tags = __commonJSMin(((exports) => {
 		set: set.set,
 		timestamp: timestamp.timestamp
 	};
-	const coreKnownTags = {
-		"tag:yaml.org,2002:binary": binary.binary,
-		"tag:yaml.org,2002:merge": merge.merge,
-		"tag:yaml.org,2002:omap": omap.omap,
-		"tag:yaml.org,2002:pairs": pairs.pairs,
-		"tag:yaml.org,2002:set": set.set,
-		"tag:yaml.org,2002:timestamp": timestamp.timestamp
-	};
 	function getTags(customTags, schemaName, addMergeTag) {
 		const schemaTags = schemas.get(schemaName);
 		if (schemaTags && !customTags) return addMergeTag && !schemaTags.includes(merge.merge) ? schemaTags.concat(merge.merge) : schemaTags.slice();
@@ -4269,7 +3932,14 @@ var require_tags = __commonJSMin(((exports) => {
 			return tags;
 		}, []);
 	}
-	exports.coreKnownTags = coreKnownTags;
+	exports.coreKnownTags = {
+		"tag:yaml.org,2002:binary": binary.binary,
+		"tag:yaml.org,2002:merge": merge.merge,
+		"tag:yaml.org,2002:omap": omap.omap,
+		"tag:yaml.org,2002:pairs": pairs.pairs,
+		"tag:yaml.org,2002:set": set.set,
+		"tag:yaml.org,2002:timestamp": timestamp.timestamp
+	};
 	exports.getTags = getTags;
 }));
 //#endregion
@@ -4376,7 +4046,11 @@ var require_Document = __commonJSMin(((exports) => {
 	var applyReviver = require_applyReviver();
 	var createNode = require_createNode();
 	var directives = require_directives();
-	var Document = class Document {
+	function assertCollection(contents) {
+		if (identity.isCollection(contents)) return true;
+		throw new Error("Expected a YAML collection as document contents");
+	}
+	exports.Document = class Document {
 		constructor(value, replacer, options) {
 			this.commentBefore = null;
 			this.comment = null;
@@ -4567,11 +4241,6 @@ var require_Document = __commonJSMin(((exports) => {
 			return stringifyDocument.stringifyDocument(this, options);
 		}
 	};
-	function assertCollection(contents) {
-		if (identity.isCollection(contents)) return true;
-		throw new Error("Expected a YAML collection as document contents");
-	}
-	exports.Document = Document;
 }));
 //#endregion
 //#region yaml@2.9.1/dist/errors.js
@@ -5761,7 +5430,7 @@ var require_compose_doc = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/compose/composer.js
 var require_composer = __commonJSMin(((exports) => {
-	var node_process$1 = __require("process");
+	var node_process = __require("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -5855,7 +5524,7 @@ var require_composer = __commonJSMin(((exports) => {
 			yield* this.end(forceDoc, endOffset);
 		}
 		*next(token) {
-			if (node_process$1.env.LOG_STREAM) console.dir(token, { depth: null });
+			if (node_process.env.LOG_STREAM) console.dir(token, { depth: null });
 			switch (token.type) {
 				case "directive":
 					this.directives.add(token.source, (offset, message, warning) => {
@@ -7947,7 +7616,7 @@ function cut$1(s) {
 function shown(v) {
 	return typeof v === "string" ? quoted(cut$1(v)) : cut$1(JSON.stringify(v) ?? String(v));
 }
-function open$1(p, path, value, allowed, otherHint) {
+function open(p, path, value, allowed, otherHint) {
 	if (!isRecord$1(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
@@ -7977,7 +7646,7 @@ function validateSpec(value, options) {
 	};
 }
 function check(p, value, origin) {
-	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
+	const root = open(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
 	if (root === null) return null;
 	const format = root.raw("format");
 	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
@@ -8021,7 +7690,7 @@ function check(p, value, origin) {
 	};
 	const participants = [];
 	(root.list("participants") ?? []).forEach((item, i) => {
-		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
+		const r = open(p, `participants[${i}]`, item, NAMED_FIELDS);
 		const n = r === null ? null : named(r, "participant", null);
 		if (n !== null) participants.push(n);
 	});
@@ -8032,7 +7701,7 @@ function check(p, value, origin) {
 	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
 	processItems.forEach((item, i) => {
 		const path = `processes[${i}]`;
-		const r = open$1(p, path, item, PROCESS_FIELDS);
+		const r = open(p, path, item, PROCESS_FIELDS);
 		if (r === null) return;
 		const s = placeSource(r, "process", null);
 		const name = r.string("name");
@@ -8044,7 +7713,7 @@ function check(p, value, origin) {
 		const owner = s ?? `#${i}`;
 		const lanes = [];
 		(r.list("lanes") ?? []).forEach((l, j) => {
-			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
+			const lr = open(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
 			const n = lr === null ? null : named(lr, "lane", owner);
 			if (n === null) return;
 			lanes.push(n);
@@ -8052,7 +7721,7 @@ function check(p, value, origin) {
 		});
 		const dataStores = [];
 		(r.list("dataStores") ?? []).forEach((d, j) => {
-			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
+			const dr = open(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
 			const n = dr === null ? null : named(dr, "dataStore", owner);
 			if (n !== null) dataStores.push(n);
 		});
@@ -8170,7 +7839,7 @@ function readSource(p, root, origin) {
 		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
 		return null;
 	}
-	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
+	const r = open(p, "source", root.raw("source"), SOURCE_FIELDS);
 	if (r === null) return null;
 	const handNote = "a spec you write has no tool id or link: a picture shows none";
 	let externalId = r.string("externalId", { idLike: true });
@@ -8214,7 +7883,7 @@ function readDerived(p, root, origin) {
 		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
 		return null;
 	}
-	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
+	const r = open(p, "derived", root.raw("derived"), DERIVED_FIELDS);
 	if (r === null) return null;
 	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
 	let derivedKind = null;
@@ -8255,7 +7924,7 @@ function readNode(p, path, value, placeSource) {
 	}
 	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
 	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
-	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
+	const r = open(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
 		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
 		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
 		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
@@ -8347,7 +8016,7 @@ function readNode(p, path, value, placeSource) {
 	return node;
 }
 function readFlow(p, path, value, placeSource) {
-	const r = open$1(p, path, value, FLOW_FIELDS);
+	const r = open(p, path, value, FLOW_FIELDS);
 	if (r === null) return null;
 	const from = r.string("from", {
 		required: "the source of the element it leaves",
@@ -8767,7 +8436,7 @@ async function isFile(p) {
 async function readExportFile(absolute, size, shown) {
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch {
 		throw new ConvertError("export", `${shown} could not be read as a regular file`);
 	}
@@ -9226,89 +8895,16 @@ var init_converter = __esmMin((() => {
 }));
 //#endregion
 //#region src/plan-args.ts
-var plan_args_exports = __exportAll({
-	KEYMAP_FILE: () => KEYMAP_FILE,
-	existingKeysOf: () => existingKeysOf,
-	identitiesOf: () => identitiesOf,
-	readJson: () => readJson,
-	readKeymap: () => readKeymap,
-	writeDetails: () => writeDetails
-});
-async function readKeymap(workspace) {
-	assertOutsideTranscripts(workspace, "--workspace");
-	const file = path.resolve(workspace, KEYMAP_FILE);
-	let text;
-	try {
-		text = await readFile(file, "utf8");
-	} catch (err) {
-		if (err.code === "ENOENT") return {
-			file,
-			keymap: emptyKeymap()
-		};
-		throw err;
-	}
-	let value;
-	try {
-		value = JSON.parse(text);
-	} catch {
-		throw new Error(`${file} is not valid JSON`);
-	}
-	return {
-		file,
-		keymap: parseKeymap(value)
-	};
-}
-async function readJson(file) {
-	assertOutsideTranscripts(file, "the file");
-	try {
-		return JSON.parse(await readFile(file, "utf8"));
-	} catch (err) {
-		if (err.code === "ENOENT") throw new Error(`${file} does not exist`, { cause: err });
-		throw new Error(`${file} is not valid JSON`, { cause: err });
-	}
-}
-function existingKeysOf(value, file) {
-	if (Array.isArray(value)) {
-		const models = value.map((v) => typeof v === "string" ? {
-			key: v,
-			id: null
-		} : isObject(v) && typeof v["key"] === "string" ? {
-			key: v["key"],
-			id: typeof v["id"] === "string" ? v["id"] : null
-		} : null);
-		if (models.every((m) => m !== null)) return {
-			keys: models.map((m) => m.key),
-			modelIds: new Map(models.flatMap((m) => m.id === null ? [] : [[m.key, m.id]]))
-		};
-	}
-	throw new Error(`${file}: expected the output of analyzr models list --json (a list of models with key)`);
-}
-function identitiesOf(value, file) {
-	const items = isObject(value) ? value["items"] : value;
-	if (Array.isArray(items)) {
-		const identities = items.map((v) => isObject(v) && typeof v["key"] === "string" && typeof v["system"] === "string" && isNullableString(v["externalId"] ?? null) && isNullableString(v["externalPath"] ?? null) ? {
-			key: v["key"],
-			system: v["system"],
-			externalId: v["externalId"] ?? null,
-			externalPath: v["externalPath"] ?? null
-		} : null);
-		if (identities.every((i) => i !== null)) return identities;
-	}
-	throw new Error(`${file}: expected the output of analyzr models external-ids --json ({"items": [{key, system, externalId, externalPath}]})`);
-}
+var plan_args_exports = __exportAll({ writeDetails: () => writeDetails });
 async function writeDetails(file, value) {
 	if (file === void 0) return null;
 	await mkdir(path.dirname(path.resolve(file)), { recursive: true });
 	await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
 	return file;
 }
-var KEYMAP_FILE, isObject, isNullableString;
 var init_plan_args = __esmMin((() => {
 	init_guards$1();
 	init_keymap();
-	KEYMAP_FILE = "keymap.json";
-	isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-	isNullableString = (v) => v === null || typeof v === "string";
 }));
 //#endregion
 //#region src/spec/inner.ts
@@ -9486,7 +9082,6 @@ var init_inner = __esmMin((() => {
 //#region src/spec/child.ts
 var child_exports = __exportAll({
 	RunError: () => RunError,
-	SOURCE_ID_MAX: () => 200,
 	childMain: () => childMain,
 	compareRuns: () => compareRuns,
 	readPayload: () => readPayload,
@@ -9793,7 +9388,7 @@ var init_child = __esmMin((() => {
 	init_inner();
 	init_sandbox();
 	init_unzip();
-	MAX_INPUT_BYTES = 1073741824;
+	MAX_INPUT_BYTES = 0x40000000;
 	INFLATED_KEPT = 268435456;
 	MAX_XML_CHARS = 67108864;
 	MAX_SOURCE_ID_INPUT = 65536;
