@@ -201,6 +201,13 @@ function ownerKeyFile(
   return { file: defaultOwnerKeyFile(env, home), from: xdg ? 'XDG_STATE_HOME' : 'default' };
 }
 
+/**
+ * `p` for a `Read(…)` rule, which Claude Code matches as a glob: a backslash before `*`, `[` and
+ * `]`, and four for one of the path's own (the rule's parser makes two of them, the glob one). `?`
+ * stays as it is: it matches itself, while `\?` matches nothing (measured, Claude Code 2.1.358).
+ */
+const inRule = (p: string): string => p.replace(/\\/g, '\\'.repeat(4)).replace(/[*[\]]/g, '\\$&');
+
 /** What `analyzr-read key-place` prints: where the key is looked for, and the entries that lock it. */
 export interface KeyPlace {
   ownerKeyFile: string;
@@ -217,7 +224,8 @@ export interface KeyPlace {
  * `ANALYZR_OWNER_KEY_FILE` named another file, so the script that finds the key says where it is.
  * The default folder always (an analyzr of this machine may keep its key there as well), the one
  * of `XDG_STATE_HOME`, and the key's own file outside them, also as its links resolve. Looks
- * paths up, never opens the key. An absolute path starts with `//` in a rule.
+ * paths up, never opens the key. An absolute path starts with `//` in a rule, whose path is
+ * escaped ({@link inRule}); the sandbox takes `credentials` as they are.
  */
 export function keyPlace(
   env: Record<string, string | undefined>,
@@ -231,11 +239,12 @@ export function keyPlace(
   const files = [...new Set([path.resolve(file), resolvedPath(file)])].filter(
     (f) => ![own, state].includes(path.dirname(f)),
   );
-  const rule = (p: string) => `Read(${p.startsWith('/') ? '/' : ''}${p})`;
+  const rule = (p: string, below = '') =>
+    `Read(${p.startsWith('/') ? '/' : ''}${inRule(p)}${below})`;
   return {
     ownerKeyFile: file,
     from,
-    deny: [...folders.map((f) => rule(`${f}/**`)), ...files.map(rule)],
+    deny: [...folders.map((f) => rule(f, '/**')), ...files.map((f) => rule(f))],
     credentials: [...folders, ...files].map((p) => ({ path: p, mode: 'deny' })),
   };
 }

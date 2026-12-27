@@ -386,17 +386,18 @@ function ownerKeyFile(env, home, cwd) {
 		from: xdg ? "XDG_STATE_HOME" : "default"
 	};
 }
+const inRule = (p) => p.replace(/\\/g, "\\".repeat(4)).replace(/[*[\]]/g, "\\$&");
 function keyPlace(env, home, cwd) {
 	const { file, from } = ownerKeyFile(env, home, cwd);
 	const own = path.dirname(path.resolve(defaultOwnerKeyFile({}, home)));
 	const state = path.dirname(path.resolve(defaultOwnerKeyFile(env, home)));
 	const folders = ["~/.local/state/analyzr", ...state === own ? [] : [state]];
 	const files = [...new Set([path.resolve(file), resolvedPath(file)])].filter((f) => ![own, state].includes(path.dirname(f)));
-	const rule = (p) => `Read(${p.startsWith("/") ? "/" : ""}${p})`;
+	const rule = (p, below = "") => `Read(${p.startsWith("/") ? "/" : ""}${inRule(p)}${below})`;
 	return {
 		ownerKeyFile: file,
 		from,
-		deny: [...folders.map((f) => rule(`${f}/**`)), ...files.map(rule)],
+		deny: [...folders.map((f) => rule(f, "/**")), ...files.map((f) => rule(f))],
 		credentials: [...folders, ...files].map((p) => ({
 			path: p,
 			mode: "deny"

@@ -536,6 +536,26 @@ describe('analyzr-read key-place', () => {
     });
   });
 
+  it('escapes what a rule reads as a glob, and only there', async () => {
+    // (each rule refused Claude Code's Read tool, 2.1.358; with `\?` for `?` or two backslashes for
+    // one it opened the file)
+    const odd = '/k/a[b]*c?\\d (e)';
+    expect(await place({ [OWNER_KEY_FILE_ENV]: `${odd}/owner-key`, XDG_STATE_HOME: odd })).toEqual({
+      ownerKeyFile: `${odd}/owner-key`,
+      from: 'ANALYZR_OWNER_KEY_FILE',
+      deny: [
+        DEFAULT_RULE,
+        String.raw`Read(//k/a\[b\]\*c?\\\\d (e)/analyzr/**)`,
+        String.raw`Read(//k/a\[b\]\*c?\\\\d (e)/owner-key)`,
+      ],
+      credentials: [
+        DEFAULT_PATH,
+        { path: `${odd}/analyzr`, mode: 'deny' },
+        { path: `${odd}/owner-key`, mode: 'deny' },
+      ],
+    });
+  });
+
   it('locks the file a link names as well', async () => {
     const linked = path.join(dir, 'state', 'link');
     await symlink(keyFile, linked);
