@@ -8025,7 +8025,8 @@ chosen already, carries what it found.
   the rules with a `*` in the middle (`interviews/guides/*.guide.json`,
   `specs/**/analyzr-specs.json`, `converters/adhoc-*.js`) bind Claude's file tools, not a command.
   `bundle` checks its target before it writes: a folder another process swaps for a link in between
-  is not noticed.
+  is not noticed. A key file that is a link to a file not there yet is locked as the link only: once
+  the key exists, `key-place` names its place as well, so run it again then.
 - **Tests**: `guard-setup.test.ts` pins the settings the skills write, their patterns and the side
   of the sandbox each skill command runs on, in both spellings; `outputs.test.ts` the targets of
   `bundle`; the scripts' own tests the rest. Only `analyzr-spec`'s version moved (next), since no
@@ -8073,8 +8074,9 @@ chosen already, carries what it found.
     entries that lock it, and both skills run it before they write. interview-facts' block had no
     entry for the key at all, so a workspace with interviews only left it open.
   - `permissions.ask` with the scripts' folder in both spellings: Claude Code offers no
-    „don't ask again“ for them, and asks where `node *` was allowed before (measured; the
-    pre-approved spelling through the skill's folder is not covered, by intent).
+    „don't ask again“ for them, and asks where `node *` was allowed before (measured; what is
+    spelled through the skill's folder is not covered: the two pre-approved commands by intent,
+    any other script as well).
   - `plan --write` prints `scanBeforeBundle` and `groups` `scanNotes`: the agent had missed the scan
     before a bundle and looked for prepared transcripts itself.
   - `questions list -o` would have replaced a list of the same day, which an earlier guide's record
@@ -8085,12 +8087,28 @@ chosen already, carries what it found.
   - The texts: `.claude/settings.json` read before the health check, the settings apply at once,
     the dry run only printed with the sandbox on, no key tests of the agent's own (in the sandbox
     `test -r` calls the locked key readable), and that `ls` or `grep` run without a question.
+- **The second run, and a review of that state.** The skills ran to the end again, interview-facts
+  and interview-guide twice; the settings were the blocks' with the key's own place, and after an
+  update (the plugin in another folder) the agent offered new patterns, which worked at once. What
+  the two changed, still in 0.1.13:
+  - A key below a folder named with `[` or `*` stayed open to the Read tool, since a `Read(…)` rule
+    is a glob: `key-place` now escapes the path there. Measured: a backslash before `*`, `[` and
+    `]`, four for one of the path's own; `?` stays, for `\?` opened the file. The sandbox's
+    `credentials` held such paths as they are.
+  - `analyzr-read` refuses a whole owner key or agent token in `ANALYZR_OWNER_KEY_FILE`,
+    `XDG_STATE_HOME` or `HOME`, which it would print as a path; it had refused a file named
+    `analyzr_ok_key` and printed an agent token.
+  - Step 0 of integrate-landscape completes a setup of 0.1.12, which holds no path to replace; a
+    „nein“ to `allowAllUnixSockets` keeps the consultant's own `ask` entries; `key-place` runs in
+    the workspace, where a relative `ANALYZR_OWNER_KEY_FILE` starts; the offer advises against
+    „don't ask again“, which Claude Code still offers for the pre-approved spelling.
+  - interview-facts had replaced the facts file of the same interview unread: it reads an existing
+    one first. Its hand-over names `ANALYZR_OWNER_KEY_FILE` for a key at a place of its own.
 - **Not tried**: macOS (where rules with a `*` may bind commands too, so a converter's copy could
-  fail), an installed plugin instead of `--plugin-dir`, a plugin path with spaces, Docker's socket
-  itself, a Visio converter in the sandbox, new patterns after an update, a key path with `*` or `[`
-  in a `Read(…)` rule, and the texts changed after the run, but for one check without a terminal:
-  integrate-landscape offered the guard setup in its words, asked `key-place` and composed the
-  settings with the right place (the write itself was not approved there).
+  fail), an installed plugin instead of `--plugin-dir`, a plugin path with spaces, `*` or `[`,
+  Docker's socket itself, a Visio converter in the sandbox, and the texts changed after the second
+  run, but for step 0 of integrate-landscape, without a terminal: it offered to complete a setup of
+  0.1.12 with the key's own place, and nothing after a „nein“.
 - **Left**: a converted model took its pool's name („Vertrieb“), where its process's would say more.
   The rest of step 5 stays: a tool's later model that matches a draft named, `inspect` reporting a
   transcript in an export by its path only, the check against the owner's sample transcripts.

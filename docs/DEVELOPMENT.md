@@ -2388,7 +2388,7 @@ fails, 2 on a usage error (`--help` prints the usage); `analyzr.mjs` is analyzr'
 | `analyzr-read.mjs models -p <project> --url <url> --json-out <file.models.json>` | since 0.1.3: every page of `GET …/projects/{p}/models` into the file, as `analyzr models list --json` prints it (`plan --existing` reads it) |
 | `analyzr-read.mjs external-ids -p <project> --url <url> [--system <s>] --json-out <file.external-ids.json>` | since 0.1.3: `GET …/projects/{p}/external-ids` into the file, as `analyzr models external-ids --json` prints it (`plan --from-analyzr` reads it) |
 | `analyzr-read.mjs preview <bundle> -p <project> --url <url> [--json-out <file.preview.json>]` | since 0.1.3: the import of a bundle (a folder with `analyzr-import.json`) previewed exactly as `analyzr import <bundle> --dry-run` sends it (`src/preview.ts`: the files `isImportPath` picks up in `comparePaths` order, each under the key the manifest pins, `modelKeyOwners`, local failures as the CLI's, batches of at most 50 files and 25 MB, each with the whole manifest, to `POST …/imports?dryRun=true`), the batches merged with the shared `mergeImpacts`; the file gets what `analyzr import --dry-run --json` prints, stdout `credential`, `batches`, `batchesWithNew` (batches holding a new model), `counts` (since 0.1.4 also `identityUpdated`, the unchanged files whose new place in the tool the import records, and `modelled`, the files analyzr would classify as modelled, which a spec bundle never holds), `manifest`, the files that would fail or carry warnings, `skipped`, the impact's counts and `agentWork` (relations `queued`, `cancelled`, `claimed` with `claimedKeys`, `pairs`, `rejudged`; placement `outcome`, `toPlace` counted as the web's `processesToPlace`, `again`); exit 1 when a file would fail, with the JSON printed; since 0.1.13 it reads nothing below a workspace's `transcripts/` |
-| `analyzr-read.mjs key-place` | since 0.1.13: where the owner key is looked for (`ANALYZR_OWNER_KEY_FILE`, `XDG_STATE_HOME` or the default folder) and the entries of Claude Code's settings that lock it, `deny` and `credentials`, the default folder always among them; never opens the key, sends nothing |
+| `analyzr-read.mjs key-place` | since 0.1.13: where the owner key is looked for (`ANALYZR_OWNER_KEY_FILE`, `XDG_STATE_HOME` or the default folder) and the entries of Claude Code's settings that lock it, `deny` and `credentials`, the default folder always among them; the path of a `Read(…)` rule is escaped, since Claude Code matches it as a glob (`inRule` in `src/analyzr.ts`); a relative `ANALYZR_OWNER_KEY_FILE` starts in the current folder, so the skills run it in the workspace; never opens the key, sends nothing |
 | `analyzr-spec.mjs validate\|render\|plan\|bundle …` | since 0.1.4 (M6 S3c step 1's entry): specs validated, rendered as BPMN, their keys planned and their bundles written, as "`analyzr-spec`" below describes it; runs no foreign code |
 | `analyzr-convert.mjs convert <export> --converter <file> --sha256 <64 hex> --derived converted\|reconstructed …` | since 0.1.4 (M6 S3c step 2's entry): one converter the agent wrote, exactly the approved bytes, run twice in a sandboxed child Node into a new spec folder with its run record, as "`analyzr-convert`" below describes it; never pre-approved |
 | `analyzr-interview.mjs groups <questions file> --workspace <dir> [--include-agent]` | since 0.1.6 (M6 S6 step 2): the contact groups of the open questions in a file below `<workspace>/interviews/questions/` (the CLI's JSON list, the web's Markdown or CSV export), each with its `slug`, `label` and `count` of the questions a guide would ask, in the order of their first question with „Ohne Ansprechpartner“ last, `leftOut` (`informational`, `answered`, `technical`, `agent`, `proposal`), since 0.1.13 `scanNotes` (the workspace holds prepared transcripts, so `guide` takes a notes file only after a clean scan) and `warnings`; writes nothing; never pre-approved |
@@ -2572,7 +2572,8 @@ consultant's yes: a `permissions.deny` rule for the owner key's folder, the sand
 `credentials.files` deny on it (since 0.1.13 both as `analyzr-read.mjs key-place` prints them, and
 in interview-facts' read lock too), `failIfUnavailable` true, `autoAllowBashIfSandboxed` and
 `allowUnsandboxedCommands` false, and since 0.1.13 `permissions.ask` for the scripts' folder, which
-wins over an allowed `node *` and offers no "don't ask again", and `sandbox.excludedCommands` for
+wins over an allowed `node *` and offers no "don't ask again" (but not for a script spelled through
+the skill's folder, as the two pre-approved are), and `sandbox.excludedCommands` for
 `analyzr-read.mjs`, which reads the owner key itself and reaches analyzr only outside the sandbox:
 on Linux a command in it has a loopback of its own, so a read token did not help either, and the
 advice to create one is gone. The settings were measured on 2026-12-27 in Claude Code 2.1.358 on
@@ -2617,8 +2618,10 @@ to 127.0.0.1 through the proxy; a test pins that the bypass goes direct). Parsin
 credential is `ANALYZR_TOKEN` (`^analyzr_at_[0-9A-Za-z]+$`; an owner key there is refused), else
 the owner key file, found and checked as `apps/cli/src/credentials.ts` does (`ANALYZR_OWNER_KEY_FILE`,
 else `$XDG_STATE_HOME/analyzr/owner-key` or `~/.local/state/analyzr/owner-key`; this OS user's
-regular file without access for group and others, the key pattern); the secret is never printed, also not in an error, and
-the skill never reads it. `--json-out` must end in `.models.json`, `.external-ids.json` or
+regular file without access for group and others, the key pattern); the secret is never printed,
+also not in an error (since 0.1.13 a whole owner key or agent token in `ANALYZR_OWNER_KEY_FILE`,
+`XDG_STATE_HOME` or `HOME`, whose values are printed as paths, is refused), and the skill never
+reads it. `--json-out` must end in `.models.json`, `.external-ids.json` or
 `.preview.json` (also after resolving symbolic links), be no symbolic or hard link, and lie in an
 existing `reports/` next to `analyzr-workspace.json`, never inside the bundle or an analyzr checkout
 (`assertOutputFile` in `src/guards.ts`); the file is opened with `O_NOFOLLOW`, and no folder is
@@ -3199,16 +3202,18 @@ consultant read the prepared `interviews/<sourceId>/transcript.md`, added missin
 segments and ran `prep` again, and whether the interviewee agreed to an evaluation with an AI
 assistant (decision 31 (3)). Then the agent reads that `transcript.md` only (never `transcript.json`
 or `prep.json`), optionally the landscape over `analyzr-lesen` (step 3), writes the facts file in
-its own words with citations (step 4) and runs `scan` and `facts` until both pass (step 5; a scan
-finding names no word, so the consultant checks the file). Step 6 (optional, after a yes) writes one
-draft per process, merging an earlier interview's draft, then `validate`, `plan` (the keys
-confirmed), `plan --write`, `scan` (since round 9 after `plan --write`: it reads the keys that
-wrote), `bundle` into a new folder and `analyzr-read.mjs preview`. Step 7 hands over: the sheet
+its own words with citations (step 4; since 0.1.13 it reads an existing one first and builds on it)
+and runs `scan` and `facts` until both pass (step 5; a scan finding names no word, so the consultant
+checks the file). Step 6 (optional, after a yes) writes one draft per process, merging an earlier
+interview's draft, then `validate`, `plan` (the keys confirmed), `plan --write`, `scan` (since round
+9 after `plan --write`: it reads the keys that wrote), `bundle` into a new folder and
+`analyzr-read.mjs preview`. Step 7 hands over: the sheet
 first, with its sha256, to the interviewee unchanged; only after their confirmation or correction
 the answers CSV with its sha256 and the bundle with its `manifestSha256`, which the consultant
-imports (the web's dialog or the CLI's dry run first). The skill never runs `questions answer` or an
-import, never edits a file a script wrote, never reads the owner key or a token, and uses only the
-read-only MCP tools of `analyzr-lesen`. Its Desktop start prompt
+imports (the web's dialog or the CLI's dry run first; since 0.1.13 with `ANALYZR_OWNER_KEY_FILE` for
+a key at a place of its own). The skill never runs `questions answer` or an import, never edits a
+file a script wrote, never reads the owner key or a token, and uses only the read-only MCP tools of
+`analyzr-lesen`. Its Desktop start prompt
 `start-prompt-interview-facts.de.md` is sent without an attachment, asks first, takes only a
 prepared transcript (first line `<!-- analyzr-transcript/1 · `) and answers with the facts YAML,
 which the consultant saves and checks with `scan` and `facts`
