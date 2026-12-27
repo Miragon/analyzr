@@ -416,18 +416,23 @@ describe('plugins/analyzr-integrate generated files', () => {
     const code = (script: string): string =>
       fresh.files.get(`${PLUGIN_DIR}/scripts/${script}`) ?? '';
     // no path naming the folder at all, in any region
-    for (const script of ['analyzr-interview.mjs', 'analyzr-read.mjs', 'analyzr.mjs']) {
+    for (const script of ['analyzr-interview.mjs', 'analyzr.mjs']) {
       expect(code(script).match(TRANSCRIPTS_PATH), script).toBeNull();
     }
-    // the scripts that list an export: the fence's folder name (src/guards.ts' one constant,
-    // inlined), compared with a folded name where the path is decided and where the walk skips
-    for (const script of EXPORT_LISTERS) {
+    // the scripts that list an export, and analyzr-read, whose preview lists a bundle: the
+    // fence's folder name (src/guards.ts' one constant, inlined), compared with a folded name
+    // where the path is decided and where the walk skips
+    for (const [script, walk] of [
+      ...EXPORT_LISTERS.map((s) => [s, 'src/files.ts'] as const),
+      // (src/preview.ts, to which rolldown writes no module comment: it stands in the region before)
+      ['analyzr-read.mjs', 'src/outputs.ts'] as const,
+    ]) {
       const fence = linesMatching(code(script), TRANSCRIPTS_PATH).map((l) =>
         l.replace(/^(src\/[a-z]+\.ts): .*?(foldedName\([^"]*\) === "transcripts").*$/s, '$1: $2'),
       );
       expect(fence, script).toEqual([
         'src/guards.ts: foldedName(segment) === "transcripts"',
-        'src/files.ts: foldedName(e.name) === "transcripts"',
+        `${walk}: foldedName(e.name) === "transcripts"`,
       ]);
     }
     // every other script of the plugin is one of these or transcript-prep, which opens the folder
@@ -533,6 +538,8 @@ describe('the bundled scripts, copied away from node_modules', () => {
     const workspace = path.join(dir, 'ws');
     const common = [SIGNAVIO_EXPORT, '--workspace', workspace, '--system', 'signavio'];
     await mkdir(workspace);
+    // (bundle writes only into a workspace, which this file marks)
+    await writeFile(path.join(workspace, 'analyzr-workspace.json'), '{}\n');
     await run(
       process.execPath,
       [script, 'plan', ...common, '--strip', 'Gemeinsame Dokumente', '--whole-system', '--write'],

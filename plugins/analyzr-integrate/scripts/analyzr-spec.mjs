@@ -143,6 +143,7 @@ function parseXml(text, options = {}) {
 	let declaration = null;
 	let doctype = false;
 	let elements = 0;
+	let comments = 0;
 	const stack = [];
 	const expect = (s, at) => {
 		if (!text.startsWith(s, at)) throw new XmlSyntaxError(`expected ${s}`, at);
@@ -177,8 +178,10 @@ function parseXml(text, options = {}) {
 				declaration = parseDeclaration(body.slice(3));
 			}
 			i = end;
-		} else if (text.startsWith("<!--", lt)) i = skipPast("-->", lt + 4, "comment");
-		else if (text.startsWith("<![CDATA[", lt)) {
+		} else if (text.startsWith("<!--", lt)) {
+			i = skipPast("-->", lt + 4, "comment");
+			comments++;
+		} else if (text.startsWith("<![CDATA[", lt)) {
 			const end = skipPast("]]>", lt + 9, "CDATA section");
 			if (stack.length === 0) throw new XmlSyntaxError("CDATA outside the root element", lt);
 			addText(text.slice(lt + 9, end - 3), lt + 9, end - 3, true);
@@ -197,7 +200,7 @@ function parseXml(text, options = {}) {
 			if (!open || open.name !== name) throw new XmlSyntaxError(`closing tag </${name}> does not match <${open?.name ?? ""}>`, lt);
 			i = j + 1;
 			if (stack.length === 0) {
-				trailer(text, i);
+				comments += trailer(text, i);
 				break;
 			}
 		} else if (text.startsWith("<!", lt)) throw new XmlSyntaxError("markup declarations are not allowed", lt);
@@ -213,7 +216,7 @@ function parseXml(text, options = {}) {
 			if (rootOnly) break;
 			if (selfClosing) {
 				if (stack.length === 0) {
-					trailer(text, i);
+					comments += trailer(text, i);
 					break;
 				}
 			} else stack.push(element);
@@ -224,6 +227,7 @@ function parseXml(text, options = {}) {
 	return {
 		root,
 		elements,
+		comments,
 		doctype,
 		declaration
 	};
@@ -244,16 +248,19 @@ function doctypeEnd(text, lt) {
 }
 function trailer(text, from) {
 	let i = from;
+	let comments = 0;
 	while (i < text.length) if (isSpace(text.charCodeAt(i))) i++;
 	else if (text.startsWith("<!--", i)) {
 		const end = text.indexOf("-->", i + 4);
 		if (end < 0) throw new XmlSyntaxError("unterminated comment", i);
 		i = end + 3;
+		comments++;
 	} else if (text.startsWith("<?", i)) {
 		const end = text.indexOf("?>", i + 2);
 		if (end < 0) throw new XmlSyntaxError("unterminated processing instruction", i);
 		i = end + 2;
 	} else throw new XmlSyntaxError("content after the root element", i);
+	return comments;
 }
 function readStartTag(text, lt, parent, lenient, entities) {
 	const len = text.length;
@@ -612,6 +619,18 @@ function inTranscripts(p) {
 }
 function assertOutsideTranscripts(target, option) {
 	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+function assertOutputFile(target, option, suffix, bundle) {
+	const resolved = resolvedPath(target);
+	const refused = (why) => new PathGuardError(`${option} ${target} is refused: ${why}`);
+	if (!target.endsWith(suffix) || !resolved.endsWith(suffix) || path.basename(resolved) === suffix) throw refused(`it names a file <name>${suffix} in the workspace's reports/, and nothing else`);
+	const existing = lstatSync(target, { throwIfNoEntry: false });
+	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw refused(`it is a symbolic link, a hard link or no regular file; name a new file in the workspace's reports/`);
+	if (bundle !== void 0 && isInside(target, bundle)) throw new PathGuardError(`${option} ${target} lies inside the bundle ${bundle}: the bundle is imported as it is; write into the workspace's reports/`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+	const folder = path.dirname(resolved);
+	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
 }
 //#endregion
 //#region src/files.ts
@@ -6414,6 +6433,176 @@ function archiveLike(paths) {
 		if (at >= 0) found.add(segments.slice(0, at + 1).join("/"));
 	}
 	return [...found].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+}
+//#endregion
+//#region src/transcript/refusal.ts
+var Refusal = class extends Error {
+	code;
+	details;
+	constructor(code, message, details = {}) {
+		super(message);
+		this.name = "Refusal";
+		this.code = code;
+		this.details = details;
+	}
+};
+//#endregion
+//#region src/pinned.ts
+function linkedFolder(segments, index) {
+	const folder = segments.slice(0, index + 1).join("/");
+	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
+}
+async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
+	const refuse = options.notAFolder ?? linkedFolder;
+	let home;
+	try {
+		home = process.cwd();
+	} catch {
+		home = path.parse(workspace).root;
+	}
+	try {
+		process.chdir(workspace);
+		for (const [i, s] of segments.entries()) {
+			let stat = lstatSync(s, { throwIfNoEntry: false });
+			if (stat === void 0) {
+				if (!create) return null;
+				try {
+					await mkdir(s, { mode: 448 });
+				} catch (err) {
+					if (err.code !== "EEXIST") throw err;
+				}
+				stat = lstatSync(s, { throwIfNoEntry: false });
+			}
+			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
+			await options.hook?.({
+				kind: "folder",
+				name: s
+			});
+			try {
+				process.chdir(s);
+			} catch (err) {
+				const code = err.code;
+				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
+				if (code === "EACCES" || code === "EPERM") {
+					const denied = options.denied?.(code);
+					if (denied != null) throw denied;
+				}
+				throw err;
+			}
+			const here = statSync(".");
+			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
+		}
+		return await fn();
+	} finally {
+		process.chdir(home);
+	}
+}
+async function readPinned(name, max, what, options = {}) {
+	await options.hook?.({
+		kind: "open",
+		name
+	});
+	let handle;
+	try {
+		handle = await open$1(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch (err) {
+		const code = err.code;
+		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
+		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
+		if (code === "EACCES" || code === "EPERM") {
+			const denied = options.denied?.(code);
+			if (denied != null) throw denied;
+		}
+		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
+	}
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
+		options.check?.(info);
+		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
+		const chunks = [];
+		let length = 0;
+		for (;;) {
+			const chunk = new Uint8Array(65536);
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+			if (bytesRead === 0) break;
+			chunks.push(chunk.subarray(0, bytesRead));
+			length += bytesRead;
+			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
+		}
+		const bytes = new Uint8Array(length);
+		let at = 0;
+		for (const c of chunks) {
+			bytes.set(c, at);
+			at += c.length;
+		}
+		return {
+			bytes,
+			sha256: createHash("sha256").update(bytes).digest("hex")
+		};
+	} finally {
+		await handle.close();
+	}
+}
+function lexicalBelow(workspace, input) {
+	let ws;
+	try {
+		ws = statSync(workspace, { bigint: true });
+	} catch {
+		return null;
+	}
+	const absolute = path.resolve(input);
+	const { root } = path.parse(absolute);
+	for (let end = root.length;;) {
+		let here;
+		try {
+			here = statSync(absolute.slice(0, end), { bigint: true });
+		} catch {
+			return null;
+		}
+		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
+		if (end >= absolute.length) return null;
+		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+		end = sep === -1 ? absolute.length : sep;
+	}
+}
+//#endregion
+//#region src/outputs.ts
+const BUNDLES_FOLDER = "bundles";
+const REPORTS_FOLDER = "reports";
+const BUNDLE_DETAILS_SUFFIX = ".bundle.json";
+function assertOwnFolders(root, segments, refused) {
+	let dir = root;
+	for (const segment of segments) {
+		dir = path.join(dir, segment);
+		const stat = lstatSync(dir, { throwIfNoEntry: false });
+		if (stat === void 0) return;
+		if (!stat.isDirectory()) throw refused(`${dir} is a symbolic link or no folder: make it a folder of its own`);
+	}
+}
+async function assertBundleTargets(workspace, out, jsonOut) {
+	const root = resolvedPath(workspace);
+	if (lstatSync(path.join(root, "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw new PathGuardError(`--workspace ${workspace} holds no ${WORKSPACE_FILE} (a regular file): bundle writes only into a workspace; open it first (skill step 0)`);
+	const refusedOut = (why) => new PathGuardError(`--out ${out} is refused: ${why}`);
+	const below = lexicalBelow(root, out);
+	if (below === null || below[0] !== BUNDLES_FOLDER || below.length < 2 || below.some((s) => s.startsWith("."))) throw refusedOut(`a bundle goes into a new folder below the workspace's ${BUNDLES_FOLDER}/ (<workspace>/${BUNDLES_FOLDER}/<YYYY-MM-DD>-<system>), and nowhere else`);
+	assertOwnFolders(root, below, refusedOut);
+	if (jsonOut === void 0) return;
+	const refusedJson = (why) => new PathGuardError(`--json-out ${jsonOut} is refused: ${why}`);
+	const file = lexicalBelow(root, jsonOut);
+	if (file === null || file[0] !== REPORTS_FOLDER || file.length !== 2) throw refusedJson(`the details go into the workspace's ${REPORTS_FOLDER}/ (<workspace>/${REPORTS_FOLDER}/<name>${BUNDLE_DETAILS_SUFFIX}), and nowhere else`);
+	assertOwnFolders(root, [REPORTS_FOLDER], refusedJson);
+	await mkdir(path.join(root, REPORTS_FOLDER), { recursive: true });
+	assertOutputFile(jsonOut, "--json-out", BUNDLE_DETAILS_SUFFIX);
+}
+async function writeOutputFile(file, value) {
+	const handle = await open$1(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
+	try {
+		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+	} finally {
+		await handle.close();
+	}
+	return file;
 }
 //#endregion
 //#region src/plan-args.ts
@@ -13616,116 +13805,6 @@ var ExcerptCheck = class {
 	}
 };
 //#endregion
-//#region src/transcript/refusal.ts
-var Refusal = class extends Error {
-	code;
-	details;
-	constructor(code, message, details = {}) {
-		super(message);
-		this.name = "Refusal";
-		this.code = code;
-		this.details = details;
-	}
-};
-//#endregion
-//#region src/pinned.ts
-function linkedFolder(segments, index) {
-	const folder = segments.slice(0, index + 1).join("/");
-	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
-}
-async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
-	const refuse = options.notAFolder ?? linkedFolder;
-	let home;
-	try {
-		home = process.cwd();
-	} catch {
-		home = path.parse(workspace).root;
-	}
-	try {
-		process.chdir(workspace);
-		for (const [i, s] of segments.entries()) {
-			let stat = lstatSync(s, { throwIfNoEntry: false });
-			if (stat === void 0) {
-				if (!create) return null;
-				try {
-					await mkdir(s, { mode: 448 });
-				} catch (err) {
-					if (err.code !== "EEXIST") throw err;
-				}
-				stat = lstatSync(s, { throwIfNoEntry: false });
-			}
-			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
-			await options.hook?.({
-				kind: "folder",
-				name: s
-			});
-			try {
-				process.chdir(s);
-			} catch (err) {
-				const code = err.code;
-				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
-				if (code === "EACCES" || code === "EPERM") {
-					const denied = options.denied?.(code);
-					if (denied != null) throw denied;
-				}
-				throw err;
-			}
-			const here = statSync(".");
-			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
-		}
-		return await fn();
-	} finally {
-		process.chdir(home);
-	}
-}
-async function readPinned(name, max, what, options = {}) {
-	await options.hook?.({
-		kind: "open",
-		name
-	});
-	let handle;
-	try {
-		handle = await open$1(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-	} catch (err) {
-		const code = err.code;
-		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
-		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
-		if (code === "EACCES" || code === "EPERM") {
-			const denied = options.denied?.(code);
-			if (denied != null) throw denied;
-		}
-		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
-	}
-	try {
-		const info = await handle.stat();
-		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
-		options.check?.(info);
-		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
-		const chunks = [];
-		let length = 0;
-		for (;;) {
-			const chunk = new Uint8Array(65536);
-			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-			if (bytesRead === 0) break;
-			chunks.push(chunk.subarray(0, bytesRead));
-			length += bytesRead;
-			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
-		}
-		const bytes = new Uint8Array(length);
-		let at = 0;
-		for (const c of chunks) {
-			bytes.set(c, at);
-			at += c.length;
-		}
-		return {
-			bytes,
-			sha256: createHash("sha256").update(bytes).digest("hex")
-		};
-	} finally {
-		await handle.close();
-	}
-}
-//#endregion
 //#region src/interview/sources.ts
 const INTERVIEWS = "interviews";
 const SCANS = "scans";
@@ -17461,7 +17540,7 @@ async function writeSpecBundle(options) {
 		const target = `${planned.key}.bpmn`;
 		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
-		await writeFile(absolute, rendered.bytes);
+		await writeFile(absolute, rendered.bytes, { flag: "wx" });
 		const { source } = spec;
 		const losses = sumLosses(recorded?.losses ?? [], rendered.losses);
 		files.push({
@@ -17528,11 +17607,11 @@ async function writeSpecBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory), { flag: "wx" });
 		coverage = coverageOf(options.inventory, names);
 	}
 	const written = formatJson(manifest);
-	await writeFile(path.join(outDir, MANIFEST_FILE), written);
+	await writeFile(path.join(outDir, MANIFEST_FILE), written, { flag: "wx" });
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -17735,9 +17814,11 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            it) records the plan in keymap.json. A folder of as-told drafts is
            refused beside other specs, outside --system interview and at keys other
            than interview/<process> (--prefix interview on the system's first plan).
-bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
-           every spec rendered at its key's path, analyzr-import.json, and
-           inventory.json with --inventory. Every spec needs a confirmed key. A spec
+bundle     writes the import bundle (analyzr-import/1) into the empty folder --out
+           names, below <workspace>/bundles/ and nowhere else: every spec rendered at
+           its key's path, analyzr-import.json, and inventory.json with --inventory.
+           --json-out names a <name>.bundle.json in <workspace>/reports/. Every spec
+           needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
            in the workspace holds the recorded bytes and the spec is unchanged.
@@ -17916,6 +17997,7 @@ async function bundleCommand(argv) {
 	assertSpecOutput(workspace, "--workspace", { specs: specDir });
 	assertSpecOutput(out, "--out", places);
 	if (values["json-out"] !== void 0) assertSpecOutput(values["json-out"], "--json-out", places);
+	await assertBundleTargets(workspace, out, values["json-out"]);
 	const { keymap } = await readKeymap(workspace);
 	const inventory = values.inventory === void 0 ? null : parseInventory(await readJson(values.inventory));
 	const result = await writeSpecBundle({
@@ -17927,7 +18009,7 @@ async function bundleCommand(argv) {
 		exportedAt: values["exported-at"] ?? null,
 		inventory
 	});
-	const details = await writeDetails(values["json-out"], result);
+	const details = values["json-out"] === void 0 ? null : await writeOutputFile(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactSpecBundle(result),
 		manifest: path.resolve(result.bundle, "analyzr-import.json"),

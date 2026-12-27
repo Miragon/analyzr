@@ -3,10 +3,10 @@
 // Do not edit: change the sources and generate again (a test compares this file).
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node analyzr-read.mjs --help
-import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { open, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -350,7 +350,11 @@ function formatCompactJson(value) {
 	};
 	return `${render(value, "")}\n`;
 }
-new RegExp(/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu.source, "u");
+//#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+new RegExp(IGNORED.source, "u");
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
 const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
 const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
 const RUNS = [
@@ -376,10 +380,63 @@ const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i)
 	const [c = "", ...rest] = [...pair];
 	return [c, rest.join("")];
 })]);
-new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
+}
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
 //#endregion
 //#region src/guards.ts
 const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
+}
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
+	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
 function appended(dir, below) {
 	if (below === "") return dir;
 	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
@@ -447,6 +504,45 @@ var PathGuardError = class extends Error {
 		this.name = "PathGuardError";
 	}
 };
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
 function assertOutputFile(target, option, suffix, bundle) {
 	const resolved = resolvedPath(target);
 	const refused = (why) => new PathGuardError(`${option} ${target} is refused: ${why}`);
@@ -458,6 +554,17 @@ function assertOutputFile(target, option, suffix, bundle) {
 	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 	const folder = path.dirname(resolved);
 	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
+}
+//#endregion
+//#region src/outputs.ts
+async function writeOutputFile(file, value) {
+	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
+	try {
+		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+	} finally {
+		await handle.close();
+	}
+	return file;
 }
 const TRUST_REASON_ORDER = [
 	"no-engine",
@@ -618,8 +725,10 @@ async function findBpmnFiles(dir) {
 	const found = [];
 	async function walk(rel) {
 		const entries = await readdir(path.join(root, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
+			if (workspace && foldedName(e.name) === "transcripts") continue;
 			if (e.isDirectory()) {
 				if (!e.name.startsWith(".") && !SKIPPED_DIRS.has(e.name)) await walk(child);
 			} else if (e.isFile() && isImportPath(child)) found.push(child);
@@ -953,15 +1062,6 @@ async function connect(base) {
 		credential: await readCredential(process.env, homedir(), process.cwd())
 	};
 }
-async function writeJson(file, value) {
-	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
-	try {
-		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
-	} finally {
-		await handle.close();
-	}
-	return file;
-}
 const OPTIONS = {
 	project: {
 		type: "string",
@@ -984,7 +1084,7 @@ async function modelsCommand(argv) {
 	process.stdout.write(formatCompactJson({
 		project,
 		models: models.length,
-		written: await writeJson(file, models)
+		written: await writeOutputFile(file, models)
 	}));
 }
 async function externalIdsCommand(argv) {
@@ -1006,7 +1106,7 @@ async function externalIdsCommand(argv) {
 		project,
 		models: list.items.length,
 		bySystem,
-		written: await writeJson(file, list)
+		written: await writeOutputFile(file, list)
 	}));
 }
 async function previewCommand(argv) {
@@ -1014,11 +1114,12 @@ async function previewCommand(argv) {
 	if (positionals.length !== 1) throw new UsageError("preview expects one <bundle>");
 	const bundle = positionals[0] ?? "";
 	const { project, base } = target(values);
+	assertOutsideTranscripts(bundle, "<bundle>");
 	const file = values["json-out"] === void 0 ? void 0 : jsonOut(values["json-out"], ".preview.json", bundle);
 	if (!(await stat(bundle).catch(() => null))?.isDirectory()) throw new Error(`${bundle} is not a directory: preview the bundle folder normalize-bpmn wrote`);
 	const api = await connect(base);
 	const preview = await previewBundle(api, project, bundle);
-	const details = file === void 0 ? null : await writeJson(file, preview.summary);
+	const details = file === void 0 ? null : await writeOutputFile(file, preview.summary);
 	process.stdout.write(formatCompactJson(compactPreview(preview, {
 		credential: api.credential.kind,
 		details

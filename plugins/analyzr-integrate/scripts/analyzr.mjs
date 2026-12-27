@@ -6,10 +6,10 @@
 import { EventEmitter } from "node:events";
 import childProcess from "node:child_process";
 import path from "node:path";
-import fs, { createReadStream } from "node:fs";
+import fs, { constants, createReadStream } from "node:fs";
 import process$1 from "node:process";
 import { stripVTControlCharacters } from "node:util";
-import { readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { lstat, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import os from "node:os";
 //#region @analyzr/contracts@0.0.0/src/paths.ts
@@ -14962,9 +14962,23 @@ async function exportBytes(api, project, filter, format) {
 	if (!(bytes instanceof ArrayBuffer)) throw new CliError("the server sent no export");
 	return new Uint8Array(bytes);
 }
+async function assertQuestionsFile(file, given) {
+	const refused = new CliError(`-o ${given} is refused: this CLI writes the open questions only to <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`, 2);
+	const kind = async (p) => lstat(p).catch(() => null);
+	const folder = path.dirname(file);
+	const interviews = path.dirname(folder);
+	if (!/^[^.].*\.(?:json|md|csv|txt)$/u.test(path.basename(file)) || path.basename(folder) !== "questions" || path.basename(interviews) !== "interviews" || (await kind(folder))?.isDirectory() !== true || (await kind(interviews))?.isDirectory() !== true || (await kind(path.join(path.dirname(interviews), "analyzr-workspace.json")))?.isFile() !== true) throw refused;
+	const existing = await kind(file);
+	if (existing !== null && (!existing.isFile() || existing.nlink > 1)) throw refused;
+}
+async function writeOutput(file, content, noFollow = false) {
+	const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = constants;
+	await writeFile(file, content, noFollow ? { flag: O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW } : {});
+}
 async function questionsCommand(io, opts) {
 	const format = parseFormat(opts.format);
 	const filter = parseFilter(opts);
+	if (opts.output !== void 0 && opts.outputInWorkspace === true) await assertQuestionsFile(path.resolve(io.cwd, opts.output), opts.output);
 	const api = createApi(io, opts.url, await anyCredential(io, opts));
 	let bytes = null;
 	let text;
@@ -14986,7 +15000,7 @@ async function questionsCommand(io, opts) {
 		io.stdout(text);
 		return;
 	}
-	await writeFile(path.resolve(io.cwd, opts.output), bytes ?? text);
+	await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.outputInWorkspace);
 	io.stdout(`wrote the open questions of ${scope$1(opts.project, filter)} to ${opts.output}\n`);
 }
 //#endregion
@@ -17880,7 +17894,8 @@ function buildCoreProgram(io, options) {
 	const questions = program.command("questions").description("list and export the open questions of a project (list, the default), add notes (answer) or act on them (outside, link, place, amend)");
 	questions.command("list", { isDefault: true }).description("the open questions of a project, questions before value chain findings and informational items, each most open decisions first: a table with the primary action and the suggested targets, JSON, or the Markdown or CSV export (any credential)").requiredOption("-p, --project <project>", "project key or id").option("--model <key>", "only questions touching this model, or a model below this folder").option("--kind <kind>", "only this kind, e.g. call-target-unknown or black-box-partner").option("--source <source>", "only this source, e.g. finding, hold, agent-question or signal").option("--ask-who <name>", "only questions whose contact hint names this lane, step owner or folder exactly").option("--state <state>", "only open, or only answered questions (marked outside the landscape)").option("--group <group>", "only this group: ask (to clarify), agent (the agents' questions on their proposals), proposal (decided on the value chain) or info; repeat or comma-separate for several (the export holds only ask without it)", collect).option("--format <format>", "text (a table, the default), md (the Markdown export), csv (the CSV export for the customer, its column Antwort empty or holding the latest note; both only the questions to clarify unless --group, --kind or --source says otherwise) or json").option("-o, --output <file>", "write to this file (default: stdout)").action((opts) => questionsCommand(io, {
 		...globals(),
-		...opts
+		...opts,
+		outputInWorkspace: options.questionsIntoWorkspace
 	}));
 	questions.command("answer").description("record notes as a human (owner key): one with <id> --text, or the filled-in CSV sheet of the export with --from; on a relation or placement the note lands on it; a note leaves the question open").argument("[id]", "open question id (q-…), as analyzr questions lists it").requiredOption("-p, --project <project>", "project key or id").option("--text <text>", `the note (at most ${MAX_ANSWER_CHARS} characters; no names or other personal data)`).addOption(new Option("--kind <kind>").hideHelp()).option("--from <file>", "the CSV of analyzr questions --format csv with the column Antwort filled in (UTF-8; a sheet exported with Antwortart still reads)").option("--dry-run", "with --from: list what would be recorded; record nothing").option("--json", "print JSON").action((id, opts) => questionsAnswerCommand(io, id, {
 		...globals(),
@@ -17983,7 +17998,7 @@ function buildCoreProgram(io, options) {
 	}));
 	return program;
 }
-const PLUGIN_DESCRIPTION = "analyzr command line, bundled with the analyzr-integrate plugin (no seed, no mcp; run it as node <path of analyzr.mjs> <command>, as its next steps name it): import, list, requeue, delete, amend and pull models, list, export, answer and act on open questions, list, export and withdraw model amendments, push and pull the value chain, manage agent tokens and auto-accept rules";
+const PLUGIN_DESCRIPTION = "analyzr command line, bundled with the analyzr-integrate plugin (no seed, no mcp; run it as node <path of analyzr.mjs> <command>, as its next steps name it): import, list, requeue, delete, amend and pull models, list, export, answer and act on open questions, list, export and withdraw model amendments, push and pull the value chain, manage agent tokens and auto-accept rules. `questions -o` writes only into a workspace (<workspace>/interviews/questions/)";
 function nodeCommand(script) {
 	return `node ${shellArg(script)}`;
 }
@@ -17991,12 +18006,19 @@ function pluginCommand(script, url) {
 	return `${nodeCommand(script)} --url ${shellArg(url)}`;
 }
 function buildPluginProgram(io, script) {
-	return buildCoreProgram(io, {
+	const program = buildCoreProgram(io, {
 		description: PLUGIN_DESCRIPTION,
 		commandName: (url) => pluginCommand(script, url),
 		mcpEntry: null,
-		ownerKeyLoopbackOnly: true
+		ownerKeyLoopbackOnly: true,
+		questionsIntoWorkspace: true
 	});
+	let urls = 0;
+	program.on("option:url", () => {
+		urls++;
+		if (urls > 1) throw new CliError("--url is given twice: name one analyzr", 2);
+	});
+	return program;
 }
 async function runProgram(argv, io, build) {
 	const program = build(io);

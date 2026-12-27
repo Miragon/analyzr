@@ -4,7 +4,7 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node transcript-prep.mjs --help
 import { createRequire } from "node:module";
-import { constants, existsSync, lstatSync, realpathSync, statSync, unlinkSync } from "node:fs";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync, statfsSync, unlinkSync } from "node:fs";
 import { mkdir, open, readdir } from "node:fs/promises";
 import path from "node:path";
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -6669,6 +6669,29 @@ function openWorkspace(dir) {
 	if (lstatSync(path.join(resolved, "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw new Refusal("no-workspace", `--workspace holds no ${WORKSPACE_FILE} (a regular file): open the workspace first`);
 	return resolved;
 }
+const SANDBOX_CAUSE = "the read lock is on and this command ran inside Claude Code's sandbox: no pattern of sandbox.excludedCommands in .claude/settings.json matches the command as typed (node \"<absolute path of transcript-prep.mjs, without ..>\" *); compare the two and run it again, or the consultant runs it in a terminal of their own";
+const TMPFS = 16914836;
+const isMask = (m) => m.dev !== m.workspaceDev && m.type === TMPFS && m.entries === 0;
+function assertNotMasked(workspace) {
+	const folder = path.join(workspace, TRANSCRIPTS);
+	let masked = false;
+	try {
+		const stat = lstatSync(folder);
+		const workspaceDev = lstatSync(workspace).dev;
+		if (stat.isDirectory() && stat.dev !== workspaceDev) {
+			const entries = readdirSync(folder).length;
+			masked = isMask({
+				workspaceDev,
+				dev: stat.dev,
+				type: statfsSync(folder).type,
+				entries
+			});
+		}
+	} catch {
+		return;
+	}
+	if (masked) throw new Refusal("sandboxed", `transcripts/ is masked here, so nothing was read or written: ${SANDBOX_CAUSE}`);
+}
 const SYNCED = /^(?:Mobile Documents|iCloud Drive|OneDrive|Dropbox|Google Drive|GoogleDrive|CloudStorage|Nextcloud|ownCloud)/iu;
 const SYNCED_NAMES = /^(?:iCloudDrive|My Drive|Meine Ablage|Shared drives|Geteilte Ablagen|Box|Box Sync|pCloudDrive|pCloud Drive|SynologyDrive|MEGA|MEGAsync|Seafile|Sync|Tresorit|Proton Drive)$/iu;
 const SYNC_MARKERS = [
@@ -6692,7 +6715,7 @@ function folderRefusal(segments, index) {
 	const folder = segments.slice(0, index + 1).join("/");
 	return named ? new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder }) : new Refusal("link", "a folder below transcripts/ is a symbolic link or no folder: name the file by its own path below transcripts/");
 }
-const readDenied = (what) => (code) => new Refusal("read-denied", `${what} may not be read here (${code}): the sandbox may lock transcripts/; run the command in a terminal of your own`);
+const readDenied = (what) => (code) => new Refusal("read-denied", `${what} may not be read here (${code}). If its own permissions are right: ${SANDBOX_CAUSE}`);
 async function inFolder(workspace, segments, create, fn, hook) {
 	return inPinnedFolder(workspace, segments, create, fn, {
 		...hook === void 0 ? {} : { hook },
@@ -6800,15 +6823,46 @@ const CANARY_TEXT = [
 	""
 ].join("\n");
 const SETTINGS_FILES = [".claude/settings.json", ".claude/settings.local.json"];
+const LOCKED_FOLDERS = [...[
+	"questions",
+	"guides",
+	"facts",
+	"scans",
+	"sheets",
+	"answers"
+].map((f) => [INTERVIEWS, f]), ["bundles"]];
 function deniesTranscripts(rule, workspace, tool = "Read") {
-	const m = /^(Read|Edit|Write)\((.+)\)$/u.exec(rule.trim());
-	if (m === null) return false;
-	if (tool === "Read" !== (m[1] === "Read")) return false;
+	const m = /^(Read|Edit)\((.+)\)$/u.exec(rule.trim());
+	if (m === null || m[1] !== tool) return false;
 	let p = m[2] ?? "";
 	const absolute = `/${posix(workspace)}/`;
 	if (p.startsWith(absolute)) p = p.slice(absolute.length);
 	p = p.replace(/^\.\//u, "").replace(/^\//u, "");
 	return /^transcripts(?:\/|\/\*|\/\*\*)?$/u.test(p);
+}
+async function lockRules(workspace) {
+	const found = {
+		read: [],
+		edit: [],
+		unreadable: []
+	};
+	for (const rel of SETTINGS_FILES) {
+		const [folder, name] = rel.split("/");
+		let rules;
+		try {
+			const stat = await statOwn(workspace, [folder], name);
+			if (stat === void 0 || stat.isCharacterDevice() || stat.isFile() && stat.size === 0) continue;
+			const read = await readOwnFile(workspace, [folder], name, 1048576, rel, false);
+			rules = JSON.parse(decodeUtf8(read.bytes) ?? "")?.permissions?.deny;
+		} catch {
+			found.unreadable.push(rel);
+			continue;
+		}
+		const denies = (tool) => Array.isArray(rules) && rules.some((r) => typeof r === "string" && deniesTranscripts(r, workspace, tool));
+		if (denies("Read")) found.read.push(rel);
+		if (denies("Edit")) found.edit.push(rel);
+	}
+	return found;
 }
 async function runGuard(workspace) {
 	const written = await inFolder(workspace, [TRANSCRIPTS], true, async () => {
@@ -6820,38 +6874,28 @@ async function runGuard(workspace) {
 		return true;
 	});
 	const key = await loadKey(workspace);
-	const files = [];
-	const editFiles = [];
-	const unreadable = [];
-	for (const rel of SETTINGS_FILES) {
-		const [folder, name] = rel.split("/");
-		let rules;
-		try {
-			if (await statOwn(workspace, [folder], name) === void 0) continue;
-			const read = await readOwnFile(workspace, [folder], name, 1048576, rel, false);
-			rules = JSON.parse(decodeUtf8(read.bytes) ?? "")?.permissions?.deny;
-		} catch {
-			unreadable.push(rel);
-			continue;
-		}
-		const denies = (tool) => Array.isArray(rules) && rules.some((r) => typeof r === "string" && deniesTranscripts(r, workspace, tool));
-		if (denies("Read")) files.push(rel);
-		if (denies("Edit")) editFiles.push(rel);
+	const folders = [];
+	for (const segments of LOCKED_FOLDERS) {
+		const missing = lstatSync(path.join(workspace, ...segments), { throwIfNoEntry: false }) === void 0;
+		await inFolder(workspace, segments, true, () => void 0);
+		if (missing) folders.push(segments.join("/"));
 	}
+	const rules = await lockRules(workspace);
 	return {
 		guard: CANARY_PATH,
 		written,
 		key: KEY_PATH,
 		keyWritten: key.written,
 		denyRule: {
-			present: files.length > 0,
-			files,
-			unreadable
+			present: rules.read.length > 0,
+			files: rules.read,
+			unreadable: rules.unreadable
 		},
 		editDenyRule: {
-			present: editFiles.length > 0,
-			files: editFiles
+			present: rules.edit.length > 0,
+			files: rules.edit
 		},
+		folders,
 		warnings: inSyncedFolder(workspace) ? [{ code: "synced-folder" }] : []
 	};
 }
@@ -12040,8 +12084,11 @@ const USAGE = `Usage:
 checkout). Only this script opens anything below <dir>/transcripts/; never pre-approve it.
 
 guard  creates transcripts/, the canary transcripts/.analyzr-guard and the key
-       transcripts/.analyzr-key, and reports whether .claude/settings.json or
-       .claude/settings.local.json denies reading transcripts/ and editing there.
+       transcripts/.analyzr-key, and the folders the edit rules lock (interviews/questions/,
+       guides/, facts/, scans/, sheets/, answers/ and bundles/; "folders": the ones created
+       now), and reports whether .claude/settings.json or .claude/settings.local.json denies
+       reading transcripts/ and editing there. Every command is refused "sandboxed" inside
+       Claude Code's sandbox with the read lock on: it sees an empty transcripts/ there.
 prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webex; a text
        export; own minutes with --format notes, the default below transcripts/notes/) into
        interviews/<sourceId>/: transcript.md, transcript.json and prep.json. Speakers become
@@ -12109,8 +12156,15 @@ function absolute(p) {
 }
 const workspaceOf = (dir) => {
 	if (dir === void 0 || dir === "") throw new UsageError("--workspace is required");
-	return openWorkspace(absolute(dir));
+	const ws = openWorkspace(absolute(dir));
+	assertNotMasked(ws);
+	return ws;
 };
+async function withLockNamed(ws, err) {
+	if (!(err instanceof Refusal) || err.code !== "not-found") return err;
+	if ((await lockRules(ws)).read.length === 0) return err;
+	return new Refusal(err.code, `${err.message}. If the consultant sees it there: ${SANDBOX_CAUSE}`, err.details);
+}
 const DECODE_MESSAGES = {
 	audio: "an audio or video file: the script reads transcripts only; have Teams or Zoom write the transcript and download it as .vtt (the recording stays there)",
 	docx: "a Word, RTF or other office file: download the transcript as .vtt, or save it as plain text",
@@ -12222,7 +12276,9 @@ async function prepCommand(argv) {
 	const byName = refusalByName(input.below);
 	if (byName !== null) throw new Refusal(byName, DECODE_MESSAGES[byName]);
 	const roles = await loadRoles(ws);
-	const read = await readOwnFile(ws, input.folder, input.name, PREP_LIMITS.inputBytes, "the transcript", true, { check: await protectedFiles(ws) });
+	const read = await readOwnFile(ws, input.folder, input.name, PREP_LIMITS.inputBytes, "the transcript", true, { check: await protectedFiles(ws) }).catch(async (err) => {
+		throw await withLockNamed(ws, err);
+	});
 	const decoded = decodeTranscript(read.bytes);
 	if (decoded.refusal !== void 0) throw new Refusal(decoded.refusal, DECODE_MESSAGES[decoded.refusal]);
 	if (roles.roles !== null && namedIn(input.below, roles.roles)) throw new Refusal("name-in-file-name", "the transcript's file name (or a folder below transcripts/) holds a name of transcripts/roles.yaml: rename it (e.g. 2026-10-27-lager.vtt)");

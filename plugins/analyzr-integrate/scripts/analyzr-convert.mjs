@@ -260,6 +260,7 @@ function parseXml(text, options = {}) {
 	let declaration = null;
 	let doctype = false;
 	let elements = 0;
+	let comments = 0;
 	const stack = [];
 	const expect = (s, at) => {
 		if (!text.startsWith(s, at)) throw new XmlSyntaxError(`expected ${s}`, at);
@@ -294,8 +295,10 @@ function parseXml(text, options = {}) {
 				declaration = parseDeclaration(body.slice(3));
 			}
 			i = end;
-		} else if (text.startsWith("<!--", lt)) i = skipPast("-->", lt + 4, "comment");
-		else if (text.startsWith("<![CDATA[", lt)) {
+		} else if (text.startsWith("<!--", lt)) {
+			i = skipPast("-->", lt + 4, "comment");
+			comments++;
+		} else if (text.startsWith("<![CDATA[", lt)) {
 			const end = skipPast("]]>", lt + 9, "CDATA section");
 			if (stack.length === 0) throw new XmlSyntaxError("CDATA outside the root element", lt);
 			addText(text.slice(lt + 9, end - 3), lt + 9, end - 3, true);
@@ -314,7 +317,7 @@ function parseXml(text, options = {}) {
 			if (!open || open.name !== name) throw new XmlSyntaxError(`closing tag </${name}> does not match <${open?.name ?? ""}>`, lt);
 			i = j + 1;
 			if (stack.length === 0) {
-				trailer(text, i);
+				comments += trailer(text, i);
 				break;
 			}
 		} else if (text.startsWith("<!", lt)) throw new XmlSyntaxError("markup declarations are not allowed", lt);
@@ -330,7 +333,7 @@ function parseXml(text, options = {}) {
 			if (rootOnly) break;
 			if (selfClosing) {
 				if (stack.length === 0) {
-					trailer(text, i);
+					comments += trailer(text, i);
 					break;
 				}
 			} else stack.push(element);
@@ -341,6 +344,7 @@ function parseXml(text, options = {}) {
 	return {
 		root,
 		elements,
+		comments,
 		doctype,
 		declaration
 	};
@@ -361,16 +365,19 @@ function doctypeEnd(text, lt) {
 }
 function trailer(text, from) {
 	let i = from;
+	let comments = 0;
 	while (i < text.length) if (isSpace(text.charCodeAt(i))) i++;
 	else if (text.startsWith("<!--", i)) {
 		const end = text.indexOf("-->", i + 4);
 		if (end < 0) throw new XmlSyntaxError("unterminated comment", i);
 		i = end + 3;
+		comments++;
 	} else if (text.startsWith("<?", i)) {
 		const end = text.indexOf("?>", i + 2);
 		if (end < 0) throw new XmlSyntaxError("unterminated processing instruction", i);
 		i = end + 2;
 	} else throw new XmlSyntaxError("content after the root element", i);
+	return comments;
 }
 function readStartTag(text, lt, parent, lenient, entities) {
 	const len = text.length;
