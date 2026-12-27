@@ -17,5 +17,6 @@ auch den von Docker. Wer Docker steuern darf, kommt darüber an den Owner-Key un
 Transkripte. Die Sperre hilft dann gegen Versehen, nicht gegen einen Befehl, der gezielt
 hinauswill. Soll ich `allowAllUnixSockets` eintragen?“ After a „ja“, add
 `"network": { "allowAllUnixSockets": true }` to `sandbox`. After a „nein“, remove the `sandbox`
-block, set `permissions.ask` to `["Bash"]` and say: „Ohne Sandbox schützt nur deine Freigabe:
-Claude Code fragt ab jetzt vor jedem Befehl. Gib keinen frei, der den ganzen Workspace durchsucht.“
+block, replace the two script rules in `permissions.ask` with `Bash` (every other entry stays) and
+say: „Ohne Sandbox schützt nur deine Freigabe: Claude Code fragt ab jetzt vor jedem Befehl. Gib
+keinen frei, der den ganzen Workspace durchsucht.“

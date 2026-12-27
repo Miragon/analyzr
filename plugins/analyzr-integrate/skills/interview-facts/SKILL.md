@@ -142,7 +142,8 @@ analyzr checkout:
    nicht hineinkommen. Nur die Skripte dieses Plugins, die das Transkript vorbereiten, prüfen,
    bündeln und die Vorschau holen, laufen außerhalb; Claude Code fragt dich vor jedem
    („unsandboxed“). Einverstanden?“ After a „ja“, ask where the owner key lies (the script opens
-   no key):
+   no key), with the workspace as the current folder (a relative `ANALYZR_OWNER_KEY_FILE` starts
+   there):
    ```
    node SCRIPTS/analyzr-read.mjs key-place
    ```
@@ -194,10 +195,10 @@ analyzr checkout:
    ```
    Without the consultant's „ja“, stop: „Ohne Lesesperre bereite ich kein Transkript vor.“ An
    `Edit` rule holds for writing too: Claude Code ignores `Write(…)` rules. The `ask` rules make
-   Claude Code ask for every script each time, without „don't ask again“. Without the sandbox a
-   `grep -r` over the workspace reads `transcripts/` without asking. The settings apply at once.
-   Once they stand there, say: „Prüf bitte mit `/sandbox`, ob die Sandbox an ist; wenn nicht,
-   starte Claude Code im Workspace.“
+   Claude Code ask for every script called as `<S>/…` each time, without „don't ask again“.
+   Without the sandbox a `grep -r` over the workspace reads `transcripts/` without asking. The
+   settings apply at once. Once they stand there, say: „Prüf bitte mit `/sandbox`, ob die Sandbox
+   an ist; wenn nicht, starte Claude Code im Workspace.“
 
    `failIfUnavailable` true keeps Claude Code from starting without its sandbox, where it would run
    every command unprotected; its message names what is missing (on Linux `bubblewrap`, `socat`).
@@ -218,8 +219,9 @@ analyzr checkout:
    Transkripte. Die Sperre hilft dann gegen Versehen, nicht gegen einen Befehl, der gezielt
    hinauswill. Soll ich `allowAllUnixSockets` eintragen?“ After a „ja“, add
    `"network": { "allowAllUnixSockets": true }` to `sandbox`. After a „nein“, remove the `sandbox`
-   block, set `permissions.ask` to `["Bash"]` and say: „Ohne Sandbox schützt nur deine Freigabe:
-   Claude Code fragt ab jetzt vor jedem Befehl. Gib keinen frei, der den ganzen Workspace durchsucht.“
+   block, replace the two script rules in `permissions.ask` with `Bash` (every other entry stays) and
+   say: „Ohne Sandbox schützt nur deine Freigabe: Claude Code fragt ab jetzt vor jedem Befehl. Gib
+   keinen frei, der den ganzen Workspace durchsucht.“
 4. Then test the lock with exactly one Read, of `<workspace>/transcripts/.analyzr-guard`, and
    nothing else below `transcripts/`. It must be refused. If you can read it, the lock does not
    work: open, list and search nothing more there, and stop: „Die Lesesperre wirkt nicht: Ich

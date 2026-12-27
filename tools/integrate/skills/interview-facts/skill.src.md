@@ -110,7 +110,8 @@ analyzr checkout:
    nicht hineinkommen. Nur die Skripte dieses Plugins, die das Transkript vorbereiten, prüfen,
    bündeln und die Vorschau holen, laufen außerhalb; Claude Code fragt dich vor jedem
    („unsandboxed“). Einverstanden?“ After a „ja“, ask where the owner key lies (the script opens
-   no key):
+   no key), with the workspace as the current folder (a relative `ANALYZR_OWNER_KEY_FILE` starts
+   there):
    ```
    node SCRIPTS/analyzr-read.mjs key-place
    ```
@@ -162,10 +163,10 @@ analyzr checkout:
    ```
    Without the consultant's „ja“, stop: „Ohne Lesesperre bereite ich kein Transkript vor.“ An
    `Edit` rule holds for writing too: Claude Code ignores `Write(…)` rules. The `ask` rules make
-   Claude Code ask for every script each time, without „don't ask again“. Without the sandbox a
-   `grep -r` over the workspace reads `transcripts/` without asking. The settings apply at once.
-   Once they stand there, say: „Prüf bitte mit `/sandbox`, ob die Sandbox an ist; wenn nicht,
-   starte Claude Code im Workspace.“
+   Claude Code ask for every script called as `<S>/…` each time, without „don't ask again“.
+   Without the sandbox a `grep -r` over the workspace reads `transcripts/` without asking. The
+   settings apply at once. Once they stand there, say: „Prüf bitte mit `/sandbox`, ob die Sandbox
+   an ist; wenn nicht, starte Claude Code im Workspace.“
 
    {{> _shared/sandbox}}
 4. Then test the lock with exactly one Read, of `<workspace>/transcripts/.analyzr-guard`, and

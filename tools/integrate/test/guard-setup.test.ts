@@ -102,6 +102,9 @@ describe('the sandbox of the guard setup and the read lock', () => {
       expect(t, skill).toContain(
         'with every entry of the printed `deny` in `permissions.deny` and every entry of `credentials` in `sandbox.credentials.files`, exactly as printed: the block shows the default place only',
       );
+      expect(t, skill).toContain(
+        'with the workspace as the current folder (a relative `ANALYZR_OWNER_KEY_FILE` starts there):',
+      );
     }
   });
 
@@ -118,6 +121,8 @@ describe('the sandbox of the guard setup and the read lock', () => {
           expect(asked(typed), typed).toBe(!typed.startsWith('node <K>/'));
         }
       }
+      // (no more than that is said: any script spelled through `<K>` is not asked for)
+      expect(flat(skill), skill).toContain('ask for every script called as `<S>/…` each time');
     }
   });
 
@@ -221,7 +226,10 @@ describe('the sandbox of the guard setup and the read lock', () => {
       expect(t.indexOf('After a „nein“, remove the `sandbox` block', ask), skill).toBeGreaterThan(
         ask,
       );
-      expect(t, skill).toContain('set `permissions.ask` to `["Bash"]`');
+      // (the consultant's own `ask` entries stay)
+      expect(t, skill).toContain(
+        'replace the two script rules in `permissions.ask` with `Bash` (every other entry stays)',
+      );
       expect(t, skill).toContain(
         'Never test the key or a locked folder with a command of your own',
       );
@@ -243,6 +251,14 @@ describe('the sandbox of the guard setup and the read lock', () => {
 
   it('says what the live session of plugin 0.1.13 found missing', () => {
     const landscapeText = flat('integrate-landscape');
+    // a setup of 0.1.12 holds no path at all; one after a „nein“ is complete
+    expect(landscapeText).toContain(
+      "Where `.claude/settings.json` holds only part of its block, or an older plugin version's paths, run `key-place` as there and offer the rest (with `Bash` in `ask`, the setup after a „nein“, nothing is missing).",
+    );
+    // with the setup, Claude Code still offers it for the pre-approved spelling
+    expect(landscapeText).toContain(
+      "Wo Claude Code noch „don't ask again“ anbietet, nimm es nicht",
+    );
     // the sandbox is known before the health check, and the offer promises no restart
     expect(landscapeText).toContain(
       'Read `analyzr-workspace.json` and `.claude/settings.json` if they exist',

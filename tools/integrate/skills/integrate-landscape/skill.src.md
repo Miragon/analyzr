@@ -183,8 +183,9 @@ except the hand edit of step 3. `plan --from-analyzr` only reads what analyzr ke
    `null` only when the consultant says they import in the web („Hochladen“, which reads
    `analyzr-import.json` as well, step 4). The report always names the web path too. Record it
    as `cli` and write `analyzr-workspace.json`.
-5. On first use, offer the guard setup at the end of this file; where it stands with the paths
-   of an older plugin version, offer to replace them.
+5. On first use, offer the guard setup at the end of this file. Where `.claude/settings.json`
+   holds only part of its block, or an older plugin version's paths, run `key-place` as there and
+   offer the rest (with `Bash` in `ask`, the setup after a „nein“, nothing is missing).
 6. If the export does not lie below `<workspace>/exports/`, go on with step 1 and propose its
    folder `exports/<YYYY-MM-DD>-<system>/` with confirmation 1; after the consultant's yes,
    copy a folder or file there (`cp -R`, never move) or unpack a zip into it
@@ -962,7 +963,9 @@ it in these words: „Soll ich für diesen Workspace einen Schutz in `.claude/se
 eintragen (deine übrigen Einträge bleiben)? Dann laufen meine Befehle in einer Sandbox, und der
 Owner-Key von analyzr ist für mich gesperrt. Nur das Skript, das aus analyzr liest und die Vorschau
 holt, läuft außerhalb. Der Schutz gilt sofort, ohne Neustart; unter Linux braucht er `bubblewrap`
-und `socat`.“ After the yes, first ask the script where the owner key lies (it opens no key):
+und `socat`. Wo Claude Code noch „don't ask again“ anbietet, nimm es nicht: Das gäbe `node *` frei,
+also beliebige Skripte.“ After the yes, first ask the script where the owner key lies (it opens no
+key), with the workspace as the current folder (a relative `ANALYZR_OWNER_KEY_FILE` starts there):
 
 ```
 node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs key-place
@@ -996,12 +999,12 @@ printed: the block shows the default place only, and a key elsewhere stays open 
 The `Read` rule covers Claude's file tools and the file commands Claude Code recognizes; the
 credential entry keeps sandboxed commands from reading the folder; `autoAllowBashIfSandboxed`
 false keeps the approval of every command that had one; `allowUnsandboxedCommands` false keeps
-commands from leaving the sandbox. The `ask` rules make Claude Code ask for every script each
-time, without „don't ask again“ and also where `node *` was allowed before; the two pre-approved
-commands, spelled through this skill's folder, are none of theirs. Of this skill's commands only
-`analyzr-read.mjs` leaves the sandbox here, reads the owner key itself and reaches analyzr (the
-read lock of `/analyzr-integrate:interview-facts` adds `bundle` and the name scan). What the
-consultant types with `!` runs outside the sandbox.
+commands from leaving the sandbox. The `ask` rules make Claude Code ask for every script called as
+`<S>/…` each time, without „don't ask again“ and also where `node *` was allowed before; what is
+spelled through this skill's folder, as the two pre-approved commands are, is none of theirs. Of
+this skill's commands only `analyzr-read.mjs` leaves the sandbox here, reads the owner key itself
+and reaches analyzr (the read lock of `/analyzr-integrate:interview-facts` adds `bundle` and the
+name scan). What the consultant types with `!` runs outside the sandbox.
 
 {{> _shared/sandbox}}
 

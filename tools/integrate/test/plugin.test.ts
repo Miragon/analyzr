@@ -230,7 +230,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   // - `analyzr-interview guide` follows no link swapped in meanwhile, `questions list -o` writes
   //   new files only, `plan --write` and `groups` say when a scan is due (no version moves);
   // - the skills: settings read first and in force at once, no dry run or key test in the sandbox.
-  '0.1.13': '4ead9556de209f0c13136724cfd53af837b3ca45590a0d9c188cf951907a0f8b',
+  // The run and the review of that state (M6 names each finding):
+  // - `key-place` escapes the key's path in its rule and refuses a whole credential as a path;
+  // - the skills: a part of the guard setup completed, the consultant's `ask` entries kept, what
+  //   the `ask` rules cover, an existing facts file read first, a key's own place at the hand-over.
+  '0.1.13': '17d91172806251d64b1859d95051c16aee7e2cb22fb92193aa1fe2aac60b3078',
 };
 
 async function pluginFiles(): Promise<string[]> {
