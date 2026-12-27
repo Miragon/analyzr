@@ -1251,6 +1251,38 @@ describe('the process network map', () => {
     30_000,
   );
 
+  it.each([
+    // JSON to the router: a number, a boolean, a list
+    ['q=2019', {}],
+    ['q=true&types=1&view=list', { view: 'list' }],
+    [`status=${encodeURIComponent('["accepted"]')}&edge=5&shown=7`, {}],
+    ['process=12&focus=1&bogus=1', {}],
+    // a depth past the limit is the default, not a process that is gone
+    [
+      `process=${encodeURIComponent(KREDIT.ref)}&impact=dependents&depth=99`,
+      { process: KREDIT.ref, impact: 'dependents' },
+    ],
+  ])(
+    'a hand-edited link: ?%s shows the map without what it cannot read',
+    async (query, kept) => {
+      const { router, calls } = setup(`/projects/demo/network?${query}`, {
+        routes: { [`GET ${IMPACT}`]: () => json(IMPACT_KREDIT) },
+      });
+      expect(await panel()).toBeTruthy();
+      if ('impact' in kept)
+        expect(await screen.findAllByTestId('network-impact-row')).toHaveLength(3);
+      expect(router.state.location.search).toEqual(kept);
+      expect(screen.getByTestId('network-page').dataset['view']).toBe(
+        'view' in kept ? 'list' : 'net',
+      );
+      expect(getToasts()).toEqual([]);
+      expect(calls.filter((c) => c.path === IMPACT).map((c) => queryOf(c)['depth'])).toEqual(
+        'impact' in kept ? ['3'] : [],
+      );
+    },
+    30_000,
+  );
+
   it('copies the link: the view is its URL', async () => {
     // user-event's clipboard stands in for the browser's
     const { user } = setup('/projects/demo/network?q=kredit&view=list');

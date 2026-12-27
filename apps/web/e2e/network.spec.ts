@@ -904,6 +904,24 @@ test('every process by its full name: the search’s first hit; two of one name 
   await expect(page).toHaveURL(new RegExp(`process=${escape(encodeURIComponent(second.ref))}`));
 });
 
+test('a hand-edited link: the map without the parameters it cannot read', async ({ page }) => {
+  const credit = encodeURIComponent(byName('Kreditprüfung').ref);
+  for (const [link, kept] of [
+    ['?q=2019&bogus=1', ''],
+    ['?q=true&types=1&view=list', '?view=list'],
+    [`?status=${encodeURIComponent('["accepted"]')}&unconnected=1`, '?unconnected=1'],
+    // the default depth, not „1 Prozess aus dem Link gibt es nicht mehr.“
+    [`?process=${credit}&impact=dependents&depth=99`, `?process=${credit}&impact=dependents`],
+  ] as const) {
+    await openMap(page, link);
+    await expect(panel(page)).toBeVisible();
+    expect(page.url(), link).toBe(`${base}${MAP}${kept}`);
+    if (link.includes('depth'))
+      await expect(page.getByTestId('network-impact-depth')).toHaveText('Tiefe: bis 3');
+    await expect(page.getByTestId('toast')).toHaveCount(0);
+  }
+});
+
 test('„Status“ and „Art“ take their lines off the drawing: by hand, from the URL, after each redraw (B1)', async ({
   page,
 }) => {
