@@ -389,7 +389,7 @@ function ownerKeyFile(env, home, cwd) {
 		from: xdg ? "XDG_STATE_HOME" : "default"
 	};
 }
-const inRule = (p) => p.replace(/\\/g, "\\".repeat(4)).replace(/[*[\]]/g, "\\$&");
+const inRule = (p) => p.replace(/[\\*[\]]/g, (c) => c === "\\" ? "\\".repeat(4) : `\\${c}`);
 function keyPlace(env, home, cwd) {
 	const { file, from } = ownerKeyFile(env, home, cwd);
 	const own = path.dirname(path.resolve(defaultOwnerKeyFile({}, home)));

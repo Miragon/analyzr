@@ -208,7 +208,8 @@ function ownerKeyFile(
  * `]`, and four for one of the path's own (the rule's parser makes two of them, the glob one). `?`
  * stays as it is: it matches itself, while `\?` matches nothing (measured, Claude Code 2.1.358).
  */
-const inRule = (p: string): string => p.replace(/\\/g, '\\'.repeat(4)).replace(/[*[\]]/g, '\\$&');
+const inRule = (p: string): string =>
+  p.replace(/[\\*[\]]/g, (c) => (c === '\\' ? '\\'.repeat(4) : `\\${c}`));
 
 /** What `analyzr-read key-place` prints: where the key is looked for, and the entries that lock it. */
 export interface KeyPlace {
