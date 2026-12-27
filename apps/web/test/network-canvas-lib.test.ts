@@ -675,6 +675,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     analysed: false,
     marks: new Map(),
     ways: new Set<string>(),
+    lacking: 0,
   };
   /** Screen rectangles relative to the canvas at `zoom` (the drawing's origin at 0). */
   type Rect = { left: number; top: number; right: number; bottom: number };
@@ -1770,6 +1771,20 @@ describe('the focus view (§4.4)', () => {
     expect(d.nodes).toHaveLength(5);
   });
 
+  it('counts the lines the filters hide of an impact over those it draws, not behind „und n weitere“', () => {
+    const net = star(9);
+    const chosen = chooseFocusLayout(net, 'z#P', 'phone', NETWORK_VIEWPORTS.phone)!;
+    const edges = new Set(net.edges.map((e) => e.key));
+    const lacking = (types?: NetworkEdgeType[]) =>
+      drawingState(focusDrawing(net, chosen.layout, chosen.rule, wrap), net, {
+        filters: filters(undefined, types),
+        selection: { kind: 'process', ref: 'z#P' },
+        hits: new Set(),
+        analysis: { kind: 'impact', nodes: new Map(), edges },
+      }).lacking;
+    expect([edges.size, lacking(), lacking(['message'])]).toEqual([9, 0, 4]);
+  });
+
   it('draws a neighbour joined both ways once under „Eingehend“, with both edges', () => {
     const chosen = chooseFocusLayout(network, 'b#P', 'desktop', { width: 1018, height: 668 })!;
     const d = focusDrawing(network, chosen.layout, chosen.rule, wrap);
@@ -1904,6 +1919,8 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
       selection: { kind: 'edge', key: 'signal|b#P|c#P' },
     });
     expect(hidden.selected).toBeNull();
+    // the panel, on that connection, says so
+    expect([state.lacking, hidden.lacking]).toEqual([0, 1]);
   });
 
   it('an analysis of the selection: what it marks takes the neighbours’ place (S5, §4.8)', () => {
@@ -1942,6 +1959,8 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
       new Set([idOf('d#P'), idOf('e#P'), edgeId('message|b#P|a#P'), edgeId('flow|c#P|d#P')]),
     );
     expect(state.hidden.has(edgeId('signal|b#P|c#P'))).toBe(true);
+    // what the panel says is lacking: that one, not one the drawing never has
+    expect(state.lacking).toBe(1);
     // below 0.3 still the hits, the selection and its neighbours (decision 48)
     expect(state.labelled).toEqual(new Set([idOf('a#P'), idOf('b#P'), idOf('d#P')]));
     // „Auswahl einpassen“ fits what it marks

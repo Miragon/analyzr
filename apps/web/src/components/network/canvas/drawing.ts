@@ -266,6 +266,8 @@ export interface DrawingState {
   readonly marks: ReadonlyMap<string, NetworkMark>;
   /** The drawn edges the analysis goes over (its `via` edges, the paths' hops), by id. */
   readonly ways: ReadonlySet<string>;
+  /** How many lines of the analysis, or the selected edge's, the filters hide (`onHidden`). */
+  readonly lacking: number;
 }
 
 export interface StateInput {
@@ -310,6 +312,7 @@ export function drawingState(
   // The selection and its neighbours over the visible edges.
   const around = new Set<string>();
   let selected: string | null = null;
+  let lacking = 0;
   const sel = input.selection;
   if (sel?.kind === 'process') {
     const id = nodeIdOf.get(sel.ref);
@@ -323,8 +326,9 @@ export function drawingState(
       }
     }
   } else if (sel?.kind === 'edge') {
-    const d = drawing.edges.find((x) => x.key === sel.key && !hidden.has(x.id));
-    if (d) {
+    const d = drawing.edges.find((x) => x.key === sel.key);
+    if (d && hidden.has(d.id)) lacking = 1;
+    else if (d) {
       selected = d.id;
       around.add(d.id);
       for (const ref of [d.from, d.to]) {
@@ -357,9 +361,12 @@ export function drawingState(
       around.add(n.id);
     }
     for (const d of drawing.edges) {
-      if (!analysis.edges.has(d.key) || hidden.has(d.id)) continue;
-      ways.add(d.id);
-      around.add(d.id);
+      if (!analysis.edges.has(d.key)) continue;
+      if (hidden.has(d.id)) lacking += 1;
+      else {
+        ways.add(d.id);
+        around.add(d.id);
+      }
     }
   }
 
@@ -383,6 +390,7 @@ export function drawingState(
     analysed: analysis !== null,
     marks,
     ways,
+    lacking,
   };
 }
 

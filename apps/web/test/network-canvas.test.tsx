@@ -138,6 +138,7 @@ function props(overrides: Partial<NetworkCanvasProps> = {}): NetworkCanvasProps 
     onSelect: vi.fn(),
     onLaidOut: vi.fn(),
     onLayoutFailed: vi.fn(),
+    onHidden: vi.fn(),
     ...overrides,
   };
 }
@@ -203,6 +204,28 @@ describe('NetworkCanvas', () => {
     render(<NetworkCanvas {...p} />);
     await waitFor(() => expect(p.onLaidOut).toHaveBeenCalled());
     expect(fake.log.slice(0, 3)).toEqual(['draw', `apply, ${edges.length} hidden`, 'drawn']);
+  });
+
+  it('reports how many lines of the selected edge or the analysis the filters hide', async () => {
+    const p = props({ selection: { kind: 'edge', key: edges[1]!.key } });
+    const { rerender } = render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onHidden).toHaveBeenLastCalledWith(0));
+    const accepted = { ...p.filters, statuses: new Set(['accepted' as const]) };
+    rerender(<NetworkCanvas {...p} filters={accepted} />);
+    expect(p.onHidden).toHaveBeenLastCalledWith(1);
+    rerender(
+      <NetworkCanvas
+        {...p}
+        filters={{ ...p.filters, types: new Set(['signal']) }}
+        selection={{ kind: 'process', ref: 'b#P' }}
+        analysis={{
+          kind: 'impact',
+          nodes: new Map(),
+          edges: new Set([...edges.map((e) => e.key), 'call|x#P|b#P']),
+        }}
+      />,
+    );
+    expect(p.onHidden).toHaveBeenLastCalledWith(2);
   });
 
   it('fits and zooms no drawing below 0.3 but a focus view whose fit needs less, a selection freely', async () => {

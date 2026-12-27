@@ -102,6 +102,7 @@ const baseProps = (view: NetworkCanvasProps['view'], viewport: NetworkViewportKi
     onSelect: () => undefined,
     onLaidOut: (laidOut) => log.push({ laidOut }),
     onLayoutFailed: (error) => log.push({ failed: String(error) }),
+    onHidden: () => undefined,
   }) satisfies NetworkCanvasProps;
 
 let root: ReturnType<typeof createRoot> | null = null;

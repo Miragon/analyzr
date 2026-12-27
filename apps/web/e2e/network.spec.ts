@@ -1025,6 +1025,14 @@ test('„Status“ and „Art“ take their lines off the drawing: by hand, from
   await expect(counts).toHaveText(
     `${net.size.processes} Prozesse, ${calls} von ${live} Verbindungen`,
   );
+
+  // on a connection whose line they take off, the panel says so
+  const open = net.edges.find((e) => e.type === 'message' && e.counts.accepted === 0)!;
+  await openMap(page, `?status=accepted&edge=${encodeURIComponent(open.key)}`);
+  await expect(page.getByTestId('network-edge-hidden')).toHaveText(
+    'In der Zeichnung blenden die Filter diese Verbindung aus.',
+  );
+  await shot(page, '19-hidden-edge-1440');
 });
 
 test('every line at least 1 px wide on screen, the hits’, the ways’ and the selected wider, dashes and dots open', async ({
@@ -2753,6 +2761,30 @@ test('390 × 844: the focus view with „Wovon hängt der Prozess ab?“, the ma
     await page.getByTestId('panel-handle').click();
     await expect(page.getByTestId('network-impact-row').first()).toBeVisible();
     expect(await readImpact(page)).toEqual(impactPanelOf(answer));
+    // under „Angenommen“ the panel says how many of the lines drawn went, not of those behind „und n
+    // weitere“, and where „Status“ is: „Netz“ has no filters here
+    const before = (await seeWays(page)).length;
+    const via = viaKeys(answer);
+    await openMap(page, `${new URL(page.url()).search}&status=accepted`);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('panel-handle').click();
+    const note = page.getByTestId('network-analysis-hidden');
+    await expect(note).toBeVisible();
+    const off = before - (await seeWays(page)).length;
+    const all = net.edges.filter(
+      (e) =>
+        via.has(e.key) &&
+        (e.from === order.ref || e.to === order.ref) &&
+        e.type !== 'flow' &&
+        e.counts.accepted === 0,
+    ).length;
+    expect(off, 'lines the filter hides').toBeGreaterThan(1);
+    expect(all, 'and more behind „und n weitere“').toBeGreaterThan(off);
+    await expect(note).toHaveText(
+      `In der Zeichnung blenden die Filter der Ansicht „Liste“ ${off} Verbindungen dazu aus.`,
+    );
+    await still(panel(page));
+    await shot(page, '18-hidden-390');
   } finally {
     await context.close();
   }

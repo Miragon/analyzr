@@ -191,10 +191,13 @@ export interface NetworkCanvasStub {
 /**
  * The module `@/components/network/canvas/network-canvas` for `vi.mock`: a stand-in that lists
  * the drawn processes as buttons (a click selects, as a click on a box does), shows its props as
- * data attributes, reports each view once as `stub.outcome` says and records the handle's calls.
+ * data attributes, reports each view once as `stub.outcome` says and records the handle's calls. It
+ * draws every live connection, so what the filters hide of the panel's (`onHidden`) is counted
+ * over them all.
  */
 export async function networkCanvasModule(stub: NetworkCanvasStub) {
   const React = await import('react');
+  const { edgePasses } = await import('../../src/lib/network');
   function NetworkCanvasStub(
     props: NetworkCanvasProps,
     ref: React.ForwardedRef<NetworkCanvasHandle>,
@@ -230,6 +233,13 @@ export async function networkCanvasModule(stub: NetworkCanvasStub) {
       // once per view, like the real canvas
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id]);
+    const { selection: picked, analysis, filters, onHidden } = props;
+    const told = (key: string) =>
+      picked?.kind === 'edge' ? picked.key === key : analysis?.edges.has(key) === true;
+    const hidden = view.network.edges.filter(
+      (e) => e.live && told(e.key) && !edgePasses(e, filters, false),
+    ).length;
+    React.useEffect(() => onHidden(hidden), [onHidden, hidden]);
     const drawn = view.network.nodes.filter((n) =>
       view.kind === 'focus'
         ? true

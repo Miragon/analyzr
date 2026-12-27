@@ -268,8 +268,8 @@ interface FrameProps {
   nameOf: (ref: string) => string;
   /** Beside „Liste“: no legend, as in the other views. */
   list: boolean;
-  /** The connections of the answer that „Status“ and „Art“ take off the drawing. */
-  hidden: number;
+  /** What „Status“ and „Art“ take off the drawing of the answer (`hiddenText`), if anything. */
+  hidden: string | null;
   onInclude: (accepted: boolean) => void;
   onBack: () => void;
 }
@@ -314,9 +314,9 @@ function Frame({
         />
         <label htmlFor={id}>{ANALYSIS_TEXTS.include}</label>
       </div>
-      {hidden > 0 ? (
+      {hidden ? (
         <p className="text-sm text-muted-foreground" data-testid="network-analysis-hidden">
-          {ANALYSIS_TEXTS.hidden(hidden)}
+          {hidden}
         </p>
       ) : null}
       {children}

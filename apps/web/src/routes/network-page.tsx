@@ -68,10 +68,10 @@ import {
   EDGE_TYPE_ORDER,
   analysisKey,
   NETWORK_STATUS_ORDER,
-  edgePasses,
   edgeSummary,
   edgeTotal,
   filtersOf,
+  hiddenText,
   answers,
   impactMarks,
   impactQuery,
@@ -375,10 +375,13 @@ export function NetworkPage() {
   /** The last handle the canvas gave: still there when the route unmounts. */
   const lastCanvas = useRef<NetworkCanvasHandle | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
+  /** The lines of the analysis, or the selected edge's, that the filters hide (`onHidden`). */
+  const [hiddenLines, setHiddenLines] = useState(0);
   const canvasRef = useCallback((handle: NetworkCanvasHandle | null) => {
     canvas.current = handle;
     if (handle) lastCanvas.current = handle;
     setCanvasReady(handle !== null);
+    if (!handle) setHiddenLines(0);
   }, []);
   useEffect(() => {
     const last = lastCanvas;
@@ -585,13 +588,9 @@ export function NetworkPage() {
       return answers(pathsData, pathsAsked) ? pathMarks(pathsData) : null;
     return null;
   }, [edgeKey, impactAsked, impactData, pathsAsked, pathsData]);
-  /** The marked connections „Status“ and „Art“ take off the drawing: the panel says how many. */
-  const hiddenWays =
-    drawing && analysisMarks !== null
-      ? canvasView.network.edges.filter(
-          (e) => analysisMarks.edges.has(e.key) && !edgePasses(e, filters, false),
-        ).length
-      : 0;
+  /** What „Status“ and „Art“ take off the drawing of what the panel shows: the panel says so. */
+  const hidden =
+    drawing && hiddenLines > 0 ? hiddenText(hiddenLines, edgeKey !== null, wide) : null;
   const allNodes = useMemo(() => [...nodes.values()], [nodes]);
   const backFromAnalysis = () => go(NO_ANALYSIS);
   const onInclude = (accepted: boolean) => go({ include: accepted ? 'accepted' : undefined }, true);
@@ -758,6 +757,7 @@ export function NetworkPage() {
               nameOf={nameOf}
               nodeOf={(ref) => nodes.get(ref)}
               canReview={can.canReview}
+              hidden={hidden}
               backLabel={node ? `Zurück zu „${node.name}“` : 'Zur Übersicht'}
               onBack={() => go({ edge: undefined })}
               onSelect={chooseProcess}
@@ -773,7 +773,7 @@ export function NetworkPage() {
               edges={edges}
               nameOf={nameOf}
               list={listMode}
-              hidden={hiddenWays}
+              hidden={hidden}
               onInclude={onInclude}
               onSelect={chooseProcess}
               onBack={backFromAnalysis}
@@ -786,7 +786,7 @@ export function NetworkPage() {
               result={paths}
               nameOf={nameOf}
               list={listMode}
-              hidden={hiddenWays}
+              hidden={hidden}
               onInclude={onInclude}
               onBack={backFromAnalysis}
             />
@@ -949,6 +949,7 @@ export function NetworkPage() {
                   onSelect={onCanvasSelect}
                   onLaidOut={onLaidOut}
                   onLayoutFailed={onLayoutFailed}
+                  onHidden={setHiddenLines}
                 />
               </Suspense>
             ) : null}

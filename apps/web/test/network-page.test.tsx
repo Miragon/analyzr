@@ -1072,6 +1072,32 @@ describe('the process network map', () => {
     expect(await screen.findByTestId('network-process')).toBeTruthy();
   }, 30_000);
 
+  it('says on a connection that the filters hide its line, not that the drawing never shows it', async () => {
+    const said = () => screen.queryByTestId('network-edge-hidden')?.textContent;
+    const { router, user } = setup(
+      `/projects/demo/network?edge=${encodeURIComponent(GENERIC.key)}&status=accepted`,
+    );
+    await screen.findByTestId('network-edge', {}, SLOW);
+    await waitFor(() =>
+      expect(said()).toBe('In der Zeichnung blenden die Filter diese Verbindung aus.'),
+    );
+    const go = (search: object) =>
+      act(() => router.navigate({ to: '.', search: (prev: object) => ({ ...prev, ...search }) }));
+    await go({ status: undefined });
+    await waitFor(() => expect(said()).toBeUndefined());
+    // an in-model flow has no status: „Art“ hides it
+    await go({ edge: FLOW.key, types: 'call' });
+    await waitFor(() => expect(said()).toBeTruthy());
+    // beside „Liste“ nothing is drawn
+    await user.click(screen.getByTestId('network-view-list'));
+    await screen.findByTestId('network-list');
+    expect(said()).toBeUndefined();
+    // only rejected relations: no filter shows such a line
+    await go({ edge: REJECTED.key, view: undefined, types: undefined, status: 'rejected' });
+    await canvas();
+    expect(said()).toBeUndefined();
+  }, 30_000);
+
   it('leads on from an edge to either process by its name: the heading of another, its own row back', async () => {
     const at = { process: SHIP.ref, edge: SHIPPED.key };
     const { router, user } = setup(`/projects/demo/network?${new URLSearchParams(at)}`);
@@ -1751,6 +1777,25 @@ describe('the map on a phone (M5 §4.7)', () => {
     ).toEqual(['Bestellanforderung', 'Kreditprüfung', 'Order handling']);
     // the panel lists them all
     expect(await screen.findAllByTestId('network-impact-row')).toHaveLength(3);
+  }, 30_000);
+
+  it('names „Liste“, where „Status“ and „Art“ are, when they take lines off the drawing', async () => {
+    phone();
+    const at = `process=${encodeURIComponent(KREDIT.ref)}&focus=1&status=proposed`;
+    const { router } = setup(`/projects/demo/network?${at}&impact=dependents`, {
+      routes: { [`GET ${IMPACT}`]: () => json(IMPACT_KREDIT) },
+    });
+    // the focus view of „Kreditprüfung“ holds one of the answer's three, the call
+    expect((await screen.findByTestId('network-analysis-hidden', {}, SLOW)).textContent).toBe(
+      'In der Zeichnung blenden die Filter der Ansicht „Liste“ 1 Verbindung dazu aus.',
+    );
+    expect(screen.queryByTestId('network-status-chip')).toBeNull();
+    await act(() =>
+      router.navigate({ to: '.', search: (prev: object) => ({ ...prev, edge: CALL.key }) }),
+    );
+    expect((await screen.findByTestId('network-edge-hidden')).textContent).toBe(
+      'In der Zeichnung blenden die Filter der Ansicht „Liste“ diese Verbindung aus.',
+    );
   }, 30_000);
 
   it('Esc in „Weg suchen“’s „Nach …“ closes the list, not the expanded sheet (S5, S6’s review)', async () => {

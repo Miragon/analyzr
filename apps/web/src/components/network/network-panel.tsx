@@ -834,8 +834,8 @@ function MemberRow({
 
 /**
  * The panel's edge view (M5 §4.3): the summary line, whose names lead to their processes, so a
- * way through the network goes on from here, one row per relation
- * with its status, labels, „Grundlage“, confidence, „Prüfen“ or „Ansehen“ and
+ * way through the network goes on from here, whether the filters hide its line, one row per
+ * relation with its status, labels, „Grundlage“, confidence, „Prüfen“ or „Ansehen“ and
  * „Im Modell“, a proposal's question from `getRelation`, „Allgemeiner Name“,
  * and the last line. An in-model flow lists its names and opens its model.
  */
@@ -845,6 +845,7 @@ export function NetworkEdgeView({
   nameOf,
   nodeOf,
   canReview,
+  hidden,
   onBack,
   backLabel,
   onSelect,
@@ -856,6 +857,8 @@ export function NetworkEdgeView({
   nameOf: (ref: string) => string;
   nodeOf: (ref: string) => NetworkNode | undefined;
   canReview: boolean;
+  /** That „Status“ or „Art“ take its line off the drawing (`hiddenText`), if they do. */
+  hidden: string | null;
   onBack: () => void;
   backLabel: string;
   /** One of the edge's two processes, by its name in the summary line. */
@@ -904,6 +907,11 @@ export function NetworkEdgeView({
           {edgeNoun(edge)} von {end(edge.from)} an {end(edge.to)}
         </span>
       </h2>
+      {hidden ? (
+        <p className="text-sm text-muted-foreground" data-testid="network-edge-hidden">
+          {hidden}
+        </p>
+      ) : null}
       {edge.type === 'flow' ? (
         <div className="flex flex-col gap-2 text-sm">
           <p>Ein Nachrichtenfluss im selben Modell, ohne Relation und ohne Status.</p>

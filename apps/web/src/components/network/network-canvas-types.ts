@@ -123,6 +123,12 @@ export interface NetworkCanvasProps {
    * danger toast and „Liste“ (M5 §4.9). Never called after `terminateWorker()`.
    */
   onLayoutFailed: (error: unknown) => void;
+  /**
+   * How many of the drawing's lines the filters hide of what the panel speaks of: the analysis's
+   * edges, or the selected edge (0 or 1). At each change; a line the drawing never shows, as one to
+   * a process behind „und n weitere“, is none.
+   */
+  onHidden: (lines: number) => void;
 }
 
 export interface NetworkCanvasHandle {

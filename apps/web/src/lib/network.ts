@@ -657,12 +657,21 @@ export const ANALYSIS_TEXTS = {
   /** „Weg suchen“'s commit: the arrow keys only move the choice in „Nach …“. */
   go: 'Wege zeigen',
   include: 'Nur über geltende Relationen',
-  /** What „Status“ and „Art“ take off the drawing of an answer, which the panel shows whole. */
-  hidden: (n: number) =>
-    `In der Zeichnung blenden die Filter ${formatCount(n)} ${n === 1 ? 'Verbindung' : 'Verbindungen'} dazu aus.`,
   pending: 'Wird berechnet …',
   failed: 'Das Ergebnis konnte nicht geladen werden',
 } as const;
+
+/**
+ * What „Status“ and „Art“ take off the drawing while the panel shows it: `lines` connections of an
+ * impact or of paths, or the `edge` the panel is on. A phone has both only in „Liste“ (§4.7).
+ */
+export function hiddenText(lines: number, edge: boolean, wide: boolean): string {
+  const filters = wide ? 'die Filter' : 'die Filter der Ansicht „Liste“';
+  const what = edge
+    ? 'diese Verbindung'
+    : `${formatCount(lines)} ${lines === 1 ? 'Verbindung' : 'Verbindungen'} dazu`;
+  return `In der Zeichnung blenden ${filters} ${what} aus.`;
+}
 
 /** The impact's heading (§4.8): „Ändert sich „Kreditprüfung“, betrifft das:“. */
 export function impactTitle(direction: ImpactDirection, name: string): string {

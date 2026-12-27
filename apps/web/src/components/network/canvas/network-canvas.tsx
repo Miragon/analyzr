@@ -134,8 +134,10 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     }, []);
     /** Styles what is drawn by the filters, the selection, the search and the analysis now. */
     const restyle = useCallback(({ drawing, network }: Drawn) => {
-      stateRef.current = drawingState(drawing, network, latest.current);
-      diagram.current?.apply(stateRef.current);
+      const state = drawingState(drawing, network, latest.current);
+      stateRef.current = state;
+      diagram.current?.apply(state);
+      latest.current.onHidden(state.lacking);
     }, []);
 
     // One viewer per mount; clicks go to the page as a selection.
