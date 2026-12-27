@@ -4490,11 +4490,17 @@ follows without a stop. To do at the real merges:
   "provisional 0.1.14".
 
 0.1.13 waits for the live session and for F6 and F7 (§8), so S3 to S5 wait too, although the stack
-passes without it; the owner keeps that order (decision 52 (2)). Open for the owner: Dependabot's
+passes without it; the owner keeps that order (decision 52 (2)). Dependabot's
 [#63 fix(deps): bump the npm-minor-patch group across 1 directory with 14 updates](https://github.com/Miragon/analyzr/pull/63)
-lifts the same bundled packages, zod-to-openapi and rolldown further than 0.1.13 does (9.3.0 for
-9.2.0, 1.5.1 for 1.5.0). Its lint fails today (typescript-eslint); as with #48 and #52, its other
-updates can come on their own, without the bundled packages.
+is split as #48 and #52 were: its eight updates the integrate plugin does not bundle landed in a
+pull request of their own, with the lint fix typescript-eslint 8.76 needs, and the six it bundles
+wait for 0.1.13 (DEVELOPMENT.md "Dependencies"). Dependabot closed #63 itself on 2026-12-27 and
+replaced it with
+[#72 fix(deps): bump the npm-minor-patch group across 1 directory with 18 updates](https://github.com/Miragon/analyzr/pull/72)
+(open), with the same six and, beyond #63, typescript-eslint 8.77.0, lucide-react 1.95.0, globals
+17.15.1, @hono/zod-openapi 1.6.5, @vitejs/plugin-react 6.4.0 and vite 8.4.6. Open for the owner:
+whether 0.1.13 takes zod-to-openapi 9.3.0 and rolldown 1.5.1, as #63 and #72 offer them, instead of
+the 9.2.0 and 1.5.0 prepared on its branch.
 
 **Next:** the owner's look at the drawn map on the implementing agent's stack (decision 48 (4)),
 with S4's, S5's and S6's points for it. S3 to S5 go into one pull request as the plugin version
