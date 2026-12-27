@@ -8095,9 +8095,9 @@ chosen already, carries what it found.
     is a glob: `key-place` now escapes the path there. Measured: a backslash before `*`, `[` and
     `]`, four for one of the path's own; `?` stays, for `\?` opened the file. The sandbox's
     `credentials` held such paths as they are.
-  - `analyzr-read` refuses a whole owner key or agent token in `ANALYZR_OWNER_KEY_FILE`,
-    `XDG_STATE_HOME` or `HOME`, which it would print as a path; it had refused a file named
-    `analyzr_ok_key` and printed an agent token.
+  - `analyzr-read` and the CLI refuse a whole owner key or agent token in `ANALYZR_OWNER_KEY_FILE`,
+    `XDG_STATE_HOME` or `HOME` (the CLI in `--owner-key-file` too), which they would print as a
+    path; `analyzr-read` had refused a file named `analyzr_ok_key` and printed an agent token.
   - Step 0 of integrate-landscape completes a setup of 0.1.12, which holds no path to replace; a
     „nein“ to `allowAllUnixSockets` keeps the consultant's own `ask` entries; `key-place` runs in
     the workspace, where a relative `ANALYZR_OWNER_KEY_FILE` starts; the offer advises against

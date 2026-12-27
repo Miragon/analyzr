@@ -58,11 +58,24 @@ export function isExplicitOwnerKeyFile(io: CliIo, opts: CredentialOptions): bool
   return Boolean(opts.ownerKeyFile ?? io.env[OWNER_KEY_FILE_ENV]);
 }
 
-/** The owner key file this invocation uses. */
+/** A whole owner key or agent token anywhere in a value, as `analyzr-read.mjs` looks for one. */
+const CREDENTIAL = /analyzr_ok_[A-Za-z0-9_-]{43}|analyzr_at_[0-9A-Za-z]{49}/;
+
+/**
+ * The owner key file this invocation uses.
+ *
+ * @throws {CliError} for a key or token pasted in place of the path, which every message naming
+ *   the file would print
+ */
 export function ownerKeyFile(io: CliIo, opts: CredentialOptions): string {
   const explicit = opts.ownerKeyFile ?? io.env[OWNER_KEY_FILE_ENV];
-  if (explicit) return path.resolve(io.cwd, explicit);
-  return defaultOwnerKeyFile(io.env, io.home);
+  const file = explicit ? path.resolve(io.cwd, explicit) : defaultOwnerKeyFile(io.env, io.home);
+  if (CREDENTIAL.test(file)) {
+    throw new CliError(
+      `the owner key file's path (--owner-key-file, ${OWNER_KEY_FILE_ENV}, XDG_STATE_HOME or HOME) holds an owner key or an agent token, not a path`,
+    );
+  }
+  return file;
 }
 
 function errorCode(err: unknown): string | undefined {

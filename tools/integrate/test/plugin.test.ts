@@ -231,10 +231,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   //   new files only, `plan --write` and `groups` say when a scan is due (no version moves);
   // - the skills: settings read first and in force at once, no dry run or key test in the sandbox.
   // The run and the review of that state (M6 names each finding):
-  // - `key-place` escapes the key's path in its rule and refuses a whole credential as a path;
+  // - `key-place` escapes the key's path in its rule; it and the CLI refuse a whole credential
+  //   given as that path;
   // - the skills: a part of the guard setup completed, the consultant's `ask` entries kept, what
   //   the `ask` rules cover, an existing facts file read first, a key's own place at the hand-over.
-  '0.1.13': '247047c994828cac0c3768007595d29544fa60012ffa30e41d956462c743ca17',
+  '0.1.13': '38368e47b367f83084ab49376c7791aa1f7d6e21f0e6c21c983c3ac4288fd51f',
 };
 
 async function pluginFiles(): Promise<string[]> {

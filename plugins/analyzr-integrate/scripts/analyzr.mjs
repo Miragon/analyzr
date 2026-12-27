@@ -14363,10 +14363,12 @@ var ApiError = class extends CliError {
 function isExplicitOwnerKeyFile(io, opts) {
 	return Boolean(opts.ownerKeyFile ?? io.env["ANALYZR_OWNER_KEY_FILE"]);
 }
+const CREDENTIAL = /analyzr_ok_[A-Za-z0-9_-]{43}|analyzr_at_[0-9A-Za-z]{49}/;
 function ownerKeyFile(io, opts) {
 	const explicit = opts.ownerKeyFile ?? io.env["ANALYZR_OWNER_KEY_FILE"];
-	if (explicit) return path.resolve(io.cwd, explicit);
-	return defaultOwnerKeyFile(io.env, io.home);
+	const file = explicit ? path.resolve(io.cwd, explicit) : defaultOwnerKeyFile(io.env, io.home);
+	if (CREDENTIAL.test(file)) throw new CliError(`the owner key file's path (--owner-key-file, ${OWNER_KEY_FILE_ENV}, XDG_STATE_HOME or HOME) holds an owner key or an agent token, not a path`);
+	return file;
 }
 function errorCode(err) {
 	return typeof err === "object" && err !== null && "code" in err ? String(err.code) : void 0;
