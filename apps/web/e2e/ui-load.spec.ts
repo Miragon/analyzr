@@ -1050,6 +1050,11 @@ test('M5 S4 desktop: the map, a process, an edge and „Liste“ with a full pag
   await settle(page, `${map}?view=list`, '[data-testid=network-row]');
   await fullListPage(page);
   await mapScreen(page, 'Netz › Liste', '[data-testid=network-row]');
+  // „e“ finds nearly every process, so a full page of connections beside the five listed hits
+  await page.getByTestId('network-search').fill('e');
+  await expect(page.getByTestId('network-hits').getByRole('button')).toHaveCount(5);
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Suche', '[data-testid=network-row]');
 });
 
 test('M5 S4 mobile: „Liste“ with a full page and a process’s focus view, within 60 controls, no ids', async ({
@@ -1060,6 +1065,16 @@ test('M5 S4 mobile: „Liste“ with a full page and a process’s focus view, w
     await settle(page, `/projects/${NORDWIND}/network`, '[data-testid=network-row]');
     await fullListPage(page);
     await mapScreen(page, 'Netz › Liste', '[data-testid=network-row]');
+    await page.getByTestId('network-search-top').fill('e');
+    await expect(page.getByTestId('network-hits').getByRole('button')).toHaveCount(5);
+    await fullListPage(page);
+    await mapScreen(page, 'Netz › Liste › Suche', '[data-testid=network-row]');
+    // the sheet expanded over them: the hits fold
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+    await expect(page.getByTestId('network-hits')).toHaveCount(0);
+    await mapScreen(page, 'Netz › Liste › Suche (Blatt)', '[data-testid=network-row]');
+    await page.getByTestId('panel-handle').click();
     await page.getByTestId('network-search-top').fill('Order handling');
     await page.getByTestId('network-search-top').press('Enter');
     await expect(page.locator('[data-testid=network-canvas][data-drawn=true]')).toBeVisible({

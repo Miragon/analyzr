@@ -36,8 +36,12 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * the marks on the drawing (the distance tag inside its own box, the outline or the tint, the
  * lines the analysis goes over) under decisions 47 and 48 at both fits, after „Vergrößern“, below
  * 0.3 and in the focus views at 1440 × 900 and 390 × 844; the hit's ring, the selection and the
- * marks told apart where they meet. The last tests print the time from the network request to
- * the drawn overview and from the impact and paths requests to the panel.
+ * marks told apart where they meet. After the look at the map (M5 §9 "The look at the map"), on
+ * what shows and what a click reaches: the lines the filters hide, by hand and from the URL; every
+ * line's width and dashes on screen; „n offen“ clear of the box above; „2×“ picking its own edge;
+ * the phone's search card and its listed hits; long names in the edge view and „Liste“. The last
+ * tests print the time from the network request to the drawn overview and from the impact and
+ * paths requests to the panel.
  * ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there. Skips itself when no server answers, on
  * the demo and without the project.
  */
@@ -93,8 +97,13 @@ const byName = (name: string): Node => {
   expect(node, `the process „${name}“`).toBeDefined();
   return node!;
 };
+/** A process as the panel and „Liste“ name it: with its „Kurzname“ where another has the name. */
+const named = (n: Node) =>
+  net.nodes.some((other) => other !== n && other.name === n.name)
+    ? `${n.name} · ${n.model.key}`
+    : n.name;
 const title = (n: Node) =>
-  n.poolName && n.poolName !== n.name ? `${n.name} · Pool „${n.poolName}“` : n.name;
+  n.poolName && n.poolName !== n.name ? `${named(n)} · Pool „${n.poolName}“` : named(n);
 /** An edge's relations under the default filters (every status but Abgelehnt). */
 const shownTotal = (e: Edge) =>
   e.type === 'flow' ? e.counts.modelled : e.counts.accepted + e.counts.proposed + e.counts.held;
@@ -493,9 +502,78 @@ const report = (at: string, s: ReturnType<typeof expectDrawing>) =>
   `, touching: ${s.touching.join(', ') || 'none'}`;
 
 /**
+ * Every line as it shows (B1, M2): whether it is drawn at all, its and its end's stroke on screen
+ * (the computed width times the viewport's scale), and its dash and gap there, `null` for solid.
+ */
+const seeLines = (page: Page) =>
+  page.evaluate(() => {
+    const scale = document
+      .querySelector<SVGGraphicsElement>('.analyzr-net svg .viewport')!
+      .getCTM()!.a;
+    return [
+      ...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="edge-"]'),
+    ].map((g) => {
+      const line = g.querySelector<SVGElement>('.analyzr-net-line')!;
+      const style = getComputedStyle(line);
+      const dashes = style.strokeDasharray.split(/,\s*/).map((d) => parseFloat(d) * scale);
+      return {
+        id: g.getAttribute('data-element-id')!,
+        shown: getComputedStyle(g).display !== 'none' && line.getClientRects().length > 0,
+        status: line.dataset['status'],
+        width: parseFloat(style.strokeWidth) * scale,
+        ends: [...g.querySelectorAll('.analyzr-net-glyph')].map(
+          (end) => parseFloat(getComputedStyle(end).strokeWidth) * scale,
+        ),
+        dashes: style.strokeDasharray === 'none' ? null : dashes,
+      };
+    });
+  });
+type Line = Awaited<ReturnType<typeof seeLines>>[number];
+const shownIds = (lines: readonly Line[]) => lines.filter((l) => l.shown).map((l) => l.id);
+/** How many of the network's edges pass „Status“ and „Art“, by the REST answer. */
+const passing = (statuses: readonly ('accepted' | 'proposed' | 'held')[], types?: string) =>
+  net.edges.filter(
+    (e) =>
+      (types === undefined || e.type === types) &&
+      (e.type === 'flow' ? statuses.includes('accepted') : statuses.some((s) => e.counts[s] > 0)),
+  ).length;
+
+/**
+ * What of `root` lies outside it or the window, its text included (which may leave its element,
+ * but not one that cuts it), and what scrolls sideways or cuts its text.
+ */
+const outside = (root: Locator) =>
+  root.evaluate((el) => {
+    const frame = el.getBoundingClientRect();
+    const [left, right] = [Math.max(0, frame.left), Math.min(window.innerWidth, frame.right)];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const out: string[] = [];
+    const wide: string[] = [];
+    for (let node: globalThis.Node | null = el; node; node = walker.nextNode()) {
+      const text = `${node.nodeName} ${(node.textContent ?? '').slice(0, 40)}`;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const cut =
+        node.parentElement && getComputedStyle(node.parentElement).overflowX !== 'visible';
+      const rects =
+        node instanceof Element ? node.getClientRects() : cut ? [] : range.getClientRects();
+      if ([...rects].some((r) => r.width > 1 && (r.left < left - 0.5 || r.right > right + 0.5)))
+        out.push(text);
+      if (
+        node instanceof Element &&
+        node.clientWidth > 1 &&
+        node.scrollWidth > node.clientWidth + 1 &&
+        getComputedStyle(node).overflowX !== 'visible'
+      )
+        wide.push(text);
+    }
+    return { outside: out, wide };
+  });
+
+/**
  * The texts of the overlays whose box (diagram-js' `.djs-overlay`, untransformed at its anchor,
- * beside a tag or a badge where the lines leave a box) would catch a pointer at its centre: none
- * may, so a click or a hover there reaches the line or the box below.
+ * beside a tag or a badge where the lines leave a box) would catch a pointer at its centre: only
+ * „2×“ may, which picks its own edge; elsewhere a click or a hover reaches the line or box below.
  */
 const pointerCatchers = (page: Page) =>
   page.evaluate(() => {
@@ -506,7 +584,10 @@ const pointerCatchers = (page: Page) =>
         return { el, x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
       })
       .filter(({ x, y }) => x > area.left && x < area.right && y > area.top && y < area.bottom)
-      .filter(({ x, y }) => document.elementFromPoint(x, y)?.closest('.djs-overlays') != null)
+      .filter(({ x, y }) => {
+        const top = document.elementFromPoint(x, y);
+        return top?.closest('.djs-overlays') != null && !top.matches('.analyzr-net-count');
+      })
       .map(({ el }) => el.textContent ?? '');
   });
 
@@ -613,7 +694,7 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   const atFitCut = atFit.cut;
   console.log(report(`at the fit ${fit.toFixed(3)} (1440 × 900)`, atFit));
   await expect(page.getByTestId('network-counts')).toHaveText(
-    `${net.size.processes} Prozesse, ${net.size.edges} Verbindungen`,
+    `${net.size.processes} Prozesse, ${passing(['accepted', 'proposed', 'held'])} Verbindungen`,
   );
   // the badge „Relationen“'s count: the project summary's relations waiting for a decision
   const summary = (await (await owner.get(`/api/v1/projects/${PROJECT}/summary`)).json()) as {
@@ -640,7 +721,8 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   await shot(page, '01-overview-1440');
 
   // „Vergrößern“ from the fit: still one line at 11 px (about 0.55, then 0.74), the names longer;
-  // past 0.85 the two lines and „n offen“; „Verkleinern“ below 0.3: no name, the hits' labels
+  // past 0.85 the two lines and „n offen“; „Verkleinern“ and the wheel stop at 0.3, where every
+  // box still shows its name
   const zoomIn = page.getByRole('button', { name: 'Vergrößern' });
   const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
   await zoomIn.click();
@@ -666,19 +748,39 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   await expect(canvas(page)).toHaveAttribute('data-names', 'lines');
   const near = await seeDrawing(page);
   expect(near.boxes.every((b) => b.lines !== null && b.line === null)).toBe(true);
-  for (let i = 0; i < 12 && (await zoom(page)) >= 0.3; i++) await zoomOut.click();
-  expect(await zoom(page)).toBeLessThan(0.3);
-  await expect(canvas(page)).toHaveAttribute('data-names', 'far');
-  const far = await seeDrawing(page);
-  expect(far.boxes.every((b) => b.lines === null && b.line === null)).toBe(true);
-  // below 0.3 no box shows its open ends, as none its name: „n offen“ fully above its box lay
-  // over the box above (S1)
-  expect(far.overlays.filter((o) => o.kind === 'tag')).toEqual([]);
-  expect(far.overlays.filter((o) => o.kind === 'badge')).toEqual([]);
-  await page.getByTestId('network-search').fill('zahl');
-  const hits = await page.getByTestId('network-hits').getByRole('button').count();
-  await expect(page.locator('.analyzr-net-far-label:visible')).toHaveCount(hits);
-  expectNoSmallText(await seeDrawing(page));
+  for (let i = 0; i < 12; i++) await zoomOut.click();
+  expect(await zoom(page)).toBeCloseTo(0.3, 6);
+  const middle = (await canvas(page).boundingBox())!;
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 200);
+  await page.keyboard.up('Control');
+  expect(await zoom(page)).toBeCloseTo(0.3, 6);
+  await expect(canvas(page)).toHaveAttribute('data-names', 'line');
+  const least = expectDrawing(await seeDrawing(page), names, open);
+  console.log(report('zoomed out as far as it goes, at 0.300', least));
+
+  // a name cut with „…“ is its box's tooltip, from the element under the pointer up; a whole one
+  // has none
+  const tooltips = await page.evaluate(() =>
+    [...document.querySelectorAll('.analyzr-net .djs-element[data-element-id^="node-"]')].map(
+      (g) => {
+        const r = g.querySelector('.analyzr-net-box')!.getBoundingClientRect();
+        const at = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return {
+          line: g.querySelector('.analyzr-net-line-name')!.textContent ?? '',
+          reached: at?.closest('.djs-element') === g,
+          title: g.querySelector(':scope > title')?.textContent ?? null,
+        };
+      },
+    ),
+  );
+  expect(tooltips.filter((t) => t.line.endsWith('…')).length).toBe(least.cut);
+  for (const t of tooltips)
+    if (t.line.endsWith('…')) {
+      expect(names, t.line).toContain(t.title);
+      expect(t.reached, `the pointer over „${t.line}“ is on its box`).toBe(true);
+    } else expect(t.title, t.line).toBe('');
 });
 
 test('the overview at 1280 × 800: names on one line beside their count tags (decision 48)', async ({
@@ -736,8 +838,17 @@ test('search „zahl“: the counter, the outlines and Enter on the first hit', 
   const hits = page.getByTestId('network-hits').getByRole('button');
   const names = await hits.allInnerTexts();
   expect(names).toEqual(expect.arrayContaining(['Zahlungseingang', 'Zahlungslauf Kreditoren']));
-  // in German order, as Enter picks the first
-  expect([...names].sort(compareNames)).toEqual(names);
+  // those whose own name starts with it, then those that hold it, then the others, with why;
+  // each in German order, as Enter picks the first
+  const rank = (n: string) =>
+    n.toLowerCase().startsWith('zahl') ? 0 : n.toLowerCase().includes('zahl') ? 1 : 2;
+  expect([...names].sort((a, b) => rank(a) - rank(b) || compareNames(a, b))).toEqual(names);
+  const rows = page.getByTestId('network-hits').getByRole('listitem');
+  for (const [i, name] of names.entries())
+    if (rank(name) === 2)
+      await expect(rows.nth(i)).toHaveText(
+        /(Pool|Modell|Kurzname|Nachricht|Signal|Auslöser) „.+“$/,
+      );
   await expect(page.getByTestId('network-hit-count')).toHaveText(`${names.length} Treffer`);
   // the processes found are outlined (an edge found by a message name is drawn blue as well)
   await expect(page.locator('.djs-element.analyzr-net-hit[data-element-id^="node-"]')).toHaveCount(
@@ -754,6 +865,306 @@ test('search „zahl“: the counter, the outlines and Enter on the first hit', 
   await expect(page.getByTestId('network-process-name')).toHaveText(first.name);
   await expect(page.locator('.djs-element.selected')).toHaveCount(1);
   expect(await page.locator('.djs-element.analyzr-net-dim').count()).toBeGreaterThan(0);
+});
+
+test('every process by its full name: the search’s first hit; two of one name with their „Kurzname“', async ({
+  page,
+}) => {
+  await openMap(page);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  const hits = page.getByTestId('network-hits').getByRole('button');
+  for (const node of net.nodes) {
+    await page.getByTestId('network-search').fill(node.name);
+    const twins = net.nodes.filter((n) => n.name === node.name).map(title);
+    await expect
+      .poll(async () => (await hits.allInnerTexts()).slice(0, twins.length).sort(), node.name)
+      .toEqual(twins.sort());
+  }
+  const twin = net.nodes.find((n) => named(n) !== n.name);
+  expect(twin, 'two processes of one name').toBeDefined();
+  await page.getByTestId('network-search').fill(twin!.name);
+  await hits.getByText(title(twin!), { exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`process=${escape(encodeURIComponent(twin!.ref))}`));
+});
+
+test('„Status“ and „Art“ take their lines off the drawing: by hand, from the URL, after each redraw (B1)', async ({
+  page,
+}) => {
+  await openMap(page);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  const all = await seeLines(page);
+  const before = await seeDrawing(page);
+  expect(all.every((l) => l.shown)).toBe(true);
+  const proposed = passing(['proposed']) - net.edges.filter((e) => e.type === 'flow').length;
+  expect(proposed, 'proposed relations to hide').toBeGreaterThan(0);
+  const live = passing(['accepted', 'proposed', 'held']);
+  const counts = page.getByTestId('network-counts');
+  const accepted = passing(['accepted']);
+  const some = `${net.size.processes} Prozesse, ${accepted} von ${live} Verbindungen`;
+
+  // by hand: only „Angenommen“
+  await page.getByTestId('network-status-chip').click();
+  const popover = page.getByTestId('network-status-chip-popover');
+  for (const status of ['Vorgeschlagen', 'Vorgemerkt'])
+    await popover.getByRole('checkbox', { name: status }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/[?&]status=accepted(&|$)/);
+  const byHand = await seeLines(page);
+  const kept = shownIds(byHand);
+  expect(kept).toHaveLength(accepted);
+  expect(byHand.filter((l) => l.shown).every((l) => l.dashes === null)).toBe(true);
+  // a hidden line is no target either: where it ran alone, a click reaches the empty canvas
+  const gone = await page.evaluate(
+    ({ lines, ids }) => {
+      const hidden = lines.filter(([id]) => !ids.includes(id));
+      const at = hidden.flatMap(([id, points]) =>
+        points.map((p) => ({ id, ...p, on: document.elementFromPoint(p.x, p.y) })),
+      );
+      const caught = at.filter(
+        ({ on }) =>
+          on?.closest('.djs-element[data-element-id^="edge-"]') != null &&
+          !ids.includes(on.closest('.djs-element')!.getAttribute('data-element-id')!),
+      );
+      const free = at.find(({ on }) => on?.matches('.analyzr-net svg') === true);
+      return { caught: caught.length, free: free ? { x: free.x, y: free.y, id: free.id } : null };
+    },
+    { lines: before.lines, ids: kept },
+  );
+  expect(gone.caught, 'points of hidden lines a pointer still reaches').toBe(0);
+  expect(gone.free, 'a hidden line’s point on the empty canvas').not.toBeNull();
+  await page.mouse.click(gone.free!.x, gone.free!.y);
+  await expect(page).not.toHaveURL(/[?&]edge=/);
+  await expect(counts).toHaveText(some);
+  await shot(page, '09-accepted-1440');
+
+  // the same after a reload, the focus view and back, „Liste“ and back
+  const same = async (at: string) => {
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(canvas(page)).toHaveAttribute('data-view', 'overview');
+    const seen = await seeLines(page);
+    expect(shownIds(seen), at).toEqual(kept);
+    expect(
+      seen.map((l) => [l.id, l.status]),
+      at,
+    ).toEqual(byHand.map((l) => [l.id, l.status]));
+  };
+  await page.reload();
+  await same('after a reload');
+  await expect(counts).toHaveText(some);
+  const order = byName('Order handling');
+  await openMap(page, `?status=accepted&process=${encodeURIComponent(order.ref)}`);
+  await page.getByTestId('network-focus').click();
+  await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+  await expect(drawn(page)).toBeVisible();
+  const around = net.edges.filter(
+    (e) =>
+      (e.from === order.ref || e.to === order.ref) && (e.type === 'flow' || e.counts.accepted > 0),
+  );
+  expect(shownIds(await seeLines(page))).toHaveLength(around.length);
+  await page.getByTestId('network-whole').click();
+  await same('back from the focus view');
+  await page.getByTestId('network-view-list').click();
+  await expect(page.getByTestId('network-row')).toHaveCount(accepted);
+  await page.getByTestId('network-view-net').click();
+  await same('back from „Liste“');
+
+  // the filter off again: every line as at first, its dashes too
+  await page.getByTestId('network-status-chip').click();
+  for (const status of ['Vorgeschlagen', 'Vorgemerkt'])
+    await popover.getByRole('checkbox', { name: status }).click();
+  await page.keyboard.press('Escape');
+  await expect(page).not.toHaveURL(/[?&]status=/);
+  const plain = (lines: readonly Line[]) =>
+    lines.map(({ id, shown, status, dashes }) => ({ id, shown, status, dashed: dashes !== null }));
+  expect(plain(await seeLines(page))).toEqual(plain(all));
+
+  // „Art“ from the URL
+  await openMap(page, '?types=call');
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  const calls = passing(['accepted', 'proposed', 'held'], 'call');
+  expect(calls).toBeGreaterThan(0);
+  expect(shownIds(await seeLines(page))).toHaveLength(calls);
+  await expect(counts).toHaveText(
+    `${net.size.processes} Prozesse, ${calls} von ${live} Verbindungen`,
+  );
+});
+
+test('every line at least 1 px wide on screen, the hits’, the ways’ and the selected wider, dashes and dots open', async ({
+  page,
+}) => {
+  // some proposed relations as „Vorgemerkt“: the landscape holds none, and dots close first
+  await page.route(/\/api\/v1\/projects\/[^/]+\/network(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    if (response.status() !== 200) return route.fulfill({ response });
+    const answer = (await response.json()) as Network;
+    const edges = answer.edges.map((e, i) =>
+      i % 2 === 0 && e.counts.proposed > 0 && e.counts.accepted === 0
+        ? { ...e, counts: { ...e.counts, held: e.counts.proposed, proposed: 0 } }
+        : e,
+    );
+    await route.fulfill({ json: { ...answer, edges } });
+  });
+  const order = byName('Order handling');
+  const LEAST = { hit: 1.5, way: 1.75, selected: 2 } as const;
+  // a message's name finds its edge
+  const message = net.edges.find((e) => e.type === 'message' && e.keys.length > 0)!.keys[0]!;
+  const check = async (at: string) => {
+    const lines = (await seeLines(page)).filter((l) => l.shown);
+    const z = await zoom(page);
+    expect(Math.min(...lines.map((l) => l.width)), at).toBeGreaterThanOrEqual(0.999);
+    expect(Math.min(...lines.flatMap((l) => l.ends)), at).toBeGreaterThanOrEqual(0.999);
+    for (const status of ['held', 'proposed'])
+      expect(lines.filter((l) => l.status === status).length, `${at}: ${status}`).toBeGreaterThan(
+        0,
+      );
+    for (const l of lines) {
+      if (l.status === 'accepted') expect(l.dashes, `${at}: solid`).toBeNull();
+      else {
+        // the gap that stays open: a dot's round ends take its line's width off it
+        const [dash, gap] = l.dashes!;
+        const open = gap! - (l.status === 'held' ? l.width : 0);
+        expect(open, `${at}: ${l.id}, ${l.status}, ${l.width} px wide`).toBeGreaterThanOrEqual(
+          0.999,
+        );
+        expect(dash!, `${at}: ${l.id}`).toBeGreaterThanOrEqual(0.999);
+      }
+    }
+    const widest = Math.max(...lines.map((l) => l.width));
+    console.log(
+      `${at} (zoom ${z.toFixed(3)}): lines ${Math.min(...lines.map((l) => l.width)).toFixed(2)} ` +
+        `to ${widest.toFixed(2)} px on screen`,
+    );
+    return lines;
+  };
+  const classed = async (name: string) =>
+    page
+      .locator(`.analyzr-net .djs-element.${name}[data-element-id^="edge-"]`)
+      .evaluateAll((all) => all.map((g) => g.getAttribute('data-element-id')!));
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await openMap(page, `?q=${encodeURIComponent(message)}`);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    const at = `${width} × ${height}`;
+    const lines = await check(at);
+    const found = await classed('analyzr-net-hit');
+    expect(found.length, 'a line the search found').toBeGreaterThan(0);
+    for (const l of lines)
+      if (found.includes(l.id)) expect(l.width, at).toBeGreaterThanOrEqual(LEAST.hit - 0.001);
+    if (width === 1440) await shot(page, '10-held-1440');
+    // selected, the widest: dotted lines first, whose gaps a wider line closed
+    for (const status of ['held', 'proposed', 'accepted']) {
+      const id = lines.find((l) => l.status === status)!.id;
+      const on = await page.locator(`.djs-element[data-element-id="${id}"]`).evaluate((g) => {
+        const path = g.querySelector<SVGGeometryElement>('.analyzr-net-line')!;
+        const ctm = path.getScreenCTM()!;
+        const length = path.getTotalLength();
+        const reached: { x: number; y: number }[] = [];
+        for (let i = 0; i <= length; i += 1) {
+          const p = path.getPointAtLength(i);
+          const s = new DOMPoint(p.x, p.y).matrixTransform(ctm);
+          if (document.elementFromPoint(s.x, s.y)?.closest('.djs-element') === g)
+            reached.push({ x: s.x, y: s.y });
+        }
+        return reached[Math.floor(reached.length / 2)] ?? null;
+      });
+      expect(on, `a point of ${id} a click reaches`).not.toBeNull();
+      await page.mouse.click(on!.x, on!.y);
+      await expect(page.locator('.djs-element.selected')).toHaveAttribute('data-element-id', id);
+      const now = await check(`${at}, a ${status} line selected`);
+      const selected = now.find((l) => l.id === id)!;
+      expect(selected.width).toBeGreaterThanOrEqual(LEAST.selected - 0.001);
+      expect(selected.width).toBe(Math.max(...now.map((l) => l.width)));
+      if (width === 1440 && status === 'held') await shot(page, '11-held-selected-1440');
+      await page.getByTestId('network-back').click();
+    }
+    await openMap(page, `?process=${encodeURIComponent(order.ref)}&impact=dependents`);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('.djs-element.analyzr-net-way').first()).toBeAttached();
+    const ways = await classed('analyzr-net-way');
+    for (const l of await check(`${at}, an impact`))
+      if (ways.includes(l.id)) expect(l.width, at).toBeGreaterThanOrEqual(LEAST.way - 0.001);
+  }
+  const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
+  for (let i = 0; i < 3; i++) await zoomOut.click();
+  await check('zoomed out as far as it goes');
+  await openMap(page, `?process=${encodeURIComponent(order.ref)}&focus=1`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await check('the focus view');
+  for (let i = 0; i < 12; i++) await zoomOut.click();
+  expect(await zoom(page)).toBeLessThan(0.3);
+  await check('the focus view zoomed out as far as it goes');
+});
+
+test('„n offen“ in the focus views: on its own box, clear of the box above and of every name', async ({
+  page,
+}) => {
+  const zoomIn = page.getByRole('button', { name: 'Vergrößern' });
+  let above = 0;
+  for (const name of ['Order handling', 'Rechnungsstellung', 'Kreditprüfung']) {
+    await openMap(page, `?process=${encodeURIComponent(byName(name).ref)}&focus=1`);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    for (let i = 0; i < 8 && (await zoom(page)) < 0.85; i++) await zoomIn.click();
+    for (let i = 0; i < 3; i++) {
+      const seen = await seeDrawing(page);
+      const badges = seen.overlays.filter((o) => o.kind === 'badge');
+      expect(badges.length, name).toBeGreaterThan(0);
+      for (const b of badges) {
+        const own = seen.boxes.find((x) => x.id === b.owner)!;
+        const on = seen.boxes.filter((x) => {
+          const o = overlap(b.rect, x.box);
+          return x !== own && o.x > 0 && o.y > 0;
+        });
+        expect(
+          on.map((x) => x.full),
+          `„${b.text}“ of „${own.full}“ on another box`,
+        ).toEqual([]);
+        expect((b.rect.top + b.rect.bottom) / 2, 'on its box’s border').toBeCloseTo(own.box.top, 0);
+        // boxes a gap apart above it, which „n offen“ used to reach into
+        above += seen.boxes.filter(
+          (x) =>
+            x !== own &&
+            Math.abs(x.box.left - own.box.left) < 1 &&
+            own.box.top - x.box.bottom > 0 &&
+            own.box.top - x.box.bottom < 20,
+        ).length;
+      }
+      expectDrawing(
+        seen,
+        net.nodes.map((n) => n.name),
+      );
+      if (i === 0 && name === 'Order handling') await shot(page, '12-badges-focus-1440');
+      await zoomIn.click();
+    }
+  }
+  expect(above, 'an open-ends badge with a box right above it').toBeGreaterThan(0);
+});
+
+test('a click on „2×“ selects its own connection, at both fits (D42)', async ({ page }) => {
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 800],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await openMap(page);
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    const counts = (await seeDrawing(page)).overlays.filter((o) => o.kind === 'count');
+    expect(counts.length).toBe(net.edges.filter((e) => shownTotal(e) > 1).length);
+    for (const c of counts) {
+      await page.mouse.click((c.rect.left + c.rect.right) / 2, (c.rect.top + c.rect.bottom) / 2);
+      await expect(page.locator('.djs-element.selected')).toHaveAttribute(
+        'data-element-id',
+        c.owner,
+      );
+      const key = new URL(page.url()).searchParams.get('edge');
+      expect(`${shownTotal(net.edges.find((e) => e.key === key)!)}×`).toBe(c.text);
+      await page.getByTestId('network-back').click();
+      await expect(page.locator('.djs-element.selected')).toHaveCount(0);
+    }
+    console.log(`${counts.length} „2×“ clicked at ${width} × ${height}, each its own edge`);
+  }
 });
 
 test('a process picked on the canvas, then an edge from its panel with its relations and links', async ({
@@ -864,6 +1275,13 @@ test('a process picked on the canvas, then an edge from its panel with its relat
     'Entscheiden kannst du in der Prüfung; das Netz zeigt nur.',
   );
   await shot(page, '03-edge-1440');
+  // the summary's names lead on to their processes
+  await page
+    .getByTestId('network-edge-summary')
+    .getByRole('button', { name: 'Rechnungsstellung' })
+    .click();
+  await expect(page.getByTestId('network-process-name')).toHaveText('Rechnungsstellung');
+  await expect(page).toHaveURL(new RegExp(`process=${escape(encodeURIComponent(billing.ref))}`));
 });
 
 test('the review screen and the model view from the map, and back to the map as it was', async ({
@@ -1125,6 +1543,132 @@ test('390 × 844: „Liste“ first, a process’s focus view without ELK, „Ga
     await expect(page.getByTestId('network-whole-floating')).toHaveCount(0);
     await expect(page.getByTestId('network-too-big')).toHaveCount(0);
     expect(phoneWorkers).toHaveLength(1);
+  } finally {
+    await context.close();
+  }
+});
+
+test('390 × 844: every hit above „Liste“ is one tap away; the sheet’s handle counts what the filters show', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ ...MOBILE, baseURL: base });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => violations.push(`page error: ${error.message}`));
+  try {
+    await openMap(page);
+    await page.getByTestId('network-search-top').fill('zahl');
+    const hits = page.getByTestId('network-hits').getByRole('button');
+    await expect(hits.nth(1)).toBeVisible();
+    const names = await hits.allInnerTexts();
+    expect(names.length).toBeLessThanOrEqual(5);
+    expect(await outside(page.getByTestId('network-phone-search'))).toMatchObject({ outside: [] });
+    await shot(page, '13-hits-390');
+    // the second hit, which Enter never reached
+    await hits.nth(1).tap();
+    const second = net.nodes.find((n) => title(n) === names[1])!;
+    await expect(page).toHaveURL(new RegExp(`process=${escape(encodeURIComponent(second.ref))}`));
+    await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+    await openMap(page, '?status=accepted');
+    const live = passing(['accepted', 'proposed', 'held']);
+    const accepted = passing(['accepted']);
+    await expect(page.getByTestId('panel-handle')).toHaveText(
+      `${net.size.processes} Prozesse, ${accepted} von ${live} Verbindungen`,
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+test('390 × 844: the card of a net too big for the drawing stays on the screen, and its search leads on', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ ...MOBILE, baseURL: base });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => violations.push(`page error: ${error.message}`));
+  try {
+    // „Netz“ without a process: it does not fit, and the card with its search does
+    await openMap(page, '?view=net');
+    const card = page.getByTestId('network-too-big');
+    await expect(card).toBeVisible({ timeout: 30_000 });
+    // a hit with its pool, wider than the screen on one line, is cut inside the card, which it
+    // pushed to 421 px
+    const credit = byName('Kreditprüfung');
+    await card.getByRole('searchbox').fill(credit.name);
+    const hit = card.getByRole('button', { name: title(credit), exact: true });
+    await expect(hit).toBeVisible();
+    expect((await outside(card)).outside).toEqual([]);
+    const box = (await card.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await shot(page, '14-too-big-390');
+    await card.getByRole('searchbox').fill('Order handling');
+    await card.getByRole('button', { name: 'Order handling', exact: true }).tap();
+    await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await context.close();
+  }
+});
+
+test('long names without a break wrap in the edge view, the way back and „Liste“', async ({
+  page,
+  browser,
+}) => {
+  const long = (name: string) => `${name.replace(/\s+/g, '')}${'Prozessschritt'.repeat(6)}`;
+  const lengthen = (on: Page) =>
+    on.route(/\/api\/v1\/projects\/[^/]+\/network(\?|$)/, async (route) => {
+      const response = await route.fetch();
+      if (response.status() !== 200) return route.fulfill({ response });
+      const answer = (await response.json()) as Network;
+      const nodes = answer.nodes.map((n) => ({ ...n, name: long(n.name) }));
+      const edges = answer.edges.map((e) => ({
+        ...e,
+        relations: e.relations.map((r) => ({ ...r, fromLabel: long(r.fromLabel ?? 'Name') })),
+      }));
+      await route.fulfill({ json: { ...answer, nodes, edges } });
+    });
+  await lengthen(page);
+  const parcel = byName('Parcel shipping');
+  const edge = net.edges.find((e) => e.from === parcel.ref && e.relations.length > 0)!;
+  const at = `process=${encodeURIComponent(parcel.ref)}&edge=${encodeURIComponent(edge.key)}`;
+  const fine = { outside: [], wide: [] };
+  await openMap(page, `?${at}`);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('network-edge-summary')).toContainText(long('Parcel shipping'));
+  expect(await outside(page.getByTestId('network-edge')), 'the edge view').toEqual(fine);
+  const back = page.getByTestId('network-back');
+  await expect(back).toContainText(long('Parcel shipping'));
+  // the key's name beside it stays on one line, and a name's quotes on the name's lines
+  expect((await back.locator('kbd').boundingBox())!.height).toBeLessThanOrEqual(24);
+  const kbd = await back.locator('kbd').evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  });
+  expect(kbd, 'lines of „Esc“').toBe(1);
+  await expect(page.getByTestId('network-edge-summary').getByRole('button').first()).toHaveText(
+    `„${long('Parcel shipping')}“`,
+  );
+  await shot(page, '15-long-edge-1440');
+  for (const width of [1440, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openMap(page, `?view=list&${at}`);
+    await expect(page.getByTestId('network-row').first()).toBeVisible();
+    expect(await outside(page.getByTestId('network-list')), `„Liste“ at ${width}`).toEqual(fine);
+  }
+  await shot(page, '16-long-list-1280');
+  const context = await browser.newContext({ ...MOBILE, baseURL: base });
+  try {
+    const phone = await context.newPage();
+    await lengthen(phone);
+    await openMap(phone, `?${at}`);
+    await expect(phone.getByTestId('network-row').first()).toBeVisible();
+    expect(await outside(phone.getByTestId('network-list')), '„Liste“ at 390').toEqual(fine);
+    if ((await panel(phone).getAttribute('data-sheet')) !== 'expanded')
+      await phone.getByTestId('panel-handle').click();
+    await still(panel(phone));
+    expect(await outside(phone.getByTestId('network-edge')), 'the sheet').toEqual(fine);
+    await shot(phone, '17-long-edge-390');
   } finally {
     await context.close();
   }
@@ -1623,13 +2167,16 @@ test('„Was betrifft eine Änderung?“ on „Kreditprüfung“ at 1440 × 900:
   console.log(report(`impact of „Kreditprüfung“ at the fit ${fit.toFixed(3)} (1440 × 900)`, s));
   const ways = await seeWays(page);
   expect(ways).toHaveLength(viaKeys(answer).size);
-  expect(ways.every((w) => w.width === '2.5px' && !w.dimmed)).toBe(true);
+  // 2.5 px of the drawing, at least 1.75 px on screen
+  for (const w of ways) {
+    expect(parseFloat(w.width)).toBeCloseTo(Math.max(2.5, 1.75 / fit), 2);
+    expect(w.dimmed).toBe(false);
+  }
   expect(await pointerCatchers(page), 'no overlay catches a pointer').toEqual([]);
   await shot(page, 's5-01-impact-1440');
 
   // „Vergrößern“: one line with the distance before 0.85, then the two lines wrapped beside it
   const zoomIn = page.getByRole('button', { name: 'Vergrößern' });
-  const zoomOut = page.getByRole('button', { name: 'Verkleinern' });
   for (let i = 0; i < 7 && (await zoom(page)) < 1; i++) {
     await zoomIn.click();
     const z = await zoom(page);
@@ -1643,13 +2190,6 @@ test('„Was betrifft eine Änderung?“ on „Kreditprüfung“ at 1440 × 900:
     if (i === 0) await shot(page, 's5-06-impact-zoomed-1440');
   }
   expect(await zoom(page)).toBeGreaterThanOrEqual(0.85);
-  // below 0.3: no distance, as no name
-  for (let i = 0; i < 14 && (await zoom(page)) >= 0.3; i++) await zoomOut.click();
-  await expect(canvas(page)).toHaveAttribute('data-names', 'far');
-  const far = await seeDrawing(page);
-  expectMarks(far, credit.name, impactMarksOf(answer));
-  expectDrawing(far, names);
-
   // a reload restores the analysis from the URL: the same panel, the same marks
   await page.reload();
   await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
