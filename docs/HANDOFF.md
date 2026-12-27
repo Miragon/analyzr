@@ -100,9 +100,11 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-26 (M5 S1 to S6):** `main` is `c59f2b9`, this file's decisions 49 and 50
+- **Status 2026-12-27 (M5 S1 to S6):** `main` is `de724c9`, this file's decision 51
+  ([#70 docs: HANDOFF for owner decision 51 (M5 S6 built, the trial rebase onto main)](https://github.com/Miragon/analyzr/pull/70)),
+  after `c59f2b9`, its decisions 49 and 50
   ([#68 docs: HANDOFF for owner decisions 49 and 50 (M5 S5 built with Q7, S6 next, saved views as links)](https://github.com/Miragon/analyzr/pull/68)),
-  after `5f24a11`, the squash merge of
+  and `5f24a11`, the squash merge of
   [#66 ci: validate the plugins with Miragon/actions](https://github.com/Miragon/analyzr/pull/66)
   (a CI workflow validating the plugins), after
   [#65 ci: use pin-npm-dependencies from Miragon/actions](https://github.com/Miragon/analyzr/pull/65)
@@ -136,7 +138,9 @@ and code are in English.
   every gate green, both for the stack as it is (no conflict) and in the planned merge order with
   0.1.13 first (three stops, §7). The owner's look at the drawn map is pending (decision 48 (4)). S3
   to S5 go into one pull request as the plugin version after 0.1.13 (decision 42 (4)), S6 into its
-  own after them.
+  own after them; 0.1.13 comes first, after the owner's live session (decision 52 (2)). Two new
+  `pnpm audit` advisories in development tooling, parse5's and postcss-selector-parser's, are lifted
+  by overrides (decision 52 (3)).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -181,7 +185,7 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45 to 51): the
+- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45 to 52): the
   owner's look at the drawn map, now with impact, paths and the step filter, on a stack (decision 48
   (4)); S3 to S5 as one pull request after 0.1.13, then S6 (S0 to S2 are done, S3 to S6 are built).
   The owner's live session
@@ -2041,6 +2045,17 @@ and code are in English.
     **Two of S6's deviations** („Beides so lassen“): no mark on the map for a proposed or held
     placement, which the panel and „Liste“ name in words (M5 §9 "S6 as delivered" D3), and „Schritt“
     loads as soon as the chain answers (D9).
+52. **#70 merged, the merge order kept, and two audit fixes** (2026-12-27). (1) **#70** („Ja,
+    mergen“):
+    [#70 docs: HANDOFF for owner decision 51 (M5 S6 built, the trial rebase onto main)](https://github.com/Miragon/analyzr/pull/70),
+    squash-merged as `de724c9`. (2) **What S3 to S6 wait for** („So lassen: Sitzung zuerst“), asked
+    because the trial rebase passed without 0.1.13 too: the order stays, first the owner's live
+    session with the integrate plugin at 0.1.12, then 0.1.13 with F6, F7 and the six bundled
+    packages, then S3 to S5, then S6. (3) **Two new advisories in development tooling** („Ja,
+    kleiner PR“): parse5's GHSA-wp8c-jm64-5g84 (high; the web tests' jsdom) and
+    postcss-selector-parser's GHSA-67xj-gfww-g738 (moderate; shadcn's CLI), lifted by the overrides
+    `'parse5@8': 8.1.1` and `'postcss-selector-parser@7': 7.1.8` in the pull request this entry
+    comes with (DEVELOPMENT.md "Dependencies").
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4474,8 +4489,8 @@ follows without a stop. To do at the real merges:
 - bring the docs up to date: the renderer's version, the chain-only code (33.3 KB since #62),
   "provisional 0.1.14".
 
-Open for the owner: 0.1.13 waits for the live session and for F6 and F7 (§8), so S3 to S5 wait too,
-although the stack passes without it. And Dependabot's
+0.1.13 waits for the live session and for F6 and F7 (§8), so S3 to S5 wait too, although the stack
+passes without it; the owner keeps that order (decision 52 (2)). Open for the owner: Dependabot's
 [#63 fix(deps): bump the npm-minor-patch group across 1 directory with 14 updates](https://github.com/Miragon/analyzr/pull/63)
 lifts the same bundled packages, zod-to-openapi and rolldown further than 0.1.13 does (9.3.0 for
 9.2.0, 1.5.1 for 1.5.0). Its lint fails today (typescript-eslint); as with #48 and #52, its other
