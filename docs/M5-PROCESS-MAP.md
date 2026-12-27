@@ -489,7 +489,8 @@ drops what does not validate, and filter changes navigate with `replace: true`, 
 does in `apps/web/src/routes/project-models.tsx`): `?view=list`, `?process=`, `?edge=`, `?q=`,
 `?types=`, `?status=`, `?unconnected=1`, `?focus=1`, `?impact=dependents|dependencies`, `?depth=`,
 `?to=`, `?maxHops=`, `?include=accepted`, `?step=`, `?shown=`, `?from=` (S5 added `?maxHops=` and
-`?include=`, §9 "S5 as delivered" D1).
+`?include=`, §9 "S5 as delivered" D1). What a hand-edited link gets wrong falls away: the map opens
+without it, and the address loses it.
 
 - „Mehr › Link kopieren“ with the toast „Link kopiert“.
 - It works for every role and in the demo, writes nothing and moves no `seq`.
@@ -652,6 +653,8 @@ reached from „Übersicht“ and from context (Q2, decision 42 (2)).
   - **Edge:**
     - „2 Nachrichten von „Parcel shipping“ an „Rechnungsstellung““, each name a button that leads on
       to its process;
+    - while the filters hide its line: „In der Zeichnung blenden die Filter diese Verbindung aus.“
+      (§4.8);
     - one row per relation: the status label, „Shipment dispatched → Lieferung versendet“, the
       „Grundlage“, the confidence, „Prüfen“ or „Ansehen“, and „Im Modell“;
     - for a proposal, the agent's question, loaded with `getRelation`;
@@ -723,7 +726,8 @@ selection.
   does): „2×“ on aggregated edges, „2 offen“ for open ends (never 0; from 0.3 to 0.85 the count tag
   above), an impact's distances and „Ziel“ on a path's target (§9 "S5 as delivered" D3). Clicks and
   hovers go through them, and through diagram-js' box around each, to the drawing below, but for
-  „2×“: a click on it selects its own edge, and a drag from it pans (§9 D42, decision 55).
+  „2×“: a click on it selects its own edge, and a drag from it pans (§9 D42, decision 55). No text
+  of the drawing can be selected: the browser would drag it in place of the next pan.
 - Colours only from `apps/web/src/theme/tokens.ts`; selection, search hits and impact in `blau`,
   told apart where they meet by the border's width on screen, the hit's ring outside the box and
   the tint, and an analysis's lines in schwarz (§9 "S5 as delivered" D2). Never colour alone.
@@ -758,10 +762,10 @@ selection.
   the text searched for, then those whose name starts with it, then those whose name holds every
   word, then the rest, each in German order; of one name the shorter „Kurzname“ comes first, as a
   filed version carries the longer one (`einkauf/archiv/bestellfreigabe-2019`). „Nach …“ lists its
-  targets the same way. The pool stands in a hit's title; a hit found by what the title does not
-  hold says by what below it: „Modell „…““, „Kurzname „…““, „Nachricht „…““ or „Signal „…““. Enter
-  selects the first (decision 55; until then the first by name, so four of the 32 full names opened
-  another process).
+  targets the same way. The pool stands in a hit's title, as does the „Kurzname“ of a name two
+  processes share; a hit found by what the title does not hold says by what below it: „Modell „…““,
+  „Kurzname „…““, „Nachricht „…““ or „Signal „…““. Enter selects the first (decision 55; until then
+  the first by name, so four of the 32 full names opened another process).
 - The first eight hits are listed as buttons; beside „Liste“ the first five, in place of „Am
   stärksten verbunden“ (§4.6's 60 controls), and on a phone above „Liste“ while the sheet is
   collapsed. Without a hit: „Kein Prozess passt“ with „Alle zeigen“.
@@ -832,8 +836,10 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
     offene schon.“, „In Gegenrichtung gibt es einen Weg.“ and „Nur über abgelehnte Relationen.“
 - „Status“ and „Art“ filter the drawing, not the answer: the panel keeps every row and path, and
   where the filters take connections of the answer off the drawing it says so below „Nur über
-  geltende Relationen“: „In der Zeichnung blenden die Filter 3 Verbindungen dazu aus.“ Beside
-  „Liste“ nothing is drawn, so nothing is said.
+  geltende Relationen“: „In der Zeichnung blenden die Filter 3 Verbindungen dazu aus.“, on a phone
+  „… die Filter der Ansicht „Liste“ …“, as only „Liste“ has them there. It counts the lines the
+  drawing would show without the filters, so none to a process behind „und n weitere“. The edge view
+  says the same of its line. Beside „Liste“ nothing is drawn, so nothing is said.
 
 ### 4.9 States
 
@@ -1130,7 +1136,8 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
   - what the look at the map asked for (§9), each on what shows and what a click reaches: the
     lines filters hide, by hand and from the URL; every line's width and gaps on screen; „n offen“
     clear of the box above; „2×“ on its own edge, and a drag from it; the phone's hits and search
-    card; long names; the connections of an answer that the filters hide, counted in the panel.
+    card; long names; the connections of an answer that the filters hide, counted in the panel;
+  - a drag that ends over the panel or the header, and the next one; a hand-edited link.
 - `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
   list, a control budget of its own and no ids.
 - `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
@@ -2950,6 +2957,22 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   had only browser tests, which CI does not run: `network-diagram.test.ts` now holds the cap and the
   drag from „2×“ with the real diagram-js in jsdom. M8's grid stays with `network.spec` alone, as
   jsdom lays nothing out and a class name pinned there would say nothing of the width.
+- **The recheck** (another agent, on those fixes) would merge it and named seven points. Six are
+  fixed, each with a test that fails without its fix, in `network.spec` and in jsdom:
+  - A drag from anywhere that ended over the panel or the header could still select the drawing's
+    text, and the next one stuck: 9 and 5 of the check's 16 such drags, none now. The drawing's text
+    takes no selection (§4.4); the panel's does.
+  - In a focus view with „und n weitere“ the note of the hidden connections counted those behind it
+    too, 6 for 4 on a phone. The canvas counts now, over the lines it draws (`onHidden`; §4.8).
+  - A hit named its „Kurzname“ twice where two processes share the name (§4.5).
+  - On a phone the note names „Liste“, where „Status“ and „Art“ are (§4.8).
+  - The edge view says when the filters hide its line (§4.3).
+  - `?q=2019` in a hand-edited link crashed the page, and `depth=99` read as a process that is gone:
+    the router lays what `validateSearch` returns over the raw search, so a parameter it left out
+    came through raw. The route returns each such parameter as `undefined` now (§3.4).
+
+  The seventh stays: a click on the drawing paints the focus frame around the whole canvas, as in
+  the model view and the value chain.
 - **Decided to stay:** the look of „2×“ beside a tag (render 6), the tint of open ones (S5's item
   5), the ring near a selected hit's border (S5's item 8); Q10 (§13).
 - **Open, for later:** what a screen reader gets of the drawing, whose tab stop also does nothing
@@ -2960,15 +2983,14 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   link opens on a phone as „Liste“ with the sheet closed; and smaller points: the zoom and position
   lost after a visit to a model, Enter in „Weg suchen“'s search, the names in a found path as plain
   text, a stray „·“ before some certainties, „Order handling“ 10 in the overview (relations) against
-  3 + 6 in its panel (connections), „Failed to fetch dynamically imported module“ in English when
-  offline, and a wrong `impact=` in a link reported as a process that is gone. The server sends its
-  files uncompressed, which is not the map's.
-- **Numbers.** The map-only code 31,454 B gzip of 32,768 (30.7 of 32 KB: the page 14,542 B, the
-  canvas 10,305 B, the chunk both share 6,607 B), 1,314 B free; 31,216 B before the independent
-  check, 30,328 B before the look. The answers 2,966 B of 4,096, the entry 243,190 B of 245,760
-  (243,193 before the look), the chain-only code 34,065 B of 40,960. The web suite 893 tests in 56
-  files. „Liste“ with a search and a full page: 59 controls at 1440 × 900, 54 at 390 × 844 and 58
-  there with the sheet expanded, where the hits fold.
+  3 + 6 in its panel (connections), and „Failed to fetch dynamically imported module“ in English
+  when offline. The server sends its files uncompressed, which is not the map's.
+- **Numbers.** The map-only code 31,556 B gzip of 32,768 (30.8 of 32 KB: the page 14,570 B, the
+  canvas 10,341 B, the chunk both share 6,645 B), 1,212 B free; 31,454 B before the recheck,
+  31,216 B before the independent check, 30,328 B before the look. The answers 2,963 B of 4,096, the
+  entry 243,225 B of 245,760 (243,193 before the look), the chain-only code 34,061 B of 40,960. The
+  web suite 904 tests in 56 files. „Liste“ with a search and a full page: 59 controls at 1440 × 900,
+  54 at 390 × 844 and 58 there with the sheet expanded, where the hits fold.
 - **Playwright** with Chromium's sandbox (no `--no-sandbox` in the process listing) on a rebuilt
   `analyzr-m5` (`nordwind-handel` at event 253), 97 passed in one run: `network-harness` 5,
   `network.spec` 28 (eight new), `ui-load` 34, `smoke` 5 and the four `value-chain` specs 25 (one
@@ -2980,7 +3002,9 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   three lines, both fixed and tested. Not checked: a real phone or screen reader, other browsers.
   The stack, its volumes and its image were removed. After the independent check's fixes, on a new
   stack: `network.spec` 28 (its tests extended), `network-harness` 5, `ui-load` 34 and `smoke` 5
-  passed; `value-chain` did not run again, `demo.spec` had passed in the check (10).
+  passed; `value-chain` did not run again, `demo.spec` had passed in the check (10). After the
+  recheck's fixes, on a new stack: 99 passed, `network.spec` 30 (two new), the four `value-chain`
+  specs 25 and the others as above; the new tests failed there on the code before the fixes.
 
 ## 10. Out of scope
 
