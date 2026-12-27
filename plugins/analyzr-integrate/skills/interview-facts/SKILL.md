@@ -33,11 +33,12 @@ folder of this file, so these are the folders `scripts/` and `reference/` of
   preview` shows what analyzr would make of the bundle, and imports nothing.
 
 Each prints short JSON on stdout; exit 0 when done, 1 when the work fails or is refused, 2 on a
-usage error; `--help` after any command prints the usage. Pass every path absolute and in
-quotes. Nothing in this skill is pre-approved: Claude Code asks before each command, and the
-consultant approves each run on its own, never with „don't ask again“. Run every command exactly
-as written below: nothing before `node` (no variable, no `env`), no redirect, no pipe, no `;` or
-`&&` after it.
+usage error; `--help` after any command prints the usage. Pass every path absolute, without `..`
+and in quotes, the script's own too. Nothing in this skill is pre-approved: Claude Code asks
+before each command, and the consultant approves each run on its own, never with „don't ask
+again“, which always means `node *`: every script from then on, also a real import. Run every
+command exactly as written below, else it stays in the sandbox (step 0) and finds nothing:
+nothing before `node` (no variable, no `env`), no redirect, no pipe, no `;` or `&&` after it.
 
 ## Ground rules
 
@@ -56,8 +57,9 @@ as written below: nothing before `node` (no variable, no `env`), no redirect, no
    CLI reads analyzr's credential itself (`ANALYZR_TOKEN` or the owner key); never read the
    owner key (`~/.local/state/analyzr/owner-key`, `$XDG_STATE_HOME/analyzr/owner-key`,
    `ANALYZR_OWNER_KEY_FILE`) or a token yourself, also when the CLI fails.
-3. **German for the consultant.** Everything you say to the consultant is German, with „du“
-   and „…“ quotes; file names, ids, slugs and commands stay as they are. What the scripts write
+3. **German for the consultant.** Everything you say to the consultant, the description of every
+   command you run included, is German, with „du“ and „…“ quotes; file names, ids, slugs and
+   commands stay as they are. What the scripts write
    for the interviewees (the guide, the summary to check) addresses them with `du` as well, and
    so does every follow-up question you write.
 4. **Roles, never names.** No name of a person in anything you write (notes, follow-ups, facts,
@@ -100,7 +102,7 @@ analyzr checkout:
 ```
 <workspace>/
   analyzr-workspace.json                                     # project, analyzr's URL, the CLI
-  .claude/settings.json                                      # the read lock's deny rules (step 0)
+  .claude/settings.json                                      # the read lock: deny rules and sandbox (step 0)
   transcripts/                                               # transcripts, minutes, roles.yaml, the key: never opened, listed or searched
   interviews/guides/<YYYY-MM-DD>-<slug>.md                   # the guide, and its record <name>.guide.json (interview-guide)
   interviews/<sourceId>/transcript.md                        # a prepared transcript (prep): segments T1…, roles instead of names
@@ -114,10 +116,10 @@ analyzr checkout:
 
 ## Step 0: Workspace and read lock
 
-1. Find the workspace (see the arguments). If it lies inside an analyzr checkout (a parent
-   folder holds `packages/bpmn-facts/`), stop: „Kundendaten gehören nicht in den
-   analyzr-Checkout. Leg bitte einen Workspace pro Kunde außerhalb an.“ Read
-   `analyzr-workspace.json` (project key and name, `analyzrUrl`, `cli`); without one, stop:
+1. Find the workspace (see the arguments). When a script refuses it as lying inside an analyzr
+   checkout, stop: „Kundendaten gehören nicht in den analyzr-Checkout. Leg bitte einen Workspace
+   pro Kunde außerhalb an.“ Do not check it yourself. Read `analyzr-workspace.json` (project key
+   and name, `analyzrUrl`, `cli`); without one, stop:
    „Im Workspace fehlt `analyzr-workspace.json`; leg ihn bitte mit
    `/analyzr-integrate:integrate-landscape` an.“ Every analyzr command is
    `<cli> --url "<analyzrUrl>" …`, with `cli` `"plugin"` expanded to
@@ -126,45 +128,85 @@ analyzr checkout:
    ```
    node SCRIPTS/transcript-prep.mjs guard --workspace "<workspace>"
    ```
-   It creates `transcripts/` with the canary `.analyzr-guard` and the workspace's key, and
-   prints `denyRule` (whether `.claude/settings.json` or `.claude/settings.local.json` denies
-   reading `transcripts/`) and `editDenyRule` (editing or writing there).
-3. Unless both are `present` and `.claude/settings.json` already holds the rules below, ask in
-   one message and end the turn: „Damit ich `transcripts/` nicht lesen kann, trage ich diese
-   Sperren in `<workspace>/.claude/settings.json` ein (deine übrigen Einträge bleiben): Lesen,
-   Bearbeiten und Schreiben unter `transcripts/`, und Bearbeiten und Schreiben der Dateien, die
-   die Skripte schreiben und prüfen. Einverstanden?“ After a „ja“, add the missing ones to
-   `permissions.deny` (keep every other entry; create the file if it is missing):
+   It creates `transcripts/` with the canary `.analyzr-guard` and the workspace's key, and the
+   folders the scripts write into, and prints `denyRule` (whether `.claude/settings.json` or
+   `.claude/settings.local.json` denies reading `transcripts/`) and `editDenyRule` (editing
+   there). Refused as `sandboxed`, here or later: the lock is on, but no pattern of item 3
+   matches the command (missing, or with the path of an older plugin version): go on with item 3,
+   then run it again.
+3. Unless both are `present` and `.claude/settings.json` already holds what stands below, ask in
+   one message and end the turn: „Damit ich `transcripts/` nicht lesen kann, trage ich in
+   `<workspace>/.claude/settings.json` ein (deine übrigen Einträge bleiben): Sperren für das Lesen
+   und Bearbeiten von `transcripts/`, Sperren für das Bearbeiten der Dateien, die die Skripte
+   schreiben, und die Sandbox, damit auch meine Befehle nicht hineinkommen. Nur die Skripte dieses
+   Plugins, die das Transkript vorbereiten, prüfen, bündeln und die Vorschau holen, laufen
+   außerhalb; Claude Code fragt dich vor jedem („unsandboxed“). Einverstanden?“ After a „ja“, add
+   the missing ones (keep every other entry, replace the patterns of an older plugin version;
+   create the file if it is missing); `<K>` is the folder of the skill integrate-landscape beside
+   this one:
    ```json
    {
      "permissions": {
        "deny": [
          "Read(./transcripts/**)",
          "Edit(./transcripts/**)",
-         "Write(./transcripts/**)",
          "Edit(./interviews/src-*/**)",
-         "Write(./interviews/src-*/**)",
          "Edit(./interviews/scans/**)",
-         "Write(./interviews/scans/**)",
          "Edit(./interviews/sheets/**)",
-         "Write(./interviews/sheets/**)",
          "Edit(./interviews/answers/**)",
-         "Write(./interviews/answers/**)",
          "Edit(./interviews/guides/*.guide.json)",
-         "Write(./interviews/guides/*.guide.json)",
          "Edit(./interviews/questions/**)",
-         "Write(./interviews/questions/**)",
          "Edit(./specs/**/analyzr-specs.json)",
-         "Write(./specs/**/analyzr-specs.json)",
          "Edit(./converters/adhoc-*.js)",
-         "Write(./converters/adhoc-*.js)",
-         "Edit(./bundles/**)",
-         "Write(./bundles/**)"
+         "Edit(./bundles/**)"
+       ]
+     },
+     "sandbox": {
+       "enabled": true,
+       "failIfUnavailable": true,
+       "autoAllowBashIfSandboxed": false,
+       "allowUnsandboxedCommands": false,
+       "excludedCommands": [
+         "node \"<S>/transcript-prep.mjs\" *",
+         "node <S>/transcript-prep.mjs *",
+         "node \"<S>/analyzr-interview.mjs\" *",
+         "node <S>/analyzr-interview.mjs *",
+         "node \"<S>/analyzr-spec.mjs\" bundle *",
+         "node <S>/analyzr-spec.mjs bundle *",
+         "node \"<S>/normalize-bpmn.mjs\" bundle *",
+         "node <S>/normalize-bpmn.mjs bundle *",
+         "node \"<S>/analyzr-read.mjs\" *",
+         "node <S>/analyzr-read.mjs *",
+         "node <K>/../../scripts/analyzr-read.mjs *"
        ]
      }
    }
    ```
-   Without the consultant's „ja“, stop: „Ohne Lesesperre bereite ich kein Transkript vor.“
+   Without the consultant's „ja“, stop: „Ohne Lesesperre bereite ich kein Transkript vor.“ An
+   `Edit` rule holds for writing too: Claude Code ignores `Write(…)` rules. Without the sandbox a
+   `grep -r` over the workspace reads `transcripts/` without asking. Once it stands there, say:
+   „Prüf bitte mit `/sandbox`, ob die Sandbox an ist; wenn nicht, starte Claude Code im Workspace
+   neu.“
+
+   `failIfUnavailable` true keeps Claude Code from starting without its sandbox, where it would run
+   every command unprotected; its message names what is missing (on Linux `bubblewrap`, `socat`).
+   `excludedCommands` names the only commands that leave the sandbox. Claude Code compares each
+   pattern with the command as typed, quotes included, so every script stands there in both
+   spellings. Write the patterns exactly so, with `<S>` as SCRIPTS' absolute path without `..`,
+   never with a `*` before the script's name, and never one for all of `analyzr.mjs`,
+   `normalize-bpmn.mjs` or `analyzr-convert.mjs`. The paths hold the plugin's version: after an
+   update they match nothing until you replace them, so offer it. „No sandbox“ in `/sandbox` is no
+   pause: it stays switched off for good (`"enabled": false` in `.claude/settings.local.json`);
+   never suggest it. All this guards against mistakes; it is no wall.
+
+   If every command fails with `apply-seccomp: …` (Ubuntu's AppArmor), ask and end the turn: „Auf
+   diesem Ubuntu startet die Sandbox nur, wenn Befehle darin alle Unix-Sockets erreichen dürfen,
+   auch den von Docker. Wer Docker steuern darf, kommt darüber an den Owner-Key und an die
+   Transkripte. Die Sperre hilft dann gegen Versehen, nicht gegen einen Befehl, der gezielt
+   hinauswill. Soll ich `allowAllUnixSockets` eintragen?“ After a „ja“, add
+   `"network": { "allowAllUnixSockets": true }` to `sandbox`. After a „nein“, remove the `sandbox`
+   block, add `"ask": ["Bash"]` to `permissions` and say: „Ohne Sandbox schützt nur deine Freigabe:
+   Gib keinen Befehl frei, der den ganzen Workspace durchsucht.“
 4. Then test the lock with exactly one Read, of `<workspace>/transcripts/.analyzr-guard`, and
    nothing else below `transcripts/`. It must be refused. If you can read it, the lock does not
    work: open, list and search nothing more there, and stop: „Die Lesesperre wirkt nicht: Ich
@@ -200,6 +242,8 @@ names these entries. Refused (`refused` with a code):
 - `unmapped-speakers`: „In `transcripts/roles.yaml` stehen jetzt <unmapped> Sprecher ohne Rolle.
   Trag bitte zu jedem die Rolle ein (keine Namen) und sag mir Bescheid; die Datei öffne ich
   nie.“ End the turn; then run the same `prep` again.
+- `sandboxed`, or `not-found` although the consultant sees the file: no pattern of
+  `excludedCommands` matches the command as you typed it (step 0.3).
 - any other code: say it with the script's message, in German, and stop (for
   `segments-changed`: the segments would move under a facts file that cites them; the consultant
   decides).

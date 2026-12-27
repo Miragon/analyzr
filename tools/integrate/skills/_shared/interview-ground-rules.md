@@ -13,8 +13,9 @@
    CLI reads analyzr's credential itself (`ANALYZR_TOKEN` or the owner key); never read the
    owner key (`~/.local/state/analyzr/owner-key`, `$XDG_STATE_HOME/analyzr/owner-key`,
    `ANALYZR_OWNER_KEY_FILE`) or a token yourself, also when the CLI fails.
-3. **German for the consultant.** Everything you say to the consultant is German, with „du“
-   and „…“ quotes; file names, ids, slugs and commands stay as they are. What the scripts write
+3. **German for the consultant.** Everything you say to the consultant, the description of every
+   command you run included, is German, with „du“ and „…“ quotes; file names, ids, slugs and
+   commands stay as they are. What the scripts write
    for the interviewees (the guide, the summary to check) addresses them with `du` as well, and
    so does every follow-up question you write.
 4. **Roles, never names.** No name of a person in anything you write (notes, follow-ups, facts,

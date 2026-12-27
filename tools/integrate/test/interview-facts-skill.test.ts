@@ -114,6 +114,7 @@ describe('the skill interview-facts', () => {
     expect(runs(body)[0]).toBe('node SCRIPTS/transcript-prep.mjs guard --workspace "<workspace>"');
     // the consultant's yes before the settings are written, and the turn ends for it
     const ask = flat0.indexOf('Einverstanden?“ After a „ja“, add the missing ones');
+    expect(flat0).toContain('und die Sandbox, damit auch meine Befehle nicht hineinkommen');
     expect(ask).toBeGreaterThan(flat0.indexOf('ask in one message and end the turn'));
     expect(flat0).toContain("Without the consultant's „ja“, stop");
     // the rules: the transcripts, and every file a script wrote and checked (critique 3)
@@ -122,29 +123,24 @@ describe('the skill interview-facts', () => {
     expect((JSON.parse(json) as { permissions: { deny: string[] } }).permissions.deny).toEqual([
       'Read(./transcripts/**)',
       'Edit(./transcripts/**)',
-      'Write(./transcripts/**)',
       'Edit(./interviews/src-*/**)',
-      'Write(./interviews/src-*/**)',
       'Edit(./interviews/scans/**)',
-      'Write(./interviews/scans/**)',
       'Edit(./interviews/sheets/**)',
-      'Write(./interviews/sheets/**)',
       'Edit(./interviews/answers/**)',
-      'Write(./interviews/answers/**)',
       'Edit(./interviews/guides/*.guide.json)',
-      'Write(./interviews/guides/*.guide.json)',
       // the questions a guide's record was made from (round 9, GUIDE-RECORD-UNCHECKED)
       'Edit(./interviews/questions/**)',
-      'Write(./interviews/questions/**)',
       // a converter run's record and its copy: a spec they list is the export's, unchecked
       // (round 10, R9-FORGED-RUN-RECORD)
       'Edit(./specs/**/analyzr-specs.json)',
-      'Write(./specs/**/analyzr-specs.json)',
       'Edit(./converters/adhoc-*.js)',
-      'Write(./converters/adhoc-*.js)',
       'Edit(./bundles/**)',
-      'Write(./bundles/**)',
     ]);
+    // (the sandbox around them: guard-setup.test.ts)
+    expect(flat0).toContain('Refused as `sandboxed`, here or later');
+    expect(flat(section('Step 1: Prepare the transcript'))).toContain(
+      '`sandboxed`, or `not-found` although the consultant sees the file: no pattern of `excludedCommands` matches the command as you typed it (step 0.3)',
+    );
     // exactly one Read below transcripts/, of the canary, after the rules; refused or stop
     expect(
       flat0.indexOf('exactly one Read, of `<workspace>/transcripts/.analyzr-guard`'),

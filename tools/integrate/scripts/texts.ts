@@ -70,6 +70,8 @@ export const REQUIRED_FRAGMENTS: Readonly<Record<string, readonly string[]>> = {
   'interview-ground-rules': [skillFile('interview-guide'), skillFile('interview-facts')],
   // the read-only MCP tools, never a write tool
   'mcp-read-tools': [skillFile('interview-guide'), skillFile('interview-facts')],
+  // the sandbox of the guard setup and the read lock: what leaves it, the AppArmor question
+  sandbox: [skillFile('integrate-landscape'), skillFile('interview-facts')],
   // the German counterparts for a Desktop chat
   'connector.de': [
     startPromptFile('integrate-landscape'),

@@ -41,15 +41,16 @@ into the export or into an analyzr checkout:
 
 They print short JSON on stdout (counts first, long lists cut to their first entries with the
 full `count`); `plan`, `bundle`, `convert` and `analyzr-read.mjs` write the complete result into
-the file `--json-out` names, where you read the details. Exit 0 when done, 1 when the work
-fails, 2 on a usage error; `--help` after any command prints the usage. Pass every path absolute
-and in quotes, except the script path of `inspect.mjs` (step 1) and `analyzr-read.mjs` (steps 3
-and 5): write those exactly as shown there, unquoted, so the skill's pre-approval matches. Run
-these two exactly as shown and each on its own: nothing in front of `node` (no variables such as
-`NODE_OPTIONS=…`, `HTTP_PROXY=…` or `ANALYZR_TOKEN=…`), nothing after the command (no `>`, `|`,
-`;`, `&&`, `||`), no `$(…)` or backticks in an argument, and `--url` always the workspace's
-`analyzrUrl`. Every other script asks before it runs (Claude Code's own prompt): the consultant
-approves each run on its own, never with „don't ask again“.
+the file `--json-out` names: open it with the Read tool, never with `node -e`. Exit 0 when done, 1
+when the work fails, 2 on a usage error; `--help` after any command prints the usage. Pass every
+path absolute, without `..` and in quotes, except the script path of `inspect.mjs` (step 1) and
+`analyzr-read.mjs` (steps 3 and 5): write those exactly as shown there, unquoted, so the skill's
+pre-approval matches. Run these two exactly as shown and each on its own: nothing in front of `node`
+(no variables such as `NODE_OPTIONS=…`, `HTTP_PROXY=…` or `ANALYZR_TOKEN=…`), nothing after the
+command (no `>`, `|`, `;`, `&&`, `||`), no `$(…)` or backticks in an argument, and `--url` always
+the workspace's `analyzrUrl`. Every other script asks before it runs (Claude Code's own prompt): the
+consultant approves each run on its own, never with „don't ask again“, which always means `node *`:
+every script from then on, also the real import and any converter.
 
 ## Ground rules
 
@@ -75,8 +76,9 @@ approves each run on its own, never with „don't ask again“.
    (`ANALYZR_TOKEN` or the owner key); never read the owner key
    (`~/.local/state/analyzr/owner-key`, `$XDG_STATE_HOME/analyzr/owner-key`,
    `ANALYZR_OWNER_KEY_FILE`) or a token yourself.
-3. **German for the consultant.** Everything you say to the consultant and the report are in
-   German, with „du“ and „…“ quotes. File names, keys and commands stay as they are.
+3. **German for the consultant.** Everything you say to the consultant, the description of every
+   command you run and the report are in German, with „du“ and „…“ quotes. File names, keys and
+   commands stay as they are.
 4. **Customer data stays in the workspace.** Never copy exports, specs, bundles or reports into
    an analyzr checkout, its `eval/` folder or anywhere else, and never upload them (no web OCR,
    no converter service, no other connector for pictures).
@@ -157,19 +159,20 @@ except the hand edit of step 3. `plan --from-analyzr` only reads what analyzr ke
 
 ## Step 0: Reach analyzr and open the workspace
 
-1. Find the workspace (see the arguments). If it lies inside an analyzr checkout (a parent
-   folder holds `packages/bpmn-facts/`), stop: „Kundendaten gehören nicht in den
-   analyzr-Checkout. Leg bitte einen Workspace pro Kunde außerhalb an.“ (the scripts refuse
-   it as well).
+1. Find the workspace (see the arguments). When a script refuses it as lying inside an analyzr
+   checkout, stop: „Kundendaten gehören nicht in den analyzr-Checkout. Leg bitte einen Workspace
+   pro Kunde außerhalb an.“ Do not check it yourself.
 2. Read `analyzr-workspace.json` if it exists. On first use ask for the project key (a
    lowercase slug of at most 64 characters, e.g. `kunde-x`) and the project name, and create
    `exports/`, `inventory/`, `bundles/` and `reports/` (`converters/` and `specs/` when a path
    needs them).
 3. analyzr's URL: `analyzrUrl` from the workspace, else `$ANALYZR_URL`, else
    `http://127.0.0.1:7400` (a Docker setup may use another port: ask if unsure). Check it with
-   `curl -fsS --max-time 5 "<url>/health"` (a GET). If it fails, say „analyzr ist unter <url>
-   nicht erreichbar; für den Import muss es laufen“ and go on: the bundle needs no connection.
-   Record the URL as `analyzrUrl`.
+   `curl -fsS --max-time 5 "<url>/health"` (a GET). With the guard setup's sandbox on
+   (`.claude/settings.json`) leave the check out, no command in it reaches analyzr: go on as if
+   it answered, `analyzr-read.mjs` in step 3 tells. If analyzr does not answer, say „analyzr ist
+   unter <url> nicht erreichbar; für den Import muss es laufen“ and go on: the bundle needs no
+   connection. Record the URL as `analyzrUrl`.
 4. The import path: `cli` from the workspace when it records one; never replace a recorded
    checkout or `"plugin"` on your own. A recorded `null` may come from a version of this skill
    that offered only the web without a checkout: keep it, and step 7 offers the bundled CLI.
@@ -180,7 +183,8 @@ except the hand edit of step 3. `plan --from-analyzr` only reads what analyzr ke
    `null` only when the consultant says they import in the web („Hochladen“, which reads
    `analyzr-import.json` as well, step 4). The report always names the web path too. Record it
    as `cli` and write `analyzr-workspace.json`.
-5. On first use, offer the guard setup at the end of this file.
+5. On first use, offer the guard setup at the end of this file; where it stands with the paths
+   of an older plugin version, offer to replace them.
 6. If the export does not lie below `<workspace>/exports/`, go on with step 1 and propose its
    folder `exports/<YYYY-MM-DD>-<system>/` with confirmation 1; after the consultant's yes,
    copy a folder or file there (`cp -R`, never move) or unpack a zip into it
@@ -235,8 +239,9 @@ Per group of files, one of three paths:
 
 Ask in one message: what you found and the path per group (confirmation 1, with the derivation
 of a converter), for BPMN files every folder of `archiveLike` („Sollen Ordner wie „Archiv“
-ausgelassen werden?“), and „Vollständiger Export oder Ausschnitt?“ (confirmation 3; for an
-excerpt: which tool folders it covers, as paths below the export). For converter and picture
+ausgelassen werden?“), „Vollständiger Export oder Ausschnitt?“ (confirmation 3; for an
+excerpt: which tool folders it covers, as paths below the export), and, unless `inventory/`
+holds one already, whether the customer has a process catalog (step 4). For converter and picture
 paths the tool folders exist only in the specs: ask about folders to leave out and the excerpt
 with the keys (confirmation 2), where `plan` shows `folders` and `archiveLike`. For example:
 „Ich habe 7 Dateien gefunden: 6 BPMN-2.0-Dateien und 1 PDF. Die Hinweise deuten auf einen Export
@@ -244,14 +249,15 @@ aus SAP Signavio (Exporter-Angabe, Signavio-Namensraum, `sid-`-IDs; laut Referen
 Ich würde die 6 BPMN-Dateien mit „normalize-bpmn“ übernehmen. Das PDF zeigt eine
 Prozesslandkarte, kein einzelnes Prozessmodell; ich übernehme es nicht und nenne es im Bericht.
 Passt das so: Werkzeug „signavio“, Format BPMN 2.0, Weg normalize-bpmn? Der Ordner „Archiv“
-sieht nach alten Ständen aus: Soll ich ihn auslassen? Und ist das der vollständige Export oder
-ein Ausschnitt?“ (A PDF that shows a process the BPMN files lack: „Das PDF zeigt den Prozess
-„Reklamation“, der in den BPMN-Dateien fehlt; ich lese ihn selbst ab, analyzr kennzeichnet ihn
-als „KI-rekonstruiert“.“) Or: „Ich habe 9 Dateien gefunden: 2 Visio-Dateien (VSDX mit
-BPMN-Schablone) und 7 Fotos von Whiteboards. Die Visio-Seiten übernehme ich mit einem Konverter,
+sieht nach alten Ständen aus: Soll ich ihn auslassen? Ist das der vollständige Export oder ein
+Ausschnitt? Und hat der Kunde eine Liste seiner Prozesse (Excel oder CSV)? Dann zeigt der Bericht
+auch, welche Prozesse noch kein Modell haben.“ (A PDF that shows a process the BPMN files lack: „Das
+PDF zeigt den Prozess „Reklamation“, der in den BPMN-Dateien fehlt; ich lese ihn selbst ab, analyzr
+kennzeichnet ihn als „KI-rekonstruiert“.“) Or: „Ich habe 9 Dateien gefunden: 2 Visio-Dateien (VSDX
+mit BPMN-Schablone) und 7 Fotos von Whiteboards. Die Visio-Seiten übernehme ich mit einem Konverter,
 den ich dir vorher zeige; weil er nur Formen der BPMN-Schablone übersetzt, zeigt analyzr sie als
-„Konvertiert“. Die Fotos lese ich selbst ab; analyzr kennzeichnet sie als „KI-rekonstruiert“.
-Passt das so: Werkzeug „visio“ für die Visio-Dateien, „images“ für die Fotos?“ Then wait.
+„Konvertiert“. Die Fotos lese ich selbst ab; analyzr kennzeichnet sie als „KI-rekonstruiert“. Passt
+das so: Werkzeug „visio“ für die Visio-Dateien, „images“ für die Fotos?“ Then wait.
 
 When no path fits or the consultant declines every one: write the report (step 6) with
 „Gefunden“ and „Offene Punkte“ (what the export holds, why it is not taken over, and what to
@@ -269,6 +275,7 @@ paths; the report lists the rest. After the yes, add each system to `systems` in
    `visio-bpmn.js`, `aris-epk.js`): ids from the tool's ids, a process's from the model's
    file or tool id so that no two models share one (`converters.md`, „Rules“), one spec per
    model, what it drops counted, nothing invented. Never put the word `import` in it, also not in a comment.
+   No `node --check`: the run names a syntax error itself.
 3. Its sha256 and length, both read only: `shasum -a 256 "<workspace>/converters/<name>.js"`
    and `wc -l "<workspace>/converters/<name>.js"`. Its id is `adhoc:` and the first 12 hex.
 4. **Confirmation 4**, before a converter version runs on an export for the first time: its
@@ -281,7 +288,8 @@ paths; the report lists the rest. After the yes, add each system to `systems` in
    nichts starten. Ein Netzverbot kann Node nicht garantieren; schau ihn dir deshalb gern an,
    bevor du ja sagst. Prüfsumme: dc5dcd69948ae466d70aaaa987a2b0790d6722b5ed88479d78d8c55278a5ddeb.
    Soll ich ihn ausführen?“, then „Claude Code fragt vor dem Lauf noch einmal: Bitte gib jeden
-   Lauf einzeln frei, nie mit „don't ask again“.“ and, for `reconstructed`, „Weil der Konverter
+   Lauf einzeln frei, nie mit „don't ask again“: Das gälte für jeden Befehl mit `node`, auch für
+   andere Konverter und den echten Import.“ and, for `reconstructed`, „Weil der Konverter
    EPK-Elemente als BPMN deutet, zeigt analyzr diese Modelle als „KI-rekonstruiert“.“
 5. After the yes, run it with the sha256 you showed, into a spec folder that does not exist yet
    (see "Workspace"; add `-2`, `-3` … if it does):
@@ -374,10 +382,11 @@ It plans each spec from its `source.externalPath` (and `externalId`); its output
    `--existing` and `--from-analyzr`. `--json-out` takes only a file ending in `.models.json`
    or `.external-ids.json` in the workspace's `reports/` (it creates no folder). If a command
    fails because the project does not exist yet (`404 not-found`), analyzr has none of its
-   keys: plan without both. If it fails otherwise (no credential: with the guard setup's
-   sandbox the script needs `ANALYZR_TOKEN`, see the guard setup; no access; analyzr not on this
-   machine: the script talks only to 127.0.0.1, [::1] and localhost) and `cli` is set, run the
-   CLI's read commands instead, each approved once by the consultant (ground rule 2):
+   keys: plan without both. If it fails otherwise (no credential or no answer: with the guard
+   setup, check that `excludedCommands` holds the command's exact path; no access; analyzr not on
+   this machine: the script talks only to 127.0.0.1, [::1] and localhost) and `cli` is set, run
+   the CLI's read commands instead, each approved once by the consultant (ground rule 2), or,
+   with the guard setup, typed by the consultant as `! <command>`:
    ```
    <cli> --url "<analyzrUrl>" models list -p <project> --json > "<workspace>/reports/<YYYY-MM-DD>-<system>.models.json"
    ```
@@ -535,12 +544,12 @@ asks.
 
 ## Step 4: Emit the bundle
 
-Optional, before: a **process catalog** of the customer. Ask for CSV (from Excel „Speichern
-unter → CSV UTF-8“; plain CSV works too), look at its header line, and propose which columns
-become `id` (the catalog's own process number; without one the rows are numbered), `name`,
-`area` and `externalId` (the tool's model id, if the catalog has it). Every other column is
-left out, so columns that name people (owner, author, „Verantwortlich“, e-mail) never reach
-the inventory. After the yes:
+First the **process catalog**, if there is one (you asked in step 2). Ask for CSV (from Excel
+„Speichern unter → CSV UTF-8“; plain CSV works too), look at its header line, and propose which
+columns become `id` (the catalog's own process number; without one the rows are numbered), `name`,
+`area` and `externalId` (the tool's model id, if the catalog has it). Every other column is left
+out, so columns that name people (owner, author, „Verantwortlich“, e-mail) never reach the
+inventory. After the yes:
 
 ```
 node SCRIPTS/normalize-bpmn.mjs inventory "<catalog.csv>" --name "<column>" [--id "<column>"] \
@@ -575,11 +584,24 @@ Per file, the details file has: `kind`, `encoding`, `compact` (written without i
 stay under analyzr's 5 MB), `idRewrites` (`from` → `to` with `reason` `unsafe`, `duplicate` or
 `missing`; the DI's own ids only as the count `layoutIdRewrites`), `calledElementRewrites`,
 `ambiguousReferences` (references to a duplicated id the script could only guess), `losses`,
-`parseWarnings`, `layoutMissing`, `processes`, `callActivities` (each with `match`: `one`
-with its `target` key and process, `none`, `several`, `expression` or `empty`),
-`blackBoxParticipants`, `collapsedSubprocesses`.
+`commentsDropped` (XML comments the conversion left out), `parseWarnings`, `layoutMissing`,
+`processes`, `callActivities` (each with `match`: `one` with its `target` key and process, `none`,
+`several`, `expression` or `empty`), `blackBoxParticipants`, `collapsedSubprocesses`.
 
-**A spec folder's bundle** (steps 2a and 2b), one per spec folder, named like it:
+**A spec folder's bundle** (steps 2a and 2b), one per spec folder, named like it. In a workspace
+with prepared interviews (`interviews/`), scan the folder first, after `plan --write` and again
+after every change of a spec or the key map: the specs you wrote and the system's keys in
+`keymap.json` need a clean scan against the role file's names, the keys of a converter's folder
+too (the scan leaves the specs its run record lists to the export). `bundle` refuses otherwise
+(`not-scanned`, `keys-not-scanned`):
+
+```
+node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"
+```
+
+A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort aus
+der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich ändern
+soll.“ and end the turn. Then:
 
 ```
 node SCRIPTS/analyzr-spec.mjs bundle "<workspace>/specs/<spec folder>" --workspace "<workspace>" \
@@ -606,14 +628,7 @@ an `as-told` spec outside the checked interview drafts of `/analyzr-integrate:in
   A process's or task's name and documentation and the labels along a flow are read as one
   text; the system's name, the scope and the keys (`--system`, `--scope[0]`, `key[<spec>]`) are
   checked the same way and for contact data: name the system after the source (`images`), never
-  after a person. There, the specs you wrote and the system's keys in `keymap.json` also need a
-  clean scan against the role file's names (`not-scanned`, `keys-not-scanned`), the keys of a
-  converter's folder too (the scan leaves the specs its run record lists to the export): after
-  `plan --write`, and again after every change of a spec or the key map, run
-  `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.
-  A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort
-  aus der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich
-  ändern soll.“ and end the turn. A converter's code is read as well: a literal in it that holds
+  after a person. A converter's code is read as well: a literal in it that holds
   8 or more words in a row of a transcript, or a mask token as the transcript writes it, is
   refused (its output is not compared: a converter reads the export, never writes what an
   interview said).
@@ -681,12 +696,14 @@ absent (step 3, „Absent, but from another path“).
 When the project does not exist yet (`404 not-found`), there is nothing to preview against:
 „Das Projekt <project> gibt es in analyzr noch nicht. Leg es an („Neues Projekt“ im Web), dann
 zeige ich dir die Vorschau.“ After the consultant's yes, run the preview. When the script
-cannot run otherwise (no credential under the guard setup's sandbox, analyzr not on this
-machine), print the dry run for the consultant instead,
+cannot run otherwise (no credential or no answer: with the guard setup, check that
+`excludedCommands` holds the command's exact path; analyzr not on this machine), print the dry run
+for the consultant instead,
 `<cli> --url "<analyzrUrl>" import "<absolute bundle path>" -p <project> --dry-run`, or point to
 the web („Hochladen“ shows the same „Vorschau“ before „Importieren“). Should the consultant want
 you to run that command, Claude Code asks first: the consultant approves it once, never with
-„don't ask again“, since a rule over the CLI would also allow a real import.
+„don't ask again“, which would also allow a real import. With the guard setup it finds no owner
+key when you run it: the consultant types it as `! <command>`.
 
 ## Step 6: Report
 
@@ -765,17 +782,18 @@ naming `analyzr-import.json` and the details file for the full lists.
    mit …“.“ Then „Mehrdeutige Verweise (doppelte
    IDs, bitte im Modell prüfen)“ from `ambiguousReferences`, „Zugeklappte Teilprozesse
    (vermutlich Verweise auf andere Diagramme; analyzr erkennt daraus keinen Aufruf)“ from
-   `collapsedSubprocesses`, and „Eindeutige Aufrufe“: the calls with `match` `one` as
-   „<Schlüssel> „<Name>“ → <Ziel-Schlüssel>“. analyzr accepts such a call at import only from a
-   Camunda 7 or 8 model uploaded with the owner key or the web (owner decisions 9 and 24.2); the
-   calls of an engine-less or converted bundle (most exports) arrive as proposals at 90 %, which
-   the consultant accepts in one step after the import with „Gesammelt annehmen“ (in the web
-   after „Importieren“ and on „Übersicht“), before the agent starts. Say so in one sentence, for
-   example „analyzr schlägt diese Aufrufe mit 90 % vor; nimm sie nach dem Import gesammelt an,
-   bevor der Agent startet.“ A model of the project outside this bundle can make a call
-   ambiguous. Then the calls with `none` („Ziel nicht im Bündel“) and `several` („Ziel
-   mehrdeutig“). For a spec folder's bundle instead: „Aus Konvertern und Bildern trägt analyzr
-   keine Aufrufziele ein; die Aufrufe stehen oben unter „Verweis nicht aufgelöst“.“
+   `collapsedSubprocesses`, „XML-Kommentare entfallen“ with the count per file from
+   `commentsDropped` (no loss code: analyzr reads no comments), and „Eindeutige Aufrufe“: the calls
+   with `match` `one` as „<Schlüssel> „<Name>“ → <Ziel-Schlüssel>“. analyzr accepts such a call at
+   import only from a Camunda 7 or 8 model uploaded with the owner key or the web (owner decisions 9
+   and 24.2); the calls of an engine-less or converted bundle (most exports) arrive as proposals at
+   90 %, which the consultant accepts in one step after the import with „Gesammelt annehmen“ (in the
+   web after „Importieren“ and on „Übersicht“), before the agent starts. Say so in one sentence, for
+   example „analyzr schlägt diese Aufrufe mit 90 % vor; nimm sie nach dem Import gesammelt an, bevor
+   der Agent startet.“ A model of the project outside this bundle can make a call ambiguous. Then
+   the calls with `none` („Ziel nicht im Bündel“) and `several` („Ziel mehrdeutig“). For a spec
+   folder's bundle instead: „Aus Konvertern und Bildern trägt analyzr keine Aufrufziele ein; die
+   Aufrufe stehen oben unter „Verweis nicht aufgelöst“.“
 6. **„Schlüssel“:** the rule, new, moved (old → new folder), known, excluded and absent models
    (those of another path named as such, step 3, „Absent, but from another path“), collisions
    and flags; what the plan took from analyzr (`rebuilt`, step 3.3, in its words:
@@ -896,13 +914,14 @@ naming `analyzr-import.json` and the details file for the full lists.
     `docs/DEVELOPMENT.md`, „The `analyzr` CLI“), otherwise use the web. With `cli` `"plugin"`:
     „Die mitgelieferte CLI (`analyzr.mjs`) braucht Node 24 und schickt den Owner-Zugang nur an
     analyzr auf diesem Rechner. Der Pfad gilt für die installierte Version des Plugins; nach
-    einem Update des Plugins frag mich nach dem neuen Befehl.“ If the consultant set `ANALYZR_TOKEN` for the preview (guard
-    setup), say: „Starte den Import in einem Terminal ohne ANALYZR_TOKEN (vorher
+    einem Update des Plugins frag mich nach dem neuen Befehl.“ If the consultant set `ANALYZR_TOKEN`
+    (the preview's `credential` is `agent-token`), leave out „oder mit `! <Befehl>`“, which would
+    take the token too, and say: „Starte den Import in einem Terminal ohne ANALYZR_TOKEN (vorher
     `unset ANALYZR_TOKEN`): Sonst nimmt die CLI das Token statt des Owner-Zugangs.“ The web path,
-    always, also next to a CLI command; it reads the manifest as well: „Öffne <analyzrUrl>, leg
-    das Projekt <project> an („Neues Projekt“), öffne „Hochladen“ und zieh den Ordner
-    `bundles/<…>` hinein (oder wähl ihn aus); der Ordnername selbst zählt nicht. Prüf die
-    Vorschau und klick „Importieren“.“
+    always, also next to a CLI command; it reads the manifest as well: „Öffne <analyzrUrl>, leg das
+    Projekt <project> an („Neues Projekt“), öffne „Hochladen“ und zieh den Ordner `bundles/<…>`
+    hinein (oder wähl ihn aus); der Ordnername selbst zählt nicht. Prüf die Vorschau und klick
+    „Importieren“.“
     Then the next steps: the unique calls analyzr only proposed, accepted in one step
     („Gesammelt annehmen“ in the web after „Importieren“ and on „Übersicht“; the CLI prints the
     link), the calls of spec bundles linked in the model view („Verknüpfen mit …“), then the
@@ -918,34 +937,40 @@ Fotos, KI-rekonstruiert). Den Bericht findest du in `reports/2026-10-14-visio.md
 Import startest du selbst im Terminal oder per „Hochladen“ im Web.“ With `cli` `null`, add:
 „Ohne Checkout geht der Import auch im Terminal, mit der CLI, die dieses Plugin mitbringt (Node
 24). Soll ich sie für diesen Workspace eintragen?“ (after a yes, record `"plugin"`). Then stop.
-**The consultant runs the import.** In Claude Code the consultant can also type
-`! <command>`; with the guard setup's sandbox active such a command may not reach the owner
-key, and with `ANALYZR_TOKEN` set it takes the token instead: then the terminal (without
-`ANALYZR_TOKEN`) or the web is the way. If the consultant pastes the import's output
-afterwards, add its warnings to the report (reading only), and pass on its next steps as the
-workspace section says.
+**The consultant runs the import.** In Claude Code the consultant can also type `! <command>`: it
+runs outside the sandbox, but takes `ANALYZR_TOKEN` if one is set; then the terminal (without
+`ANALYZR_TOKEN`) or the web is the way. If the consultant pastes the import's output afterwards, add
+its warnings to the report (reading only), and pass on its next steps as the workspace section says.
 
 ## Guard setup (recommended, offered once)
 
 Claude Code asks before every command that is not pre-approved; this skill pre-approves only
-`inspect.mjs` and `analyzr-read.mjs`. The latter cannot import: its only requests are
-`GET …/models`, `GET …/external-ids` and the import with `dryRun=true` built in, only to
-analyzr on this machine (127.0.0.1, [::1], localhost), never through a redirect or a proxy,
-and it writes nothing but its own `*.models.json`, `*.external-ids.json` and
-`*.preview.json` in the workspace's `reports/`. `analyzr-spec.mjs`, `analyzr-convert.mjs` and
-`analyzr.mjs` always ask; the consultant approves each converter run on its own. Do not use a
-bypass or auto-approve mode with this skill (Codex: keep approvals on, above all for converter
-runs; Codex's sandbox does not keep the owner key from being read, so its approvals are the
-guard). A stronger setup in Claude Code keeps the owner key out of reach: in the
-workspace's `.claude/settings.json`, written only with the consultant's yes:
+`inspect.mjs` and `analyzr-read.mjs`, and only for the turn that invoked it: in steps 3 and 5,
+after the consultant's answers, Claude Code asks before `analyzr-read.mjs` too, and the consultant
+approves it each time. It cannot import: its only requests are `GET …/models`, `GET …/external-ids`
+and the import with `dryRun=true` built in, only to analyzr on this machine (127.0.0.1, [::1],
+localhost), never through a redirect or a proxy, and it writes nothing but its own `*.models.json`,
+`*.external-ids.json` and `*.preview.json` in the workspace's `reports/`. `analyzr-spec.mjs`,
+`analyzr-convert.mjs` and `analyzr.mjs` always ask; the consultant approves each converter run on
+its own. Do not use a bypass or auto-approve mode with this skill (Codex: keep approvals on, above
+all for converter runs; Codex's sandbox does not keep the owner key from being read, so its
+approvals are the guard). A stronger setup in Claude Code keeps the owner key out of reach: in the
+workspace's
+`.claude/settings.json`, written only with the consultant's yes (every other entry stays):
 
 ```json
 {
   "permissions": { "deny": ["Read(~/.local/state/analyzr/**)"] },
   "sandbox": {
     "enabled": true,
+    "failIfUnavailable": true,
     "autoAllowBashIfSandboxed": false,
     "allowUnsandboxedCommands": false,
+    "excludedCommands": [
+      "node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs *",
+      "node \"<S>/analyzr-read.mjs\" *",
+      "node <S>/analyzr-read.mjs *"
+    ],
     "credentials": { "files": [{ "path": "~/.local/state/analyzr", "mode": "deny" }] }
   }
 }
@@ -953,24 +978,17 @@ workspace's `.claude/settings.json`, written only with the consultant's yes:
 
 The `Read` rule covers Claude's file tools and the file commands Claude Code recognizes; the
 credential entry keeps sandboxed commands from reading the folder; `autoAllowBashIfSandboxed`
-false keeps the approval of every command (it defaults to true, which would run every
-sandboxed command without asking); `allowUnsandboxedCommands` false keeps commands from leaving
-the sandbox. Then `analyzr-read.mjs` (steps 3 and 5) cannot read the key either: the report
-says the keys were not checked and step 5 falls back to the dry run for the consultant, unless
-the consultant gives the script a read token, created in the terminal
-(`<cli> --url "<analyzrUrl>" token create -p <project> -n integrate-preview -s analyzr:read`)
-and set as `ANALYZR_TOKEN` in the shell that starts Claude Code (never pasted into the chat;
-unset again for the import, section 11); its preview classifies the files as uploaded by an
-agent (step 5). The sandbox must let the script reach analyzr on this machine; if it cannot,
-the script says so. Point the paths at `$XDG_STATE_HOME/analyzr` or at the file
-`ANALYZR_OWNER_KEY_FILE` names if analyzr's key lives there. The settings apply only when
-Claude Code runs with the workspace as its project folder; afterwards `/permissions` shows the
-deny rule and `/sandbox` whether the sandbox is active (if not, restart Claude Code in the
-workspace). These keys follow the settings Claude Code 2.1.300 describes; they were not yet
-tried in a live session, so check the two views once.
+false keeps the approval of every command; `allowUnsandboxedCommands` false keeps commands from
+leaving the sandbox. Of this skill's commands only `analyzr-read.mjs` leaves it here, reads the
+owner key itself and reaches analyzr (the read lock of `/analyzr-integrate:interview-facts` adds
+`bundle` and the name scan). What the consultant types with `!` runs outside the sandbox.
 
-Claude Code may keep a skill's pre-approval for the turn that invoked it only; then it asks
-before `analyzr-read.mjs` in steps 3 and 5, which follow the consultant's answers, and the
-consultant approves it once (it only reads and previews). Add no lasting rule for it, never one
-for analyzr's CLI (that would allow a real import) and never one for `analyzr-convert.mjs`
-(that would run any converter).
+{{> _shared/sandbox}}
+
+Point the paths at `$XDG_STATE_HOME/analyzr` or at the file `ANALYZR_OWNER_KEY_FILE` names if
+analyzr's key lives there. The settings apply only when Claude Code runs with the workspace as its
+project folder; afterwards `/permissions` shows the deny rule and `/sandbox` whether the sandbox is
+active (if not, restart Claude Code in the workspace).
+
+Add no lasting permission for `analyzr-read.mjs`, never one for analyzr's CLI (that would allow a
+real import) and never one for `analyzr-convert.mjs` (that would run any converter).

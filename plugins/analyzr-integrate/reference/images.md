@@ -16,6 +16,9 @@ reading is yours, and the consultant checks it.
 
 ## Pitfalls
 
+- **A PDF your file reader refuses** („API Error: a document … could not be processed“: damaged,
+  empty or locked by a password): do not open it again. It is not taken over („Die PDF-Datei lässt
+  sich nicht öffnen“); ask for a new export or a photo of the page.
 - **Illegible text:** a label you cannot read gets no `name` and a `note` („unleserlich“); never
   guess a name from the context.
 - **Implicit flows:** a whiteboard often shows order by position, not by arrows. Draw a flow only

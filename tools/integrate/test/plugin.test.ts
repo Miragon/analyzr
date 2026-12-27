@@ -208,9 +208,20 @@ const RELEASES: Readonly<Record<string, string>> = {
   // golden export holds none). rolldown 1.5.1's output in every script but analyzr-read.mjs (its
   // runtime helpers, hex literals, inlined temporaries, renamed bindings, the unread exports of
   // analyzr-convert's lazily imported modules dropped; its module comments written as the regions
-  // they were before). The notices with the new versions and rolldown's longer LICENSE. Skills,
-  // reference notes, the other script versions and every output pin unchanged.
-  '0.1.13': '495a2cd6a683aca92f633a72e1e71db8cfbe587d6acd6a34d37450f8fa54c668',
+  // they were before). The notices with the new versions and rolldown's longer LICENSE.
+  // The findings of the live session of 2026-12-27 (owner decision 55; M6 names each):
+  // - the guard setup and the read lock together: sandbox on, `failIfUnavailable`, and
+  //   `excludedCommands` for the plugin's scripts that must leave it (test/guard-setup.test.ts);
+  //   no `Write(…)` rules, the question before `allowAllUnixSockets`;
+  // - those scripts as no way around it: `bundle` writes only below the workspace's bundles/ and
+  //   reports/, the plugin CLI's `questions list` only into interviews/questions/ and with one
+  //   `--url`, analyzr-read's preview reads nothing below transcripts/;
+  // - transcript-prep refuses `sandboxed` where the sandbox hides transcripts/, and `guard`
+  //   creates the folders the rules lock; normalize-bpmn counts the comments a conversion drops
+  //   (`commentsDropped`); no version of a script moves: none writes another file;
+  // - the skills: the scan before the command it unlocks, the process catalog asked in step 2,
+  //   no checkout check of the agent's own, `!` and ANALYZR_TOKEN, what „don't ask again“ allows.
+  '0.1.13': '463403faf65d054bb7d77d1ef9a26084cf3f6bb641ad516d1b53d53c4e58a502',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -402,9 +413,9 @@ describe('the skill integrate-landscape', () => {
     expect(body.match(/\$ARGUMENTS/g)).toHaveLength(1);
     expect(body).not.toMatch(/\$\d|\$ARGUMENTS\[/);
     expect(body).not.toMatch(/(^|\s)!`|```!/m);
-    // SCRIPTS, REFERENCE, inspect and the three analyzr-read commands.
+    // SCRIPTS, REFERENCE, inspect, the three analyzr-read commands and their sandbox pattern.
     expect([...body.matchAll(/\$\{(CLAUDE_[A-Z_]+)\}/g)].map((m) => m[1])).toEqual(
-      Array.from({ length: 6 }, () => 'CLAUDE_SKILL_DIR'),
+      Array.from({ length: 7 }, () => 'CLAUDE_SKILL_DIR'),
     );
   });
 
@@ -433,7 +444,8 @@ describe('the skill integrate-landscape', () => {
   it('runs analyzr-read against the workspace’s analyzr, its results into reports/', async () => {
     const { body } = await skill();
     const commands = [
-      ...body.matchAll(/node \$\{CLAUDE_SKILL_DIR\}[^\n`]*analyzr-read\.mjs [^\n`]*/g),
+      // (without its pattern in the guard setup's settings, `… *`)
+      ...body.matchAll(/node \$\{CLAUDE_SKILL_DIR\}[^\n`]*analyzr-read\.mjs (?!\*)[^\n`]*/g),
     ].map((m) => m[0]);
     expect(commands).toHaveLength(3);
     for (const c of commands) {
@@ -506,7 +518,6 @@ describe('the skill integrate-landscape', () => {
       'Step 3: Keys (confirmation 2)': runs,
       'Step 5: Preview': runs,
       'Step 6: Report': new Set(['models delete', 'import']),
-      'Guard setup (recommended, offered once)': new Set(['token create']),
     };
     let found = 0;
     for (const [heading, text] of sections(body)) {
@@ -522,7 +533,7 @@ describe('the skill integrate-landscape', () => {
         found++;
       }
     }
-    expect(found).toBeGreaterThanOrEqual(8);
+    expect(found).toBeGreaterThanOrEqual(7);
     // the bundled CLI is named, never run with a command of its own
     expect(body).not.toMatch(
       /analyzr\.mjs"? (?:--url \S+ )?(?:import|models|token|rules|value-chain)\b/,
@@ -550,7 +561,9 @@ describe('the skill integrate-landscape', () => {
       'Prüfsumme: dc5dcd69948ae466d70aaaa987a2b0790d6722b5ed88479d78d8c55278a5ddeb. Soll ich ihn ausführen?',
     );
     expect(flat).toContain('Ein Netzverbot kann Node nicht garantieren');
-    expect(flat).toContain("Bitte gib jeden Lauf einzeln frei, nie mit „don't ask again“.");
+    expect(flat).toContain(
+      "Bitte gib jeden Lauf einzeln frei, nie mit „don't ask again“: Das gälte für jeden Befehl mit `node`, auch für andere Konverter und den echten Import.",
+    );
     expect(flat).not.toMatch(/kein Netz\b|ohne Netz/);
     // no rule of any kind for the scripts that are not pre-approved
     expect(body).not.toMatch(/Bash\(|"allow"|permissions\.allow/);
@@ -671,13 +684,37 @@ describe('the skill integrate-landscape', () => {
     expect(images).not.toContain('`specs/<YYYY-MM-DD>-<system>/`');
   });
 
-  it('keeps the guard setup prompting for sandboxed commands', async () => {
+  it('takes the preview’s credential from the script, never a token, and offers `!` only without one', async () => {
     const { body } = await skill();
-    const json = /```json\n(\{\n {2}"permissions"[\s\S]*?)```/.exec(body)?.[1] ?? '';
-    expect(JSON.parse(json)).toMatchObject({
-      permissions: { deny: ['Read(~/.local/state/analyzr/**)'] },
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false },
-    });
+    const flat = body.replace(/\s+/g, ' ');
+    // the live session: the script cannot reach analyzr in the sandbox, with or without a token
+    expect(flat).not.toMatch(/integrate-preview|the script needs `ANALYZR_TOKEN`/);
+    expect(
+      flat.split(
+        "(no credential or no answer: with the guard setup, check that `excludedCommands` holds the command's exact path; ",
+      ),
+    ).toHaveLength(3);
+    // nor does the health check of step 0
+    expect(flat).toContain(
+      "With the guard setup's sandbox on (`.claude/settings.json`) leave the check out",
+    );
+    expect(flat).toContain(
+      "(the preview's `credential` is `agent-token`), leave out „oder mit `! <Befehl>`“, which would take the token too",
+    );
+    expect(flat).toContain('it runs outside the sandbox, but takes `ANALYZR_TOKEN` if one is set');
+  });
+
+  it('says how long the pre-approval holds, and asks for the process catalog where the turn ends', async () => {
+    const { body } = await skill();
+    const flat = (heading: string) => (sections(body).get(heading) ?? '').replace(/\s+/g, ' ');
+    expect(flat('Guard setup (recommended, offered once)')).toContain(
+      "only for the turn that invoked it: in steps 3 and 5, after the consultant's answers, Claude Code asks before `analyzr-read.mjs` too",
+    );
+    // (both runs of the live session left the optional question of step 4 out)
+    const step2 = flat('Step 2: Choose the path (confirmations 1 and 3)');
+    expect(step2).toContain('whether the customer has a process catalog (step 4)');
+    expect(step2).toContain('Und hat der Kunde eine Liste seiner Prozesse (Excel oder CSV)?');
+    expect(step2.indexOf('process catalog (step 4)')).toBeLessThan(step2.indexOf('Then wait.'));
   });
 
   it('keeps the agent out of transcripts/ (ground rule 4) and names the interview folders', async () => {
@@ -809,15 +846,18 @@ describe('the skill interview-guide', () => {
     expect(body).not.toMatch(/\banalyzr import\b/);
   });
 
-  it('copies a named file under its canonical name, never from transcripts/, nothing expanding', async () => {
+  it('has the consultant file a named file under its canonical name, never one of transcripts/, and copies nothing itself', async () => {
     const { body } = await skill('interview-guide');
-    const copies = body.split('\n').filter((l) => /^\s*cp /.test(l));
-    expect(copies.map((l) => l.trim())).toEqual([
-      `cp -n '<file>' "<workspace>/interviews/questions/<YYYY-MM-DD>.questions.<ext>"`,
-    ]);
+    // the read lock refuses both in interviews/questions/ (the live session)
+    expect(body).not.toMatch(/^\s*(cp|mv|mkdir)\b/m);
     const flat = body.replace(/\s+/g, ' ');
     expect(flat).toContain('never one below `transcripts/`');
-    expect(flat).toContain("with the consultant's path in single quotes, so nothing in it expands");
+    expect(flat).toContain(
+      '„Leg die Datei bitte im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.<ext>` ab, mit dem Tag des Exports im Namen, und sag mir Bescheid.“ End the turn.',
+    );
+    // the folders come from the script that may write there
+    const step0 = sections(body).get('Step 0: Open the workspace') ?? '';
+    expect(step0).toContain('node SCRIPTS/transcript-prep.mjs guard --workspace "<workspace>"');
     // and never looks for a credential itself
     expect(flat).toContain('never read the owner key');
   });
