@@ -56,7 +56,8 @@ import { chooseFocusLayout } from './layout';
  * the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and 48). The
  * overview never goes below 0.3, by a fit of its whole („Einpassen“, and when it is first drawn;
  * `fitViewbox`) or by hand (`leastZoom`): only the strip „Ohne Verbindung im Netz“ can need less,
- * and it then runs on below the canvas.
+ * and it then runs on below the canvas. A focus view stops there too, or at its fit in a window so
+ * small that it needs less.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -124,6 +125,13 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     /** Moves when a resize changes the focus view's layout (columns against the column). */
     const [relayout, setRelayout] = useState(0);
     const identity = identityOf(props);
+    /** The least zoom of what is drawn, on the canvas as it is now. */
+    const least = useCallback(() => {
+      const el = host.current;
+      const current = drawnRef.current;
+      if (!el || !current) return 0;
+      return leastZoom(current.drawing, freeViewport(sizeOf(el), current.viewport));
+    }, []);
     /** Styles what is drawn by the filters, the selection, the search and the analysis now. */
     const restyle = useCallback(({ drawing, network }: Drawn) => {
       stateRef.current = drawingState(drawing, network, latest.current);
@@ -134,7 +142,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     useEffect(() => {
       const el = host.current;
       if (!el) return;
-      const created = createNetworkDiagram(el, (picked: Picked) => {
+      const pick = (picked: Picked) => {
         const current = drawnRef.current?.drawing;
         let next: NetworkSelection = null;
         if (picked?.kind === 'node') {
@@ -145,13 +153,14 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           if (edge) next = { kind: 'edge', key: edge.key };
         }
         latest.current.onSelect(next);
-      });
+      };
+      const created = createNetworkDiagram(el, pick, least);
       diagram.current = created;
       return () => {
         created.destroy();
         diagram.current = null;
       };
-    }, []);
+    }, [least]);
 
     // Lay out (overview) or place (focus), draw, and report once per view.
     useEffect(() => {
@@ -204,7 +213,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
           d.fit(
             { x: 0, y: 0, width: drawing.width, height: drawing.height },
             fitArea(sizeOf(el), viewport),
-            leastZoom(drawing),
+            least(),
           );
           reported.current = identity;
           latest.current.onLaidOut({
@@ -286,11 +295,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         const current = drawnRef.current;
         if (!el || !d || !current) return;
         const whole = { x: 0, y: 0, width: current.drawing.width, height: current.drawing.height };
-        d.fit(
-          box ?? whole,
-          fitArea(sizeOf(el), current.viewport),
-          box ? 0 : leastZoom(current.drawing),
-        );
+        d.fit(box ?? whole, fitArea(sizeOf(el), current.viewport), box ? 0 : least());
       };
       return {
         fit: () => fitTo(null),
@@ -303,7 +308,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         zoomOut: () => diagram.current?.zoom(-1),
         terminateWorker: () => networkLayouter.terminate(),
       };
-    }, []);
+    }, [least]);
 
     return (
       <div

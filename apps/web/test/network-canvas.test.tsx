@@ -22,6 +22,8 @@ interface FakeDiagram {
   fits: number;
   /** Each fit's least scale (`min`). */
   floors: number[];
+  /** The least zoom by hand, asked at each zoom. */
+  least: () => number;
   applies: number;
   zooms: number[];
   destroyed: boolean;
@@ -42,11 +44,16 @@ const fake = vi.hoisted(() => ({
 
 vi.mock('diagram-js/assets/diagram-js.css', () => ({}));
 vi.mock('../src/components/network/canvas/diagram', () => ({
-  createNetworkDiagram: (_el: HTMLElement, onPick: FakeDiagram['pick']) => {
+  createNetworkDiagram: (
+    _el: HTMLElement,
+    onPick: FakeDiagram['pick'],
+    least: FakeDiagram['least'],
+  ) => {
     const d: FakeDiagram = {
       draws: [],
       fits: 0,
       floors: [],
+      least,
       applies: 0,
       zooms: [],
       destroyed: false,
@@ -198,7 +205,7 @@ describe('NetworkCanvas', () => {
     expect(fake.log.slice(0, 3)).toEqual(['draw', `apply, ${edges.length} hidden`, 'drawn']);
   });
 
-  it('fits the whole overview never below 0.3, a focus view and a selection without that floor', async () => {
+  it('fits and zooms no drawing below 0.3 but a focus view whose fit needs less, a selection freely', async () => {
     const p = props({ unconnected: true });
     const ref = createRef<NetworkCanvasHandle>();
     const { rerender } = render(<NetworkCanvas ref={ref} {...p} />);
@@ -218,7 +225,12 @@ describe('NetworkCanvas', () => {
     );
     await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(2));
     act(() => ref.current!.fit());
-    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0, 0, 0]);
+    expect(d.floors).toEqual([0.3, 0.3, 0.3, 0, 0.3, 0.3]);
+    expect(d.least()).toBe(0.3);
+    // a small window (400 % browser zoom): its fit, on the canvas as it is now
+    size = { width: 300, height: 300 };
+    expect(d.least()).toBeGreaterThan(0);
+    expect(d.least()).toBeLessThan(0.3);
   });
 
   it('reports an overview that does not fit, and draws nothing', async () => {

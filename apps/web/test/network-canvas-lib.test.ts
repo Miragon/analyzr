@@ -1,11 +1,13 @@
 import type { NetworkEdgeType } from '@analyzr/client';
 import {
+  NETWORK_FIT_INSET,
   NETWORK_GEOMETRY_VERSION,
   NETWORK_NODE_HEIGHT,
   NETWORK_NODE_WIDTH,
   NETWORK_VIEWPORTS,
   type Box,
   type NetworkGeometry,
+  type Viewport,
 } from '@analyzr/contracts/network-layout';
 import ELK from 'elkjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -108,8 +110,9 @@ import { networkEdge, networkMember, networkNode, processNetwork } from './suppo
 /**
  * The process network canvas without a browser (M5 §4.4–§4.7): line ends and dashes, names in
  * two lines, the focus layout's choice, the layout cache and its worker, the strip, what each
- * drawn element shows under the filters and the selection, the overlays' texts. jsdom cannot run
- * diagram-js; `network-canvas.test.tsx` covers the component with the diagram stubbed.
+ * drawn element shows under the filters and the selection, the overlays' texts.
+ * `network-canvas.test.tsx` covers the component with the diagram stubbed, `network-diagram.test.ts`
+ * the clicks, the drags and the zoom's floor with diagram-js itself.
  */
 
 const ALL_TYPES: NetworkEdgeType[] = ['call', 'message', 'signal', 'trigger', 'manual', 'flow'];
@@ -957,9 +960,12 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       }),
     );
 
-  it('a click on „2×“ picks its own edge, and only „2×“ takes a click (D42)', () => {
-    const picked: string[] = [];
-    const add = (_element: unknown, _type: string, { html }: { html: HTMLElement }) => html.click();
+  it('a press or click on „2×“ is its own edge’s, and only „2×“ takes one (D42)', () => {
+    const got: string[] = [];
+    const add = (_element: unknown, _type: string, { html }: { html: HTMLElement }) => {
+      html.dispatchEvent(new MouseEvent('mousedown'));
+      html.click();
+    };
     const overlays = { add, remove: vi.fn() };
     applyOverlays(
       overlays as never,
@@ -967,9 +973,9 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
       quiet,
       (id) => ({ id }) as never,
       { mode: 'lines' },
-      (edge) => picked.push(edge),
+      (event, { id }) => got.push(`${event.type} ${id}`),
     );
-    expect(picked).toEqual(['edge-0']);
+    expect(got).toEqual(['mousedown edge-0', 'click edge-0']);
     const rule = (name: string) =>
       [...css.matchAll(new RegExp(`\\.analyzr-net-${name} \\{([^}]*)\\}`, 'g'))]
         .map((m) => m[1])
@@ -1798,9 +1804,16 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect(css).toMatch(/\.djs-element\.analyzr-net-hidden \{\s*display: none !important;/);
   });
 
-  it('takes an overview no smaller than 0.3, a focus view as small as it needs', () => {
-    expect(leastZoom(drawing)).toBe(0.3);
-    expect(leastZoom({ ...drawing, kind: 'focus' })).toBe(0);
+  it('takes a drawing no smaller than 0.3, but a focus view as small as its fit needs (N1)', () => {
+    const [large, small] = [1, 0.2].map((s) => ({
+      width: s * drawing.width + 2 * NETWORK_FIT_INSET,
+      height: s * drawing.height + 2 * NETWORK_FIT_INSET,
+    })) as [Viewport, Viewport];
+    expect(leastZoom(drawing, large)).toBe(0.3);
+    expect(leastZoom(drawing, small)).toBe(0.3);
+    const focus = { ...drawing, kind: 'focus' as const };
+    expect(leastZoom(focus, large)).toBe(0.3);
+    expect(leastZoom(focus, small)).toBeCloseTo(0.2, 6);
   });
 
   it('hides edges the filters leave out and dims processes left without one', () => {

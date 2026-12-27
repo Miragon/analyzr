@@ -4,6 +4,7 @@ import type Canvas from 'diagram-js/lib/core/Canvas';
 import type ElementFactory from 'diagram-js/lib/core/ElementFactory';
 import type ElementRegistry from 'diagram-js/lib/core/ElementRegistry';
 import type EventBus from 'diagram-js/lib/core/EventBus';
+import type InteractionEvents from 'diagram-js/lib/features/interaction-events/InteractionEvents';
 import OverlaysModule from 'diagram-js/lib/features/overlays';
 import type Overlays from 'diagram-js/lib/features/overlays/Overlays';
 import SelectionModule from 'diagram-js/lib/features/selection';
@@ -13,7 +14,7 @@ import MoveCanvasModule from 'diagram-js/lib/navigation/movecanvas';
 import ZoomScrollModule from 'diagram-js/lib/navigation/zoomscroll';
 import type ZoomScroll from 'diagram-js/lib/navigation/zoomscroll/ZoomScroll';
 
-import { leastZoom, type Drawing, type DrawingState } from './drawing';
+import type { Drawing, DrawingState } from './drawing';
 import type { Measure } from './labels';
 import { fitViewbox } from './layout';
 import { createOverlayZoom } from './overlays';
@@ -64,7 +65,7 @@ export interface NetworkDiagram {
    * never below `min` (`fitViewbox`).
    */
   fit(box: Box, area: Box, min?: number): void;
-  /** One of ZoomScroll's steps, around the canvas's centre, never below `leastZoom`. */
+  /** One of ZoomScroll's steps, around the canvas's centre, never below the least zoom. */
   zoom(direction: 1 | -1): void;
   /** The current zoom. */
   scale(): number;
@@ -78,6 +79,7 @@ interface Services {
   elementFactory: ElementFactory;
   elementRegistry: ElementRegistry;
   eventBus: EventBus;
+  interactionEvents: InteractionEvents;
   overlays: Overlays;
   selection: Selection;
   zoomScroll: ZoomScroll;
@@ -88,10 +90,14 @@ type ModuleDeclaration = NonNullable<ConstructorParameters<typeof Diagram>[0]>['
 /** A click this priority or above runs before diagram-js' own selection on click (1000). */
 const CLICK_PRIORITY = 1500;
 
-/** Creates the viewer in `container`; `onPick` gets every click. */
+/**
+ * Creates the viewer in `container`; `onPick` gets every click, `least` is the least zoom of what
+ * is drawn (`leastZoom`).
+ */
 export function createNetworkDiagram(
   container: HTMLElement,
   onPick: (picked: Picked) => void,
+  least: () => number,
 ): NetworkDiagram {
   const modules = [
     NetworkRendererModule,
@@ -105,6 +111,7 @@ export function createNetworkDiagram(
   const registry = diagram.get('elementRegistry');
   const factory = diagram.get('elementFactory');
   const eventBus = diagram.get('eventBus');
+  const interaction = diagram.get('interactionEvents');
   const overlays = diagram.get('overlays');
   const selection = diagram.get('selection');
   const zoomScroll = diagram.get('zoomScroll');
@@ -116,14 +123,14 @@ export function createNetworkDiagram(
   // drawing's own least zoom
   const zoomTo = canvas.zoom.bind(canvas);
   canvas.zoom = (scale, centre) =>
-    zoomTo(typeof scale === 'number' && drawn ? Math.max(leastZoom(drawn), scale) : scale, centre);
+    zoomTo(typeof scale === 'number' ? Math.max(least(), scale) : scale, centre);
 
   // every change of the viewbox reports its scale
   const names = createNameZoom(container, (id) => registry.getGraphics(id) ?? undefined);
   const shown = createOverlayZoom(
     overlays,
     (id) => registry.get(id) as Element,
-    (id) => onPick({ kind: 'edge', id }),
+    (event, element) => interaction.triggerMouseEvent(event.type, event, element),
   );
   eventBus.on<{ viewbox: { scale: number } }>('canvas.viewbox.changed', ({ viewbox }) => {
     names.zoomed(viewbox.scale);
