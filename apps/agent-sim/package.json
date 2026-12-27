@@ -18,12 +18,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@analyzr/contracts": "workspace:0.0.0",
-    "commander": "15.0.0"
+    "commander": "15.1.0"
   },
   "devDependencies": {
-    "@modelcontextprotocol/server": "2.5.0",
-    "zod": "4.6.6"
+    "@modelcontextprotocol/server": "2.6.0",
+    "zod": "4.6.7"
   }
 }
