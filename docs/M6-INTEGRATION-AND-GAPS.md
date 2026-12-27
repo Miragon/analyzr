@@ -4631,7 +4631,8 @@ facts, `facts_hash` and the trust rule are untouched.
   without a lane in an unlaned band at the bottom (no lane invented), data stores below the lane of
   their first user, orthogonal data associations; message flows vertical, bending next to the source
   pool, detouring through the corridor left of every pool's first column where they would cross a
-  shape; integer coordinates; at most 100,000 slots (`layout-too-large`).
+  shape; integer coordinates; at most 100,000 slots (`layout-too-large`). Since 0.1.1 the flows and
+  labels follow other rules ("The drawing" of the live session, below).
 - **The renderer** (`src/spec/render.ts`, `check.ts`, `moddle.ts`): bpmn-moddle without extensions;
   `exporter="analyzr-spec"` without `exporterVersion`, no timestamps or modeler attributes, every
   process `isExecutable="false"`; nodes, flows, message flows and data stores in id order, and
@@ -4759,8 +4760,8 @@ may overrule are in HANDOFF §4 ("Taken during M6 S3c step 1"). Open:
 - **The integrate skill does not use it yet**: `analyzr-spec` is not bundled before 0.1.4, so
   consultants still get the report-and-stop for other formats.
 - **Cosmetic, not flagged by any check**: a message flow from a node can cross shapes of its own
-  pool below that node (from the eval layouter), and a task name near 200 characters overflows its
-  fixed 100 × 80 box in bpmn-js.
+  pool below that node (from the eval layouter; closed with 0.1.1, 2026-12-27), and a task name near
+  200 characters overflows its 100 × 80 box in bpmn-js (since 0.1.1 wider for a long word).
 - **The `model-name` warning** approximates the first process by id without collision suffixes; the
   renderer's summary is exact.
 - **Rules on reconstructed models**: until the safeguard of decision 30 (2), an owner's agent rule
@@ -8027,17 +8028,45 @@ chosen already, carries what it found.
   is not noticed.
 - **Tests**: `guard-setup.test.ts` pins the settings the skills write, their patterns and the side
   of the sandbox each skill command runs on, in both spellings; `outputs.test.ts` the targets of
-  `bundle`; the scripts' own tests the rest. No script's version moved, since none writes another
-  file (`commentsDropped` is in the details only).
+  `bundle`; the scripts' own tests the rest. Only `analyzr-spec`'s version moved (next), since no
+  other script writes another file (`commentsDropped` is in the details only).
+- **The drawing** (`analyzr-spec` 0.1.1). The model view showed a flow that does not exist: the
+  converted model's „Rückfrage stellen“ → „Auftrag zurückgestellt“ and „Bonitätsprüfung“ →
+  „Bestätigung senden“ changed their rows on one vertical line between two columns, a message flow
+  ran through an end event, and „CRM“ stood there as „C/RM“. The BPMN was right. Now two flows share
+  a stretch only from one source on or into one target, no flow runs through a shape or a pool that
+  is not its own, no line of a pool runs through a label, and a label breaks at white space or after
+  a hyphen only. How (`src/spec/layout.ts`, whose placement of the nodes stays):
+  - a flow's way is chosen in the grid before any coordinate; what runs along a gap between two
+    columns, a channel between two rows or a strip between two pools gets a track (`channel.ts`), a
+    flow that would lie on another one twice two;
+  - an end of a flow back, a message flow or a data association runs straight along its column where
+    that is free, else beside its shape through the gap; data stores stand in cells of their own
+    below their lane's rows;
+  - message flows between pools that are not neighbours run outside, left of every pool;
+  - a label's box follows the widths of Arial's letters and the way bpmn-js wraps (`label.ts`; it
+    had been 6 px per letter), gaps and activities grow with it, and a name changes its side where a
+    line leaves there.
+- **The drawing's checks**: `spec-layout.test.ts` reads the DI alone (`test/spec-drawing.ts`) and
+  finds no shared stretch, no flow through a shape or a label, no two labels on one place and no cut
+  word on every golden (the new `separate-lines` rebuilds the session's case), the 200 random specs
+  and 300 small processes with pools, lanes, branches, joins, loops and message flows
+  (`test/spec-small.ts`); the reference notes' examples pass it too. 0.1.0 merged flows in 247 of
+  those 300 and led one through a shape in 204. `spec-label.test.ts` holds the wrapping against
+  bpmn-js' own code.
+- **The drawing's limits.** A word wider than 240 px (about 40 letters) is still cut. A message
+  flow's label looks for a free place up to 600 px along its strip, so where very many flows cross
+  one strip a line may run through it. Lines still cross. A task's name of many lines overflows its
+  box, 80 px high, as before. The small processes became 32 % wider and 6 % higher. A model of
+  10,000 message flows to one black box took 9 s to draw (0.1.0 under one). Letters are measured as
+  Arial's: a font running more than 5 % wider may cut a word. Every render changes, so an import of
+  a draft made before gives a new revision with the same facts, which queues no analysis.
 - **Not tried**: macOS (where rules with a `*` may bind commands too, so a converter's copy could
   fail), an installed plugin instead of `--plugin-dir`, a plugin path with spaces, Docker's socket
   itself, `"ask": ["Bash"]` together with the pre-approval, and the texts of 0.1.13 in a session.
-- **Left**: `src/spec/layout.ts` drew two flows of a converted model on one vertical line, which
-  reads as a flow that does not exist, and a message flow through an end event (the BPMN is right);
-  a change of the layout moves every render and so `ANALYZR_SPEC_VERSION`. A converted model took
-  its pool's name („Vertrieb“), where its process's would say more. The rest of step 5 stays:
-  a tool's later model that matches a draft named, `inspect` reporting a transcript in an export by
-  its path only, the check against the owner's sample transcripts.
+- **Left**: a converted model took its pool's name („Vertrieb“), where its process's would say more.
+  The rest of step 5 stays: a tool's later model that matches a draft named, `inspect` reporting a
+  transcript in an export by its path only, the check against the owner's sample transcripts.
 
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is
 scored by `eval:replay` for the sim agent; the owner's live gate passes for both procedures
