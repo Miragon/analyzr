@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" id="Definitions_beispiel_separate_lines" targetNamespace="http://bpmn.io/schema/bpmn" exporter="analyzr-spec">
+  <bpmn:collaboration id="Collaboration_beispiel_separate_lines">
+    <bpmn:participant id="Participant_auftragsabwicklung" name="Vertrieb" processRef="Process_auftragsabwicklung" />
+    <bpmn:participant id="Participant_kunde" name="Kunde" />
+    <bpmn:messageFlow id="MessageFlow_kunde_n10" name="Auftrag" sourceRef="Participant_kunde" targetRef="Event_n10" />
+    <bpmn:messageFlow id="MessageFlow_n14_kunde" name="Auftragsbestätigung" sourceRef="Activity_n14" targetRef="Participant_kunde" />
+  </bpmn:collaboration>
+  <bpmn:process id="Process_auftragsabwicklung" name="Auftragsabwicklung" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_auftragsabwicklung">
+      <bpmn:lane id="Lane_lane-buchhaltung" name="Buchhaltung">
+        <bpmn:flowNodeRef>Activity_n13</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_lane-innendienst" name="Innendienst">
+        <bpmn:flowNodeRef>Activity_n11</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Activity_n14</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Activity_n15</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Event_n10</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Event_n16</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_n12</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_lane-versand" name="Versand">
+        <bpmn:flowNodeRef>Activity_n17</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Event_n18</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:task id="Activity_n11" name="Auftrag prüfen">
+      <bpmn:incoming>Flow_n10_n11</bpmn:incoming>
+      <bpmn:outgoing>Flow_n11_n12</bpmn:outgoing>
+      <bpmn:property id="Property_n11" name="__targetRef_placeholder" />
+      <bpmn:dataInputAssociation id="DataInputAssociation_n11_ds-crm">
+        <bpmn:sourceRef>DataStoreReference_ds-crm</bpmn:sourceRef>
+        <bpmn:targetRef>Property_n11</bpmn:targetRef>
+      </bpmn:dataInputAssociation>
+    </bpmn:task>
+    <bpmn:subProcess id="Activity_n13" name="Bonitätsprüfung">
+      <bpmn:incoming>Flow_n12_n13</bpmn:incoming>
+      <bpmn:outgoing>Flow_n13_n14</bpmn:outgoing>
+    </bpmn:subProcess>
+    <bpmn:sendTask id="Activity_n14" name="Bestätigung senden" messageRef="Message_Auftragsbestaetigung">
+      <bpmn:incoming>Flow_n13_n14</bpmn:incoming>
+      <bpmn:outgoing>Flow_n14_n17</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:task id="Activity_n15" name="Rückfrage stellen">
+      <bpmn:incoming>Flow_n12_n15</bpmn:incoming>
+      <bpmn:outgoing>Flow_n15_n16</bpmn:outgoing>
+    </bpmn:task>
+    <bpmn:userTask id="Activity_n17" name="Versand beauftragen">
+      <bpmn:incoming>Flow_n14_n17</bpmn:incoming>
+      <bpmn:outgoing>Flow_n17_n18</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:startEvent id="Event_n10" name="Auftrag eingegangen">
+      <bpmn:outgoing>Flow_n10_n11</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="Message_Auftrag" />
+    </bpmn:startEvent>
+    <bpmn:endEvent id="Event_n16" name="Auftrag zurückgestellt">
+      <bpmn:incoming>Flow_n15_n16</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="Event_n18" name="Auftrag versandt">
+      <bpmn:incoming>Flow_n17_n18</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Gateway_n12" name="Auftrag vollständig?">
+      <bpmn:incoming>Flow_n11_n12</bpmn:incoming>
+      <bpmn:outgoing>Flow_n12_n13</bpmn:outgoing>
+      <bpmn:outgoing>Flow_n12_n15</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:dataStoreReference id="DataStoreReference_ds-crm" name="CRM" />
+    <bpmn:sequenceFlow id="Flow_n10_n11" sourceRef="Event_n10" targetRef="Activity_n11" />
+    <bpmn:sequenceFlow id="Flow_n11_n12" sourceRef="Activity_n11" targetRef="Gateway_n12" />
+    <bpmn:sequenceFlow id="Flow_n12_n13" name="ja" sourceRef="Gateway_n12" targetRef="Activity_n13" />
+    <bpmn:sequenceFlow id="Flow_n12_n15" name="nein" sourceRef="Gateway_n12" targetRef="Activity_n15" />
+    <bpmn:sequenceFlow id="Flow_n13_n14" sourceRef="Activity_n13" targetRef="Activity_n14" />
+    <bpmn:sequenceFlow id="Flow_n14_n17" sourceRef="Activity_n14" targetRef="Activity_n17" />
+    <bpmn:sequenceFlow id="Flow_n15_n16" sourceRef="Activity_n15" targetRef="Event_n16" />
+    <bpmn:sequenceFlow id="Flow_n17_n18" sourceRef="Activity_n17" targetRef="Event_n18" />
+  </bpmn:process>
+  <bpmn:message id="Message_Auftrag" name="Auftrag" />
+  <bpmn:message id="Message_Auftragsbestaetigung" name="Auftragsbestätigung" />
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_beispiel_separate_lines">
+      <bpmndi:BPMNShape id="Participant_auftragsabwicklung_di" bpmnElement="Participant_auftragsabwicklung" isHorizontal="true">
+        <dc:Bounds x="150" y="80" width="1152" height="740" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Participant_kunde_di" bpmnElement="Participant_kunde" isHorizontal="true">
+        <dc:Bounds x="150" y="908" width="1152" height="60" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_lane-buchhaltung_di" bpmnElement="Lane_lane-buchhaltung" isHorizontal="true">
+        <dc:Bounds x="180" y="480" width="1122" height="170" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_lane-innendienst_di" bpmnElement="Lane_lane-innendienst" isHorizontal="true">
+        <dc:Bounds x="180" y="80" width="1122" height="400" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_lane-versand_di" bpmnElement="Lane_lane-versand" isHorizontal="true">
+        <dc:Bounds x="180" y="650" width="1122" height="170" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_n11_di" bpmnElement="Activity_n11">
+        <dc:Bounds x="390" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_n13_di" bpmnElement="Activity_n13" isExpanded="false">
+        <dc:Bounds x="674" y="520" width="110" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_n14_di" bpmnElement="Activity_n14">
+        <dc:Bounds x="844" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_n15_di" bpmnElement="Activity_n15">
+        <dc:Bounds x="679" y="120" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Activity_n17_di" bpmnElement="Activity_n17">
+        <dc:Bounds x="1004" y="690" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DataStoreReference_ds-crm_di" bpmnElement="DataStoreReference_ds-crm">
+        <dc:Bounds x="415" y="380" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="426" y="437" width="29" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_n10_di" bpmnElement="Event_n10">
+        <dc:Bounds x="277" y="142" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="261" y="107" width="69" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_n16_di" bpmnElement="Event_n16">
+        <dc:Bounds x="876" y="272" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="858" y="315" width="73" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Event_n18_di" bpmnElement="Event_n18">
+        <dc:Bounds x="1190" y="712" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1165" y="755" width="87" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_n12_di" bpmnElement="Gateway_n12">
+        <dc:Bounds x="557" y="135" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="551" y="100" width="63" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Flow_n10_n11_di" bpmnElement="Flow_n10_n11">
+        <di:waypoint x="313" y="160" />
+        <di:waypoint x="390" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n11_n12_di" bpmnElement="Flow_n11_n12">
+        <di:waypoint x="490" y="160" />
+        <di:waypoint x="557" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n12_n13_di" bpmnElement="Flow_n12_n13">
+        <di:waypoint x="582" y="185" />
+        <di:waypoint x="582" y="560" />
+        <di:waypoint x="674" y="560" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="640" y="542" width="11" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n12_n15_di" bpmnElement="Flow_n12_n15">
+        <di:waypoint x="607" y="160" />
+        <di:waypoint x="679" y="160" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="634" y="142" width="24" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n13_n14_di" bpmnElement="Flow_n13_n14">
+        <di:waypoint x="784" y="560" />
+        <di:waypoint x="819" y="560" />
+        <di:waypoint x="819" y="160" />
+        <di:waypoint x="844" y="160" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n14_n17_di" bpmnElement="Flow_n14_n17">
+        <di:waypoint x="944" y="160" />
+        <di:waypoint x="979" y="160" />
+        <di:waypoint x="979" y="730" />
+        <di:waypoint x="1004" y="730" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n15_n16_di" bpmnElement="Flow_n15_n16">
+        <di:waypoint x="779" y="160" />
+        <di:waypoint x="809" y="160" />
+        <di:waypoint x="809" y="290" />
+        <di:waypoint x="876" y="290" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_n17_n18_di" bpmnElement="Flow_n17_n18">
+        <di:waypoint x="1104" y="730" />
+        <di:waypoint x="1190" y="730" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DataInputAssociation_n11_ds-crm_di" bpmnElement="DataInputAssociation_n11_ds-crm">
+        <di:waypoint x="430" y="380" />
+        <di:waypoint x="430" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MessageFlow_kunde_n10_di" bpmnElement="MessageFlow_kunde_n10">
+        <di:waypoint x="295" y="908" />
+        <di:waypoint x="295" y="178" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="301" y="841" width="40" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="MessageFlow_n14_kunde_di" bpmnElement="MessageFlow_n14_kunde">
+        <di:waypoint x="944" y="170" />
+        <di:waypoint x="969" y="170" />
+        <di:waypoint x="969" y="908" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="975" y="865" width="105" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -1,19 +1,59 @@
 // The layout of rendered specs (src/spec/layout.ts, M6 S3c §3.2): readable in bpmn-js on the
-// golden fixtures and on seeded random specs; lanes keep their list order; nodes without a
-// lane (converter output) sit in an unlaned band below the lanes.
+// golden fixtures, on seeded random specs and on seeded small processes: no two flows on one
+// line, none through a shape or a label, no word cut in two; lanes keep their list order; nodes
+// without a lane (converter output) sit in an unlaned band below the lanes.
 import { describe, expect, it } from 'vitest';
 
-import { L, textBox } from '../src/spec/layout.ts';
+import { L } from '../src/spec/layout.ts';
 import { renderSpec } from '../src/spec/render.ts';
 
 import { diProblems, layoutProblems, parseRendered, type El } from './spec-checks.ts';
+import {
+  cutWords,
+  drawingOf,
+  drawingProblems,
+  flowsThroughLabels,
+  flowsThroughShapes,
+  labelsOnLabels,
+  mergedFlows,
+} from './spec-drawing.ts';
+import { smallSpec } from './spec-small.ts';
 import { FUZZ_COUNT, GOLDENS, renderFuzz, renderGolden, specOf } from './spec-support.ts';
+
+/** How many seeded small processes the tests draw. */
+const SMALL_COUNT = 300;
 
 interface BoundsEl {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+/** Renders converter output with one process, and what the drawing's checks say of it. */
+async function drawn(process: Record<string, unknown>, rest: Record<string, unknown> = {}) {
+  const value = {
+    format: 'analyzr-spec/1',
+    source: { externalPath: 'A/B' },
+    processes: [{ source: 'p', ...process }],
+    ...rest,
+  };
+  const { xml } = await renderSpec(specOf(value, 'converter'), { key: 'k' });
+  const { definitions } = await parseRendered(xml);
+  const drawing = drawingOf(definitions);
+  return {
+    definitions,
+    bounds: boundsById(definitions),
+    problems: [
+      ...diProblems(definitions),
+      ...layoutProblems(definitions),
+      ...drawingProblems(definitions),
+      ...cutWords(definitions).cut,
+    ],
+    points: new Map(drawing.lines.map((line) => [line.id, line.points])),
+    label: (id: string) =>
+      drawing.shapes.find((s) => s.el.id === id)?.label ?? drawing.flowLabels.get(id),
+  };
 }
 
 /** DI bounds by element id. */
@@ -35,6 +75,8 @@ describe('the layout', () => {
     expect(warnings).toEqual([]);
     expect(diProblems(definitions)).toEqual([]);
     expect(layoutProblems(definitions)).toEqual([]);
+    expect(drawingProblems(definitions)).toEqual([]);
+    expect(cutWords(definitions)).toEqual({ cut: [], tooWide: [] });
   });
 
   it('draws lanes top to bottom in list order, not by id or name', async () => {
@@ -219,6 +261,7 @@ describe('the layout', () => {
     const { definitions } = await parseRendered(xml);
     expect(layoutProblems(definitions)).toEqual([]);
     expect(diProblems(definitions)).toEqual([]);
+    expect(drawingProblems(definitions)).toEqual([]);
     const lane = boundsById(definitions).get('Lane_l1');
     const ys = new Set<number>();
     for (const m of xml.matchAll(
@@ -302,10 +345,149 @@ describe('the layout', () => {
     );
   });
 
-  it('sizes labels as bpmn-js wraps them, breaking words that do not fit', () => {
-    expect(textBox('Auftrag')).toEqual({ width: 42, height: 14 });
-    expect(textBox('Auftrag ist vollständig')).toEqual({ width: 66, height: 28 });
-    expect(textBox('x'.repeat(40))).toEqual({ width: 90, height: 42 });
+  it('draws two flows between the same nodes apart', async () => {
+    const { problems, points } = await drawn({
+      nodes: [
+        { source: 'g', type: 'gateway', kind: 'exclusive', name: 'Ergebnis?' },
+        { source: 't', type: 'task', name: 'Ablegen' },
+      ],
+      flows: [
+        { source: 'f1', from: 'g', to: 't', name: 'ja' },
+        { source: 'f2', from: 'g', to: 't', name: 'nein' },
+      ],
+    });
+    expect(problems).toEqual([]);
+    const [one, two] = [...points.values()];
+    expect(one).toHaveLength(2);
+    expect(two?.length).toBeGreaterThan(2);
+  });
+
+  it('unties two flows that swap their rows between the same two columns', async () => {
+    const { problems } = await drawn({
+      lanes: [
+        { source: 'l1', name: 'Oben' },
+        { source: 'l2', name: 'Unten' },
+      ],
+      nodes: [
+        { source: 'a', type: 'task', name: 'A', lane: 'l1' },
+        { source: 'b', type: 'task', name: 'B', lane: 'l2' },
+        { source: 'c', type: 'task', name: 'C', lane: 'l1' },
+        { source: 'd', type: 'task', name: 'D', lane: 'l2' },
+      ],
+      flows: [
+        { from: 'a', to: 'd' },
+        { from: 'b', to: 'c' },
+      ],
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it('puts the name of an event a message leaves below above it', async () => {
+    const { problems, bounds, label, points } = await drawn(
+      {
+        nodes: [
+          { source: 's', type: 'start', name: 'Auftrag eingegangen' },
+          { source: 'e', type: 'end', name: 'Auftrag bestätigt', trigger: 'message' },
+        ],
+        flows: [{ from: 's', to: 'e' }],
+      },
+      {
+        participants: [{ source: 'kunde', name: 'Kunde' }],
+        messageFlows: [{ from: 'e', to: 'kunde', name: 'Auftragsbestätigung' }],
+      },
+    );
+    expect(problems).toEqual([]);
+    const top = (id: string) => bounds.get(id)?.y ?? Number.NaN;
+    expect(label('Event_s')?.y).toBeGreaterThan(top('Event_s'));
+    expect(label('Event_e')?.y).toBeLessThan(top('Event_e'));
+    expect(points.get('MessageFlow_e_kunde')).toHaveLength(2);
+  });
+
+  it('leads a message flow past the pools between its own, outside them', async () => {
+    const pool = (source: string) => ({
+      source,
+      name: source.toUpperCase(),
+      nodes: [{ source: `t-${source}`, type: 'task', name: 'Bearbeiten' }],
+      flows: [],
+    });
+    const spec = {
+      format: 'analyzr-spec/1',
+      source: { externalPath: 'A/B' },
+      processes: [pool('p'), pool('q'), pool('r')],
+      messageFlows: [{ from: 't-p', to: 't-r', name: 'Auftrag' }],
+    };
+    const { xml } = await renderSpec(specOf(spec, 'converter'), { key: 'k' });
+    const { definitions } = await parseRendered(xml);
+    expect(layoutProblems(definitions)).toEqual([]);
+    expect(drawingProblems(definitions)).toEqual([]);
+    const middle = boundsById(definitions).get('Participant_q');
+    const [flow] = drawingOf(definitions).lines;
+    expect(Math.min(...(flow?.points ?? []).map((p) => p.x))).toBeLessThan(middle?.x ?? 0);
+  });
+
+  it('sees what a drawing must not show', async () => {
+    const { xml } = await renderGolden('separate-lines');
+    const broken = async (edge: string, points: readonly (readonly [number, number])[]) => {
+      const waypoints = points.map(([x, y]) => `<di:waypoint x="${x}" y="${y}" />`).join('');
+      const changed = xml.replace(
+        new RegExp(`(<bpmndi:BPMNEdge id="${edge}_di"[^>]*>)(?:\\s*<di:waypoint [^>]*>)+`),
+        `$1${waypoints}`,
+      );
+      expect(changed).not.toBe(xml);
+      return drawingOf((await parseRendered(changed)).definitions);
+    };
+    const { definitions } = await parseRendered(xml);
+    const { lines, flowLabels } = drawingOf(definitions);
+    const b = boundsById(definitions);
+    const box = (id: string): BoundsEl => b.get(id) ?? { x: 0, y: 0, width: 0, height: 0 };
+
+    // two flows on one vertical line between the same two columns, as 0.1.0 drew them
+    const other = lines.find((line) => line.id === 'Flow_n13_n14')?.points ?? [];
+    const [p, q] = [other[1], other[2]];
+    if (p === undefined || q === undefined) throw new Error('Flow_n13_n14 no longer turns');
+    expect(p.x).toBe(q.x);
+    const from = box('Activity_n15');
+    const to = box('Event_n16');
+    const [y1, y2] = [from.y + from.height / 2, to.y + to.height / 2];
+    const merged = await broken('Flow_n15_n16', [
+      [from.x + from.width, y1],
+      [p.x, y1],
+      [p.x, y2],
+      [to.x, y2],
+    ]);
+    expect(mergedFlows(merged)).toEqual([
+      expect.stringMatching(/^Flow_n13_n14 meets Flow_n15_n16 at \d+,\d+$/),
+    ]);
+
+    // a message flow straight down through the end event below its task
+    const task = box('Activity_n14');
+    const pool = box('Participant_kunde');
+    const x = to.x + to.width / 2;
+    const through = await broken('MessageFlow_n14_kunde', [
+      [x, task.y + task.height],
+      [x, pool.y],
+    ]);
+    expect(flowsThroughShapes(through)).toContain('MessageFlow_n14_kunde runs through Event_n16');
+    expect(flowsThroughLabels(through)).toContain(
+      'MessageFlow_n14_kunde runs through the label of Event_n16',
+    );
+
+    // two labels on one place, and one too narrow for its word
+    const nein = flowLabels.get('Flow_n12_n15');
+    const store = drawingOf(definitions).shapes.find(
+      (s) => s.el.id === 'DataStoreReference_ds-crm',
+    );
+    if (nein === undefined || store?.label === undefined) throw new Error('labels missing');
+    const label = store.label;
+    const bounds = (r: BoundsEl): string =>
+      `<dc:Bounds x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" />`;
+    const covered = await parseRendered(
+      xml.replace(bounds(label), bounds({ ...nein, width: 18, height: 28 })),
+    );
+    expect(labelsOnLabels(drawingOf(covered.definitions))).toEqual([
+      'the labels of DataStoreReference_ds-crm and Flow_n12_n15 cover each other',
+    ]);
+    expect(cutWords(covered.definitions)).toEqual({ cut: ['CRM'], tooWide: [] });
   });
 });
 
@@ -318,6 +500,25 @@ describe(`${FUZZ_COUNT} seeded random specs`, () => {
       expect(warnings, where).toEqual([]);
       expect(diProblems(definitions), where).toEqual([]);
       expect(layoutProblems(definitions), where).toEqual([]);
+      expect(drawingProblems(definitions), where).toEqual([]);
+      // their made-up texts hold longer words than a drawing gives room for (spec-label.test.ts)
+      expect(cutWords(definitions).cut, where).toEqual([]);
+    }
+  }, 180_000);
+});
+
+describe(`${SMALL_COUNT} seeded small processes`, () => {
+  it('show each flow on a line of its own and every word in one piece', async () => {
+    for (let seed = 0; seed < SMALL_COUNT; seed++) {
+      const small = smallSpec(seed);
+      const where = `small ${seed}: ${JSON.stringify(small.value).slice(0, 4000)}`;
+      const { xml } = await renderSpec(specOf(small.value, small.origin, where), { key: 'k' });
+      const { definitions, warnings } = await parseRendered(xml);
+      expect(warnings, where).toEqual([]);
+      expect(diProblems(definitions), where).toEqual([]);
+      expect(layoutProblems(definitions), where).toEqual([]);
+      expect(drawingProblems(definitions), where).toEqual([]);
+      expect(cutWords(definitions), where).toEqual({ cut: [], tooWide: [] });
     }
   }, 180_000);
 });

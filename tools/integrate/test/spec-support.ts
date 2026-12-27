@@ -24,6 +24,7 @@ export const GOLDENS: readonly { name: string; origin: SpecOrigin }[] = [
   { name: 'converter-loose', origin: 'converter' },
   { name: 'reconstructed', origin: 'hand' },
   { name: 'as-told', origin: 'hand' },
+  { name: 'separate-lines', origin: 'converter' },
 ];
 
 /** The key a golden is rendered with. */

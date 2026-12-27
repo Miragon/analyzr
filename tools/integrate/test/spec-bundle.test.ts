@@ -175,7 +175,7 @@ describe('writeSpecBundle', () => {
       system: 'images',
       systemVersion: null,
       exportedAt: '2026-10-14T00:00:00Z',
-      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.0' },
+      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.1' },
     });
     expect(
       result.manifest.files.map((f) => [f.key, f.externalPath, f.losses?.map((l) => l.code)]),
@@ -688,7 +688,7 @@ describe('as-told bundles (M6 S6 step 4)', () => {
       system: 'interview',
       systemVersion: null,
       exportedAt: null,
-      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.0' },
+      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.1' },
     });
     const derived = { kind: 'as-told', converter: null, llmModel: AS_TOLD_LLM, from: [LAGER] };
     expect(result.manifest.files.map((f) => [f.path, f.key, f.externalPath, f.derived])).toEqual([

@@ -75,13 +75,13 @@ Dieser Absatz beschreibt einen Prozess der Beispiel GmbH ausführlich. Dieser Ab
       <bpmndi:BPMNShape id="Event_e_di" bpmnElement="Event_e">
         <dc:Bounds x="1416" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1422" y="185" width="24" height="14" />
+          <dc:Bounds x="1420" y="185" width="29" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_s_di" bpmnElement="Event_s">
         <dc:Bounds x="200" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="203" y="185" width="30" height="14" />
+          <dc:Bounds x="205" y="185" width="27" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_a_b_c14cddc0_t1_di_di" bpmnElement="Flow_a_b_c14cddc0_t1_di">

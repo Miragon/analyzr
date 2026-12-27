@@ -42,6 +42,7 @@ import {
  */
 const RENDER_OUTPUTS: Readonly<Record<string, string>> = {
   '0.1.0': 'f3ad4d7f248abb5145bb9d12f075dc459fcb6f5ae214dc817217862164477c20',
+  '0.1.1': 'd3e76aa402ee91f74214e9978b8077a3a73d4fe4d53ed7a7b03100d5ef661332',
 };
 
 const UPDATE = process.env['ANALYZR_UPDATE_GOLDEN'] === '1';
@@ -270,6 +271,26 @@ describe('the facts analyzr extracts per golden (kind, key, event definition, id
       ],
       participants: [null],
       modelName: 'Urlaubsantrag',
+    },
+    'separate-lines': {
+      facts: [
+        'data_store "CRM" - DataStoreReference_ds-crm readBy=["Activity_n11"] writtenBy=[]',
+        'evt_end "Auftrag versandt" none Event_n18',
+        'evt_end "Auftrag zurückgestellt" none Event_n16',
+        'lane "Buchhaltung" - Lane_lane-buchhaltung flowNodeRefs=["Activity_n13"]',
+        'lane "Innendienst" - Lane_lane-innendienst flowNodeRefs=["Activity_n11","Activity_n14","Activity_n15","Event_n10","Event_n16","Gateway_n12"]',
+        'lane "Versand" - Lane_lane-versand flowNodeRefs=["Activity_n17","Event_n18"]',
+        'message_flow "Auftrag" - MessageFlow_kunde_n10 sourceRef="beispiel/separate-lines#Participant_kunde" targetRef="beispiel/separate-lines#Event_n10"',
+        'message_flow "Auftragsbestätigung" - MessageFlow_n14_kunde sourceRef="beispiel/separate-lines#Activity_n14" targetRef="beispiel/separate-lines#Participant_kunde"',
+        'msg_catch "Auftrag" message Event_n10 messageName="Auftrag"',
+        'msg_throw "Auftragsbestätigung" - Activity_n14 messageName="Auftragsbestätigung"',
+        'process "Process_auftragsabwicklung" - Process_auftragsabwicklung',
+        'task "Auftrag prüfen" - Activity_n11',
+        'task "Rückfrage stellen" - Activity_n15',
+        'task "Versand beauftragen" - Activity_n17',
+      ],
+      participants: ['Vertrieb'],
+      modelName: 'Vertrieb',
     },
   };
 

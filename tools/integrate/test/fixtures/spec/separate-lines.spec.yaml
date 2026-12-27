@@ -1,0 +1,56 @@
+# Synthetic (see README.md): converter output whose drawing by analyzr-spec 0.1.0 showed a flow
+# that does not exist (M6's live session): „Rückfrage stellen“ → „Auftrag zurückgestellt“ and
+# „Bonitätsprüfung“ → „Bestätigung senden“ change their rows between the same two columns, and
+# the confirmation leaves the pool past the end event below its task.
+format: analyzr-spec/1
+source:
+  externalPath: Vertrieb/Prozesse/Auftragsabwicklung
+  file: Vertrieb/Prozesse.vsdx
+participants:
+  - { source: kunde, name: Kunde }
+processes:
+  - source: auftragsabwicklung
+    name: Auftragsabwicklung
+    pool: Vertrieb
+    lanes:
+      - { source: lane-innendienst, name: Innendienst }
+      - { source: lane-buchhaltung, name: Buchhaltung }
+      - { source: lane-versand, name: Versand }
+    dataStores:
+      - { source: ds-crm, name: CRM }
+    nodes:
+      - source: n10
+        type: start
+        trigger: message
+        message: Auftrag
+        name: Auftrag eingegangen
+        lane: lane-innendienst
+      - { source: n11, type: task, name: Auftrag prüfen, reads: [ds-crm], lane: lane-innendienst }
+      - source: n12
+        type: gateway
+        kind: exclusive
+        name: Auftrag vollständig?
+        lane: lane-innendienst
+      - { source: n13, type: call, target: Bonitätsprüfung, lane: lane-buchhaltung }
+      - source: n14
+        type: task
+        kind: send
+        message: Auftragsbestätigung
+        name: Bestätigung senden
+        lane: lane-innendienst
+      - { source: n15, type: task, name: Rückfrage stellen, lane: lane-innendienst }
+      - { source: n16, type: end, name: Auftrag zurückgestellt, lane: lane-innendienst }
+      - { source: n17, type: task, kind: user, name: Versand beauftragen, lane: lane-versand }
+      - { source: n18, type: end, name: Auftrag versandt, lane: lane-versand }
+    flows:
+      - { from: n10, to: n11 }
+      - { from: n11, to: n12 }
+      - { from: n12, to: n13, name: ja }
+      - { from: n12, to: n15, name: nein }
+      - { from: n13, to: n14 }
+      - { from: n14, to: n17 }
+      - { from: n15, to: n16 }
+      - { from: n17, to: n18 }
+messageFlows:
+  - { from: kunde, to: n10, name: Auftrag }
+  - { from: n14, to: kunde, name: Auftragsbestätigung }

@@ -37,9 +37,11 @@ export const NORMALIZE_BPMN_CONVERTER = `normalize-bpmn@${NORMALIZE_BPMN_VERSION
  * `test/spec-render.test.ts` pins over the golden fixtures, as
  * `CONVERTER_OUTPUTS` pins normalize-bpmn. A bundle names it in
  * `source.importer`, never in the model bytes, so a version bump alone
- * revises no model.
+ * revises no model. 0.1.1 (plugin 0.1.13): only the drawing changed. No two
+ * flows lie on one line, none runs through a shape that is not its own, and
+ * labels break between words (`src/spec/layout.ts`).
  */
-export const ANALYZR_SPEC_VERSION = '0.1.0';
+export const ANALYZR_SPEC_VERSION = '0.1.1';
 
 /** The format of one spec file (M6 §3.9). */
 export const SPEC_FORMAT = 'analyzr-spec/1';

@@ -544,7 +544,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
   it('prints its usage and exits 2 on usage errors', async () => {
     expect(await cli('analyzr-spec', ['--help'])).toMatchObject({
       code: 0,
-      stdout: matching(/^Usage:[\s\S]*analyzr-integrate analyzr-spec 0\.1\.0\n$/),
+      stdout: matching(/^Usage:[\s\S]*analyzr-integrate analyzr-spec 0\.1\.1\n$/),
     });
     for (const [args, message] of [
       [[], /a command is required/],
@@ -577,7 +577,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
       errors: { count: number; items: string[] };
       warnings: { count: number; items: string[] };
     };
-    expect(result).toMatchObject({ specs: 9, valid: 7 });
+    expect(result).toMatchObject({ specs: 10, valid: 7 });
     expect(result.errors.items).toEqual([
       'collaboration.spec.yaml: source.externalId: a spec you write has no tool id or link: a picture shows none',
       'collaboration.spec.yaml: source.url: a spec you write has no tool id or link: a picture shows none',
@@ -586,6 +586,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
       'converter-loose.spec.yaml: derived: required in a spec you write: reconstructed (from a picture or PDF, with llmModel)',
       'converter-loose.spec.yaml: processes[0].nodes[2].lane: required, since the process has lanes',
       'converter-loose.spec.yaml: processes[0].flows[3]: flows into start "s"; a start has no incoming flow',
+      'separate-lines.spec.yaml: derived: required in a spec you write: reconstructed (from a picture or PDF, with llmModel)',
     ]);
     expect(result.warnings.items).toContain(
       'long-texts.spec.yaml: processes[0].nodes[1].name: cut to 200 characters (loss text-truncated)',

@@ -265,15 +265,20 @@ export async function renderSpec(spec: Spec, options: RenderOptions): Promise<Re
     return users;
   };
   const storeUsers = new Map(spec.processes.map((p) => [p, usersOf(p)]));
+  const participantName = (p: SpecProcess): string | null => {
+    const pt = get(processTexts, p);
+    return pt.pool ?? pt.name;
+  };
   const layoutInput: LayoutInput = {
     collaboration,
     processes: spec.processes.map((p) => ({
       participant: get(ids.processes, p).participant,
-      lanes: p.lanes.map((l) => get(ids.lanes, l)),
+      label: participantName(p),
+      lanes: p.lanes.map((l) => ({ id: get(ids.lanes, l), label: get(named, l) })),
       nodes: byId(p.nodes, nodeId).map((n): LayoutNode => ({
         id: nodeId(n),
         kind: kindOf(n),
-        label: kindOf(n) === 'activity' ? null : get(nodeTexts, n).name,
+        label: n.type === 'call' ? get(nodeTexts, n).target : get(nodeTexts, n).name,
         lane: n.lane === null ? null : get(lanesBySource, n.lane),
         isStart: n.type === 'start',
       })),
@@ -534,8 +539,7 @@ export async function renderSpec(spec: Spec, options: RenderOptions): Promise<Re
   if (collaboration) {
     const participants: { id: string; el: CreatedElement }[] = [];
     for (const { p, el } of processEls) {
-      const pt = get(processTexts, p);
-      const name = pt.pool ?? pt.name;
+      const name = participantName(p);
       participantNames.set(p, name);
       const id = get(ids.processes, p).participant;
       participants.push({
