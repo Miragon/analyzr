@@ -27,6 +27,8 @@ import {
   workspace,
 } from './converter-support.ts';
 import { questionsFixture } from './interview-support.ts';
+import { parseRendered } from './spec-checks.ts';
+import { drawingProblems } from './spec-drawing.ts';
 import { SPEC_FIXTURES } from './spec-support.ts';
 import { REPO_ROOT } from './support.ts';
 import { zipFolder } from './zip-writer.ts';
@@ -218,10 +220,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   //   `--url`, analyzr-read's preview reads nothing below transcripts/;
   // - transcript-prep refuses `sandboxed` where the sandbox hides transcripts/, and `guard`
   //   creates the folders the rules lock; normalize-bpmn counts the comments a conversion drops
-  //   (`commentsDropped`); no version of a script moves: none writes another file;
+  //   (`commentsDropped`); of these no version of a script moves: none writes another file;
+  // - analyzr-spec 0.1.1: a drawing shows no flow that does not exist (src/spec/layout.ts);
   // - the skills: the scan before the command it unlocks, the process catalog asked in step 2,
   //   no checkout check of the agent's own, `!` and ANALYZR_TOKEN, what „don't ask again“ allows.
-  '0.1.13': '463403faf65d054bb7d77d1ef9a26084cf3f6bb641ad516d1b53d53c4e58a502',
+  '0.1.13': 'd7240696c2610f7d87a3f67007071becad2adea65b64db1cc28f05b9c02ef651',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -958,6 +961,7 @@ async function checkExample(yaml: string, origin: SpecOrigin, key: string) {
   const facts = await extractFacts(rendered.bytes, { modelKey: key });
   expect(facts.warnings).toEqual([]);
   expect(facts.engine).toBeNull();
+  expect(drawingProblems((await parseRendered(rendered.xml)).definitions)).toEqual([]);
   return { result, rendered };
 }
 
@@ -1008,7 +1012,7 @@ describe('the reference notes', () => {
     ]);
     // the picture example is the golden fixture `reconstructed` (test/fixtures/spec/) but for its
     // process's source, which names the model since plugin 0.1.12 (F3); the golden keeps `p`, as
-    // its render is pinned for the released analyzr-spec 0.1.0 (RENDER_OUTPUTS) and a fixture
+    // its render is pinned per version of analyzr-spec (RENDER_OUTPUTS) and a fixture
     // of one model has no other to share it with
     const golden = await readFile(path.join(SPEC_FIXTURES, 'reconstructed.spec.yaml'), 'utf8');
     expect(fromPicture).toBe(

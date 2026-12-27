@@ -598,7 +598,7 @@ describe('the bundled scripts, copied away from node_modules', () => {
     expect(bundled).toEqual(await node(source, ['validate', SPEC_FIXTURES], { cwd: dir }));
     expect(JSON.parse(bundled.stdout)).toMatchObject({ specs: GOLDENS.length });
     expect((await node(script, ['--help'], { cwd: dir })).stdout).toMatch(
-      /analyzr-integrate analyzr-spec 0\.1\.0\n$/,
+      /analyzr-integrate analyzr-spec 0\.1\.1\n$/,
     );
   }, 60_000);
 
