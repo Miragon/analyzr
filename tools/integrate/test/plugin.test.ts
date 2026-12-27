@@ -234,7 +234,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // - `key-place` escapes the key's path in its rule and refuses a whole credential as a path;
   // - the skills: a part of the guard setup completed, the consultant's `ask` entries kept, what
   //   the `ask` rules cover, an existing facts file read first, a key's own place at the hand-over.
-  '0.1.13': '17d91172806251d64b1859d95051c16aee7e2cb22fb92193aa1fe2aac60b3078',
+  '0.1.13': '247047c994828cac0c3768007595d29544fa60012ffa30e41d956462c743ca17',
 };
 
 async function pluginFiles(): Promise<string[]> {

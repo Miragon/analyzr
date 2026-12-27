@@ -319,7 +319,8 @@ Write `<workspace>/interviews/facts/<YYYY-MM-DD>-<role>.facts.yaml` (the convers
 the interviewee's role as a slug of ASCII letters, digits and `-`, no umlaut or space:
 `2026-10-27-lagerleitung`, `2026-10-27-geschaeftsfuehrung`), directly in `interviews/facts/`,
 format `analyzr-interview-facts/1`; `REFERENCE/interviews.md` „Facts“ has the format and an
-example:
+example. If the file exists already, read it first and build on it (it may hold corrections); never
+overwrite it unread:
 
 - `date`, `interviewee` (a role), `sources` (every source id you cite, and no other);
 - `guide`: the guide's record the interview followed (`interviews/guides/<guide>.guide.json`,
@@ -483,8 +484,11 @@ Befehl in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sons
 das Token statt des Owner-Zugangs und lehnt `questions answer` ab.“, for the drafts „Starte den
 Import in einem Terminal ohne ANALYZR_TOKEN (vorher `unset ANALYZR_TOKEN`): Sonst nimmt die CLI
 das Token statt des Owner-Zugangs, und analyzr nimmt den Import nur mit einem Token an, das
-schreiben darf, als Upload eines Agenten.“); when `removed` names an answer sheet, say „Die
-Antworten der früheren Fassung (`<removed>`) habe ich entfernt: Die Fakten beantworten keine
-Frage mehr. Lies sie nicht mehr ein.“; add the contradictions with the landscape
-(from your facts file, for the consultant only) and, without `analyzr-lesen`, that none were
-looked for. Then stop.
+schreiben darf, als Upload eines Agenten.“). Where the owner key has a place of its own
+(`key-place` printed `from` `ANALYZR_OWNER_KEY_FILE`; in a later session its entries in
+`.claude/settings.json` show it), add to that paragraph: „Setz dort auch
+`export ANALYZR_OWNER_KEY_FILE="<ownerKeyFile>"`: Dein Owner-Key liegt nicht am Standardort.“ When
+`removed` names an answer sheet, say „Die Antworten der früheren Fassung (`<removed>`) habe ich
+entfernt: Die Fakten beantworten keine Frage mehr. Lies sie nicht mehr ein.“; add the
+contradictions with the landscape (from your facts file, for the consultant only) and, without
+`analyzr-lesen`, that none were looked for. Then stop.

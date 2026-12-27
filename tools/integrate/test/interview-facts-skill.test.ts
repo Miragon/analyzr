@@ -290,6 +290,10 @@ describe('the skill interview-facts', () => {
     expect(step7).toContain(
       `and with neither the paragraph on \`ANALYZR_TOKEN\`; with one of them, say it of that command only: for the answers „Starte den Befehl ${sentence} und lehnt \`questions answer\` ab.“, for the drafts „Starte den Import ${sentence}, und analyzr nimmt den Import nur mit einem Token an, das schreiben darf, als Upload eines Agenten.“)`,
     );
+    // a key at a place of its own: the consultant's terminal needs to know it too
+    expect(step7).toContain(
+      'add to that paragraph: „Setz dort auch `export ANALYZR_OWNER_KEY_FILE="<ownerKeyFile>"`: Dein Owner-Key liegt nicht am Standardort.“',
+    );
     // the same words as integrate-landscape's hand-over of the import
     const landscape = flat(texts.get(skillFile('integrate-landscape')) ?? '');
     expect(landscape).toContain(`„Starte den Import ${sentence}.“`);
@@ -381,7 +385,7 @@ describe('the skill interview-facts', () => {
     expect(step5).toContain('`removed` names it (step 7)');
     const step7 = flat(section('Step 7: Hand over'));
     expect(step7).toContain(
-      'when `removed` names an answer sheet, say „Die Antworten der früheren Fassung (`<removed>`) habe ich entfernt',
+      'When `removed` names an answer sheet, say „Die Antworten der früheren Fassung (`<removed>`) habe ich entfernt',
     );
     const step6 = flat(section('Step 6: Drafts as told (optional)'));
     expect(step6).not.toContain('later the script refuses it');
@@ -391,6 +395,10 @@ describe('the skill interview-facts', () => {
     // a facts file's name: ASCII only, as the check takes it (SPEC-5)
     expect(flat(section('Step 4: Write the facts'))).toContain(
       'a slug of ASCII letters, digits and `-`, no umlaut or space',
+    );
+    // a second run replaced the first one's file unread, with the corrections in it
+    expect(flat(section('Step 4: Write the facts'))).toContain(
+      'If the file exists already, read it first and build on it (it may hold corrections); never overwrite it unread',
     );
   });
 
