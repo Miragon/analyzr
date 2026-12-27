@@ -8,8 +8,9 @@ checked by `tools/integrate/test/plugin.test.ts` (the facts example also by the 
 ## Questions input
 
 The guide is made from one file in the workspace's `interviews/questions/`, named
-`<YYYY-MM-DD>.questions.<json, md or csv>` (the day it was read or exported). The script reads no
-other folder, so a file elsewhere is copied there first.
+`<YYYY-MM-DD>.questions.<json, md or csv>` (the day it was read or exported; a second one of a day
+`<YYYY-MM-DD>-2.questions.…`: the plugin's CLI writes over no file there). The script reads no other
+folder, so a file elsewhere is copied there first.
 
 - **JSON (preferred):** `<cli> --url "<analyzrUrl>" questions list -p <project> --state open
   --group ask --group agent --format json -o "<file>"`, every page. Each question carries its id,

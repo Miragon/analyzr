@@ -65,10 +65,10 @@ every script from then on, also the real import and any converter.
    `GET …/external-ids` and the import with `dryRun=true` built in, only to analyzr on this
    machine. Only where the script cannot run, and each approved once by the consultant (never
    with „don't ask again“): the CLI's read commands `models list` and `models external-ids`
-   (step 3) and, on the consultant's wish, the CLI's dry run (step 5), with the CLI the
-   workspace's `cli` names (a checkout's, or `SCRIPTS/analyzr.mjs` for `"plugin"`). You never run
-   `analyzr import` without `--dry-run` (and never with `--create` or `--name`),
-   `analyzr models delete`, `analyzr models requeue`, `analyzr token …`,
+   (step 3) and, on the consultant's wish and without the guard setup, the CLI's dry run (step
+   5), with the CLI the workspace's `cli` names (a checkout's, or `SCRIPTS/analyzr.mjs` for
+   `"plugin"`). You never run `analyzr import` without `--dry-run` (and never with `--create` or
+   `--name`), `analyzr models delete`, `analyzr models requeue`, `analyzr token …`,
    `analyzr value-chain push`, `analyzr rules …`, a `curl` other than the GET of step 0, or
    anything else that writes to analyzr; the same holds for `SCRIPTS/analyzr.mjs`, whose
    `import` you run only with `--dry-run` and never with `--create` or `--name`. You print these
@@ -162,17 +162,17 @@ except the hand edit of step 3. `plan --from-analyzr` only reads what analyzr ke
 1. Find the workspace (see the arguments). When a script refuses it as lying inside an analyzr
    checkout, stop: „Kundendaten gehören nicht in den analyzr-Checkout. Leg bitte einen Workspace
    pro Kunde außerhalb an.“ Do not check it yourself.
-2. Read `analyzr-workspace.json` if it exists. On first use ask for the project key (a
-   lowercase slug of at most 64 characters, e.g. `kunde-x`) and the project name, and create
-   `exports/`, `inventory/`, `bundles/` and `reports/` (`converters/` and `specs/` when a path
-   needs them).
+2. Read `analyzr-workspace.json` and `.claude/settings.json` if they exist (the second says
+   whether the guard setup's sandbox is on: `sandbox` with `"enabled": true`). On first use ask for
+   the project key (a lowercase slug of at most 64 characters, e.g. `kunde-x`) and the project name,
+   and create `exports/`, `inventory/`, `bundles/` and `reports/` (`converters/` and `specs/` when a
+   path needs them).
 3. analyzr's URL: `analyzrUrl` from the workspace, else `$ANALYZR_URL`, else
    `http://127.0.0.1:7400` (a Docker setup may use another port: ask if unsure). Check it with
-   `curl -fsS --max-time 5 "<url>/health"` (a GET). With the guard setup's sandbox on
-   (`.claude/settings.json`) leave the check out, no command in it reaches analyzr: go on as if
-   it answered, `analyzr-read.mjs` in step 3 tells. If analyzr does not answer, say „analyzr ist
-   unter <url> nicht erreichbar; für den Import muss es laufen“ and go on: the bundle needs no
-   connection. Record the URL as `analyzrUrl`.
+   `curl -fsS --max-time 5 "<url>/health"` (a GET). With the sandbox on leave the check out, no
+   command in it reaches analyzr: go on as if it answered, `analyzr-read.mjs` in step 3 tells. If
+   analyzr does not answer, say „analyzr ist unter <url> nicht erreichbar; für den Import muss es
+   laufen“ and go on: the bundle needs no connection. Record the URL as `analyzrUrl`.
 4. The import path: `cli` from the workspace when it records one; never replace a recorded
    checkout or `"plugin"` on your own. A recorded `null` may come from a version of this skill
    that offered only the web without a checkout: keep it, and step 7 offers the bundled CLI.
@@ -477,7 +477,8 @@ It plans each spec from its `source.externalPath` (and `externalId`); its output
    and wait.
 6. After the yes, run the same `plan` command with `--write`. It records the rule, the scope,
    the excluded folders, new and moved models and what it took from analyzr in `keymap.json`
-   and never removes an entry.
+   and never removes an entry. When it prints `scanBeforeBundle` true (specs beside prepared
+   interviews), scan the spec folder before its bundle (step 4).
 
 The flags, to explain in German:
 - `duplicate-external-id`: „Gleiche Werkzeug-ID wie eine andere Datei (eine Kopie?); die Datei
@@ -588,12 +589,12 @@ stay under analyzr's 5 MB), `idRewrites` (`from` → `to` with `reason` `unsafe`
 `processes`, `callActivities` (each with `match`: `one` with its `target` key and process, `none`,
 `several`, `expression` or `empty`), `blackBoxParticipants`, `collapsedSubprocesses`.
 
-**A spec folder's bundle** (steps 2a and 2b), one per spec folder, named like it. In a workspace
-with prepared interviews (`interviews/`), scan the folder first, after `plan --write` and again
-after every change of a spec or the key map: the specs you wrote and the system's keys in
-`keymap.json` need a clean scan against the role file's names, the keys of a converter's folder
-too (the scan leaves the specs its run record lists to the export). `bundle` refuses otherwise
-(`not-scanned`, `keys-not-scanned`):
+**A spec folder's bundle** (steps 2a and 2b), one per spec folder, named like it. When
+`plan --write` printed `scanBeforeBundle` true (the workspace holds prepared interviews), scan the
+folder first, after `plan --write` and again after every change of a spec or the key map: the specs
+you wrote and the system's keys in `keymap.json` need a clean scan against the role file's names,
+the keys of a converter's folder too (the scan leaves the specs its run record lists to the
+export). `bundle` refuses otherwise (`not-scanned`, `keys-not-scanned`):
 
 ```
 node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"
@@ -700,10 +701,11 @@ cannot run otherwise (no credential or no answer: with the guard setup, check th
 `excludedCommands` holds the command's exact path; analyzr not on this machine), print the dry run
 for the consultant instead,
 `<cli> --url "<analyzrUrl>" import "<absolute bundle path>" -p <project> --dry-run`, or point to
-the web („Hochladen“ shows the same „Vorschau“ before „Importieren“). Should the consultant want
-you to run that command, Claude Code asks first: the consultant approves it once, never with
-„don't ask again“, which would also allow a real import. With the guard setup it finds no owner
-key when you run it: the consultant types it as `! <command>`.
+the web („Hochladen“ shows the same „Vorschau“ before „Importieren“). With the sandbox on never run
+that command yourself, also when asked to: it finds no owner key there, so print it at once for the
+consultant to type as `! <command>`. Without it, should the consultant want you to run it, Claude
+Code asks first: the consultant approves it once, never with „don't ask again“, which would also
+allow a real import.
 
 ## Step 6: Report
 
@@ -944,7 +946,8 @@ its warnings to the report (reading only), and pass on its next steps as the wor
 
 ## Guard setup (recommended, offered once)
 
-Claude Code asks before every command that is not pre-approved; this skill pre-approves only
+Claude Code asks before every script of this plugin that is not pre-approved (what it takes for
+reading only, such as `ls` or `grep`, runs without a question); this skill pre-approves only
 `inspect.mjs` and `analyzr-read.mjs`, and only for the turn that invoked it: in steps 3 and 5,
 after the consultant's answers, Claude Code asks before `analyzr-read.mjs` too, and the consultant
 approves it each time. It cannot import: its only requests are `GET …/models`, `GET …/external-ids`
@@ -954,13 +957,27 @@ localhost), never through a redirect or a proxy, and it writes nothing but its o
 `analyzr-convert.mjs` and `analyzr.mjs` always ask; the consultant approves each converter run on
 its own. Do not use a bypass or auto-approve mode with this skill (Codex: keep approvals on, above
 all for converter runs; Codex's sandbox does not keep the owner key from being read, so its
-approvals are the guard). A stronger setup in Claude Code keeps the owner key out of reach: in the
-workspace's
-`.claude/settings.json`, written only with the consultant's yes (every other entry stays):
+approvals are the guard). A stronger setup in Claude Code keeps the owner key out of reach. Offer
+it in these words: „Soll ich für diesen Workspace einen Schutz in `.claude/settings.json`
+eintragen (deine übrigen Einträge bleiben)? Dann laufen meine Befehle in einer Sandbox, und der
+Owner-Key von analyzr ist für mich gesperrt. Nur das Skript, das aus analyzr liest und die Vorschau
+holt, läuft außerhalb. Der Schutz gilt sofort, ohne Neustart; unter Linux braucht er `bubblewrap`
+und `socat`.“ After the yes, first ask the script where the owner key lies (it opens no key):
+
+```
+node ${CLAUDE_SKILL_DIR}/../../scripts/analyzr-read.mjs key-place
+```
+
+Then write the workspace's `.claude/settings.json`, with every entry of the printed `deny` in
+`permissions.deny` and every entry of `credentials` in `sandbox.credentials.files`, exactly as
+printed: the block shows the default place only, and a key elsewhere stays open without its own.
 
 ```json
 {
-  "permissions": { "deny": ["Read(~/.local/state/analyzr/**)"] },
+  "permissions": {
+    "ask": ["Bash(node \"<S>/*)", "Bash(node <S>/*)"],
+    "deny": ["Read(~/.local/state/analyzr/**)"]
+  },
   "sandbox": {
     "enabled": true,
     "failIfUnavailable": true,
@@ -978,17 +995,19 @@ workspace's
 
 The `Read` rule covers Claude's file tools and the file commands Claude Code recognizes; the
 credential entry keeps sandboxed commands from reading the folder; `autoAllowBashIfSandboxed`
-false keeps the approval of every command; `allowUnsandboxedCommands` false keeps commands from
-leaving the sandbox. Of this skill's commands only `analyzr-read.mjs` leaves it here, reads the
-owner key itself and reaches analyzr (the read lock of `/analyzr-integrate:interview-facts` adds
-`bundle` and the name scan). What the consultant types with `!` runs outside the sandbox.
+false keeps the approval of every command that had one; `allowUnsandboxedCommands` false keeps
+commands from leaving the sandbox. The `ask` rules make Claude Code ask for every script each
+time, without „don't ask again“ and also where `node *` was allowed before; the two pre-approved
+commands, spelled through this skill's folder, are none of theirs. Of this skill's commands only
+`analyzr-read.mjs` leaves the sandbox here, reads the owner key itself and reaches analyzr (the
+read lock of `/analyzr-integrate:interview-facts` adds `bundle` and the name scan). What the
+consultant types with `!` runs outside the sandbox.
 
 {{> _shared/sandbox}}
 
-Point the paths at `$XDG_STATE_HOME/analyzr` or at the file `ANALYZR_OWNER_KEY_FILE` names if
-analyzr's key lives there. The settings apply only when Claude Code runs with the workspace as its
-project folder; afterwards `/permissions` shows the deny rule and `/sandbox` whether the sandbox is
-active (if not, restart Claude Code in the workspace).
+The settings apply at once, but only when Claude Code runs with the workspace as its project
+folder: `/permissions` shows the rules and `/sandbox` whether the sandbox is on. If not, the
+consultant starts Claude Code in the workspace.
 
 Add no lasting permission for `analyzr-read.mjs`, never one for analyzr's CLI (that would allow a
 real import) and never one for `analyzr-convert.mjs` (that would run any converter).

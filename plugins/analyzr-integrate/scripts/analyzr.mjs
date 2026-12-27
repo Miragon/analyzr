@@ -6,7 +6,7 @@
 import { EventEmitter } from "node:events";
 import childProcess from "node:child_process";
 import path from "node:path";
-import fs, { constants, createReadStream } from "node:fs";
+import fs, { createReadStream } from "node:fs";
 import process$1 from "node:process";
 import { stripVTControlCharacters } from "node:util";
 import { lstat, readFile, readdir, stat, writeFile } from "node:fs/promises";
@@ -14963,17 +14963,18 @@ async function exportBytes(api, project, filter, format) {
 	return new Uint8Array(bytes);
 }
 async function assertQuestionsFile(file, given) {
-	const refused = new CliError(`-o ${given} is refused: this CLI writes the open questions only to <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`, 2);
+	const refused = new CliError(`-o ${given} is refused: this CLI writes the open questions only to a new file <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), in an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`, 2);
 	const kind = async (p) => lstat(p).catch(() => null);
 	const folder = path.dirname(file);
 	const interviews = path.dirname(folder);
 	if (!/^[^.].*\.(?:json|md|csv|txt)$/u.test(path.basename(file)) || path.basename(folder) !== "questions" || path.basename(interviews) !== "interviews" || (await kind(folder))?.isDirectory() !== true || (await kind(interviews))?.isDirectory() !== true || (await kind(path.join(path.dirname(interviews), "analyzr-workspace.json")))?.isFile() !== true) throw refused;
-	const existing = await kind(file);
-	if (existing !== null && (!existing.isFile() || existing.nlink > 1)) throw refused;
+	if (await kind(file) !== null) throw questionsFileExists(given);
 }
-async function writeOutput(file, content, noFollow = false) {
-	const { O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW } = constants;
-	await writeFile(file, content, noFollow ? { flag: O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW } : {});
+const questionsFileExists = (given) => new CliError(`-o ${given} exists already and is never overwritten: name another file, like <YYYY-MM-DD>-2.questions.json`, 2);
+async function writeOutput(file, content, given, onlyNew = false) {
+	await writeFile(file, content, { flag: onlyNew ? "wx" : "w" }).catch((err) => {
+		throw onlyNew && err.code === "EEXIST" ? questionsFileExists(given) : err;
+	});
 }
 async function questionsCommand(io, opts) {
 	const format = parseFormat(opts.format);
@@ -15000,7 +15001,7 @@ async function questionsCommand(io, opts) {
 		io.stdout(text);
 		return;
 	}
-	await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.outputInWorkspace);
+	await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.output, opts.outputInWorkspace);
 	io.stdout(`wrote the open questions of ${scope$1(opts.project, filter)} to ${opts.output}\n`);
 }
 //#endregion

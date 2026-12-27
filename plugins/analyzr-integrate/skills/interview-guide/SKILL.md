@@ -27,9 +27,9 @@ guide and its record into `interviews/guides/`. It prints short JSON on stdout; 
 done, 1 when the work fails, 2 on a usage error; `--help` after any command prints the usage.
 Pass every path absolute, without `..` and in quotes, the script's own too, and a group only as
 the slug the script printed (never a label: no lane or org-unit name of the customer's models goes
-on a command line). Nothing in this skill is pre-approved: Claude Code asks before each command,
-and the consultant approves each run on its own, never with „don't ask again“, which always means
-`node *`: every script from then on, also a real import.
+on a command line). Nothing in this skill is pre-approved: Claude Code asks before each of these
+commands, and the consultant approves each run on its own, never with „don't ask again“, which
+always means `node *`: every script from then on, also a real import.
 
 ## Ground rules
 
@@ -113,17 +113,20 @@ step owners and lanes joined into one contact).
 
 - A file the consultant names (the argument, or in the chat): never one below `transcripts/`
   (say „Das liegt unter `transcripts/`; den Ordner öffne ich nie.“ and stop). Unless it already
-  lies in `interviews/questions/` with a name `<YYYY-MM-DD>.questions.<json, md or csv>`, the
-  consultant puts it there, never you (the read lock keeps that folder from you): „Leg die Datei
-  bitte im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.<ext>` ab, mit dem Tag des
-  Exports im Namen, und sag mir Bescheid.“ End the turn.
+  lies in `interviews/questions/` with a name `<YYYY-MM-DD>.questions.<json, md or csv>` (or
+  `<YYYY-MM-DD>-2.questions.…`), the consultant puts it there, never you (the read lock keeps that
+  folder from you): „Leg die Datei bitte im Workspace als
+  `interviews/questions/<YYYY-MM-DD>.questions.<ext>` ab, mit dem Tag des Exports im Namen, und sag
+  mir Bescheid.“ End the turn.
 - Else, with `cli` set, read the open questions with the CLI's read command, run once and
   approved once by the consultant (`<YYYY-MM-DD>` is today):
   ```
   <cli> --url "<analyzrUrl>" questions list -p <project> --state open --group ask --group agent --format json -o "<workspace>/interviews/questions/<YYYY-MM-DD>.questions.json"
   ```
   It needs a credential the CLI finds (analyzr's owner key, or `ANALYZR_TOKEN`; a read token is
-  enough). It writes the questions to clarify and the agents' questions on their proposals.
+  enough). It writes the questions to clarify and the agents' questions on their proposals. If it
+  says the file exists already (a list of today), run it again with `<YYYY-MM-DD>-2.questions.json`
+  (`-3` …), without comparing the two.
   With the sandbox on (`sandbox` in the workspace's `.claude/settings.json`), it reaches analyzr
   only outside it: with a checkout's CLI, the consultant types the command as `! <command>`; with
   `"plugin"`, ask first, unless they stand there: „Damit die CLI die offenen Fragen holen kann,
@@ -155,11 +158,12 @@ guide asks: `informational`, `answered` (outside the landscape), `technical` (wo
 consultant in analyzr, kinds
 „Elemente beim Import verloren“, „Paare ohne Urteil“ und „Ergänzung nicht mehr anwendbar“),
 `agent` (the agents' questions on their proposals, asked only with `--include-agent`),
-`proposal` (decided on the value chain)) and `warnings`. With `questions` 0 say „In den offenen Fragen steht nichts, was ein Gespräch klären
-kann.“ and stop. Else ask in one message, with the labels in „…“, for example:
-„Für wen ist der Leitfaden? In den offenen Fragen stehen diese Ansprechpartner:
-„Organisationseinheit Lager“ (4 Fragen), „Lanes Disposition, Versand“ (2), „Ohne
-Ansprechpartner“ (1). Du kannst mehrere nennen.“ Add, in the same message, when they apply:
+`proposal` (decided on the value chain)), `scanNotes` (step 4) and `warnings`. With `questions` 0
+say „In den offenen Fragen steht nichts, was ein Gespräch klären kann.“ and stop. Else ask in one
+message, with the labels in „…“, for example: „Für wen ist der Leitfaden? In den offenen Fragen
+stehen diese Ansprechpartner: „Organisationseinheit Lager“ (4 Fragen), „Lanes Disposition, Versand“
+(2), „Ohne Ansprechpartner“ (1). Du kannst mehrere nennen.“ Add, in the same message, when they
+apply:
 
 - „Ohne Ansprechpartner“ among the groups: „Bei „Ohne Ansprechpartner“ nennen die Modelle
   niemanden; nimm die Gruppe, wenn du weißt, wen du dazu fragst.“
@@ -218,10 +222,11 @@ group's area. Then write the notes file
 
 ## Step 4: Render the guide
 
-After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`),
-the guide carries your notes out of the workspace like a summary: with a notes file, scan it first
-against the role file's names, and again after every change of it (it scans the project's name in
-`analyzr-workspace.json` with it; Claude Code asks the consultant; never pre-approve it):
+When `groups` printed `scanNotes` true (the workspace holds a prepared transcript; never look for
+one yourself), the guide carries your notes out of the workspace like a summary: with a notes file,
+scan it first against the role file's names, and again after every change of it (it scans the
+project's name in `analyzr-workspace.json` with it; Claude Code asks the consultant; never
+pre-approve it):
 
 ```
 node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"

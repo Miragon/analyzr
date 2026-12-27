@@ -8620,6 +8620,69 @@ function losses(conversionWarnings, layoutMissing, idRewrites) {
 	}));
 }
 //#endregion
+//#region src/pinned.ts
+function lexicalBelow(workspace, input) {
+	let ws;
+	try {
+		ws = statSync(workspace, { bigint: true });
+	} catch {
+		return null;
+	}
+	const absolute = path.resolve(input);
+	const { root } = path.parse(absolute);
+	for (let end = root.length;;) {
+		let here;
+		try {
+			here = statSync(absolute.slice(0, end), { bigint: true });
+		} catch {
+			return null;
+		}
+		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
+		if (end >= absolute.length) return null;
+		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+		end = sep === -1 ? absolute.length : sep;
+	}
+}
+//#endregion
+//#region src/outputs.ts
+const BUNDLES_FOLDER = "bundles";
+const REPORTS_FOLDER = "reports";
+const BUNDLE_DETAILS_SUFFIX = ".bundle.json";
+function assertOwnFolders(root, segments, refused) {
+	let dir = root;
+	for (const segment of segments) {
+		dir = path.join(dir, segment);
+		const stat = lstatSync(dir, { throwIfNoEntry: false });
+		if (stat === void 0) return;
+		if (!stat.isDirectory()) throw refused(`${dir} is a symbolic link or no folder: make it a folder of its own`);
+	}
+}
+async function assertBundleTargets(workspace, out, jsonOut) {
+	const root = resolvedPath(workspace);
+	if (lstatSync(path.join(root, "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw new PathGuardError(`--workspace ${workspace} holds no ${WORKSPACE_FILE} (a regular file): bundle writes only into a workspace; open it first (skill step 0)`);
+	const refusedOut = (why) => new PathGuardError(`--out ${out} is refused: ${why}`);
+	const below = lexicalBelow(root, out);
+	if (below === null || below[0] !== BUNDLES_FOLDER || below.length < 2 || below.some((s) => s.startsWith("."))) throw refusedOut(`a bundle goes into a new folder below the workspace's ${BUNDLES_FOLDER}/ (<workspace>/${BUNDLES_FOLDER}/<YYYY-MM-DD>-<system>), and nowhere else`);
+	assertOwnFolders(root, below, refusedOut);
+	if (jsonOut === void 0) return;
+	const refusedJson = (why) => new PathGuardError(`--json-out ${jsonOut} is refused: ${why}`);
+	const file = lexicalBelow(root, jsonOut);
+	if (file === null || file[0] !== REPORTS_FOLDER || file.length !== 2) throw refusedJson(`the details go into the workspace's ${REPORTS_FOLDER}/ (<workspace>/${REPORTS_FOLDER}/<name>${BUNDLE_DETAILS_SUFFIX}), and nowhere else`);
+	assertOwnFolders(root, [REPORTS_FOLDER], refusedJson);
+	await mkdir(path.join(root, REPORTS_FOLDER), { recursive: true });
+	assertOutputFile(jsonOut, "--json-out", BUNDLE_DETAILS_SUFFIX);
+}
+const writeNewFile = (file, content) => writeFile(file, content, { flag: "wx" });
+async function writeOutputFile(file, value) {
+	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
+	try {
+		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+	} finally {
+		await handle.close();
+	}
+	return file;
+}
+//#endregion
 //#region src/version.ts
 const NORMALIZE_BPMN_VERSION = "0.1.1";
 const NORMALIZE_BPMN_CONVERTER = `normalize-bpmn@${NORMALIZE_BPMN_VERSION}`;
@@ -8860,7 +8923,7 @@ async function writeBundle(options) {
 		const target = `${planned.key}.bpmn`;
 		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
-		await writeFile(absolute, result.bytes, { flag: "wx" });
+		await writeNewFile(absolute, result.bytes);
 		files.push({
 			source: planned.path,
 			path: target,
@@ -8931,10 +8994,10 @@ async function writeBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory), { flag: "wx" });
+		await writeNewFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
-	await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest), { flag: "wx" });
+	await writeNewFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -9212,68 +9275,6 @@ function inventoryFromCsv(table, columns) {
 		rowsWithoutName,
 		dropped: table.header.filter((_, i) => !used.has(i))
 	};
-}
-//#endregion
-//#region src/pinned.ts
-function lexicalBelow(workspace, input) {
-	let ws;
-	try {
-		ws = statSync(workspace, { bigint: true });
-	} catch {
-		return null;
-	}
-	const absolute = path.resolve(input);
-	const { root } = path.parse(absolute);
-	for (let end = root.length;;) {
-		let here;
-		try {
-			here = statSync(absolute.slice(0, end), { bigint: true });
-		} catch {
-			return null;
-		}
-		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
-		if (end >= absolute.length) return null;
-		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
-		end = sep === -1 ? absolute.length : sep;
-	}
-}
-//#endregion
-//#region src/outputs.ts
-const BUNDLES_FOLDER = "bundles";
-const REPORTS_FOLDER = "reports";
-const BUNDLE_DETAILS_SUFFIX = ".bundle.json";
-function assertOwnFolders(root, segments, refused) {
-	let dir = root;
-	for (const segment of segments) {
-		dir = path.join(dir, segment);
-		const stat = lstatSync(dir, { throwIfNoEntry: false });
-		if (stat === void 0) return;
-		if (!stat.isDirectory()) throw refused(`${dir} is a symbolic link or no folder: make it a folder of its own`);
-	}
-}
-async function assertBundleTargets(workspace, out, jsonOut) {
-	const root = resolvedPath(workspace);
-	if (lstatSync(path.join(root, "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw new PathGuardError(`--workspace ${workspace} holds no ${WORKSPACE_FILE} (a regular file): bundle writes only into a workspace; open it first (skill step 0)`);
-	const refusedOut = (why) => new PathGuardError(`--out ${out} is refused: ${why}`);
-	const below = lexicalBelow(root, out);
-	if (below === null || below[0] !== BUNDLES_FOLDER || below.length < 2 || below.some((s) => s.startsWith("."))) throw refusedOut(`a bundle goes into a new folder below the workspace's ${BUNDLES_FOLDER}/ (<workspace>/${BUNDLES_FOLDER}/<YYYY-MM-DD>-<system>), and nowhere else`);
-	assertOwnFolders(root, below, refusedOut);
-	if (jsonOut === void 0) return;
-	const refusedJson = (why) => new PathGuardError(`--json-out ${jsonOut} is refused: ${why}`);
-	const file = lexicalBelow(root, jsonOut);
-	if (file === null || file[0] !== REPORTS_FOLDER || file.length !== 2) throw refusedJson(`the details go into the workspace's ${REPORTS_FOLDER}/ (<workspace>/${REPORTS_FOLDER}/<name>${BUNDLE_DETAILS_SUFFIX}), and nowhere else`);
-	assertOwnFolders(root, [REPORTS_FOLDER], refusedJson);
-	await mkdir(path.join(root, REPORTS_FOLDER), { recursive: true });
-	assertOutputFile(jsonOut, "--json-out", BUNDLE_DETAILS_SUFFIX);
-}
-async function writeOutputFile(file, value) {
-	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
-	try {
-		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
-	} finally {
-		await handle.close();
-	}
-	return file;
 }
 //#endregion
 //#region src/plan-args.ts

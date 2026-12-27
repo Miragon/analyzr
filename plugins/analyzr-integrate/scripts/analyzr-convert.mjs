@@ -903,6 +903,11 @@ var init_keymap = __esmMin((() => {
 	init_paths();
 }));
 //#endregion
+//#region src/outputs.ts
+var init_outputs = __esmMin((() => {
+	init_guards$1();
+}));
+//#endregion
 //#region src/bundle.ts
 function isSpecRender(root) {
 	return attribute(root, "exporter")?.trim().toLowerCase() === SPEC_EXPORTER;
@@ -931,6 +936,7 @@ var init_bundle = __esmMin((() => {
 	init_encoding();
 	init_files();
 	init_keymap();
+	init_outputs();
 	init_xml();
 	init_declared$1();
 }));

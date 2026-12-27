@@ -171,7 +171,7 @@ describe('the generated texts', () => {
     const skill = flat(text(skillFile('interview-guide')));
     const scan = 'node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"';
     expect(skill).toContain(
-      "After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`), the guide carries your notes out of the workspace like a summary",
+      'When `groups` printed `scanNotes` true (the workspace holds a prepared transcript; never look for one yourself), the guide carries your notes out of the workspace like a summary',
     );
     expect(skill).toContain(scan);
     expect(skill.indexOf(scan)).toBeGreaterThan(skill.indexOf('## Step 4: Render the guide'));

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { renderTexts, skillFile } from '../scripts/texts.ts';
+import { keyPlace } from '../src/analyzr.ts';
 
 import { REPO_ROOT } from './support.ts';
 
@@ -16,7 +17,7 @@ const text = (skill: Skill): string => texts.get(skillFile(skill)) ?? '';
 const flat = (skill: Skill): string => text(skill).replace(/\s+/g, ' ');
 
 interface Settings {
-  permissions: { deny: string[] };
+  permissions: { ask: string[]; deny: string[] };
   sandbox: Record<string, unknown> & { excludedCommands: string[] };
 }
 
@@ -83,10 +84,41 @@ describe('the sandbox of the guard setup and the read lock', () => {
     expect(settings('integrate-landscape').permissions.deny).toEqual([
       'Read(~/.local/state/analyzr/**)',
     ]);
-    expect(settings('integrate-landscape').sandbox['credentials']).toEqual({
-      files: [{ path: '~/.local/state/analyzr', mode: 'deny' }],
-    });
     expect(blocks('interview-guide').filter((b) => b !== undefined)).toEqual([guide]);
+  });
+
+  it('locks the owner key in both blocks, where analyzr-read says it lies', () => {
+    // each of the two may be the only one a workspace ever gets; what `key-place` prints for the
+    // default place is what the blocks show
+    const { deny, credentials } = keyPlace({}, '/home/u', '/ws');
+    for (const skill of ['integrate-landscape', 'interview-facts'] as const) {
+      expect(settings(skill).permissions.deny, skill).toEqual(expect.arrayContaining(deny));
+      expect(settings(skill).sandbox['credentials'], skill).toEqual({ files: credentials });
+      // the command comes before the block, and its entries go in as printed
+      const t = flat(skill);
+      const command = t.indexOf('analyzr-read.mjs key-place');
+      expect(command, skill).toBeGreaterThan(-1);
+      expect(t.indexOf('"failIfUnavailable": true'), skill).toBeGreaterThan(command);
+      expect(t, skill).toContain(
+        'with every entry of the printed `deny` in `permissions.deny` and every entry of `credentials` in `sandbox.credentials.files`, exactly as printed: the block shows the default place only',
+      );
+    }
+  });
+
+  it('has Claude Code ask for every script each time, but not for the pre-approved spelling', () => {
+    // (measured: such a rule wins over an allowed `node *`, and its question offers no
+    // „don't ask again“)
+    for (const skill of ['integrate-landscape', 'interview-facts'] as const) {
+      const { ask } = settings(skill).permissions;
+      expect(ask, skill).toEqual(['Bash(node "<S>/*)', 'Bash(node <S>/*)']);
+      const asked = (command: string) =>
+        ask.some((r) => command.startsWith(r.slice('Bash('.length, -'*)'.length)));
+      for (const s of SKILLS) {
+        for (const typed of commands(s).flatMap(spellings)) {
+          expect(asked(typed), typed).toBe(!typed.startsWith('node <K>/'));
+        }
+      }
+    }
   });
 
   it('has no Write(…) rule: Claude Code ignores them', () => {
@@ -157,6 +189,7 @@ describe('the sandbox of the guard setup and the read lock', () => {
       'analyzr-interview.mjs groups',
       'analyzr-interview.mjs guide',
       'analyzr-read.mjs external-ids',
+      'analyzr-read.mjs key-place',
       'analyzr-read.mjs models',
       'analyzr-read.mjs preview',
       'analyzr-spec.mjs bundle',
@@ -188,9 +221,12 @@ describe('the sandbox of the guard setup and the read lock', () => {
       expect(t.indexOf('After a „nein“, remove the `sandbox` block', ask), skill).toBeGreaterThan(
         ask,
       );
-      expect(t, skill).toContain('add `"ask": ["Bash"]` to `permissions`');
+      expect(t, skill).toContain('set `permissions.ask` to `["Bash"]`');
+      expect(t, skill).toContain(
+        'Never test the key or a locked folder with a command of your own',
+      );
       // what an update and `/sandbox` do to it
-      expect(t, skill).toContain("The paths hold the plugin's version");
+      expect(t, skill).toContain("The paths, those in `ask` too, hold the plugin's version");
       expect(t, skill).toContain('„No sandbox“ in `/sandbox` is no pause');
     }
   });
@@ -202,6 +238,23 @@ describe('the sandbox of the guard setup and the read lock', () => {
       );
       // no claim left that the session refuted or settled
       expect(flat(skill), skill).not.toMatch(/not yet tried in a live session|may keep a skill's/);
+    }
+  });
+
+  it('says what the live session of plugin 0.1.13 found missing', () => {
+    const landscapeText = flat('integrate-landscape');
+    // the sandbox is known before the health check, and the offer promises no restart
+    expect(landscapeText).toContain(
+      'Read `analyzr-workspace.json` and `.claude/settings.json` if they exist',
+    );
+    expect(landscapeText).toContain('Der Schutz gilt sofort, ohne Neustart');
+    // in the sandbox the dry run finds no owner key: printed, never tried
+    expect(landscapeText).toContain('With the sandbox on never run that command yourself');
+    // a scan that is due is read from a script's output
+    expect(landscapeText).toContain('When it prints `scanBeforeBundle` true');
+    expect(flat('interview-guide')).toContain('When `groups` printed `scanNotes` true');
+    for (const skill of SKILLS) {
+      expect(flat(skill), skill).not.toMatch(/asks before (?:every|each) command/);
     }
   });
 

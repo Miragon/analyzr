@@ -35,10 +35,10 @@ folder of this file, so these are the folders `scripts/` and `reference/` of
 Each prints short JSON on stdout; exit 0 when done, 1 when the work fails or is refused, 2 on a
 usage error; `--help` after any command prints the usage. Pass every path absolute, without `..`
 and in quotes, the script's own too. Nothing in this skill is pre-approved: Claude Code asks
-before each command, and the consultant approves each run on its own, never with „don't ask
-again“, which always means `node *`: every script from then on, also a real import. Run every
-command exactly as written below, else it stays in the sandbox (step 0) and finds nothing:
-nothing before `node` (no variable, no `env`), no redirect, no pipe, no `;` or `&&` after it.
+before each of these commands, and the consultant approves each run on its own, never with „don't
+ask again“, which always means `node *`: every script from then on, also a real import. Run every
+command exactly as written below, else it stays in the sandbox (step 0) and finds nothing: nothing
+before `node` (no variable, no `env`), no redirect, no pipe, no `;` or `&&` after it.
 
 ## Ground rules
 
@@ -105,17 +105,26 @@ analyzr checkout:
 3. Unless both are `present` and `.claude/settings.json` already holds what stands below, ask in
    one message and end the turn: „Damit ich `transcripts/` nicht lesen kann, trage ich in
    `<workspace>/.claude/settings.json` ein (deine übrigen Einträge bleiben): Sperren für das Lesen
-   und Bearbeiten von `transcripts/`, Sperren für das Bearbeiten der Dateien, die die Skripte
-   schreiben, und die Sandbox, damit auch meine Befehle nicht hineinkommen. Nur die Skripte dieses
-   Plugins, die das Transkript vorbereiten, prüfen, bündeln und die Vorschau holen, laufen
-   außerhalb; Claude Code fragt dich vor jedem („unsandboxed“). Einverstanden?“ After a „ja“, add
-   the missing ones (keep every other entry, replace the patterns of an older plugin version;
-   create the file if it is missing); `<K>` is the folder of the skill integrate-landscape beside
-   this one:
+   und Bearbeiten von `transcripts/`, für das Lesen des Owner-Keys von analyzr und für das
+   Bearbeiten der Dateien, die die Skripte schreiben, und die Sandbox, damit auch meine Befehle
+   nicht hineinkommen. Nur die Skripte dieses Plugins, die das Transkript vorbereiten, prüfen,
+   bündeln und die Vorschau holen, laufen außerhalb; Claude Code fragt dich vor jedem
+   („unsandboxed“). Einverstanden?“ After a „ja“, ask where the owner key lies (the script opens
+   no key):
+   ```
+   node SCRIPTS/analyzr-read.mjs key-place
+   ```
+   Then add the missing entries (keep every other one, replace the patterns of an older plugin
+   version; create the file if it is missing), with every entry of the printed `deny` in
+   `permissions.deny` and every entry of `credentials` in `sandbox.credentials.files`, exactly as
+   printed: the block shows the default place only. `<K>` is the folder of the skill
+   integrate-landscape beside this one:
    ```json
    {
      "permissions": {
+       "ask": ["Bash(node \"<S>/*)", "Bash(node <S>/*)"],
        "deny": [
+         "Read(~/.local/state/analyzr/**)",
          "Read(./transcripts/**)",
          "Edit(./transcripts/**)",
          "Edit(./interviews/src-*/**)",
@@ -146,15 +155,17 @@ analyzr checkout:
          "node \"<S>/analyzr-read.mjs\" *",
          "node <S>/analyzr-read.mjs *",
          "node <K>/../../scripts/analyzr-read.mjs *"
-       ]
+       ],
+       "credentials": { "files": [{ "path": "~/.local/state/analyzr", "mode": "deny" }] }
      }
    }
    ```
    Without the consultant's „ja“, stop: „Ohne Lesesperre bereite ich kein Transkript vor.“ An
-   `Edit` rule holds for writing too: Claude Code ignores `Write(…)` rules. Without the sandbox a
-   `grep -r` over the workspace reads `transcripts/` without asking. Once it stands there, say:
-   „Prüf bitte mit `/sandbox`, ob die Sandbox an ist; wenn nicht, starte Claude Code im Workspace
-   neu.“
+   `Edit` rule holds for writing too: Claude Code ignores `Write(…)` rules. The `ask` rules make
+   Claude Code ask for every script each time, without „don't ask again“. Without the sandbox a
+   `grep -r` over the workspace reads `transcripts/` without asking. The settings apply at once.
+   Once they stand there, say: „Prüf bitte mit `/sandbox`, ob die Sandbox an ist; wenn nicht,
+   starte Claude Code im Workspace.“
 
    {{> _shared/sandbox}}
 4. Then test the lock with exactly one Read, of `<workspace>/transcripts/.analyzr-guard`, and
@@ -180,14 +191,15 @@ ask the consultant to rename the file). `--format notes` for own minutes outside
 It writes `interviews/<sourceId>/` (`transcript.md` for you) and prints `sourceId`, `segments`,
 `roles`, `omitted`, `masked`, `warnings` and `written`. The warnings `part-short`, `part-common`,
 `part-shared` and `label-name-unclear` each name an entry of the role file (`names[2]`,
-`speakers[1]`), never the word: a name the masking may have left in place or replaced by
-„[Person]“ only (a word of two letters is never replaced alone; a part that is also an ordinary
-word, or a name of one word, stays where it reads as that word, and so does a name written
-without its umlaut or accent right after an article („der Mader“); a part several entries share;
-a speaker label whose person is unclear). The warning `plain-masked` names an entry, never the
-word, whose name written without its umlaut or accent the script replaced where it may also be
-an ordinary word („Ohne [Disposition] geht da nichts“ for a listed „Schütz“). Step 2's question
-names these entries. Refused (`refused` with a code):
+`speakers[1]`; counted from 0, so say „der 3. Eintrag unter `names`“ for `names[2]`), never the
+word: a name the masking may have left in place or replaced by „[Person]“ only (a word of two
+letters is never replaced alone; a part that is also an ordinary word, or a name of one word, stays
+where it reads as that word, and so does a name written without its umlaut or accent right after an
+article („der Mader“); a part several entries share; a speaker label whose person is unclear). The
+warning `plain-masked` names an entry, never the word, whose name written without its umlaut or
+accent the script replaced where it may also be an ordinary word („Ohne [Disposition] geht da
+nichts“ for a listed „Schütz“). Step 2's question names these entries. Refused (`refused` with a
+code):
 
 - `unmapped-speakers`: „In `transcripts/roles.yaml` stehen jetzt <unmapped> Sprecher ohne Rolle.
   Trag bitte zu jedem die Rolle ein (keine Namen) und sag mir Bescheid; die Datei öffne ich
@@ -251,7 +263,8 @@ example:
   named without `.guide.json`; ask the consultant which one, if the date does not tell);
 - `processes`: per process its `name`, and what the conversation says of its `trigger`,
   `steps` (each with the `role` doing it), `outcomes`, `handovers` (`from` and `to` are roles),
-  `systems`, `open` points and `contradictions` (step 3);
+  `systems` (each only its `name` and `cites`, no `text`), `open` points and `contradictions`
+  (step 3);
 - `answers`: per question of the guide the interviewee answered, its id (`q-…`, from the guide)
   and the answer on one line (at most 2000 characters); no answer to a question nobody answered.
 

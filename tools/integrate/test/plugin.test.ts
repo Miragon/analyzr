@@ -224,7 +224,13 @@ const RELEASES: Readonly<Record<string, string>> = {
   // - analyzr-spec 0.1.1: a drawing shows no flow that does not exist (src/spec/layout.ts);
   // - the skills: the scan before the command it unlocks, the process catalog asked in step 2,
   //   no checkout check of the agent's own, `!` and ANALYZR_TOKEN, what „don't ask again“ allows.
-  '0.1.13': 'd7240696c2610f7d87a3f67007071becad2adea65b64db1cc28f05b9c02ef651',
+  // The run with 0.1.13 itself and an independent review (M6 names each finding):
+  // - `analyzr-read key-place` prints where the owner key lies and the entries that lock it; both
+  //   guard blocks hold them, and `ask` rules for the scripts' folder;
+  // - `analyzr-interview guide` follows no link swapped in meanwhile, `questions list -o` writes
+  //   new files only, `plan --write` and `groups` say when a scan is due (no version moves);
+  // - the skills: settings read first and in force at once, no dry run or key test in the sandbox.
+  '0.1.13': '0ca4f36a64aa60f587f74e4088a28e1c09b98ca97d2671ae56807a737fbae4d3',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -416,9 +422,9 @@ describe('the skill integrate-landscape', () => {
     expect(body.match(/\$ARGUMENTS/g)).toHaveLength(1);
     expect(body).not.toMatch(/\$\d|\$ARGUMENTS\[/);
     expect(body).not.toMatch(/(^|\s)!`|```!/m);
-    // SCRIPTS, REFERENCE, inspect, the three analyzr-read commands and their sandbox pattern.
+    // SCRIPTS, REFERENCE, inspect, the four analyzr-read commands and their sandbox pattern.
     expect([...body.matchAll(/\$\{(CLAUDE_[A-Z_]+)\}/g)].map((m) => m[1])).toEqual(
-      Array.from({ length: 7 }, () => 'CLAUDE_SKILL_DIR'),
+      Array.from({ length: 8 }, () => 'CLAUDE_SKILL_DIR'),
     );
   });
 
@@ -447,8 +453,11 @@ describe('the skill integrate-landscape', () => {
   it('runs analyzr-read against the workspace’s analyzr, its results into reports/', async () => {
     const { body } = await skill();
     const commands = [
-      // (without its pattern in the guard setup's settings, `… *`)
-      ...body.matchAll(/node \$\{CLAUDE_SKILL_DIR\}[^\n`]*analyzr-read\.mjs (?!\*)[^\n`]*/g),
+      // (without its pattern in the guard setup's settings, `… *`, and key-place, which reads no
+      // more than paths)
+      ...body.matchAll(
+        /node \$\{CLAUDE_SKILL_DIR\}[^\n`]*analyzr-read\.mjs (?!\*|key-place\n)[^\n`]*/g,
+      ),
     ].map((m) => m[0]);
     expect(commands).toHaveLength(3);
     for (const c of commands) {
@@ -568,8 +577,9 @@ describe('the skill integrate-landscape', () => {
       "Bitte gib jeden Lauf einzeln frei, nie mit „don't ask again“: Das gälte für jeden Befehl mit `node`, auch für andere Konverter und den echten Import.",
     );
     expect(flat).not.toMatch(/kein Netz\b|ohne Netz/);
-    // no rule of any kind for the scripts that are not pre-approved
-    expect(body).not.toMatch(/Bash\(|"allow"|permissions\.allow/);
+    // no rule for the scripts that are not pre-approved but the guard setup's, which asks
+    const withoutAsk = body.replace(/^ *"ask": \["Bash\(.*\],$/m, '');
+    expect(withoutAsk).not.toMatch(/Bash\(|"allow"|permissions\.allow/);
   });
 
   it('says the identity line and the provenance-kept label in the web’s words', async () => {
@@ -699,7 +709,7 @@ describe('the skill integrate-landscape', () => {
     ).toHaveLength(3);
     // nor does the health check of step 0
     expect(flat).toContain(
-      "With the guard setup's sandbox on (`.claude/settings.json`) leave the check out",
+      'With the sandbox on leave the check out, no command in it reaches analyzr',
     );
     expect(flat).toContain(
       "(the preview's `credential` is `agent-token`), leave out „oder mit `! <Befehl>`“, which would take the token too",

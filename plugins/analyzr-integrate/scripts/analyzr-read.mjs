@@ -93,264 +93,6 @@ function retryAfterSeconds(retryAfter) {
 	return seconds === 0 ? null : seconds;
 }
 //#endregion
-//#region src/analyzr.ts
-const API_PREFIX = "/api/v1";
-const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
-const OWNER_KEY_FILE_ENV = "ANALYZR_OWNER_KEY_FILE";
-const AGENT_TOKEN_PREFIX = "analyzr_at_";
-const AGENT_TOKEN_ENV = "ANALYZR_TOKEN";
-const AGENT_TOKEN_PATTERN = /^analyzr_at_[0-9A-Za-z]+$/;
-const REQUEST_TIMEOUT_MS = 3e5;
-const MAX_PAGES = 1e3;
-const LOOPBACK_HOSTS = new Set([
-	"127.0.0.1",
-	"[::1]",
-	"localhost"
-]);
-const PROJECT_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const SOURCE_SYSTEM = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-var RefusedError = class extends Error {
-	constructor(message) {
-		super(message);
-		this.name = "RefusedError";
-	}
-};
-var AnalyzrError = class extends Error {
-	status;
-	code;
-	constructor(message, status, code) {
-		super(message);
-		this.name = "AnalyzrError";
-		this.status = status;
-		this.code = code;
-	}
-};
-function isProjectKey(value) {
-	return value.length <= 64 && PROJECT_KEY.test(value);
-}
-function isSourceSystem(value) {
-	return value.length <= 64 && SOURCE_SYSTEM.test(value);
-}
-function analyzrBase(url) {
-	let parsed;
-	try {
-		parsed = new URL(url);
-	} catch {
-		throw new RefusedError(`--url ${JSON.stringify(url)} is no URL; analyzr's URL is like http://127.0.0.1:7400`);
-	}
-	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new RefusedError(`--url ${parsed.protocol} is refused: analyzr is reached over http(s)`);
-	if (parsed.username !== "" || parsed.password !== "") throw new RefusedError("--url with a user name or password is refused");
-	if (!LOOPBACK_HOSTS.has(parsed.hostname)) throw new RefusedError(`--url ${parsed.hostname} is refused: analyzr-read talks to analyzr on this machine only (127.0.0.1, [::1], localhost), so the credential never leaves it`);
-	if (parsed.pathname !== "/" && parsed.pathname !== "" || parsed.search !== "" || parsed.hash !== "") throw new RefusedError("--url is analyzr's origin only, like http://127.0.0.1:7400 (no path, query or fragment)");
-	return new URL(parsed.origin);
-}
-const PROXY_VARIABLES = [
-	"HTTP_PROXY",
-	"http_proxy",
-	"HTTPS_PROXY",
-	"https_proxy"
-];
-function bypassEnvProxy(env) {
-	env["NO_PROXY"] = "*";
-	env["no_proxy"] = "*";
-}
-const USE_ENV_PROXY = /(?:^|\s)--use-env-proxy(?:=\S*)?(?=\s|$)/;
-const usesEnvProxy = (options) => USE_ENV_PROXY.test(options.replace(/["'\\]/g, "").replace(/_/g, "-"));
-function assertNoProxy(env, execArgv) {
-	const flag = env["NODE_USE_ENV_PROXY"];
-	const enabled = flag !== void 0 && flag !== "" && flag !== "0" || usesEnvProxy(execArgv.join(" ")) || usesEnvProxy(env["NODE_OPTIONS"] ?? "");
-	const proxies = PROXY_VARIABLES.filter((v) => (env[v] ?? "") !== "");
-	if (enabled && proxies.length > 0) throw new RefusedError(`Node would send analyzr's credential through the proxy of ${proxies.join(", ")} (NODE_USE_ENV_PROXY or --use-env-proxy): run analyzr-read without them`);
-}
-function defaultOwnerKeyFile(env, home) {
-	const xdg = env["XDG_STATE_HOME"];
-	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
-}
-async function readCredential(env, home, cwd) {
-	const token = env[AGENT_TOKEN_ENV];
-	if (token !== void 0 && token !== "") {
-		if (token.startsWith("analyzr_ok_")) throw new RefusedError(`${AGENT_TOKEN_ENV} holds the owner key, not an agent token; never put the owner key there`);
-		if (!AGENT_TOKEN_PATTERN.test(token)) throw new RefusedError(`${AGENT_TOKEN_ENV} is no agent token (${AGENT_TOKEN_PREFIX} and letters and digits only)`);
-		return {
-			kind: "agent-token",
-			secret: token
-		};
-	}
-	const explicit = env[OWNER_KEY_FILE_ENV];
-	const file = explicit ? path.resolve(cwd, explicit) : defaultOwnerKeyFile(env, home);
-	let info;
-	try {
-		info = await stat(file);
-	} catch (err) {
-		if (err.code !== "ENOENT") throw new RefusedError(`cannot read the owner key ${file}: ${err.message}`);
-		throw new RefusedError(`no owner key at ${file} and no ${AGENT_TOKEN_ENV}: analyzr in Docker or the guard sandbox keeps the key out of reach; set ${AGENT_TOKEN_ENV} to a read token (analyzr token create -p <project> -n integrate-preview -s analyzr:read) or ${OWNER_KEY_FILE_ENV} to a copy of the key`);
-	}
-	if (!info.isFile()) throw new RefusedError(`owner key ${file} is not a regular file`);
-	if (process.platform !== "win32") {
-		const uid = process.getuid?.();
-		if (uid !== void 0 && info.uid !== uid) throw new RefusedError(`owner key ${file} belongs to another OS user (uid ${info.uid})`);
-		if ((info.mode & 63) !== 0) throw new RefusedError(`owner key ${file} is accessible by group or others (mode ${(info.mode & 511).toString(8)}); run: chmod 600 ${file}`);
-	}
-	const secret = (await readFile(file, "utf8")).trim();
-	if (!OWNER_KEY_PATTERN.test(secret)) throw new RefusedError(`${file} does not hold an analyzr owner key`);
-	return {
-		kind: "owner-key",
-		secret,
-		file
-	};
-}
-const DRY_RUN_QUERY = "dryRun=true";
-function requestFor(base, request) {
-	if (!isProjectKey(request.project)) throw new RefusedError(`not a project key: ${JSON.stringify(request.project)}`);
-	const project = `${base.origin}${API_PREFIX}/projects/${request.project}`;
-	switch (request.kind) {
-		case "models": {
-			const url = new URL(`${project}/models`);
-			url.searchParams.set("limit", String(200));
-			if (request.cursor !== void 0) url.searchParams.set("cursor", request.cursor);
-			return {
-				method: "GET",
-				url
-			};
-		}
-		case "external-ids": {
-			const url = new URL(`${project}/external-ids`);
-			if (request.system !== void 0) {
-				if (!isSourceSystem(request.system)) throw new RefusedError(`not a source system: ${JSON.stringify(request.system)}`);
-				url.searchParams.set("system", request.system);
-			}
-			return {
-				method: "GET",
-				url
-			};
-		}
-		case "dry-run": return {
-			method: "POST",
-			url: new URL(`${project}/imports?${DRY_RUN_QUERY}`)
-		};
-	}
-}
-const ALLOWED_GET = new RegExp(`^${API_PREFIX}/projects/[a-z0-9]+(?:-[a-z0-9]+)*/(models|external-ids)$`);
-const ALLOWED_POST = new RegExp(`^${API_PREFIX}/projects/[a-z0-9]+(?:-[a-z0-9]+)*/imports$`);
-const GET_QUERY = {
-	models: new Set(["limit", "cursor"]),
-	"external-ids": new Set(["system"])
-};
-function assertAllowed(base, method, url) {
-	const refuse = () => new RefusedError(`analyzr-read never sends ${method} ${url.pathname}${url.search}`);
-	if (url.origin !== base.origin || url.username !== "" || url.password !== "" || url.hash !== "") throw refuse();
-	if (method === "GET") {
-		const what = ALLOWED_GET.exec(url.pathname)?.[1];
-		const allowed = what === void 0 ? void 0 : GET_QUERY[what];
-		if (allowed === void 0 || [...url.searchParams.keys()].some((k) => !allowed.has(k))) throw refuse();
-		return;
-	}
-	if (method === "POST" && ALLOWED_POST.test(url.pathname) && url.search === `?${DRY_RUN_QUERY}`) return;
-	throw refuse();
-}
-async function problemOf(response) {
-	try {
-		const body = await response.json();
-		const code = typeof body.code === "string" ? body.code : null;
-		const detail = typeof body.detail === "string" ? body.detail : typeof body.title === "string" ? body.title : "";
-		return {
-			code,
-			text: `${code ?? ""}${detail === "" ? "" : `${code === null ? "" : ": "}${detail}`}`
-		};
-	} catch {
-		return {
-			code: null,
-			text: response.statusText
-		};
-	}
-}
-async function send(api, request, what) {
-	const { method, url } = requestFor(api.base, request);
-	assertAllowed(api.base, method, url);
-	let response;
-	try {
-		response = await (api.fetch ?? globalThis.fetch)(url, {
-			method,
-			headers: {
-				authorization: `Bearer ${api.credential.secret}`,
-				accept: "application/json"
-			},
-			redirect: "error",
-			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-			...request.kind === "dry-run" ? { body: request.body } : {}
-		});
-	} catch (err) {
-		const cause = err instanceof Error && err.cause instanceof Error ? ` (${err.cause.message})` : "";
-		const message = `${err instanceof Error ? err.message : String(err)}${cause}`.split(api.credential.secret).join("…");
-		throw new Error(`cannot ${what}: analyzr at ${api.base.origin} did not answer (${message}); redirects are refused`, { cause: err });
-	}
-	if (!response.ok) {
-		const problem = await problemOf(response);
-		const notice = retryAfterNotice(response.status, response.headers.get("retry-after"));
-		throw new AnalyzrError(`cannot ${what}: analyzr answered ${response.status}${problem.text === "" ? "" : ` ${problem.text}`}${notice === null ? "" : `\n${notice}`}`, response.status, problem.code);
-	}
-	return await response.json();
-}
-async function listModels(api, project) {
-	const models = [];
-	let cursor;
-	for (let page = 0; page < MAX_PAGES; page++) {
-		const result = await send(api, {
-			kind: "models",
-			project,
-			...cursor === void 0 ? {} : { cursor }
-		}, `list the models of ${project}`);
-		if (!Array.isArray(result.items)) throw new Error(`analyzr answered no page of models for ${project}`);
-		models.push(...result.items);
-		if (typeof result.nextCursor !== "string" || result.nextCursor === "") return models;
-		cursor = result.nextCursor;
-	}
-	throw new Error(`more than ${MAX_PAGES} pages of models in ${project}`);
-}
-async function listExternalIds(api, project, system) {
-	const result = await send(api, {
-		kind: "external-ids",
-		project,
-		...system === void 0 ? {} : { system }
-	}, `list the external ids of ${project}`);
-	if (!Array.isArray(result.items)) throw new Error(`analyzr answered no list of identities for ${project}`);
-	return { items: result.items };
-}
-async function dryRunImport(api, project, files, manifest) {
-	const body = new FormData();
-	for (const f of files) body.append("files", new File([f.bytes], f.path));
-	if (manifest !== null) body.append("manifest", manifest);
-	return send(api, {
-		kind: "dry-run",
-		project,
-		body
-	}, `preview the import into ${project}`);
-}
-//#endregion
-//#region src/compact.ts
-function capped(items, max) {
-	return {
-		count: items.length,
-		items: items.slice(0, max)
-	};
-}
-function formatCompactJson(value) {
-	const render = (v, indent) => {
-		if (Array.isArray(v)) {
-			if (v.length === 0) return "[]";
-			if (v.every((x) => typeof x !== "object" || x === null)) return JSON.stringify(v);
-			return `[\n${v.map((x) => `${indent}  ${JSON.stringify(x)}`).join(",\n")}\n${indent}]`;
-		}
-		if (typeof v === "object" && v !== null) {
-			const entries = Object.entries(v).filter(([, x]) => x !== void 0);
-			if (entries.length === 0) return "{}";
-			return `{\n${entries.map(([k, x]) => `${indent}  ${JSON.stringify(k)}: ${render(x, `${indent}  `)}`).join(",\n")}\n${indent}}`;
-		}
-		return JSON.stringify(v);
-	};
-	return `${render(value, "")}\n`;
-}
-//#endregion
 //#region src/fold.ts
 const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
 new RegExp(IGNORED.source, "u");
@@ -554,6 +296,295 @@ function assertOutputFile(target, option, suffix, bundle) {
 	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
 	const folder = path.dirname(resolved);
 	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
+}
+//#endregion
+//#region src/analyzr.ts
+const API_PREFIX = "/api/v1";
+const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
+const OWNER_KEY_FILE_ENV = "ANALYZR_OWNER_KEY_FILE";
+const AGENT_TOKEN_PREFIX = "analyzr_at_";
+const AGENT_TOKEN_ENV = "ANALYZR_TOKEN";
+const AGENT_TOKEN_PATTERN = /^analyzr_at_[0-9A-Za-z]+$/;
+const REQUEST_TIMEOUT_MS = 3e5;
+const MAX_PAGES = 1e3;
+const LOOPBACK_HOSTS = new Set([
+	"127.0.0.1",
+	"[::1]",
+	"localhost"
+]);
+const PROJECT_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SOURCE_SYSTEM = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var RefusedError = class extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "RefusedError";
+	}
+};
+var AnalyzrError = class extends Error {
+	status;
+	code;
+	constructor(message, status, code) {
+		super(message);
+		this.name = "AnalyzrError";
+		this.status = status;
+		this.code = code;
+	}
+};
+function isProjectKey(value) {
+	return value.length <= 64 && PROJECT_KEY.test(value);
+}
+function isSourceSystem(value) {
+	return value.length <= 64 && SOURCE_SYSTEM.test(value);
+}
+function analyzrBase(url) {
+	let parsed;
+	try {
+		parsed = new URL(url);
+	} catch {
+		throw new RefusedError(`--url ${JSON.stringify(url)} is no URL; analyzr's URL is like http://127.0.0.1:7400`);
+	}
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new RefusedError(`--url ${parsed.protocol} is refused: analyzr is reached over http(s)`);
+	if (parsed.username !== "" || parsed.password !== "") throw new RefusedError("--url with a user name or password is refused");
+	if (!LOOPBACK_HOSTS.has(parsed.hostname)) throw new RefusedError(`--url ${parsed.hostname} is refused: analyzr-read talks to analyzr on this machine only (127.0.0.1, [::1], localhost), so the credential never leaves it`);
+	if (parsed.pathname !== "/" && parsed.pathname !== "" || parsed.search !== "" || parsed.hash !== "") throw new RefusedError("--url is analyzr's origin only, like http://127.0.0.1:7400 (no path, query or fragment)");
+	return new URL(parsed.origin);
+}
+const PROXY_VARIABLES = [
+	"HTTP_PROXY",
+	"http_proxy",
+	"HTTPS_PROXY",
+	"https_proxy"
+];
+function bypassEnvProxy(env) {
+	env["NO_PROXY"] = "*";
+	env["no_proxy"] = "*";
+}
+const USE_ENV_PROXY = /(?:^|\s)--use-env-proxy(?:=\S*)?(?=\s|$)/;
+const usesEnvProxy = (options) => USE_ENV_PROXY.test(options.replace(/["'\\]/g, "").replace(/_/g, "-"));
+function assertNoProxy(env, execArgv) {
+	const flag = env["NODE_USE_ENV_PROXY"];
+	const enabled = flag !== void 0 && flag !== "" && flag !== "0" || usesEnvProxy(execArgv.join(" ")) || usesEnvProxy(env["NODE_OPTIONS"] ?? "");
+	const proxies = PROXY_VARIABLES.filter((v) => (env[v] ?? "") !== "");
+	if (enabled && proxies.length > 0) throw new RefusedError(`Node would send analyzr's credential through the proxy of ${proxies.join(", ")} (NODE_USE_ENV_PROXY or --use-env-proxy): run analyzr-read without them`);
+}
+function defaultOwnerKeyFile(env, home) {
+	const xdg = env["XDG_STATE_HOME"];
+	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
+}
+function ownerKeyFile(env, home, cwd) {
+	const explicit = env[OWNER_KEY_FILE_ENV];
+	if (explicit) {
+		if (explicit.includes("analyzr_ok_")) throw new RefusedError(`${OWNER_KEY_FILE_ENV} holds the owner key, not the path of its file`);
+		return {
+			file: path.resolve(cwd, explicit),
+			from: OWNER_KEY_FILE_ENV
+		};
+	}
+	const xdg = env["XDG_STATE_HOME"]?.startsWith("/") === true;
+	return {
+		file: defaultOwnerKeyFile(env, home),
+		from: xdg ? "XDG_STATE_HOME" : "default"
+	};
+}
+function keyPlace(env, home, cwd) {
+	const { file, from } = ownerKeyFile(env, home, cwd);
+	const own = path.dirname(path.resolve(defaultOwnerKeyFile({}, home)));
+	const state = path.dirname(path.resolve(defaultOwnerKeyFile(env, home)));
+	const folders = ["~/.local/state/analyzr", ...state === own ? [] : [state]];
+	const files = [...new Set([path.resolve(file), resolvedPath(file)])].filter((f) => ![own, state].includes(path.dirname(f)));
+	const rule = (p) => `Read(${p.startsWith("/") ? "/" : ""}${p})`;
+	return {
+		ownerKeyFile: file,
+		from,
+		deny: [...folders.map((f) => rule(`${f}/**`)), ...files.map(rule)],
+		credentials: [...folders, ...files].map((p) => ({
+			path: p,
+			mode: "deny"
+		}))
+	};
+}
+async function readCredential(env, home, cwd) {
+	const token = env[AGENT_TOKEN_ENV];
+	if (token !== void 0 && token !== "") {
+		if (token.startsWith("analyzr_ok_")) throw new RefusedError(`${AGENT_TOKEN_ENV} holds the owner key, not an agent token; never put the owner key there`);
+		if (!AGENT_TOKEN_PATTERN.test(token)) throw new RefusedError(`${AGENT_TOKEN_ENV} is no agent token (${AGENT_TOKEN_PREFIX} and letters and digits only)`);
+		return {
+			kind: "agent-token",
+			secret: token
+		};
+	}
+	const { file } = ownerKeyFile(env, home, cwd);
+	let info;
+	try {
+		info = await stat(file);
+	} catch (err) {
+		if (err.code !== "ENOENT") throw new RefusedError(`cannot read the owner key ${file}: ${err.message}`);
+		throw new RefusedError(`no owner key at ${file} and no ${AGENT_TOKEN_ENV}: analyzr in Docker or the guard sandbox keeps the key out of reach; set ${AGENT_TOKEN_ENV} to a read token (analyzr token create -p <project> -n integrate-preview -s analyzr:read) or ${OWNER_KEY_FILE_ENV} to a copy of the key`);
+	}
+	if (!info.isFile()) throw new RefusedError(`owner key ${file} is not a regular file`);
+	if (process.platform !== "win32") {
+		const uid = process.getuid?.();
+		if (uid !== void 0 && info.uid !== uid) throw new RefusedError(`owner key ${file} belongs to another OS user (uid ${info.uid})`);
+		if ((info.mode & 63) !== 0) throw new RefusedError(`owner key ${file} is accessible by group or others (mode ${(info.mode & 511).toString(8)}); run: chmod 600 ${file}`);
+	}
+	const secret = (await readFile(file, "utf8")).trim();
+	if (!OWNER_KEY_PATTERN.test(secret)) throw new RefusedError(`${file} does not hold an analyzr owner key`);
+	return {
+		kind: "owner-key",
+		secret,
+		file
+	};
+}
+const DRY_RUN_QUERY = "dryRun=true";
+function requestFor(base, request) {
+	if (!isProjectKey(request.project)) throw new RefusedError(`not a project key: ${JSON.stringify(request.project)}`);
+	const project = `${base.origin}${API_PREFIX}/projects/${request.project}`;
+	switch (request.kind) {
+		case "models": {
+			const url = new URL(`${project}/models`);
+			url.searchParams.set("limit", String(200));
+			if (request.cursor !== void 0) url.searchParams.set("cursor", request.cursor);
+			return {
+				method: "GET",
+				url
+			};
+		}
+		case "external-ids": {
+			const url = new URL(`${project}/external-ids`);
+			if (request.system !== void 0) {
+				if (!isSourceSystem(request.system)) throw new RefusedError(`not a source system: ${JSON.stringify(request.system)}`);
+				url.searchParams.set("system", request.system);
+			}
+			return {
+				method: "GET",
+				url
+			};
+		}
+		case "dry-run": return {
+			method: "POST",
+			url: new URL(`${project}/imports?${DRY_RUN_QUERY}`)
+		};
+	}
+}
+const ALLOWED_GET = new RegExp(`^${API_PREFIX}/projects/[a-z0-9]+(?:-[a-z0-9]+)*/(models|external-ids)$`);
+const ALLOWED_POST = new RegExp(`^${API_PREFIX}/projects/[a-z0-9]+(?:-[a-z0-9]+)*/imports$`);
+const GET_QUERY = {
+	models: new Set(["limit", "cursor"]),
+	"external-ids": new Set(["system"])
+};
+function assertAllowed(base, method, url) {
+	const refuse = () => new RefusedError(`analyzr-read never sends ${method} ${url.pathname}${url.search}`);
+	if (url.origin !== base.origin || url.username !== "" || url.password !== "" || url.hash !== "") throw refuse();
+	if (method === "GET") {
+		const what = ALLOWED_GET.exec(url.pathname)?.[1];
+		const allowed = what === void 0 ? void 0 : GET_QUERY[what];
+		if (allowed === void 0 || [...url.searchParams.keys()].some((k) => !allowed.has(k))) throw refuse();
+		return;
+	}
+	if (method === "POST" && ALLOWED_POST.test(url.pathname) && url.search === `?${DRY_RUN_QUERY}`) return;
+	throw refuse();
+}
+async function problemOf(response) {
+	try {
+		const body = await response.json();
+		const code = typeof body.code === "string" ? body.code : null;
+		const detail = typeof body.detail === "string" ? body.detail : typeof body.title === "string" ? body.title : "";
+		return {
+			code,
+			text: `${code ?? ""}${detail === "" ? "" : `${code === null ? "" : ": "}${detail}`}`
+		};
+	} catch {
+		return {
+			code: null,
+			text: response.statusText
+		};
+	}
+}
+async function send(api, request, what) {
+	const { method, url } = requestFor(api.base, request);
+	assertAllowed(api.base, method, url);
+	let response;
+	try {
+		response = await (api.fetch ?? globalThis.fetch)(url, {
+			method,
+			headers: {
+				authorization: `Bearer ${api.credential.secret}`,
+				accept: "application/json"
+			},
+			redirect: "error",
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+			...request.kind === "dry-run" ? { body: request.body } : {}
+		});
+	} catch (err) {
+		const cause = err instanceof Error && err.cause instanceof Error ? ` (${err.cause.message})` : "";
+		const message = `${err instanceof Error ? err.message : String(err)}${cause}`.split(api.credential.secret).join("…");
+		throw new Error(`cannot ${what}: analyzr at ${api.base.origin} did not answer (${message}); redirects are refused`, { cause: err });
+	}
+	if (!response.ok) {
+		const problem = await problemOf(response);
+		const notice = retryAfterNotice(response.status, response.headers.get("retry-after"));
+		throw new AnalyzrError(`cannot ${what}: analyzr answered ${response.status}${problem.text === "" ? "" : ` ${problem.text}`}${notice === null ? "" : `\n${notice}`}`, response.status, problem.code);
+	}
+	return await response.json();
+}
+async function listModels(api, project) {
+	const models = [];
+	let cursor;
+	for (let page = 0; page < MAX_PAGES; page++) {
+		const result = await send(api, {
+			kind: "models",
+			project,
+			...cursor === void 0 ? {} : { cursor }
+		}, `list the models of ${project}`);
+		if (!Array.isArray(result.items)) throw new Error(`analyzr answered no page of models for ${project}`);
+		models.push(...result.items);
+		if (typeof result.nextCursor !== "string" || result.nextCursor === "") return models;
+		cursor = result.nextCursor;
+	}
+	throw new Error(`more than ${MAX_PAGES} pages of models in ${project}`);
+}
+async function listExternalIds(api, project, system) {
+	const result = await send(api, {
+		kind: "external-ids",
+		project,
+		...system === void 0 ? {} : { system }
+	}, `list the external ids of ${project}`);
+	if (!Array.isArray(result.items)) throw new Error(`analyzr answered no list of identities for ${project}`);
+	return { items: result.items };
+}
+async function dryRunImport(api, project, files, manifest) {
+	const body = new FormData();
+	for (const f of files) body.append("files", new File([f.bytes], f.path));
+	if (manifest !== null) body.append("manifest", manifest);
+	return send(api, {
+		kind: "dry-run",
+		project,
+		body
+	}, `preview the import into ${project}`);
+}
+//#endregion
+//#region src/compact.ts
+function capped(items, max) {
+	return {
+		count: items.length,
+		items: items.slice(0, max)
+	};
+}
+function formatCompactJson(value) {
+	const render = (v, indent) => {
+		if (Array.isArray(v)) {
+			if (v.length === 0) return "[]";
+			if (v.every((x) => typeof x !== "object" || x === null)) return JSON.stringify(v);
+			return `[\n${v.map((x) => `${indent}  ${JSON.stringify(x)}`).join(",\n")}\n${indent}]`;
+		}
+		if (typeof v === "object" && v !== null) {
+			const entries = Object.entries(v).filter(([, x]) => x !== void 0);
+			if (entries.length === 0) return "{}";
+			return `{\n${entries.map(([k, x]) => `${indent}  ${JSON.stringify(k)}: ${render(x, `${indent}  `)}`).join(",\n")}\n${indent}}`;
+		}
+		return JSON.stringify(v);
+	};
+	return `${render(value, "")}\n`;
 }
 //#endregion
 //#region src/outputs.ts
@@ -1015,6 +1046,7 @@ const USAGE = `Usage:
   node analyzr-read.mjs external-ids -p <project> --url <url> [--system <system>]
       --json-out <file.external-ids.json>
   node analyzr-read.mjs preview <bundle> -p <project> --url <url> [--json-out <file.preview.json>]
+  node analyzr-read.mjs key-place
 
 models        writes the project's models (every page of GET …/models) into <file>,
               as analyzr models list --json prints them: normalize-bpmn plan
@@ -1028,8 +1060,12 @@ preview       previews the import of <bundle> (a folder with analyzr-import.json
               manifest, to POST …/imports?dryRun=true. Prints the outcomes, what
               the import would change and the agent work it sets off; --json-out
               writes the complete result (as analyzr import --dry-run --json).
+key-place     prints where the owner key is looked for and Claude Code's settings
+              that lock it: "deny" for permissions.deny, "credentials" for
+              sandbox.credentials.files. Never opens the key, sends nothing.
 
-Reads only: these three requests are all it can send (no import, no --create).
+Reads only: the first three send the three requests above, all the script can send
+(no import, no --create).
 <url> is analyzr on this machine (http://127.0.0.1:<port>, http://[::1]:<port>,
 http://localhost:<port>); redirects are refused, a proxy is never used (NO_PROXY=*),
 and Node's proxy support (NODE_USE_ENV_PROXY or --use-env-proxy with HTTP_PROXY) is
@@ -1126,6 +1162,11 @@ async function previewCommand(argv) {
 	})));
 	if (preview.summary.counts.failed > 0) process.exitCode = 1;
 }
+function keyPlaceCommand(argv) {
+	const { positionals } = parse(argv, {});
+	if (positionals.length > 0) throw new UsageError("key-place takes no arguments");
+	process.stdout.write(formatCompactJson(keyPlace(process.env, homedir(), process.cwd())));
+}
 const proxyEnv = { ...process.env };
 bypassEnvProxy(process.env);
 run("analyzr-read", USAGE, async () => {
@@ -1138,6 +1179,7 @@ run("analyzr-read", USAGE, async () => {
 		case "models": return modelsCommand(rest);
 		case "external-ids": return externalIdsCommand(rest);
 		case "preview": return previewCommand(rest);
+		case "key-place": return keyPlaceCommand(rest);
 		default: throw new UsageError(command === void 0 ? "a command is required" : `unknown command ${command}`);
 	}
 });

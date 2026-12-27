@@ -75,7 +75,9 @@ describe('the skill interview-facts', () => {
     expect(frontmatter['argument-hint']).toBe('"[<file below transcripts/>] [--workspace <dir>]"');
     expect(frontmatter['disable-model-invocation']).toBe('true');
     expect((frontmatter['description'] ?? '').length).toBeLessThanOrEqual(1024);
-    expect(body).not.toMatch(/allowed-tools|Bash\(|"allow"|permissions\.allow/);
+    // (the `Bash(…)` rules of the read lock ask, never allow: guard-setup.test.ts)
+    const withoutAsk = body.replace(/^ *"ask": \["Bash\(.*\],$/m, '');
+    expect(withoutAsk).not.toMatch(/allowed-tools|Bash\(|"allow"|permissions\.allow/);
   });
 
   it('has its steps and ground rules', () => {
@@ -113,14 +115,16 @@ describe('the skill interview-facts', () => {
     // guard is the first command of the skill
     expect(runs(body)[0]).toBe('node SCRIPTS/transcript-prep.mjs guard --workspace "<workspace>"');
     // the consultant's yes before the settings are written, and the turn ends for it
-    const ask = flat0.indexOf('Einverstanden?“ After a „ja“, add the missing ones');
+    const ask = flat0.indexOf('Einverstanden?“ After a „ja“, ask where the owner key lies');
+    expect(flat0.indexOf('Then add the missing entries')).toBeGreaterThan(ask);
     expect(flat0).toContain('und die Sandbox, damit auch meine Befehle nicht hineinkommen');
     expect(ask).toBeGreaterThan(flat0.indexOf('ask in one message and end the turn'));
     expect(flat0).toContain("Without the consultant's „ja“, stop");
-    // the rules: the transcripts, and every file a script wrote and checked (critique 3)
+    // the rules: the owner key, the transcripts, and every file a script wrote and checked (critique 3)
     const [json = '', ...more] = fenced(step0, 'json');
     expect(more).toEqual([]);
     expect((JSON.parse(json) as { permissions: { deny: string[] } }).permissions.deny).toEqual([
+      'Read(~/.local/state/analyzr/**)',
       'Read(./transcripts/**)',
       'Edit(./transcripts/**)',
       'Edit(./interviews/src-*/**)',
@@ -182,6 +186,7 @@ describe('the skill interview-facts', () => {
     const lines = runs(body);
     expect(lines.map((l) => l.split(' ').slice(1, 3).join(' '))).toEqual([
       'SCRIPTS/transcript-prep.mjs guard',
+      'SCRIPTS/analyzr-read.mjs key-place',
       'SCRIPTS/transcript-prep.mjs prep',
       'SCRIPTS/transcript-prep.mjs scan',
       'SCRIPTS/analyzr-interview.mjs facts',
