@@ -4461,12 +4461,14 @@ constrained parameter or a mid-path wildcard, which `test/unit/demo-mode.test.ts
 no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute root, and
 @hono/zod-openapi refuses a Content-Type with several media types with 415; since 2.1.13 a path
 with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json). Since 2026-12-07 the `overrides` also lift transitive packages past
-the advisories `pnpm audit` reported, seven packages in eight entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
+the advisories `pnpm audit` reported, nine packages in ten entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
 @hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
 10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI),
 `'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle) and, since
 2026-12-21, `'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks,
-shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`). Each is the newest patch, at
+shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`) and, since
+2026-12-27, `'parse5@8': 8.1.1` (jsdom, the web tests' DOM) and `'postcss-selector-parser@7': 7.1.8`
+(shadcn's CLI). Each is the newest patch, at
 least three days old, of the first release line with the fix, keyed by major so a parent's next
 major is not held back; the advisories and the parents' ranges are in the comments of
 `pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own.
@@ -4485,7 +4487,12 @@ lockfile refresh would have done as well; the override keeps it from coming back
 vulnerable copy (6.3.1, 7.8.4) reached a runtime image, the web bundle or a plugin: the images'
 production install resolves semver only for eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6
 already, the web app's `shadcn` dependency is its CLI, of which the bundle takes only
-`shadcn/tailwind.css`, and `plugins/` contains no semver. Some updates wait for a plugin
+`shadcn/tailwind.css`, and `plugins/` contains no semver. Two advisories are gone since 2026-12-27
+(owner decision 52 (3)): parse5's GHSA-wp8c-jm64-5g84 (two low surrogates in a row crash the parser,
+high, fixed in 8.1.1, which takes entities 9) and postcss-selector-parser's GHSA-67xj-gfww-g738
+(quadratic CPU on a crafted selector, moderate, fixed in 7.1.8, which no longer needs cssesc). Both
+fixes are inside the parents' ranges (jsdom takes `^8.0.1`, shadcn `^7.1.6`), and neither package is
+in a runtime image, the web bundle or a plugin. Some updates wait for a plugin
 version: `plugins/analyzr-integrate`
 bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
 the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
