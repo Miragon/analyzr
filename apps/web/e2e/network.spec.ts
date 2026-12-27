@@ -900,6 +900,9 @@ test('every process by its full name: the search’s first hit; two of one name 
   await page.getByTestId('network-search').press('Enter');
   await expect(page).toHaveURL(new RegExp(`process=${escape(encodeURIComponent(first.ref))}`));
   await page.getByTestId('network-back').click();
+  // found by its „Kurzname“, which its title holds: not said again below it
+  await page.getByTestId('network-search').fill(second.model.key);
+  await expect(page.getByTestId('network-hits').getByRole('listitem')).toHaveText([title(second)]);
   await hits.getByText(title(second), { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`process=${escape(encodeURIComponent(second.ref))}`));
 });

@@ -610,6 +610,29 @@ describe('the process network map', () => {
     await waitFor(() => expect(listed()).toBe(`${title}Kurzname „finanzen/kreditpruefung“`));
   }, 30_000);
 
+  it('does not repeat the „Kurzname“ a shared name already reads with', async () => {
+    const { user } = setup('/projects/demo/network', {
+      network: processNetwork(
+        ['einkauf/freigabe', 'archiv/freigabe-2019'].map((key) =>
+          networkNode({
+            ref: `${key}#P`,
+            name: 'Bestellfreigabe',
+            model: model(key, 'Freigabe im Einkauf', 'incorporated'),
+          }),
+        ),
+        [],
+      ),
+    });
+    await user.type(await screen.findByRole('searchbox', { name: 'Prozess suchen' }), 'archiv');
+    const listed = () => screen.queryByTestId('network-hits')?.textContent;
+    await waitFor(() => expect(listed()).toBe('Bestellfreigabe · archiv/freigabe-2019'));
+    // what the title does not hold is still said
+    await user.type(screen.getByRole('searchbox', { name: 'Prozess suchen' }), ' im');
+    await waitFor(() =>
+      expect(listed()).toBe('Bestellfreigabe · archiv/freigabe-2019Modell „Freigabe im Einkauf“'),
+    );
+  }, 30_000);
+
   it('tells two processes of one name apart by their „Kurzname“, everywhere but on the drawing', async () => {
     const live = networkNode({
       ref: 'einkauf/freigabe#P',

@@ -370,13 +370,14 @@ export interface SearchHits {
  * „Prozess suchen …“ (§4.5): every word of `query` occurs in the process name, the pool name,
  * the model name or the „Kurzname“ (the model key), umlauts and case folded (`matchesName`); a
  * message or signal name of an edge (its keys) finds the edge and both its processes. The own
- * names' matches come first; a hit whose title (its name and pool, `nodeTitle`) lacks a word says
- * what matched.
+ * names' matches come first; a hit whose title (`nodeTitle`: its name, its „Kurzname“ where the
+ * name is one of `shared`, its pool) lacks a word says what matched.
  */
 export function searchNetwork(
   nodes: readonly NetworkNode[],
   edges: readonly NetworkEdge[],
   query: string,
+  shared = sharedNames(nodes),
 ): SearchHits {
   const words = nameWords(query);
   const refs = new Set<string>();
@@ -384,8 +385,9 @@ export function searchNetwork(
   const reasons = new Map<string, string>();
   if (words.length === 0) return { processes: [], refs, edges: edgeHits, reasons };
   for (const n of nodes) {
-    // what the hit's title lacks, its name and pool: found in the model's name or its key
-    const rest = words.filter((w) => !matchesName(`${n.name} ${n.poolName ?? ''}`, w));
+    // what the hit's title (`nodeTitle`) lacks: found in the model's name or its key
+    const title = `${nodeName(n, shared)} ${n.poolName ?? ''}`;
+    const rest = words.filter((w) => !matchesName(title, w));
     const others = [
       ['Modell', n.model.name],
       ['Kurzname', n.model.key],

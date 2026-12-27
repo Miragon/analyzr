@@ -339,7 +339,10 @@ export function NetworkPage() {
     [net, pastMax],
   );
   const q = search.q ?? '';
-  const hits = useMemo(() => searchNetwork(net?.nodes ?? [], net?.edges ?? [], q), [net, q]);
+  const hits = useMemo(
+    () => searchNetwork(net?.nodes ?? [], net?.edges ?? [], q, shared),
+    [net, q, shared],
+  );
   /** The canvas's hits: the processes' refs and the keys of the edges found by a name. */
   const drawnHits = useMemo(() => new Set([...hits.refs, ...hits.edges]), [hits]);
 
