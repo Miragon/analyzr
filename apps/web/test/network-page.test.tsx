@@ -600,6 +600,16 @@ describe('the process network map', () => {
     await waitFor(() => expect(router.state.location.search['process']).toBe(check.ref));
   }, 30_000);
 
+  it('says what matched only where the hit’s title does not: a pool stands there already', async () => {
+    const { user } = setup('/projects/demo/network?q=kreditmanagement');
+    await canvas();
+    const listed = () => screen.getByTestId('network-hits').textContent;
+    const title = 'Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement“';
+    await waitFor(() => expect(listed()).toBe(title));
+    await user.type(screen.getByRole('searchbox', { name: 'Prozess suchen' }), ' finanzen');
+    await waitFor(() => expect(listed()).toBe(`${title}Kurzname „finanzen/kreditpruefung“`));
+  }, 30_000);
+
   it('tells two processes of one name apart by their „Kurzname“, everywhere but on the drawing', async () => {
     const live = networkNode({
       ref: 'einkauf/freigabe#P',
@@ -616,26 +626,28 @@ describe('the process network map', () => {
       to: live.ref,
       relations: [networkMember({ id: 'rel_01B' })],
     });
-    const { user } = setup('/projects/demo/network?view=list&q=bestellfreigabe', {
+    const { router, user } = setup('/projects/demo/network?view=list&q=bestellfreigabe', {
       network: processNetwork([ORDER, live, old], [link]),
     });
     const list = await screen.findByTestId('network-list', {}, SLOW);
-    const names = ['Bestellfreigabe · archiv/freigabe-2019', 'Bestellfreigabe · einkauf/freigabe'];
+    // the shorter „Kurzname“ first, so Enter opens it: by ref the archive came first
+    const names = ['Bestellfreigabe · einkauf/freigabe', 'Bestellfreigabe · archiv/freigabe-2019'];
     const texts = (root: HTMLElement) =>
       within(root)
         .getAllByRole('button')
         .map((b) => b.textContent);
     expect(texts(await screen.findByTestId('network-hits'))).toEqual(names);
-    expect(within(list).getByTestId('network-row').textContent).toContain(names[1]);
+    expect(within(list).getByTestId('network-row').textContent).toContain(names[0]);
     await user.click(within(list).getByTestId('network-list-unconnected-toggle'));
-    expect(texts(within(list).getByTestId('network-list-unconnected'))).toContain(names[0]);
+    expect(texts(within(list).getByTestId('network-list-unconnected'))).toContain(names[1]);
     // a name of its own stays as it is
     expect(within(list).getByTestId('network-row').textContent).toContain('Order handlingAufruf');
     // the process view and „Nach …“
-    await user.click(within(screen.getByTestId('network-hits')).getByText(names[1]!));
+    await user.type(screen.getByRole('searchbox', { name: 'Prozess suchen' }), '{Enter}');
+    await waitFor(() => expect(router.state.location.search['process']).toBe(live.ref));
     await user.click(await screen.findByTestId('network-paths-open'));
     const options = await screen.findAllByRole('radio', { name: /^Bestellfreigabe/ });
-    expect(options.map((o) => o.textContent)).toEqual([names[0]]);
+    expect(options.map((o) => o.textContent)).toEqual([names[1]]);
   }, 30_000);
 
   it('„Liste“ beside the panel: three processes with open ends, the drawing ten, no legend', async () => {

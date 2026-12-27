@@ -327,8 +327,14 @@ export function nodeTitle(node: NetworkNode, shared: ReadonlySet<string>): strin
   return nodeName(node, shared) + pool;
 }
 
+/**
+ * German name order; of one name the shorter „Kurzname“ first, as a filed or copied version carries
+ * the longer one (`einkauf/archiv/bestellfreigabe-2019`), then by ref.
+ */
 const byName = (a: NetworkNode, b: NetworkNode) =>
-  compareNames(a.name, b.name) || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
+  compareNames(a.name, b.name) ||
+  a.model.key.length - b.model.key.length ||
+  (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
 
 /**
  * How a process's own name fits a search: 0 it is the name, 1 the name starts with it, 2 every
@@ -340,8 +346,8 @@ function nameRank(name: string, query: string): number {
 }
 
 /**
- * Nodes in German name order ({@link compareNames}), ties by ref; with a `query` those first
- * whose own name fits it best ({@link nameRank}), so a process's full name finds that process.
+ * Nodes in German name order ({@link byName}); with a `query` those first whose own name fits it
+ * best ({@link nameRank}), so a process's full name finds that process.
  */
 export function sortNodes(nodes: readonly NetworkNode[], query = ''): NetworkNode[] {
   return nodes
@@ -356,7 +362,7 @@ export interface SearchHits {
   refs: ReadonlySet<string>;
   /** Edges whose message or signal names match: their ends count as hits too. */
   edges: ReadonlySet<string>;
-  /** By ref, what matched where it is not the process's own name: „Nachricht „Order placed““. */
+  /** By ref, what matched where the hit's title does not hold it: „Nachricht „Order placed““. */
   reasons: ReadonlyMap<string, string>;
 }
 
@@ -364,7 +370,8 @@ export interface SearchHits {
  * „Prozess suchen …“ (§4.5): every word of `query` occurs in the process name, the pool name,
  * the model name or the „Kurzname“ (the model key), umlauts and case folded (`matchesName`); a
  * message or signal name of an edge (its keys) finds the edge and both its processes. The own
- * names' matches come first; every other hit says what matched.
+ * names' matches come first; a hit whose title (its name and pool, `nodeTitle`) lacks a word says
+ * what matched.
  */
 export function searchNetwork(
   nodes: readonly NetworkNode[],
@@ -377,10 +384,9 @@ export function searchNetwork(
   const reasons = new Map<string, string>();
   if (words.length === 0) return { processes: [], refs, edges: edgeHits, reasons };
   for (const n of nodes) {
-    // what the own name lacks: found in the pool, the model's name or its key
-    const rest = words.filter((w) => !matchesName(n.name, w));
+    // what the hit's title lacks, its name and pool: found in the model's name or its key
+    const rest = words.filter((w) => !matchesName(`${n.name} ${n.poolName ?? ''}`, w));
     const others = [
-      ['Pool', n.poolName],
       ['Modell', n.model.name],
       ['Kurzname', n.model.key],
     ] as const;
