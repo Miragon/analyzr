@@ -45,7 +45,8 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * both fits; „Liste“ with only the step's connections; a reload restoring `?step=`; the step beside
  * the filters, a selection, an impact, the search and the focus view, one dimming at a time; „Im
  * Prozessnetz zeigen“ from the step view and the crumb back; 390 × 844 with the sheet naming the
- * step. The last tests print the time from the network request to the drawn overview, from the
+ * step; no word of a drawing where the window cannot show the overview; a sub-step under a long
+ * name; a „Schritt“ that does not load. The last tests print the time from the network request to the drawn overview, from the
  * impact and paths requests to the panel and from choosing a step to the restyled drawing.
  * ANALYZR_SCREENSHOTS_DIR=<dir> saves `m5-*.png` there. Skips itself when no server answers, on
  * the demo and without the project.
@@ -74,6 +75,7 @@ interface Node {
   model: { key: string; name?: string | null };
   degree: { in: number; out: number };
   openEnds: { total: number };
+  connected: boolean;
 }
 interface Edge {
   key: string;
@@ -3042,6 +3044,7 @@ function stepPanelOf(members: ReadonlyMap<string, string>, shown = 10) {
   );
   const marks = nodes.map((n) => MARK[members.get(n.ref)!] ?? null);
   const count = (m: string) => marks.filter((x) => x === m).length;
+  const lone = nodes.filter((n) => !n.connected).length;
   const off = members.size - nodes.length;
   return {
     count:
@@ -3052,6 +3055,7 @@ function stepPanelOf(members: ReadonlyMap<string, string>, shown = 10) {
         ...['vorgeschlagen', 'vorgemerkt'].flatMap((m) =>
           count(m) > 0 ? [`${count(m)} ${m}`] : [],
         ),
+        ...(lone > 0 ? [`${lone} ohne Verbindung`] : []),
       ].join(', ') +
       (off > 0 ? `; ${plural(off)} nicht im Netz` : '') +
       '.',
@@ -3105,6 +3109,23 @@ async function expectPicker(page: Page, c: Chain, chosen: string | null): Promis
     `${steps.length} von ${c.steps.length} gezeigt; die Suche findet auch die Unterschritte.`,
   );
 }
+
+/**
+ * What the open picker's box shows of its options without scrolling: how many whole, whether it
+ * cuts the next one (so the list reads as going on), and whether it shows them all.
+ */
+const seePickerBox = (page: Page) =>
+  page.getByRole('radiogroup', { name: 'Schritt wählen' }).evaluate((box) => {
+    const { top } = box.getBoundingClientRect();
+    const rows = [...box.children].map((o) => o.getBoundingClientRect());
+    const bottom = top + box.clientTop + box.clientHeight;
+    const next = rows.find((r) => r.bottom > bottom + 1);
+    return {
+      whole: rows.filter((r) => r.top >= top && r.bottom <= bottom + 1).length,
+      cut: next ? (bottom - next.top) / next.height : 0,
+      all: box.scrollHeight <= box.clientHeight,
+    };
+  });
 
 const stepToggle = (page: Page) => page.getByTestId('network-step-toggle');
 const stepOption = (page: Page, elementId: string) =>
@@ -3173,6 +3194,9 @@ test('„Schritt“ at 1440 × 900: a step with sub-steps and one with a single 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expectPicker(page, c, null);
+  // every top-level step without scrolling, „Schritt zeigen“ below them
+  expect(await seePickerBox(page)).toMatchObject({ all: true });
+  await expect(page.getByTestId('network-step-go')).toBeInViewport({ ratio: 1 });
   await shot(page, 's6-01-step-picker-1440');
   await page.getByLabel('Schritt suchen').fill('mahn');
   await expect(stepOption(page, dunning.elementId)).toHaveText(
@@ -3312,6 +3336,11 @@ test('„Schritt“ at 1280 × 800 (fit 0.323): decisions 47 and 48 with a step'
   await shot(page, 's6-02b-step-1280');
   // the picker opens at the chosen step, also at the last of the top level, its sub-steps under it
   await stepToggle(page).click();
+  const box = await seePickerBox(page);
+  expect(box.whole).toBeGreaterThanOrEqual(10);
+  expect(box.cut, 'the next option is cut').toBeGreaterThan(0.2);
+  expect(box.cut).toBeLessThan(0.8);
+  await expect(page.getByTestId('network-step-go')).toBeInViewport({ ratio: 1 });
   const last = (await page.getByTestId('network-step-option').last().getAttribute('data-value'))!;
   await expect(stepOption(page, last)).not.toBeInViewport();
   await openMap(page, `?step=${encodeURIComponent(last)}`);
@@ -3445,7 +3474,7 @@ test('a step with „Status“ and „Art“: they hide, the step dims, and the 
     'In der Zeichnung blenden die Filter diese Verbindung aus.',
   );
   await expect(page.getByTestId('network-step-note')).toHaveText(
-    /^Auf dem Schritt „Vertrieb“: .+ vorgeschlagen\. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist\.$/,
+    /^Auf dem Schritt „Vertrieb“: .+ vorgeschlagen\. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht\.$/,
   );
   expect(dimmedIds(await seeStepDrawing(page))).toEqual(without);
   await shot(page, 's6-09-step-hidden-edge-1440');
@@ -3475,7 +3504,7 @@ test('a step beside a selected process, an impact, the search and the focus view
     await openMap(page, search);
     await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
   };
-  const DRAWING = 'Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.';
+  const DRAWING = 'Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.';
 
   // a selected process dims by its neighbours, as without the step; the panel says where it lies
   await at(`?process=${encodeURIComponent(order.ref)}`);
@@ -3672,6 +3701,11 @@ test('390 × 844 with a step: „Liste“ keeps its connections, the sheet names
     await stepToggle(page).click();
     await expect(stepToggle(page)).toHaveAttribute('aria-expanded', 'true');
     await expectPicker(page, c, sales.elementId);
+    // half of the seventh option shows, so the list reads as going on, and „Schritt zeigen“ is there
+    const box = await seePickerBox(page);
+    expect(box.cut, 'the next option is cut').toBeGreaterThan(0.2);
+    expect(box.cut).toBeLessThan(0.8);
+    await expect(page.getByTestId('network-step-go')).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
@@ -3699,7 +3733,7 @@ test('390 × 844 with a step: „Liste“ keeps its connections, the sheet names
     );
     await page.getByTestId('panel-handle').click();
     await expect(page.getByTestId('network-step-note')).toHaveText(
-      'Auf dem Schritt „Vertrieb“, vorgeschlagen. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Vertrieb“, vorgeschlagen. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
@@ -3707,6 +3741,102 @@ test('390 × 844 with a step: „Liste“ keeps its connections, the sheet names
   } finally {
     await context.close();
   }
+});
+
+test('a step where the window cannot show the overview: no word of a drawing beside the card', async ({
+  page,
+}) => {
+  const c = await restChain();
+  const sales = stepNamed(c, 'Vertrieb');
+  const members = membersOf(c, sales.elementId);
+  const step = `step=${encodeURIComponent(sales.elementId)}`;
+  const filter = page.getByTestId('network-step');
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openMap(page, `?view=net&${step}`);
+    await expect(page.getByTestId('network-too-big')).toBeVisible({ timeout: 30_000 });
+    const handle = page.getByTestId('panel-handle');
+    if (width < 1024) await handle.click();
+    await still(panel(page));
+    await expect(filter).toContainText(/„Liste“ zeigt nur ihre Verbindungen\.$/);
+    await expect(filter).not.toContainText('Blass ist');
+    await shot(page, `s6-10-step-no-overview-${width}`);
+    // a process of the step: its focus view, of which the note is true
+    const order = byName('Order handling');
+    await page
+      .getByTestId('network-step-processes')
+      .getByRole('button', { name: new RegExp(`^${escape(order.name)}`) })
+      .click();
+    await expect(canvas(page)).toHaveAttribute('data-view', 'focus');
+    await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('network-step-note')).toHaveText(
+      'Auf dem Schritt „Vertrieb“, vorgeschlagen. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
+    );
+    // a connection chosen in „Liste“, then „Netz“: its view beside the card
+    const edge = litEdges(members)[0]!;
+    await openMap(page, `?view=net&edge=${encodeURIComponent(edge.key)}&${step}`);
+    await expect(page.getByTestId('network-too-big')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('network-step-note')).toHaveText(
+      /^Auf dem Schritt „Vertrieb“: .+ vorgeschlagen\.$/,
+    );
+  }
+});
+
+test('a sub-step under a long name shows its own: on the button and in the open list', async ({
+  page,
+}) => {
+  const c = await restChain();
+  const sales = stepNamed(c, 'Vertrieb');
+  const sub = c.steps.filter((s) => s.parentId === sales.elementId).at(-1)!;
+  const long =
+    'Vertriebsprozessmanagementgesamtverantwortungskoordinierungsstelle für Neukunden im Großhandel und Filialgeschäft';
+  await page.route(/\/api\/v1\/projects\/[^/]+\/value-chains\/main$/, async (route) => {
+    const response = await route.fetch();
+    const chain = (await response.json()) as { steps: ChainStep[] };
+    const steps = chain.steps.map((s) => ({
+      ...s,
+      name: s.elementId === sales.elementId ? long : s.name,
+      path: s.path.map((name, i) => (i === 0 && name === sales.name ? long : name)),
+    }));
+    await route.fulfill({ json: { ...chain, steps } });
+  });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openMap(page, `?view=list&step=${encodeURIComponent(sub.elementId)}`);
+    const toggle = stepToggle(page);
+    if (width < 1024) await page.getByTestId('panel-handle').click();
+    await still(panel(page));
+    await expect(toggle).toHaveText(`${long} › ${sub.name}`);
+    await expect(toggle).toHaveAttribute('title', `${long} › ${sub.name}`);
+    // the step above is cut, the step's own name whole and inside the button
+    const cut = await toggle.evaluate((button) => {
+      const right = button.getBoundingClientRect().right;
+      return [...button.querySelector('span')!.children].map((el) => ({
+        text: el.textContent,
+        cut: el.scrollWidth > el.clientWidth,
+        inside: el.getBoundingClientRect().right <= right,
+      }));
+    });
+    expect(cut).toEqual([
+      { text: long, cut: true, inside: true },
+      { text: ` › ${sub.name}`, cut: false, inside: true },
+    ]);
+    await toggle.click();
+    await expect(stepOption(page, sub.elementId)).toHaveAttribute('aria-checked', 'true');
+    await expect(stepOption(page, sub.elementId)).toBeInViewport({ ratio: 1 });
+    expect((await outside(page.getByTestId('network-step'))).outside).toEqual([]);
+    await shot(page, `s6-11-step-long-${width}`);
+  }
+});
+
+test('„Schritt“ that does not load says so in German', async ({ page }) => {
+  await page.route('**/assets/network-steps-*.js', (route) => route.abort());
+  await openMap(page);
+  await expect(drawn(page)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('network-step-error')).toHaveText(
+    'Dieser Teil der Seite konnte nicht geladen werden. Prüf deine Verbindung und lade die Seite neu.',
+  );
+  await shot(page, 's6-12-step-not-loaded-1440');
 });
 
 /** Waits until the review screen's canvases are imported and the fonts loaded. */

@@ -5,8 +5,9 @@ import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from '
 import { PickerList } from '@/components/picker-list';
 import { Button } from '@/components/ui/button';
 import { matchesName } from '@/lib/generic-names';
-import { formatCount, nodeTitle, sortNodes } from '@/lib/network';
+import { formatCount, nodeTitle, processCount, sortNodes } from '@/lib/network';
 import {
+  named,
   openChoices,
   placingMark,
   stepChoices,
@@ -66,8 +67,6 @@ function onTheMap(
   return { nodes: sortNodes(nodes), off: refs.length - nodes.length };
 }
 
-const processes = (n: number) => `${formatCount(n)} ${n === 1 ? 'Prozess' : 'Prozesse'}`;
-
 /** The option an event happened in, by its value. */
 const optionOf = (target: EventTarget) =>
   target instanceof Element
@@ -75,14 +74,23 @@ const optionOf = (target: EventTarget) =>
     : undefined;
 
 /**
- * The open list from one option above the checked one: with every top-level step in it the
- * chosen step and its sub-steps may stand below what its box shows at once.
+ * The open list from 37 px above the checked option, the height of an option of one line: with
+ * every top-level step in it the chosen step and its sub-steps may stand below what its box shows
+ * at once. Not from its own height above it: a long path wraps and ends in the step's own name,
+ * which would stand below the box's end.
  */
 function showChecked(picker: HTMLDivElement | null) {
   const option = picker?.querySelector<HTMLElement>('[aria-checked=true]');
   const box = option?.parentElement;
-  if (box) box.scrollTop = option.offsetTop - option.offsetHeight - box.offsetTop;
+  if (box) box.scrollTop = option.offsetTop - box.offsetTop - 37;
 }
+
+/**
+ * The list's box: from 1024 px a good half of the window, at 900 px thirteen options of one line
+ * („Alle Schritte“ and a chain's twelve top-level steps); in a phone's sheet six and a half, so the
+ * cut option says that more follow and „Schritt zeigen“ stays in sight.
+ */
+const BOX = '[&>[role=radiogroup]]:max-h-60 lg:[&>[role=radiogroup]]:max-h-[54dvh]';
 
 export function StepFilter({
   steps,
@@ -91,6 +99,7 @@ export function StepFilter({
   nodeOf,
   shared,
   list,
+  drawn,
   folded,
   picking: { open, onOpen },
   onChoose,
@@ -107,6 +116,8 @@ export function StepFilter({
   shared: ReadonlySet<string>;
   /** Beside „Liste“: fewer processes at once. */
   list: boolean;
+  /** Beside a drawing: neither „Liste“ nor the card of a network the window cannot show. */
+  drawn: boolean;
   /** The chosen step's processes not listed: beside „Liste“ the search's hits take their place. */
   folded: boolean;
   /** The picker open or not, which the overview folds its lists by beside „Liste“. */
@@ -121,6 +132,9 @@ export function StepFilter({
   const choices = useMemo(() => stepChoices(steps), [steps]);
   const items = useMemo(() => [ALL_STEPS, ...choices], [choices]);
   const chosen = choices.find((c) => c.elementId === value);
+  const path = chosen?.path ?? ALL_STEPS.path;
+  /** Where the path's last „ › “ stands: what is above the chosen step ends there. */
+  const own = Math.max(0, path.lastIndexOf(' › '));
   const limit = PROCESSES_SHOWN[list ? 'list' : 'net'];
   /** The options a search leaves, and those of them the list shows. */
   const optionsFor = (text: string) => {
@@ -173,10 +187,12 @@ export function StepFilter({
     const option = event.detail > 0 ? optionOf(event.target) : undefined;
     if (option) choose(option);
   };
-  const here = onTheMap(value === null ? undefined : members.get(value), nodeOf);
-  const placed = value === null ? undefined : members.get(value);
+  const placed = members.get(value ?? ALL);
+  const here = onTheMap(placed, nodeOf);
   const marks = here.nodes.map((n) => placingMark(placed?.get(n.ref)));
-  const count = (mark: string) => marks.filter((m) => m === mark).length;
+  /** With „ohne Verbindung“: on the drawing only with the strip, in „Liste“ below the table. */
+  const noted = [...marks, ...here.nodes.map((n) => (n.connected ? null : 'ohne Verbindung'))];
+  const count = (note: string) => noted.filter((m) => m === note).length;
   return (
     <Section title="Schritt">
       <div className="flex flex-col gap-2" data-testid="network-step">
@@ -186,7 +202,8 @@ export function StepFilter({
           size="sm"
           className="min-w-0 justify-between"
           aria-expanded={open}
-          aria-label={`Schritt: ${chosen?.path ?? ALL_STEPS.name}`}
+          aria-label={`Schritt: ${path}`}
+          title={path}
           onClick={() => {
             if (open) return close();
             setPicked(value ?? ALL);
@@ -194,7 +211,15 @@ export function StepFilter({
           }}
           data-testid="network-step-toggle"
         >
-          <span className="truncate">{chosen?.path ?? ALL_STEPS.name}</span>
+          {/* where the path is too long, the steps above are cut before the step's own name */}
+          <span className="flex min-w-0 whitespace-pre">
+            {own > 0 ? (
+              <span className="overflow-hidden text-ellipsis">{path.slice(0, own)}</span>
+            ) : null}
+            <span className="max-w-[calc(100%-1.25rem)] shrink-0 overflow-hidden text-ellipsis first:max-w-full">
+              {path.slice(own)}
+            </span>
+          </span>
           <ChevronDownIcon data-icon="inline-end" className={open ? 'rotate-180' : undefined} />
         </Button>
         {open ? (
@@ -213,7 +238,7 @@ export function StepFilter({
                     <span className="min-w-0 break-words">{c.path}</span>
                     {n ? (
                       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {processes(n.nodes.length)}
+                        {processCount(n.nodes.length)}
                       </span>
                     ) : null}
                   </span>
@@ -226,6 +251,7 @@ export function StepFilter({
               searchLabel="Schritt suchen"
               placeholder="Schritt suchen …"
               label="Schritt wählen"
+              className={BOX}
               emptyText="Nichts passt zur Suche."
               testId="network-step-option"
               autoFocus
@@ -257,12 +283,12 @@ export function StepFilter({
               {[
                 here.nodes.length === 0
                   ? 'Auf diesem Schritt liegt kein Prozess im Netz'
-                  : `${processes(here.nodes.length)} auf diesem Schritt`,
-                ...['vorgeschlagen', 'vorgemerkt'].flatMap((m) =>
+                  : `${processCount(here.nodes.length)} auf diesem Schritt`,
+                ...['vorgeschlagen', 'vorgemerkt', 'ohne Verbindung'].flatMap((m) =>
                   count(m) > 0 ? [`${formatCount(count(m))} ${m}`] : [],
                 ),
               ].join(', ')}
-              {here.off > 0 ? `; ${processes(here.off)} nicht im Netz` : ''}.
+              {here.off > 0 ? `; ${processCount(here.off)} nicht im Netz` : ''}.
             </p>
             {here.nodes.length > 0 && !folded ? (
               <ul className="flex flex-col gap-1" data-testid="network-step-processes">
@@ -298,9 +324,9 @@ export function StepFilter({
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
-              {list
-                ? '„Liste“ zeigt nur ihre Verbindungen. „Am stärksten verbunden“ und „Offene Enden“ stehen in der Ansicht „Netz“.'
-                : 'Blass ist, was nicht auf dem Schritt liegt und kein Treffer der Suche ist, solange nichts gewählt ist.'}
+              {drawn
+                ? 'Blass ist, was nicht auf dem Schritt liegt und kein Treffer der Suche ist, solange nichts gewählt ist.'
+                : `„Liste“ zeigt nur ihre Verbindungen.${list ? ' „Am stärksten verbunden“ und „Offene Enden“ stehen in der Ansicht „Netz“.' : ''}`}
             </p>
           </>
         )}
@@ -312,15 +338,16 @@ export function StepFilter({
 /**
  * Where the view's process, or an edge's ends, lie on the chosen step, in the process, impact,
  * paths and edge views: a selection, the focus view or an analysis dims the drawing instead of the
- * step, also while the filters hide what is selected, so beside the drawing the note says when
- * the step shows again (S6; S5's hand-over: never unexplained).
+ * step, also while the filters hide what is selected, so beside a drawing the note says that it
+ * does not show the step (S6; S5's hand-over: never unexplained). Not when it will: a window too
+ * narrow for the overview draws focus views only, so never the step.
  */
 export function StepNote({
   name,
   placed,
   refs,
   nameOf,
-  list,
+  drawn,
 }: {
   /** The chosen step's name. */
   name: string;
@@ -329,9 +356,10 @@ export function StepNote({
   /** The view's process, or an edge's two ends. */
   refs: readonly string[];
   nameOf: (ref: string) => string;
-  list: boolean;
+  /** Beside a drawing (as `StepFilter`'s). */
+  drawn: boolean;
 }) {
-  const step = `dem Schritt „${name.trim() || 'Ohne Namen'}“`;
+  const step = `dem Schritt „${named(name)}“`;
   const ends = [...new Set(refs)];
   const on = ends.filter((ref) => placed.has(ref));
   const mark = (ref: string, before: string) => {
@@ -345,7 +373,7 @@ export function StepNote({
         : ends.length === 1
           ? `Auf ${step}${mark(on[0]!, ', ')}.`
           : `Auf ${step}: ${on.map((ref) => `${nameOf(ref)}${mark(ref, ' ')}`).join(', ')}.`}
-      {list ? null : ' Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.'}
+      {drawn ? ' Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.' : null}
     </p>
   );
 }

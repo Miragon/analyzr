@@ -71,10 +71,10 @@ import {
   EDGE_TYPE_ORDER,
   analysisKey,
   NETWORK_STATUS_ORDER,
+  NO_FILTERS,
   edgeSummary,
   edgeTotal,
   filtersOf,
-  formatCount,
   hiddenText,
   answers,
   impactMarks,
@@ -85,15 +85,18 @@ import {
   networkCounts,
   networkQuery,
   nodeName,
+  nothingFits,
   pathMarks,
   pathsQuery,
   presentTypes,
+  processCount,
   readTooLargeText,
   searchNetwork,
   sharedNames,
   shownNetwork,
   sortNodes,
   type ImpactQuery,
+  type NetworkFilters,
   type PathsQuery,
   type Tagged,
 } from '@/lib/network';
@@ -133,7 +136,7 @@ export const NETWORK_TEXTS = {
  * step's processes on the map, so the step that narrows „Liste“ shows without the sheet open.
  */
 const stepSummary = (name: string, count: number) =>
-  `Schritt „${name.trim() || 'Ohne Namen'}“: ${formatCount(count)} ${count === 1 ? 'Prozess' : 'Prozesse'}`;
+  `Schritt „${name.trim() || 'Ohne Namen'}“: ${processCount(count)}`;
 
 /** A layout's outcome, per drawing (`canvasId`); none yet: pending. */
 type LayoutState = 'shown' | 'too-wide' | 'failed';
@@ -711,13 +714,14 @@ export function NetworkPage() {
     [net, filters, listMode],
   );
   // „Liste“ under a step keeps the connections touching its processes (and the search's)
-  const rows = useMemo(
-    () =>
-      listRows(edges, filters, nameOf, q.trim() ? hits : undefined).filter(
+  const rowsOf = useCallback(
+    (f: NetworkFilters) =>
+      listRows(edges, f, nameOf, q.trim() ? hits : undefined).filter(
         (e) => !stepRefs || stepRefs.has(e.from) || stepRefs.has(e.to),
       ),
-    [edges, filters, nameOf, q, hits, stepRefs],
+    [edges, nameOf, q, hits, stepRefs],
   );
+  const rows = useMemo(() => rowsOf(filters), [rowsOf, filters]);
 
   const searchBox = (testId?: string, folded = false) => (
     <NetworkSearchBox
@@ -783,6 +787,8 @@ export function NetworkPage() {
     );
 
   const tooBigCard = !listMode && tooBig && !focusWanted;
+  /** Beside a drawing, there or on its way: „Schritt“ and its notes speak of it only then. */
+  const drawn = !listMode && (focusWanted ? !focusFailed : overviewDrawable);
   /**
    * The step has a process on the drawing (on the strip only while it shows), which „Schritt
    * einpassen“ fits; the step applies only while nothing is selected.
@@ -808,7 +814,7 @@ export function NetworkPage() {
         placed={placed}
         refs={refs}
         nameOf={nameOf}
-        list={listMode}
+        drawn={drawn}
       />
     ) : null;
 
@@ -930,6 +936,7 @@ export function NetworkPage() {
                           nodeOf={(ref) => nodes.get(ref)}
                           shared={shared}
                           list={listMode}
+                          drawn={drawn}
                           folded={listMode && wide && hits.processes.length > 0}
                           picking={picking}
                           onChoose={(id) =>
@@ -968,13 +975,11 @@ export function NetworkPage() {
       ? NETWORK_TEXTS.empty
       : pastMax && !focusNet
         ? 'Wähl einen Prozess, dann zeigt die Liste seine Verbindungen.'
-        : q.trim()
-          ? stepRefs
-            ? 'Keine Verbindung passt zur Suche und zum Schritt.'
-            : 'Keine Verbindung passt zur Suche.'
-          : stepRefs
-            ? 'Keine Verbindung passt zum Schritt und zu den Filtern.'
-            : 'Keine Verbindung passt zu den Filtern.';
+        : nothingFits({
+            search: q.trim() !== '',
+            step: stepRefs !== null,
+            filters: rows.length === 0 && rowsOf(NO_FILTERS).length > 0,
+          });
 
   return (
     <div className={BACKDROP} data-testid="network-page" data-view={listMode ? 'list' : 'net'}>

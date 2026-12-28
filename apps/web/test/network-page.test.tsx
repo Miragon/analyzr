@@ -3069,6 +3069,13 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     await user.click(option('s-auftrag'));
     await waitFor(() => expect(router.state.location.search['step']).toBe('s-auftrag'));
     expect(toggle.textContent).toBe('Vertrieb › Auftragsabwicklung');
+    // a path too long for the button is cut in the steps above, before the step's own name, and
+    // whole in its tooltip
+    expect([...toggle.querySelector('span')!.children].map((el) => el.textContent)).toEqual([
+      'Vertrieb',
+      ' › Auftragsabwicklung',
+    ]);
+    expect(toggle.getAttribute('title')).toBe('Vertrieb › Auftragsabwicklung');
     // „Schritt zeigen“ takes the option the arrow keys checked (a screen reader's way)
     await user.click(toggle);
     await user.tab();
@@ -3143,28 +3150,36 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
   }, 30_000);
 
   it('the picker opens at the chosen step, which may stand below what its box shows at once', async () => {
-    // jsdom lays nothing out: every option 37 px high, the list's box at 200
+    // jsdom lays nothing out: every option `height` px high, the list's box at 200
     const rowOf = (el: HTMLElement) =>
       el.getAttribute('role') === 'radio' ? [...el.parentElement!.children].indexOf(el) : null;
+    let height = 37;
     const spies = [
       vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
         this: HTMLElement,
       ) {
-        return 200 + (rowOf(this) ?? 0) * 37;
+        return 200 + (rowOf(this) ?? 0) * height;
       }),
       vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
         this: HTMLElement,
       ) {
-        return rowOf(this) === null ? 256 : 37;
+        return rowOf(this) === null ? 256 : height;
       }),
     ];
     try {
       const { user } = setup('/projects/demo/network?step=s-personal', { routes: WITH_CHAIN });
       const toggle = await toggleOf();
       await waitFor(() => expect(toggle.textContent).toBe('Personal'));
+      const list = () => screen.getByRole('radiogroup', { name: 'Schritt wählen' });
       await user.click(toggle);
       // „Personal“ is the fourth of the four: the box starts at the one above it
-      expect(screen.getByRole('radiogroup', { name: 'Schritt wählen' }).scrollTop).toBe(2 * 37);
+      expect(list().scrollTop).toBe(2 * 37);
+      // options so high (a long path wraps) that the box does not hold two: the chosen one still
+      // stands one line below the box's top, so it shows to its end, where its own name is
+      await user.click(toggle);
+      height = 137;
+      await user.click(toggle);
+      expect(list().scrollTop).toBe(3 * 137 - 37);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
@@ -3259,7 +3274,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     await user.click(within(list).getByRole('button', { name: /^Kreditprüfung/ }));
     await waitFor(() => expect(router.state.location.search['process']).toBe(KREDIT.ref));
     expect((await screen.findByTestId('network-step-note')).textContent).toBe(
-      'Auf dem Schritt „Vertrieb“, vorgeschlagen. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Vertrieb“, vorgeschlagen. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     expect(drawing.dataset['selection']).toBe(KREDIT.ref);
     expect(router.state.location.search['step']).toBe('s-vertrieb');
@@ -3269,14 +3284,16 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     // a process off the step
     await user.click(within(drawing).getByRole('button', { name: 'Parcel shipping' }));
     expect((await screen.findByTestId('network-step-note')).textContent).toBe(
-      'Nicht auf dem Schritt „Vertrieb“. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Nicht auf dem Schritt „Vertrieb“. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
   }, 30_000);
 
   it('a process on several steps is under each; one off the map is counted, an empty step says so', async () => {
     const { user } = setup('/projects/demo/network?step=s-logistik', { routes: WITH_CHAIN });
     expect((await screen.findByTestId('network-step-count', {}, SLOW)).textContent).toBe(
-      '3 Prozesse auf diesem Schritt, 2 vorgeschlagen; 1 Prozess nicht im Netz.',
+      // „Altes Verfahren“ is on the step, and on the drawing only with „Prozesse ohne Verbindung
+      // zeigen“
+      '3 Prozesse auf diesem Schritt, 2 vorgeschlagen, 1 ohne Verbindung; 1 Prozess nicht im Netz.',
     );
     expect(stepRows()).toEqual([
       'Altes Verfahren',
@@ -3545,12 +3562,12 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     await waitFor(() => expect(router.state.location.search['focus']).toBe(1));
     await waitFor(() => expect(screen.getByTestId('network-canvas').dataset['view']).toBe('focus'));
     expect(screen.getByTestId('network-step-note').textContent).toBe(
-      'Auf dem Schritt „Logistik“, vorgeschlagen. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Logistik“, vorgeschlagen. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     expect(router.state.location.search['step']).toBe('s-logistik');
   }, 30_000);
 
-  it('the impact, paths and edge views say where they lie on the step and when the drawing shows it again', async () => {
+  it('the impact, paths and edge views say where they lie on the step and that the drawing does not show it', async () => {
     // S5's hand-over: a step's dimming and an analysis's marks never meet unexplained
     const { router, user } = setup(
       `/projects/demo/network?step=s-auftrag&process=${encodeURIComponent(ORDER.ref)}&impact=dependencies`,
@@ -3564,7 +3581,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     );
     const impact = await screen.findByTestId('network-impact', {}, SLOW);
     expect((await within(impact).findByTestId('network-step-note', {}, SLOW)).textContent).toBe(
-      'Auf dem Schritt „Auftragsabwicklung“. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Auftragsabwicklung“. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     // the paths view of a process off the step
     await act(() =>
@@ -3576,7 +3593,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     );
     const paths = await screen.findByTestId('network-paths-view', {}, SLOW);
     expect((await within(paths).findByTestId('network-step-note')).textContent).toBe(
-      'Auf dem Schritt „Auftragsabwicklung“. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Auftragsabwicklung“. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     // an edge: the ends that lie on the step, with their marks
     await act(() =>
@@ -3588,7 +3605,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     );
     const edge = await screen.findByTestId('network-edge', {}, SLOW);
     expect(within(edge).getByTestId('network-step-note').textContent).toBe(
-      'Auf dem Schritt „Auftragsabwicklung“: Order handling, Kreditprüfung vorgeschlagen. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Auftragsabwicklung“: Order handling, Kreditprüfung vorgeschlagen. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     // an edge with no end on the step
     await act(() =>
@@ -3600,7 +3617,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     );
     await waitFor(() =>
       expect(screen.getByTestId('network-step-note').textContent).toBe(
-        'Nicht auf dem Schritt „Auftragsabwicklung“. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+        'Nicht auf dem Schritt „Auftragsabwicklung“. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
       ),
     );
     // „Alle Schritte“: no note
@@ -3631,7 +3648,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
       'In der Zeichnung blenden die Filter diese Verbindung aus.',
     );
     expect((await within(edge).findByTestId('network-step-note', {}, SLOW)).textContent).toBe(
-      'Auf dem Schritt „Auftragsabwicklung“: Order handling. Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.',
+      'Auf dem Schritt „Auftragsabwicklung“: Order handling. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
     );
     expect(screen.getByRole('button', { name: 'Auswahl einpassen' })).toBeTruthy();
     // back: the counts follow the filters, the step's do not, and the drawing dims by the step
@@ -3695,6 +3712,48 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     expect((await toggleOf()).textContent).toBe('Alle Schritte');
   }, 30_000);
 
+  it('where the window cannot show the overview „Schritt“ and its notes speak of no drawing', async () => {
+    // a phone, or a window below about 1,230 px: the overview fits only below 0.3, so the drawing
+    // never shows the step, only the focus view of a process
+    net.outcome = 'too-wide';
+    const { router, user } = setup('/projects/demo/network?step=s-vertrieb', {
+      routes: WITH_CHAIN,
+    });
+    await screen.findByTestId('network-too-big', {}, SLOW);
+    await screen.findByTestId('network-step-count', {}, SLOW);
+    const filter = screen.getByTestId('network-step');
+    expect(filter.textContent).not.toContain('Blass ist');
+    expect(filter.textContent).toMatch(/„Liste“ zeigt nur ihre Verbindungen\.$/);
+    // a process of the step gets its focus view, and the note is true of it
+    net.outcome = 'fits';
+    await user.click(
+      within(screen.getByTestId('network-step-processes')).getByRole('button', {
+        name: /^Kreditprüfung/,
+      }),
+    );
+    await waitFor(() => expect(screen.getByTestId('network-canvas').dataset['view']).toBe('focus'));
+    expect(screen.getByTestId('network-step-note').textContent).toBe(
+      'Auf dem Schritt „Vertrieb“, vorgeschlagen. Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.',
+    );
+    // back: the card, and nothing the drawing would show
+    await user.click(screen.getByRole('button', { name: /Zur Übersicht/ }));
+    await screen.findByTestId('network-too-big');
+    expect(screen.getByTestId('network-step').textContent).not.toContain('Blass ist');
+    // a connection chosen in „Liste“, then „Netz“: its view stands beside the card
+    await act(() =>
+      router.navigate({
+        to: '/projects/demo/network',
+        params: { project: 'demo' },
+        search: { step: 's-vertrieb', edge: CALL.key },
+      } as never),
+    );
+    const edge = await screen.findByTestId('network-edge');
+    expect(screen.getByTestId('network-too-big')).toBeTruthy();
+    expect(within(edge).getByTestId('network-step-note').textContent).toBe(
+      'Auf dem Schritt „Vertrieb“: Order handling, Kreditprüfung vorgeschlagen.',
+    );
+  }, 30_000);
+
   it('beside „Liste“ the notes leave out the drawing, which is not there', async () => {
     const { router } = setup(
       `/projects/demo/network?view=list&step=s-auftrag&process=${encodeURIComponent(KREDIT.ref)}`,
@@ -3727,15 +3786,32 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     );
   }, 30_000);
 
-  it('an empty „Liste“ under a step and a search names both', async () => {
-    setup('/projects/demo/network?view=list&step=s-personal&q=Order', { routes: WITH_CHAIN });
-    const list = await screen.findByTestId('network-list', {}, SLOW);
-    await screen.findByTestId('network-step-count', {}, SLOW);
+  it.each([
     // the search finds „Order handling“; the step, not the search, leaves no row
-    await waitFor(() =>
-      expect(list.textContent).toContain('Keine Verbindung passt zur Suche und zum Schritt.'),
-    );
-  }, 30_000);
+    ['?step=s-personal&q=Order', 'zur Suche und zum Schritt'],
+    ['?step=s-personal', 'zum Schritt'],
+    // „Order handling“ and „Kreditprüfung“ are connected, by no trigger
+    ['?step=s-auftrag&q=kredit&types=signal', 'zur Suche, zum Schritt und zu den Filtern'],
+    ['?step=s-logistik&status=rejected&types=call', 'zum Schritt und zu den Filtern'],
+    ['?q=kredit&types=signal', 'zur Suche und zu den Filtern'],
+    // „Abgelehnt“, off by default, is a filter too
+    ['?q=bestellanforderung&types=trigger', 'zur Suche und zu den Filtern'],
+    ['?q=zzz', 'zur Suche'],
+    ['?status=rejected&types=call', 'zu den Filtern'],
+  ])(
+    'an empty „Liste“ names what leaves no connection: %s',
+    async (search, by) => {
+      setup(`/projects/demo/network${search}&view=list`, { routes: WITH_CHAIN });
+      await screen.findByTestId('network-list', {}, SLOW);
+      if (search.includes('step=')) await screen.findByTestId('network-step-count', {}, SLOW);
+      await waitFor(() =>
+        expect(screen.getByTestId('network-list-empty').textContent).toBe(
+          `Keine Verbindung passt ${by}.`,
+        ),
+      );
+    },
+    30_000,
+  );
 
   it('on a phone „Liste“ keeps the step’s connections, each with its marks in a line of its own', async () => {
     const wide = Object.getOwnPropertyDescriptor(window, 'matchMedia')!;

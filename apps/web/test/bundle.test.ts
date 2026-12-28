@@ -85,7 +85,7 @@ const BUDGET = 40 * 1024;
  * The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's: 30 KB until
  * 2026-12-27, 32 KB since (decision 55, M5 §9 "The look at the map"), which took it from 30,328 B
  * to 31,216 B, 31,454 B with the independent check's fixes and 31,556 B with the recheck's; 31,895 B
- * with S6 on top (2026-12-28).
+ * with S6 on top (2026-12-28), 32,100 B with its check's fixes.
  */
 const NETWORK_BUDGET = 32 * 1024;
 /**
@@ -95,8 +95,8 @@ const NETWORK_BUDGET = 32 * 1024;
 const NETWORK_ANSWERS_CEILING = 4 * 1024;
 /**
  * The map's step filter „Schritt“ (M5 S6), a chunk of its own that loads once the chain is there:
- * 2.6 KB gzip at S6, 2.8 KB since its picker lists every top-level step (2026-12-28); the owner set
- * its ceiling (decision 51 (2), „3 KB und 2 KB“).
+ * 2.6 KB gzip at S6, 2.8 KB since its picker lists every top-level step (2026-12-28), 3,060 B with
+ * its check's fixes; the owner set its ceiling (decision 51 (2), „3 KB und 2 KB“).
  */
 const NETWORK_STEPS_CEILING = 3 * 1024;
 /** The body of the map's „Legende“ (M5 S6), 1.3 KB gzip at S6; the same decision's ceiling. */

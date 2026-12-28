@@ -87,7 +87,8 @@ export interface StepChoice {
   parentId: string | null;
 }
 
-const named = (name: string) => name.trim() || 'Ohne Namen';
+/** A step's name as it reads, „Ohne Namen“ for an empty one. */
+export const named = (name: string) => name.trim() || 'Ohne Namen';
 
 /** The live steps in tree order (top level by kind band and rank, sub-steps under their parent). */
 export function stepChoices(steps: readonly ValueChainStep[]): StepChoice[] {
