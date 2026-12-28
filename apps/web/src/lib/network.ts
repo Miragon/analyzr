@@ -440,10 +440,13 @@ export function shownNetwork(net: ProcessNetwork, filters: NetworkFilters, list:
 }
 export type ShownNetwork = ReturnType<typeof shownNetwork>;
 
+/** „1 Prozess“, „32 Prozesse“. */
+export const processCount = (n: number) => `${formatCount(n)} ${n === 1 ? 'Prozess' : 'Prozesse'}`;
+
 /** „32 Prozesse, 56 Verbindungen“, with a filter „32 Prozesse, 11 von 56 Verbindungen“ (§4.3). */
 export function networkCounts(processes: number, { shown, total }: ShownNetwork): string {
   const of = shown < total ? `${formatCount(shown)} von ` : '';
-  return `${formatCount(processes)} ${processes === 1 ? 'Prozess' : 'Prozesse'}, ${of}${formatCount(total)} ${total === 1 ? 'Verbindung' : 'Verbindungen'}`;
+  return `${processCount(processes)}, ${of}${formatCount(total)} ${total === 1 ? 'Verbindung' : 'Verbindungen'}`;
 }
 
 /** „Am stärksten verbunden“ (§4.3): the top `n` by their relations shown, ties by name. */
@@ -616,6 +619,25 @@ export function listRows(
         compareNames(nameOf(a.to), nameOf(b.to)) ||
         (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
     );
+}
+
+/** Every status, Abgelehnt too, and every type. */
+export const NO_FILTERS: NetworkFilters = {
+  statuses: new Set(NETWORK_STATUS_ORDER),
+  types: new Set(EDGE_TYPE_ORDER),
+};
+
+/**
+ * Said for an empty „Liste“: „Keine Verbindung passt zur Suche, zum Schritt und zu den Filtern.“,
+ * each named only where it has a part in it, the filters where they took a row the others leave.
+ */
+export function nothingFits(by: { search: boolean; step: boolean; filters: boolean }): string {
+  const parts = [
+    ...(by.search ? ['zur Suche'] : []),
+    ...(by.step ? ['zum Schritt'] : []),
+    ...(by.filters || !(by.search || by.step) ? ['zu den Filtern'] : []),
+  ];
+  return `Keine Verbindung passt ${parts.join(', ').replace(/, (?!.*, )/, ' und ')}.`;
 }
 
 // ---------------------------------------------------------------- impact and paths (§4.8)
