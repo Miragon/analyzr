@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 merged as a pull request of its own after theirs (decisions 50 (1), 51 and 55 (5), §9 "S6 as delivered"); the look at the map and Q10 decided (decision 55, 2026-12-27, taken by the implementing agent on the owner's delegation; §9 "The look at the map", §13) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB), 51 (2026-12-26: „Schritt“'s chunk within 3 KB and the legend's within 2 KB; S6's D3 and D9 confirmed; the step picker as built until the look at the map, decided on 2026-12-28 under 55), 55 (2026-12-27: the look at the map, `NETWORK_BUDGET` at 32 KB, Q10's answer) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 merged as a pull request of its own after theirs (decisions 50 (1), 51 and 55 (5), §9 "S6 as delivered"); the look at the map and Q10 decided (decision 55, 2026-12-27, taken by the implementing agent on the owner's delegation; §9 "The look at the map", §13); the map a tab of its own since decision 56 (1) (2026-12-28, which amends Q2; §9 "The map as a tab as delivered"), the filter „Bereich“ from the models' folders decided as the next step (decision 56 (2)) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB), 51 (2026-12-26: „Schritt“'s chunk within 3 KB and the legend's within 2 KB; S6's D3 and D9 confirmed; the step picker as built until the look at the map, decided on 2026-12-28 under 55), 55 (2026-12-27: the look at the map, `NETWORK_BUDGET` at 32 KB, Q10's answer), 56 (2026-12-28: „Netz als Reiter, Kette nur bei Bedarf“; the filter „Bereich“ as a second step) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -345,6 +345,7 @@ This is the owner's own question in decision 41 (how to open and search processe
 the relations could become a graph of what connects with what) and the UI's core job 5,
 „Einen Prozess nachschlagen und zeigen“ (UX-SIMPLIFICATION.md §1.2).
 
+- From the tab „Prozessnetz“ (since decision 56): the map as a whole, then its search.
 - From „Übersicht“: the search, a process hit, „Im Prozessnetz zeigen“. The map opens with
   `?process=<ref>`: the process selected, everything but its neighbours dimmed.
 - From the panel: „Im Modell öffnen“, or „Prüfen“ on one of its relations, and back to the map
@@ -594,8 +595,11 @@ exists.
 
 ### 4.2 Entry points and the way back
 
-The four tabs stay (decision 26, pinned in `apps/web/test/demo-mode.test.tsx`); the map is
-reached from „Übersicht“ and from context (Q2, decision 42 (2)).
+Since decision 56 (1) the map is a tab of its own, „Prozessnetz“, second after „Übersicht“ and
+without a badge (pinned in `apps/web/test/project-shell.test.tsx`). It stays a full-viewport page
+outside the tab layout, like the chain. Until then the four tabs of decision 26 stood, and the map
+was reached from „Übersicht“ and from context only (Q2, decision 42 (2)); those ways stay but for
+the button.
 
 - „Übersicht“:
   - the search becomes „Modell oder Prozess suchen …“; it also matches process and pool names
@@ -603,7 +607,7 @@ reached from „Übersicht“ and from context (Q2, decision 42 (2)).
     (`apps/web/src/lib/generic-names.ts`);
   - a process hit reads „Kreditprüfung · Pool „Nordwind Handel – Kreditmanagement““ with
     „Im Prozessnetz zeigen“;
-  - a button „Prozessnetz“.
+  - a button „Prozessnetz“ (until decision 56, now the tab).
 - „Im Prozessnetz zeigen“ in the model view's „Mehr“ and on the review screen; from S6 also in
   the step view.
 - Links out of the map carry `from=network&process=<ref>`. `CanvasHeader`'s `area.to`, a union of
@@ -623,8 +627,8 @@ reached from „Übersicht“ and from context (Q2, decision 42 (2)).
 
 ### 4.3 Layout from 1024 px
 
-- `CanvasHeader` (crumb „Übersicht“, title, at most three chips, „Mehr“; UX-SIMPLIFICATION.md
-  §3.13 item 2):
+- `CanvasHeader` (crumb „‹ <Projekt>“ as on the chain page, „Übersicht“ until decision 56; title, at
+  most three chips, „Mehr“; UX-SIMPLIFICATION.md §3.13 item 2):
   - chips „Status“, „Art“ and „Netz | Liste“;
   - „Mehr“: „Link kopieren“, „Prozesse ohne Verbindung zeigen“; later „Ansichten“ (Q8 (b)).
 - `CanvasPanel` (`apps/web/src/components/canvas-panel.tsx`): the 440 px aside (`size="wide"`)
@@ -866,6 +870,9 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
     stops a worker busy in a script about 2 s after `terminate()` (the spike, §9 "S2 as
     delivered").
   - Past the budget it shows the layout failure below.
+- No process yet (decision 56): one card, „Noch keine Prozesse. Sobald Modelle hochgeladen sind,
+  siehst du hier, wie sie zusammenhängen.“, with „Modelle hochladen“ for whoever may upload; no
+  filters, no list, no panel.
 - Empty: „Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen
   sind, siehst du sie hier.“
 - Above S2's overview cap (§6.1), every node still in the answer: „Das Netz ist zu groß für die
@@ -1107,7 +1114,8 @@ Reported per landscape, the holdout through its view:
   `from=network`.
 - The impact and path panels render the REST answer unchanged, with no computation in the
   client.
-- Viewers and the demo see no write action; the four tabs are unchanged.
+- Viewers and the demo see no write action; the four tabs are unchanged (until decision 56, which
+  makes the map one: `project-shell.test.tsx`).
 - The list's paging with `?shown=`; „Allgemeiner Name“ on a generic member.
 - „Schritt“ (S6): „Alle Schritte“, a step with sub-steps, „vorgeschlagen“, a process on several
   steps, and a project without a chain `main` (404), where „Schritt“ is hidden.
@@ -3418,6 +3426,26 @@ changed, and the integrate plugin stays at S3's 0.1.14.
   - `network-harness` failed once, while an image was being built („null“ for the layout's rule), and
     passed in three repeats: it seems to read the attribute a frame before React has set it.
 
+**The map as a tab as delivered** (2026-12-28, on the branch `dominikhorn93/network-tab` from `main`
+at `96d23d1`; decision 56 (1), the rest of it in UX-SIMPLIFICATION.md §7):
+
+- „Prozessnetz“ is the second tab; the route, its URL state, the canvas and the ways from context
+  are as S4 to S6 left them. The toolbar button on „Übersicht“ is gone.
+- The header's crumb is the project alone, „‹ <Projekt>“, as on the chain page: a map opened from
+  its tab is no child of „Übersicht“. From a step view it still leads back to the step.
+- Before the first process the map shows one card with „Modelle hochladen“ (§4.9). The tab leads
+  there from an empty project now, where the panel, the filters and „Netz | Liste“ had nothing to
+  show.
+- „Schritt“ stays hidden without a chain. Grouping such a project's processes is the next step: a
+  filter „Bereich“ from the models' folders, in a pull request of its own (decision 56 (2)).
+- Numbers: the map-only code 32,162 B of 32,768 (62 more), „Schritt“ 3,057 of 3,072, the entry
+  243,325 B (41 fewer). The web suite 994 tests in 59 files, the server's 2,123 in 124.
+- Playwright with Chromium's sandbox on a stack of its own, 161 passed: the new `without-chain` 4,
+  `ui-load` 36, `network.spec` 41, `smoke` and `open-questions` 26, `value-chain.spec` 16, the specs
+  of review, pipeline, rules, amendments, upload and the placement agent 38. `demo.spec` was adapted
+  and not run. The implementing agent looked at the tab row, the menu and the empty map at 1440 and
+  390 px.
+
 ## 10. Out of scope
 
 - **Runtime overlays (Camunda 7 and 8 Operate)**: later, not in M5 (Q6, decision 42 (6)).
@@ -3718,7 +3746,9 @@ as the quoted option label; the recommended option comes first.
 
    Reason: looking a process up is core job 5 and your own question of decision 41; the four tabs
    and their tests stay, and links cost fewer of the 5.5 KB the entry has left. Decided
-   2026-12-19 (decision 42): „Über Übersicht und Kontext“.
+   2026-12-19 (decision 42): „Über Übersicht und Kontext“. Amended 2026-12-28 by decision 56 (1),
+   „Netz als Reiter, Kette nur bei Bedarf“: a tab after all, since processes and the network built
+   from them are the standard and a value chain is not always there; the ways from context stay.
 
 3. **Q3 – Canvas, layout engine, budget and licence?** (CONCEPT §8, decision 21)
    - (a) „diagram-js, elkjs im Browser-Worker“ (recommended): map code within its own 30 KB gzip

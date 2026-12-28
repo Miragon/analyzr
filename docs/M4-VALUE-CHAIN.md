@@ -3,13 +3,13 @@
 Status: proposed (2026-10-08, revised after review); the owner accepted the defaults of §11 (2026-10-09); S0 done (2026-10-08, `@miragon/value-chain-*` 0.3.0), S1 done (2026-10-09, storage and placement lifecycle), S2 done (2026-10-09, REST, MCP, CLI, rule proposals, findings, `baseline-prefix/1`), S3 done (2026-10-09, the chain page in the web UI), S4 done (2026-10-09, `eval:placements`, `analyzr seed --value-chains`, German rule-tier texts; with it **M4a is done**; `eval:placements` green in CI since the push of S4), S5 done (2026-10-09, the `placement` pipeline kind with judge each process once, `analyzr-placements@0.1.0`, the prompts `place_processes` and `draft_value_chain`, Import on the chain page, the simulation agent's placement policy, recordings scored by `eval:replay`, the placement live gate; M4b's code is done, its owner actions are open: §9 "M4b done criteria status"), S6 open (blocked on the R1 OKF export) · Branch: `main` · Spec: [CONCEPT.md](CONCEPT.md) §2, §3, §5–§7 · Previous: [M2-PIPELINE-REVIEW.md](M2-PIPELINE-REVIEW.md) · Golden data: [eval/value-chains](../eval/value-chains/README.md) · Modeler: `modelers/value-chain` in `Miragon/modeler-suite` (MIT)
 
 M4 puts the classic process landscape map ("Prozesslandkarte") on top of the processes: one
-value chain per project (Wertschöpfungskette, ARIS value-added chain diagram), edited in the
-embedded value chain modeler, and **placements** (step → process) with the same lifecycle as
-relations. The owner draws and saves the chain; agents propose placements; the owner decides.
-M4 requires M2 (pipeline, review) and consumes `@miragon/value-chain-schema-model` and
-`@miragon/value-chain-renderer` from npm. It ships in two parts: **M4a** (chain, placements
-proposed ad hoc, review, eval) and **M4b** (the `placement` pipeline kind and the draft
-prompt).
+value chain per project (Wertschöpfungskette, ARIS value-added chain diagram; optional: a project
+without one has no tab for it, HANDOFF decision 56), edited in the embedded value chain modeler, and
+**placements** (step → process) with the same lifecycle as relations. The owner draws and saves the
+chain; agents propose placements; the owner decides. M4 requires M2 (pipeline, review) and consumes
+`@miragon/value-chain-schema-model` and `@miragon/value-chain-renderer` from npm. It ships in two
+parts: **M4a** (chain, placements proposed ad hoc, review, eval) and **M4b** (the `placement`
+pipeline kind and the draft prompt).
 
 M1-SKELETON.md still names M4 "full v1 UI (inbox, review screen, landscape map)". That plan is
 superseded: M2 delivers inbox and review, M4 is the value chain, as M2's out-of-scope list says,

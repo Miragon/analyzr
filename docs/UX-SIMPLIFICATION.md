@@ -9,7 +9,8 @@ UX9 on 2026-10-19: every slice delivered; M6 S2c-1's texts on these screens the 
 fast path for derived calls, S2c-3's rules for derived calls, S2c-4's „Vor der Vertrauensregel
 angenommen“, S2b follow-up step 3's agent work in the „Vorschau“, step 3b's size of the
 agents' next run in „Als Nächstes“ and step 5's place in the tool in the „Vorschau“ and „Herkunft“
-on 2026-10-20, §7) ·
+on 2026-10-20, §7; the tabs changed on 2026-12-28, owner decision 56, §7 "The process network as a
+tab as delivered") ·
 Source: four user-need audits of the web UI on the agent-created scratch stack
 `analyzr-uxaudit` (seeded `nordwind-handel` with its chain and a simulation agent run,
 `signavio-beispiel` from the CLI bundle import, two projects made from the raw synthetic Signavio
@@ -32,10 +33,12 @@ bpmn modell machen können. also fehlende Keys setzen, modelle zur Verknüpfung 
 **What changes.** Four project tabs instead of nine, each an object with its open work as the
 badge: „Übersicht“, „Relationen 42“, „Wertschöpfungskette 29“, „Offene Fragen 21“. The landing
 page says the one next thing to do. Every piece of work is counted in exactly one badge and
-decided in one place. Plain German without ids, tiers or queue jargon, also in the export that
-goes to the customer. Canvas pages on a phone are for looking things up. Nothing agents see
-changes; agents still only propose (decision 4); facts, rule tier, procedures, claim inputs, MCP,
-recordings and reports stay as they are, so every slice is live-run neutral.
+decided in one place. (Since owner decision 56, 2026-12-28, „Prozessnetz“ is a tab after „Übersicht“
+and „Wertschöpfungskette“, now last, only one once the project has a chain; §2.2.) Plain German
+without ids, tiers or queue jargon, also in the export that goes to the customer. Canvas pages on a
+phone are for looking things up. Nothing agents see changes; agents still only propose (decision 4);
+facts, rule tier, procedures, claim inputs, MCP, recordings and reports stay as they are, so every
+slice is live-run neutral.
 
 **„Übersicht“ (today „Modelle“), `nordwind-handel` at 1440 px**
 
@@ -197,27 +200,35 @@ Rare and set-and-forget: agent tokens and auto-accept rules (owner only).
 ### 2.2 Project navigation
 
 Four object tabs; each badge counts that object's open work and its results sit inside the same
-tab (Q1, option B, recommended; option A, the five tabs of the first draft, in §5.4).
+tab (Q1, option B, recommended; option A, the five tabs of the first draft, in §5.4). **Amended by
+owner decision 56 (2026-12-28):** „Prozessnetz“, the map of M5, is a tab without a badge, and
+„Wertschöpfungskette“ a tab only where the project has a chain; the table is the state before it.
 
 | Today (9 tabs, 6 counts) | Target | Why |
 |---|---|---|
 | „Modelle 31“ | **„Übersicht“** (no badge): next step, then the models table with search and phase chips (§2.3) | job 1, job 5; inventory counts are not work (P7) |
 | „Prüfen 42“ and „Relationen 58“ | **„Relationen 42“**: opens on the view „Zu prüfen“ (today's inbox); views „Vorgemerkt“, „Gilt“, „Abgelehnt“ and „Automatisch angenommen“ (only above 0); at its foot „Kein Zusammenhang laut Agent (144)“ (Q12) | job 2; one tab per object; the presets that repeat the inbox go; no verb tab next to noun tabs |
-| „Wertschöpfungskette 29“ | **„Wertschöpfungskette 29“** (open placements) | job 2, job 5 |
+| „Wertschöpfungskette 29“ | **„Wertschöpfungskette 29“** (open placements) | job 2, job 5; since decision 56 last and only with a chain |
 | „Befunde 7“ | **gone** as a tab: every finding is an „Offene Fragen“ item with an action; the page stays behind a link at the foot of „Offene Fragen“ (Q2) | P5 |
 | „Offene Fragen 113“ | **„Offene Fragen 21“**: the badge counts „Zu klären“ only (§2.5) | job 3, P7 |
 | „Hochladen“ | **button „Hochladen“**, pinned right of the tab row, outside its scrolling part (editors, owners) | an action, not an area |
 | „Agent verbinden“ | **menu „Einstellungen“** (gear, owners only) › „Agent verbinden“; starting the agent is the popover of §2.6, offered where it is needed | rare to set up, frequent to start (Q1) |
 | „Regeln“ | **menu „Einstellungen“** › „Annahmeregeln“ | rare; „Regel“ is overloaded (§4) (Q1) |
 
-Tab order: „Übersicht“, „Relationen“, „Wertschöpfungskette“, „Offene Fragen“. The routes stay:
+Tab order since decision 56: „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only
+with a chain, „Wertschöpfungskette“ (before it „Übersicht“, „Relationen“, „Wertschöpfungskette“,
+„Offene Fragen“). The routes stay:
 `/review` opens „Relationen › Zu prüfen“ (with `?stage=`, `?tier=`, `?model=` as today),
 `/review?view=held` „Vorgemerkt“, `/relations` the result views; `/agents`, `/rules`, `/upload`
 and `/findings` stay too, so links, bookmarks, `reviewUrl`s and the run guide's URLs keep working.
-A project without models keeps the four tabs (a chain can be drawn before any model exists, and a
-bar that changes shape confuses) but shows no zero badges (O20). On a phone the tabs are one
-horizontally scrolling row of at most 48 px; „Hochladen“ (icon with `aria-label`) and the gear stay
-pinned at its right end. The upload page has the crumb „<Projekt> › Hochladen“, since no tab is
+A project without models has the four standard tabs too but shows no zero badges (O20). Until
+decision 56 every project had the chain's tab (a chain can be drawn before any model exists, and a
+bar that changes shape confuses); the owner's answer weighs more: not every project has a chain, and
+processes with the network built from them are the standard. The bar changes once, when the chain is
+saved, and the chain comes last, so no other tab moves; until then „Einstellungen ›
+Wertschöpfungskette anlegen“ leads to the page that draws or imports one. On a phone the tabs are
+one horizontally scrolling row of at most 48 px; „Hochladen“ (icon with `aria-label`) and the gear
+stay pinned at its right end. The upload page has the crumb „<Projekt> › Hochladen“, since no tab is
 active there.
 
 ### 2.3 The project landing „Übersicht“
@@ -244,8 +255,9 @@ From top to bottom, all on `/projects/{p}` (today's models tab, `routes/project-
    nothing waits, the agent rows give way and a non-button line says „Agent arbeitet – 3 Modelle
    offen“. The other lines, highest first, at most two shown: „1 Analyse gescheitert · Nochmal
    versuchen“ and „Bei 1 Modell ist die Reservierung abgelaufen · Nochmal versuchen“ (the requeues
-   `StageModels` in „Prüfen“ offers today, permission `write`), the review line above, and „Noch
-   keine Wertschöpfungskette · Anlegen oder importieren“ once relations exist. „Exportieren“ (§3.2)
+   `StageModels` in „Prüfen“ offers today, permission `write`), and the review line above (until
+   decision 56 also „Noch keine Wertschöpfungskette · Anlegen oder importieren“ once relations
+   existed: a project without a chain lacks nothing). „Exportieren“ (§3.2)
    sits at the block's right. Since M6 S2c-2 one more line while unique calls of derived models
    wait for a bulk accept (the trust rule): „12 eindeutige Aufrufe zuerst bestätigen · Gesammelt
    annehmen“ after the failed and expired lines while an agent row leads, or „Davon 12 eindeutige
@@ -366,11 +378,13 @@ Appendix A.
 
 ### 3.1 Project shell (every project page)
 
-1. **Tab bar** (`routes/project.tsx` `TabLink` list): the nine tabs → the four of §2.2, the
+1. **Tab bar** (`routes/project.tsx` `TabLink` list): the nine tabs → those of §2.2, the
    button „Hochladen“ (`canWrite`) and the owner menu „Einstellungen“ (`isOwner`; items „Agent
-   verbinden“, „Annahmeregeln“). The gear menu is a light disclosure (a button with
-   `aria-expanded`, an absolutely positioned list, Escape and outside click), not Radix's dropdown,
-   which would pull floating-ui into the entry chunk (§3.13 item 8). (O2, G7, R3, C10)
+   verbinden“, „Annahmeregeln“; since decision 56 also „Wertschöpfungskette anlegen“ for `canReview`
+   while the project has no chain, so an editor sees the gear then). The gear menu is a light
+   disclosure (a button with `aria-expanded`, an absolutely positioned list, Escape and outside
+   click), not Radix's dropdown, which would pull floating-ui into the entry chunk (§3.13 item 8).
+   (O2, G7, R3, C10)
 2. **Badges:** only „Relationen“, „Wertschöpfungskette“, „Offene Fragen“, never 0. (O2, O4, O20)
 3. **Header:** „nordwind-handel · Stand s277“ → the key alone, small mono; „Stand s…“ goes here
    and in the projects list (the seq stays in the API). With S2a provenance, when every model comes
@@ -731,7 +745,8 @@ Appendix A.
     steps section drops the per-card hint. (C17)
 14. **Empty chain** (`empty-chain.tsx`): „Wertschöpfungskette anlegen“ and „Importieren“ first,
     „Zeichne die Kette hier oder importiere eine .vc.json (etwa den Entwurf deines Agenten).“; the
-    CLI command behind „Per CLI hochladen“. (C18)
+    CLI command behind „Per CLI hochladen“. (C18) Since decision 56 the way here is „Einstellungen ›
+    Wertschöpfungskette anlegen“, no tab.
 
 ### 3.9 „Hochladen“ (`components/upload-panel.tsx`, `lib/upload.ts`)
 
@@ -1032,14 +1047,14 @@ funktioniert es“; the „Befunde“ page → foot link (Q2).
 ### 5.4 Questions for the owner
 
 **Owner answers 2026-10-18 (decision 26), each the recommended option:** Q1 „4 Tabs (Empfohlen)“
-(option B; with it Q2 yes, the tab „Befunde“ goes, and Q12 the foot link „Kein Zusammenhang laut
-Agent“ in „Relationen“); Q3 and Q11 „Ja, nur „Zu klären““ (the badge counts „Zu klären“, the
-customer export defaults to `ask`); Q4 and Q5 „Dort, wo die Diagramme sind“ (decide on the review
-screen or the chain; one entry that chooses link or amendment); Q10 „Erste Welle, dann
-Walkthrough“ (UX2a → UX1 → UX2b, then the owner's walkthrough of five tasks decides UX3–UX9;
-UX7/UX8 before S2b and S2c). Q6–Q9 stay "ask at the slice". **At UX5 (2026-10-18)** the owner
-answered Q6 and Q7 „Q6 und Q7 ja, mach weiter“, each the recommended option (HANDOFF decision 26
-(5) and (6)); Q8 and Q9 stay open for UX9 and after the live runs.
+(option B, amended by decision 56 on 2026-12-28, §2.2; with it Q2 yes, the tab „Befunde“ goes, and
+Q12 the foot link „Kein Zusammenhang laut Agent“ in „Relationen“); Q3 and Q11 „Ja, nur „Zu klären““
+(the badge counts „Zu klären“, the customer export defaults to `ask`); Q4 and Q5 „Dort, wo die
+Diagramme sind“ (decide on the review screen or the chain; one entry that chooses link or
+amendment); Q10 „Erste Welle, dann Walkthrough“ (UX2a → UX1 → UX2b, then the owner's walkthrough of
+five tasks decides UX3–UX9; UX7/UX8 before S2b and S2c). Q6–Q9 stay "ask at the slice". **At UX5
+(2026-10-18)** the owner answered Q6 and Q7 „Q6 und Q7 ja, mach weiter“, each the recommended option
+(HANDOFF decision 26 (5) and (6)); Q8 and Q9 stay open for UX9 and after the live runs.
 
 Each touches a recorded owner decision or answer, or removes a visible area; each has a
 recommendation.
@@ -2458,6 +2473,32 @@ toast's offer in `src/components/review/bulk-accept-dialog.tsx` (its rule in `sr
 The UI load guard was not run: no screen gains static text, and the label appears only when a rule
 is held back. The Playwright run on the final tree: 114 passed and 21 skipped, the UI load numbers
 as before. Not verified: a real phone, a screen reader.
+
+**The process network as a tab as delivered** (owner decision 56, 2026-12-28, on the branch
+`dominikhorn93/network-tab`; M5 §9 "The map as a tab as delivered", DEVELOPMENT.md "Web UI"). The
+owner: „es gibt nicht immer ein Wertschöpfungskettendiagramm“, and the standard is processes, from
+which a process network is built; the choice „Netz als Reiter, Kette nur bei Bedarf“.
+
+- **Tabs** (§2.2): „Übersicht“, „Prozessnetz“ (no badge, P7), „Relationen“, „Offene Fragen“, then
+  „Wertschöpfungskette“ only with a chain. Its tab shows once the first answer has come and says
+  there is a chain, or when the read fails otherwise than with a 404 (the chain may be there), and
+  always on the chain's own pages. Nothing blinks on a refetch: `valueChainQuery` reads the 404 as
+  the data `null`, not as an error, so a missing chain is an answer that is kept.
+- **„Einstellungen“** (§3.1 item 1): „Wertschöpfungskette anlegen“ for whoever may create one
+  (`canReview`: editors and owners), only while the project is known to have none.
+- **„Als Nächstes“** (§2.3): the line „Noch keine Wertschöpfungskette · Anlegen oder importieren“
+  and its rule are gone; so is the toolbar button „Prozessnetz“ beside the search (the tab does it),
+  not the search's „Im Prozessnetz zeigen“.
+- **Texts that took a chain for granted**: „So funktioniert es“ in „Offene Fragen“ names the chain's
+  gaps and organisational units only with a chain; an undocumented process says what its missing
+  documentation costs without a chain; the upload's link into the chain reads „Kette importieren“; a
+  429 speaks of requests, not of the chain. A viewer of a project without a chain reads of none; the
+  typed address of the chain page still says it has none.
+
+Measured with the UI load guard: „Übersicht“ of `nordwind-handel` 45 controls and 380 words (44 and
+379 before), of `signavio-beispiel`, which has no chain, 19 and 111 (20 and 117 before), „Als
+Nächstes“ there 16 words and 3 controls (22 and 4 before); the last tab of five lies inside the row
+on a phone. No budget changed. Not verified: a real phone, a screen reader.
 
 ## 8. Keep as is
 
