@@ -809,14 +809,17 @@ const CONTROLS =
 const CHAIN_BUDGET = {
   panelWords: 150,
   panelControls: 40,
-  /** Besides the chip „3 Prozesse ohne Schritt“, which leads to the panel's list (§3.8 item 2). */
-  headerControls: 4,
+  /**
+   * Besides the chip „3 Prozesse ohne Schritt“, which leads to the panel's list (§3.8 item 2);
+   * the fifth is the owner's „Mehr“ with „Wertschöpfungskette löschen…“ (owner decision 57 (4)).
+   */
+  headerControls: 5,
   cardControls: 6,
   /** „nichts angenommen“ only on steps whose subtree waits for nothing (12 before). */
   quietLabels: 4,
 } as const;
 
-test('UX6 desktop: „Platzierungen prüfen (n)“ in view, the panel within 40 controls and 150 words, the header in 4, the card in 6, „nichts angenommen“ on 4 steps', async ({
+test('UX6 desktop: „Platzierungen prüfen (n)“ in view, the panel within 40 controls and 150 words, the header in 5, the card in 6, „nichts angenommen“ on 4 steps', async ({
   page,
 }) => {
   const chain = await json<{ placements: { status: string; endpointState: string }[] }>(
