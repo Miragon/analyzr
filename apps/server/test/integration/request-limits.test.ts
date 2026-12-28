@@ -592,7 +592,11 @@ describe('the parse pool over HTTP (owner decision 39)', { timeout: 60_000 }, ()
   it('refuses a file whose wait for a worker and parse ran past the deadline', async () => {
     const { pool, t } = app({ taskWallMs: 2_000 });
     await t.createProject('frist', 'Frist');
-    expect((await t.putModel('frist', 'frist/warm', other('W'))).status).toBe(201);
+    // asked again while the worker starts, which the deadline counts (up to 3.5 s under load)
+    let warm = await t.putModel('frist', 'frist/warm', other('W'));
+    for (let tries = 1; warm.status === 422 && tries < 10; tries++)
+      warm = await t.putModel('frist', 'frist/warm', other('W'));
+    expect(warm.status).toBe(201);
     const before = pool.started;
     const first = t.putModel('frist', 'frist/wait-1200', other('A'));
     // the second asks once the first holds the one worker: it waits 1.2 s, then reads 1.2 s

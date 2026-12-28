@@ -127,6 +127,29 @@ function ran(reply: ParseReply): { modelKey: string; threadId: number } {
   return reply.value as unknown as { modelKey: string; threadId: number };
 }
 
+/**
+ * The answer to `what`, asked again where it was refused at the wall-clock deadline: the deadline
+ * counts the worker's start (owner decision 39), which took 0.4 s on an idle machine and up to
+ * 3.5 s under a load of 48 (DEVELOPMENT.md, "Timing assertions survive a loaded machine"), and a
+ * worker still starting is kept for the next task.
+ */
+async function onceStarted(p: ParsePool, what: string): Promise<ReturnType<typeof ran>> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return ran(await p.run(task(what)));
+    } catch (err) {
+      if (!(err instanceof ParseLimitExceeded) || err.limit !== 'wall' || tries === 10) throw err;
+    }
+  }
+}
+
+/** A pool of one stub worker (or as `options` say), which has started. */
+async function warm(options: Partial<ParsePoolOptions> = {}): Promise<ParsePool> {
+  const p = pool({ size: 1, ...options });
+  await onceStarted(p, 'warm');
+  return p;
+}
+
 describe('parse pool', { timeout: 60_000 }, () => {
   it('runs a task in a worker thread and answers', async () => {
     const p = pool();
@@ -162,7 +185,7 @@ describe('parse pool', { timeout: 60_000 }, () => {
   it('refuses a task past its wall-clock backstop, whatever its CPU time, and goes on', async () => {
     // the deadline counts from asking for a worker, its start included (owner decision 39)
     const p = pool({ size: 1, taskWallMs: 2_000 });
-    const first = ran(await p.run(task('a'))).threadId;
+    const first = (await onceStarted(p, 'a')).threadId;
     await expect(p.run(task('wait-60000'))).rejects.toMatchObject({
       name: 'ParseLimitExceeded',
       limit: 'wall',
@@ -170,21 +193,19 @@ describe('parse pool', { timeout: 60_000 }, () => {
       message:
         'the server was too busy to read the BPMN within the 2 s of wall-clock time one file may wait for a worker and take',
     });
-    const next = ran(await p.run(task('b')));
+    const next = await onceStarted(p, 'b');
     expect(next.threadId).not.toBe(first);
   });
 
   it('takes an answer that came before its limit, where the event loop looks only after the limit', async () => {
     // the task answers after 0.3 s; the main thread is held from before
-    // that until after the backstop (3 s) and finds both due at once (on a
-    // loaded machine the worker had not answered within a backstop of 1 s)
-    const p = pool({ size: 1, taskWallMs: 3_000 });
-    ran(await p.run(task('a')));
+    // that until after the backstop (1 s) and finds both due at once
+    const p = await warm({ taskWallMs: 1_000 });
     const reply = p.run(task('wait-300'));
     await vi.waitFor(() => expect(p.running).toBe(1), { timeout: 10_000, interval: 5 });
     await new Promise<void>((resolve) =>
       setImmediate(() => {
-        holdMainThread(4_500);
+        holdMainThread(2_500);
         resolve();
       }),
     );
@@ -263,7 +284,7 @@ describe('parse pool', { timeout: 60_000 }, () => {
   it('charges a task refused at its wall-clock backstop the CPU time its thread took, read before the worker ends', async () => {
     // the CPU time is first looked at when the task's limit (5 s) could
     // have passed; the backstop (4 s) comes earlier
-    const p = pool({ size: 1, taskWallMs: 4_000 });
+    const p = await warm({ taskWallMs: 4_000 });
     const budget = new ParseBudget(60_000);
     const refused = await p
       .run(task('cpu-200-then-wait-60000'), budget)
@@ -493,24 +514,6 @@ describe('parse pool', { timeout: 60_000 }, () => {
  * the handing over, and it knew no abort.
  */
 describe('parse pool: the bounds of owner decision 39', { timeout: 60_000 }, () => {
-  /**
-   * A pool whose one worker has started (`run` of a task of no cost). On a
-   * loaded machine starting a worker can outlast a test's small wall limit
-   * (DEVELOPMENT.md, "Timing assertions survive a loaded machine"): the
-   * warm-up then asks again, and a worker still starting is kept for it.
-   */
-  async function warm(options: Partial<ParsePoolOptions> = {}): Promise<ParsePool> {
-    const p = pool({ size: 1, ...options });
-    for (let tries = 1; ; tries++) {
-      try {
-        ran(await p.run(task('warm')));
-        return p;
-      } catch (err) {
-        if (!(err instanceof ParseLimitExceeded) || err.limit !== 'wall' || tries === 5) throw err;
-      }
-    }
-  }
-
   /** A budget whose request's client goes away on `abort()`. */
   function request(): { budget: ParseBudget; abort: () => void } {
     const controller = new AbortController();
@@ -577,7 +580,7 @@ describe('parse pool: the bounds of owner decision 39', { timeout: 60_000 }, () 
     // the third never got a worker: the first two were handed over, it was not
     expect(p.started - started).toBe(2);
     // the pool goes on
-    ran(await p.run(task('b')));
+    await onceStarted(p, 'b');
   });
 
   it('refuses a task still waiting at its deadline without handing it to a worker', async () => {
@@ -807,7 +810,11 @@ describe("the server's parse worker", { timeout: 60_000 }, () => {
     const small = text(
       '<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" id="d"><process id="p"><task id="t" name="Prüfen"/></process></definitions>',
     );
-    expect((await analysis.extract(small, 'x/y')).ok).toBe(true);
+    // asked again while the next worker starts, which the backstop counts (`onceStarted`)
+    let next = await analysis.extract(small, 'x/y');
+    for (let tries = 1; !next.ok && next.error.code === 'server-busy' && tries < 10; tries++)
+      next = await analysis.extract(small, 'x/y');
+    expect(next.ok).toBe(true);
   });
 
   it("refuses a parse past the request's budget as budget-exhausted", async () => {

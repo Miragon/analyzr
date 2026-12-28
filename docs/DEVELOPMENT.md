@@ -5772,6 +5772,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
     more than the kill and the rest: vitest fails a test that outlasts its timeout even when its
     assertions held (it checks the deadline when the test returns, also after synchronous work).
     The package defaults stay as they are.
+  - A parse worker's start counts in a task's wall-clock deadline (decision 39) and took 0.4 s on an
+    idle machine, up to 3.5 s under a load of 48. A test of a tight `taskWallMs` therefore asks its
+    first task, and the first after a worker ended, again until the worker has started
+    (`onceStarted` and `warm` in `apps/server/test/unit/parse-pool.test.ts`).
   - Before such a pin lands, inject the regression it guards against locally (the quadratic
     variant, the old regex) and see it fail on its bound (an exponential one may not end at all).
 - Integration tests get one PostgreSQL 17.11 per run from Testcontainers (`test/global-setup.ts`);
