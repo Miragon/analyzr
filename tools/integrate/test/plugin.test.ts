@@ -239,7 +239,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // M5 S3 to S5 (owner decisions 42 (4) and 55): analyzr.mjs bundles the contracts of the process
   // network's three reads (getProcessNetwork, getNetworkImpact, traceNetworkPaths, their schemas
   // and the network bounds) and names FindingKind once; no command, skill or other script changed.
-  '0.1.14': 'dd04805c28c30eeba966ff6d5571b6c2a9d9df0b994ceaea052029dbaad6341d',
+  '0.1.14': '3016522bca05f766e62a9dc280110de1c77df22d16844bc9ad391a18dbfa07d5',
 };
 
 async function pluginFiles(): Promise<string[]> {
