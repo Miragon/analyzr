@@ -4577,8 +4577,8 @@ and that the same day with
 [#74 fix(deps): bump the npm-minor-patch group across 1 directory with 12 updates](https://github.com/Miragon/analyzr/pull/74)
 and, once 0.1.13 was merged with the six it bundles (decision 54 (2)), with
 [#77 fix(deps): bump the npm-minor-patch group across 1 directory with 6 updates](https://github.com/Miragon/analyzr/pull/77)
-(open): typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1, @hono/zod-openapi 1.6.5,
-@vitejs/plugin-react 6.4.0 and vite 8.4.6.
+(typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1, @hono/zod-openapi 1.6.5,
+@vitejs/plugin-react 6.4.0 and vite 8.4.6), merged on the owner's OK of 2026-12-28 with what it lacked: vite's override, `pnpm dedupe` and `pnpm notices`.
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters

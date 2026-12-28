@@ -32,7 +32,7 @@ allowBuilds:
 # as a peer. These four overrides move with the workspace's pins of the same
 # packages.
 overrides:
-  vite: 8.4.4
+  vite: 8.4.6
   hono: 4.13.27
   '@hono/node-server': 2.1.13
   'zod@4': 4.6.7
