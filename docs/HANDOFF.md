@@ -100,14 +100,14 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-28 (the process network as a tab, owner decision 56):** built on the branch
-  `dominikhorn93/network-tab`, from `main` at `0ff6679`, the squash merge of
-  [#77 fix(deps): bump the npm-minor-patch group across 1 directory with 6 updates](https://github.com/Miragon/analyzr/pull/77);
-  not merged. The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
+- **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
+  [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
+  (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
   the project has a value chain, „Wertschöpfungskette“; without one the menu „Einstellungen“ offers
   „Wertschöpfungskette anlegen“ (UX-SIMPLIFICATION.md §7, M5 §9 "The map as a tab as delivered").
   Three independent reviewers found no blocker; their findings are fixed but for those §7 lists.
-  Next to it, in a pull request of its own: the map's filter „Bereich“ (§7).
+  Three pull requests follow, each shown to the owner before its merge (decision 57): the map's
+  filter „Bereich“, folder names kept on upload, and „Wertschöpfungskette löschen“.
 - **Status 2026-12-28 (M5 S1 to S6):** `main` is `65747ac`, the squash merge of
   [#78 feat(web): the step filter „Schritt“ on the process network map (M5 S6)](https://github.com/Miragon/analyzr/pull/78)
   (decision 55 (5)), after `a053d59`, the squash merge of
@@ -2134,6 +2134,19 @@ and code are in English.
     no MCP tool returns open questions, and a draft of a chain has no recording to compare with. The
     frozen texts still say "tab Wertschöpfungskette": the description of `get_value_chain` and the
     prompt `draft_value_chain` (S7, §7).
+57. **The filter „Bereich“ and two follow-ups** (2026-12-28; an interview on the design of
+    decision 56 (2)): (1) **the process network as a tab** merged („Ja, mergen“, `75e1eb1`).
+    (2) **„Bereich“ also in a project with a value chain** („Immer, wenn Ordner da sind“): one rule
+    for every project; with a chain „Bereich“ and „Schritt“ stand one below the other, and a chain
+    saved later takes away neither the filter nor its links. An area is a folder of the models;
+    choosing one draws its processes with their direct neighbours, also where the whole network is
+    too big to draw. (3) **`NETWORK_BUDGET` is 33 KB** („Ja, auf 33 KB“; 32 since decision 55), for
+    the texts that say what a drawing leaves out. (4) **Two older weaknesses, each in a pull request
+    of its own that the owner sees before the merge**: „Ordner beim Hochladen behalten“ (several
+    folders uploaded side by side lost their names, so the models had no area and files of the same
+    name were refused) and „Wertschöpfungskette löschen“ (a chain saved by mistake could be deleted
+    over REST only; an owner's action with a question back). Offered and not chosen: the crash of
+    three older pages on hand-edited links, which stays open (§7).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4643,9 +4656,9 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 `?step=2019`. The map, the model view and the review screen drop what they cannot read
 (`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
-**Next:** the map's filter „Bereich“ from the models' folders (decision 56 (2), „Ja, als zweiter
-Schritt“), in a pull request of its own: grouping for a project without a chain, where „Schritt“ is
-not there. Then S7 (MCP) after the live runs; it also rewords the frozen MCP texts that send a human
+**Next:** the three pull requests of decision 57: the map's filter „Bereich“ from the models' folders
+(decision 56 (2), „Ja, als zweiter Schritt“), folder names kept on upload, „Wertschöpfungskette
+löschen“. Then S7 (MCP) after the live runs; it also rewords the frozen MCP texts that send a human
 to the "tab Wertschöpfungskette" of a project without a chain, where the way is „Einstellungen →
 Wertschöpfungskette anlegen“ since decision 56: the description of `get_value_chain`
 (`apps/server/src/mcp/server.ts`) and the prompt `draft_value_chain`
