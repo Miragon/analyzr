@@ -36,11 +36,12 @@ export interface ChainState {
 }
 
 /**
- * The message of a 404 for a project without a (live) chain: where a human
- * creates one (the web page since M4 S3, or the CLI). Agents relay it.
+ * The message of a 404 for a project without a (live) chain, which is the
+ * usual case (owner decision 56): where a human creates one, if the project is
+ * to have one (the web page since M4 S3, or the CLI). Agents relay it.
  */
 export const NO_VALUE_CHAIN =
-  'the project has no value chain yet; a human creates it on the value chain page of the analyzr web UI (tab Wertschöpfungskette, /projects/<project key>/value-chain) or with analyzr value-chain push';
+  'the project has no value chain; if it is to have one, a human creates it on the value chain page of the analyzr web UI (Einstellungen → Wertschöpfungskette anlegen, /projects/<project key>/value-chain) or with analyzr value-chain push';
 
 /**
  * The live chain with this key.

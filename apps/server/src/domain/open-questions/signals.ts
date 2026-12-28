@@ -267,9 +267,16 @@ function messagesWithoutName(ix: OpenQuestionIndex): Draft[] {
   return out;
 }
 
-/** `undocumented-process`: a process without documentation (agents' main evidence for placements). */
+/**
+ * `undocumented-process`: a process without documentation (agents' main evidence for placements;
+ * a project without a value chain has none and does not read of one, owner decision 56).
+ */
 function undocumentedProcesses(ix: OpenQuestionIndex): Draft[] {
   const out: Draft[] = [];
+  const use =
+    ix.input.chain === null
+      ? 'was er leistet, lässt sich nur aus seinem Namen und seinem Ablauf schließen.'
+      : 'die Agenten brauchen sie vor allem, um ihn auf der Wertschöpfungskette zu platzieren.';
   for (const p of [...ix.processes.values()].sort((a, b) => byCodePoint(a.ref, b.ref))) {
     if ((p.fact?.attrs.documentation ?? '').trim() !== '') continue;
     const name = quoteDe(ix.processName(p.ref));
@@ -281,9 +288,7 @@ function undocumentedProcesses(ix: OpenQuestionIndex): Draft[] {
       version: ix.factVersion([p.ref], [`doc=${p.fact?.attrs.documentation ?? ''}`]),
       modelKeys: [p.modelKey],
       text: `Was leistet ${name}?`,
-      detail:
-        'Der Prozess hat keine Dokumentation; die Agenten brauchen sie vor allem, um ihn auf ' +
-        'der Wertschöpfungskette zu platzieren.',
+      detail: `Der Prozess hat keine Dokumentation; ${use}`,
       refs: [p.ref],
       raisedBy: rule(ix, p.modelKey),
       anchors: { processes: [p.ref] },
