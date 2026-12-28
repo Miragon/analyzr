@@ -876,9 +876,12 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
 - Empty: „Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen
   sind, siehst du sie hier.“
 - Above S2's overview cap (§6.1), every node still in the answer: „Das Netz ist zu groß für die
-  Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.“ The same when the laid-out
-  overview fits its canvas only below scale 0.3 (`overviewFits`, S2's rule, §9 "S2 as delivered"
-  D14): every drawn overview stays readable, also within the cap.
+  Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.“ When the laid-out overview fits
+  its canvas only below scale 0.3 (`overviewFits`, S2's rule, §9 "S2 as delivered" D14), the card
+  too: every drawn overview stays readable, also within the cap. Since decision 56 it says then what
+  is too small, „Das ganze Netz passt nicht in dieses Fenster. Mach es größer, such einen Prozess
+  oder nimm die Liste.“ (on a phone „Das ganze Netz passt nicht auf diesen Bildschirm. Such einen
+  Prozess oder nimm die Liste.“), with „Liste zeigen“.
 - Past `MAX_NETWORK_PROCESSES` or `MAX_NETWORK_EDGES` (the overview carries the nodes up to the
   cap, §2.7): the same text, and the search adds „Die Suche sieht die ersten 2.000 Prozesse.“
 - Past a read bound (`tooLarge` on every route, nothing projected, §2.7): „Das Netz ist zu groß
@@ -3436,11 +3439,15 @@ at `96d23d1`; decision 56 (1), the rest of it in UX-SIMPLIFICATION.md §7):
 - Before the first process the map shows one card with „Modelle hochladen“ (§4.9). The tab leads
   there from an empty project now, where the panel, the filters and „Netz | Liste“ had nothing to
   show.
-- „Schritt“ stays hidden without a chain. Grouping such a project's processes is the next step: a
-  filter „Bereich“ from the models' folders, in a pull request of its own (decision 56 (2)).
-- Numbers: the map-only code 32,162 B of 32,768 (62 more), „Schritt“ 3,057 of 3,072, the entry
-  243,325 B (41 fewer). The web suite 994 tests in 59 files, the server's 2,123 in 124.
-- Playwright with Chromium's sandbox on a stack of its own, 161 passed: the new `without-chain` 4,
+- An overview too wide for the window, which `nordwind-handel` is below about 1,230 px, no longer
+  reads „Das Netz ist zu groß“: the card names the window and offers „Liste zeigen“ (§4.9), since a
+  main tab leads straight there now.
+- „Schritt“ stays hidden without a chain, and „Legende“ then does not explain it. Grouping such a
+  project's processes is the next step: a filter „Bereich“ from the models' folders, in a pull
+  request of its own (decision 56 (2)).
+- Numbers: the map-only code 32,284 B of 32,768 (184 more), „Schritt“ 3,060 of 3,072, the entry
+  243,506 B (143 more). The web suite 1,012 tests in 59 files, the server's 2,123 in 124.
+- Playwright with Chromium's sandbox on a stack of its own, 163 passed: the new `without-chain` 6,
   `ui-load` 36, `network.spec` 41, `smoke` and `open-questions` 26, `value-chain.spec` 16, the specs
   of review, pipeline, rules, amendments, upload and the placement agent 38. `demo.spec` was adapted
   and not run. The implementing agent looked at the tab row, the menu and the empty map at 1440 and

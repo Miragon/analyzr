@@ -227,9 +227,9 @@ bar that changes shape confuses); the owner's answer weighs more: not every proj
 processes with the network built from them are the standard. The bar changes once, when the chain is
 saved, and the chain comes last, so no other tab moves; until then „Einstellungen ›
 Wertschöpfungskette anlegen“ leads to the page that draws or imports one. On a phone the tabs are
-one horizontally scrolling row of at most 48 px; „Hochladen“ (icon with `aria-label`) and the gear
-stay pinned at its right end. The upload page has the crumb „<Projekt> › Hochladen“, since no tab is
-active there.
+one horizontally scrolling row of at most 48 px, with a chevron on each side where more tabs lie;
+the gear and „Hochladen“ (icon with `aria-label`) stay pinned at its right end. The upload page has
+the crumb „<Projekt> › Hochladen“, since no tab is active there.
 
 ### 2.3 The project landing „Übersicht“
 
@@ -381,10 +381,10 @@ Appendix A.
 1. **Tab bar** (`routes/project.tsx` `TabLink` list): the nine tabs → those of §2.2, the
    button „Hochladen“ (`canWrite`) and the owner menu „Einstellungen“ (`isOwner`; items „Agent
    verbinden“, „Annahmeregeln“; since decision 56 also „Wertschöpfungskette anlegen“ for `canReview`
-   while the project has no chain, so an editor sees the gear then). The gear menu is a light
-   disclosure (a button with `aria-expanded`, an absolutely positioned list, Escape and outside
-   click), not Radix's dropdown, which would pull floating-ui into the entry chunk (§3.13 item 8).
-   (O2, G7, R3, C10)
+   while the project has no chain, so an editor sees the gear then; it stands left of „Hochladen“,
+   which its appearance so does not move). The gear menu is a light disclosure (a button with
+   `aria-expanded`, an absolutely positioned list, Escape and outside click), not Radix's dropdown,
+   which would pull floating-ui into the entry chunk (§3.13 item 8). (O2, G7, R3, C10)
 2. **Badges:** only „Relationen“, „Wertschöpfungskette“, „Offene Fragen“, never 0. (O2, O4, O20)
 3. **Header:** „nordwind-handel · Stand s277“ → the key alone, small mono; „Stand s…“ goes here
    and in the projects list (the seq stays in the API). With S2a provenance, when every model comes
@@ -2484,21 +2484,34 @@ which a process network is built; the choice „Netz als Reiter, Kette nur bei B
   there is a chain, or when the read fails otherwise than with a 404 (the chain may be there), and
   always on the chain's own pages. Nothing blinks on a refetch: `valueChainQuery` reads the 404 as
   the data `null`, not as an error, so a missing chain is an answer that is kept.
+- **On a phone** the row says on which side more tabs lie: a chevron on a fade, which shows also
+  where the row ends in the gap between two tabs (at 412 and 430 px it did, so „Offene Fragen“ was
+  not to be guessed). The active tab is scrolled in with 48 px of its neighbour, its badge clear of
+  the chevron.
 - **„Einstellungen“** (§3.1 item 1): „Wertschöpfungskette anlegen“ for whoever may create one
-  (`canReview`: editors and owners), only while the project is known to have none.
+  (`canReview`: editors and owners), only while the project is known to have none. An editor's gear
+  so appears only with the chain's answer; it stands left of „Hochladen“, which does not move. While
+  the menu is open its entries stay, also when a chain appears meanwhile.
+- **A chain just saved** is not denied: the first save drops the known "no chain", so until the next
+  read has answered the page loads, and a read that fails says so, on a phone in the collapsed sheet
+  too („Die Kette konnte nicht geladen werden“ instead of „Nichts offen“).
 - **„Als Nächstes“** (§2.3): the line „Noch keine Wertschöpfungskette · Anlegen oder importieren“
   and its rule are gone; so is the toolbar button „Prozessnetz“ beside the search (the tab does it),
   not the search's „Im Prozessnetz zeigen“.
 - **Texts that took a chain for granted**: „So funktioniert es“ in „Offene Fragen“ names the chain's
   gaps and organisational units only with a chain; an undocumented process says what its missing
   documentation costs without a chain; the upload's link into the chain reads „Kette importieren“; a
-  429 speaks of requests, not of the chain. A viewer of a project without a chain reads of none; the
-  typed address of the chain page still says it has none.
+  429 speaks of requests, not of the chain; the map's „Legende“ explains what a step dims only where
+  the map has „Schritt“; „Neue Annahmeregel“ offers „Platzierungen“ only with a chain (an existing
+  rule about them keeps it). A viewer of a project without a chain reads of none; the typed address
+  of the chain page still says it has none.
 
-Measured with the UI load guard: „Übersicht“ of `nordwind-handel` 45 controls and 380 words (44 and
-379 before), of `signavio-beispiel`, which has no chain, 19 and 111 (20 and 117 before), „Als
-Nächstes“ there 16 words and 3 controls (22 and 4 before); the last tab of five lies inside the row
-on a phone. No budget changed. Not verified: a real phone, a screen reader.
+Measured with the UI load guard: „Übersicht“ of `nordwind-handel` 45 controls and 380 words, as
+right before (the tab takes the place of M5 S4's button; 44 and 379 before that), of
+`signavio-beispiel`, which has no chain, 19 and 111 (21 and 118 right before, 20 and 117 before M5
+S4), „Als Nächstes“ there 16 words and 3 controls (22 and 4 before); the last tab of five lies
+inside the row on a phone. No budget changed. Not verified: a real phone, a screen reader. Not done:
+the pictures in `docs/screenshots` that show the tab row are not retaken and still show the old one.
 
 ## 8. Keep as is
 

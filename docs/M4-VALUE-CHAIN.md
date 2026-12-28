@@ -1221,7 +1221,9 @@ change beyond the texts that point to it.
   Revision nicht.").
 - **Server texts** (S2 checklist): `NO_VALUE_CHAIN` and the `get_value_chain` description name the
   web page (tab Wertschöpfungskette, `/projects/<project key>/value-chain`) and `analyzr value-chain
-  push`; the MCP snapshot is regenerated; OpenAPI and the client are unchanged.
+  push`; the MCP snapshot is regenerated; OpenAPI and the client are unchanged. (Since HANDOFF
+  decision 56 `NO_VALUE_CHAIN` names „Einstellungen → Wertschöpfungskette anlegen“ instead of the
+  tab; the frozen description follows with M5 S7.)
 - **Tests.** Unit and component (vitest, a stand-in canvas): `value-chain-lib.test.ts`,
   `drafts.test.ts`, `chain-canvas.test.tsx` (the chunk with a stand-in renderer),
   `value-chain-page.test.tsx`, `placement-decision-panel.test.tsx`,

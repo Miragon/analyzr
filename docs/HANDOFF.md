@@ -106,6 +106,7 @@ and code are in English.
   not merged. The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
   the project has a value chain, „Wertschöpfungskette“; without one the menu „Einstellungen“ offers
   „Wertschöpfungskette anlegen“ (UX-SIMPLIFICATION.md §7, M5 §9 "The map as a tab as delivered").
+  Three independent reviewers found no blocker; their findings are fixed but for those §7 lists.
   Next to it, in a pull request of its own: the map's filter „Bereich“ (§7).
 - **Status 2026-12-28 (M5 S1 to S6):** `main` is `65747ac`, the squash merge of
   [#78 feat(web): the step filter „Schritt“ on the process network map (M5 S6)](https://github.com/Miragon/analyzr/pull/78)
@@ -2111,19 +2112,28 @@ and code are in English.
     „Offene Fragen“; „Wertschöpfungskette“ is a tab only once the project has a chain. The lasting
     hint „Noch keine Wertschöpfungskette · Anlegen oder importieren“ on „Übersicht“ goes; creating
     and importing one stays possible through a menu. This amends decision 26 (1) and, in decision
-    42 (2), "the four tabs of decision 26 (1) stay". (2) **Grouping
-    without a chain** („Ja, als zweiter Schritt“): a filter „Bereich“ on the map from the models'
-    folders, in a later pull request of its own (§7). (3) **Taken by the implementing agent** (the
-    owner may overrule): „Wertschöpfungskette“ comes last, so no other tab moves when it appears;
-    „Prozessnetz“ has no badge, since nothing on the map waits for anyone; the map stays a full page
+    42 (2), "the four tabs of decision 26 (1) stay". (2) **Grouping without a chain** („Ja, als
+    zweiter Schritt“): a filter „Bereich“ on the map from the models' folders, in a later pull
+    request of its own (§7). (3) **Taken by the implementing agent** (the owner may overrule):
+    „Wertschöpfungskette“ comes last, so no other tab moves when it appears; „Prozessnetz“ has no
+    badge, since its open work is the relations' and counted there; the map stays a full page
     outside the tab layout, like the chain, with the project as its crumb; the toolbar button
     „Prozessnetz“ on „Übersicht“ goes, the links „Im Prozessnetz zeigen“ stay; the menu's entry is
     „Wertschöpfungskette anlegen“, for editors and owners and only while there is no chain (for
-    editors the menu holds nothing else); a viewer reads nothing of a chain that is not there; a
-    chain that failed to load keeps its tab, only a project known to have none loses it; before the
-    first process the map shows one card with „Modelle hochladen“. An agent sees one change: the
-    `not-found` detail of a missing chain names the new way in. The frozen MCP texts still say "tab
-    Wertschöpfungskette" (S7, §7).
+    editors the menu holds nothing else, so the gear stands left of „Hochladen“, which its
+    appearance then does not move); a viewer reads nothing of a chain that is not there; a chain
+    that failed to load keeps its tab, only a project known to have none loses it; before the first
+    process the map shows one card with „Modelle hochladen“; an overview too wide for the window
+    says so and offers „Liste“, instead of calling the net too big; without a chain „Art“ of a new
+    auto-accept rule leaves „Platzierungen“ out. Agents see two texts change, both only in a project
+    without a chain: the `not-found` detail of the missing chain, also the error of
+    `get_value_chain`, names the new way in, and the `detail` of an `undocumented-process` question
+    (REST, `analyzr questions`, the exports) no longer names the chain. Neither touches the owner's
+    live runs (M6 §7): the tool's schema and description and the MCP snapshots are unchanged, the
+    placement runs are seeded with a chain, the relations procedure never calls `get_value_chain`,
+    no MCP tool returns open questions, and a draft of a chain has no recording to compare with. The
+    frozen texts still say "tab Wertschöpfungskette": the description of `get_value_chain` and the
+    prompt `draft_value_chain` (S7, §7).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -4607,8 +4617,8 @@ and that the same day with
 [#74 fix(deps): bump the npm-minor-patch group across 1 directory with 12 updates](https://github.com/Miragon/analyzr/pull/74)
 and, once 0.1.13 was merged with the six it bundles (decision 54 (2)), with
 [#77 fix(deps): bump the npm-minor-patch group across 1 directory with 6 updates](https://github.com/Miragon/analyzr/pull/77)
-(open): typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1, @hono/zod-openapi 1.6.5,
-@vitejs/plugin-react 6.4.0 and vite 8.4.6.
+(merged 2026-12-28 as `0ff6679`): typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1,
+@hono/zod-openapi 1.6.5, @vitejs/plugin-react 6.4.0 and vite 8.4.6.
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters
@@ -4635,8 +4645,16 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 **Next:** the map's filter „Bereich“ from the models' folders (decision 56 (2), „Ja, als zweiter
 Schritt“), in a pull request of its own: grouping for a project without a chain, where „Schritt“ is
 not there. Then S7 (MCP) after the live runs; it also rewords the frozen MCP texts that send a human
-to the "tab Wertschöpfungskette" of a project without a chain (`apps/server/src/mcp/server.ts`),
-where the way is „Einstellungen → Wertschöpfungskette anlegen“ since decision 56.
+to the "tab Wertschöpfungskette" of a project without a chain, where the way is „Einstellungen →
+Wertschöpfungskette anlegen“ since decision 56: the description of `get_value_chain`
+(`apps/server/src/mcp/server.ts`) and the prompt `draft_value_chain`
+(`packages/procedures/prompts/draft-value-chain.md`).
+
+**Open since decision 56:** the web has no way back from a chain saved by mistake, not even an empty
+one: its tab then stays for everyone and every process becomes an open question; only `DELETE
+…/value-chains/main` over REST takes it away (an owner's action „Wertschöpfungskette löschen“, or no
+saving of a chain without a step, would). The pictures in `docs/screenshots` that show the tab row
+still show the old one.
 
 ### Later (R1 and beyond)
 
