@@ -30,11 +30,28 @@ import {
 import { WITHDRAW_ALL_LABEL, problemText, refusalStep } from './problem-texts';
 import { trustReasonLabel } from './provenance';
 
-/** A file picked or dropped for import, with its path below the import root. */
+/** A file to import, with its path below the import root. */
 export interface UploadEntry {
-  /** Path below the dropped folder (or the bare file name); the server slugifies it into the model key. */
+  /** The path sent; the server slugifies it into the model key. */
   path: string;
   file: File;
+  /** Where it lay in the drop („Lager/auftrag.bpmn“), when several folders' names are left out of the paths. */
+  from?: string;
+}
+
+/** A file picked or dropped, with its path in the drop: `Vertrieb/auftrag.bpmn`. */
+export interface DroppedFile {
+  path: string;
+  file: File;
+  /** The dropped folder it came in, the path's first part; `null` for a loose file. */
+  folder: string | null;
+}
+
+/** What was picked or dropped at once ({@link uploadEntries}). */
+export interface Drop {
+  files: DroppedFile[];
+  /** One folder and nothing beside it: the import root. */
+  alone: boolean;
 }
 
 /** The BPMN suffixes in reading order: `.bpmn`, `.bpmn2`, `.bpmn20.xml`, `.xml`. */
@@ -47,21 +64,42 @@ export const BPMN_ACCEPT = SUFFIXES.join(',');
 export const BPMN_SUFFIX_TEXT = `${SUFFIXES.slice(0, -1).join(', ')} und ${SUFFIXES.at(-1) ?? ''}`;
 
 /**
- * Drops the first segment of a folder path: dropping `models/` imports
- * `models/vertrieb/auftrag.bpmn` as `vertrieb/auftrag.bpmn`, like
- * `analyzr import models`.
+ * `roots`: the names dropped side by side, an empty folder's too. Beside
+ * others a hidden one (`.git`, `.DS_Store`) counts for nothing.
  */
-export function stripRoot(path: string): string {
-  const slash = path.indexOf('/');
-  return slash < 0 ? path : path.slice(slash + 1);
+function dropOf(files: readonly DroppedFile[], roots: readonly string[]): Drop {
+  const counts = (name: string) => roots.length === 1 || !isHiddenPath(name);
+  const kept = files.filter((f) => counts(f.folder ?? f.path));
+  return {
+    files: kept,
+    alone: roots.filter(counts).length === 1 && kept.every((f) => f.folder !== null),
+  };
 }
 
 /** Files from `<input type="file" webkitdirectory>` or a plain multi-file input. */
-export function entriesFromFileList(files: Iterable<File>): UploadEntry[] {
-  return [...files].map((file) => ({
-    path: file.webkitRelativePath ? stripRoot(file.webkitRelativePath) : file.name,
-    file,
-  }));
+export function dropFromFileList(files: Iterable<File>): Drop {
+  const dropped = [...files].map((file): DroppedFile => {
+    const below = file.webkitRelativePath;
+    return below
+      ? { path: below, file, folder: below.slice(0, below.indexOf('/')) }
+      : { path: file.name, file, folder: null };
+  });
+  return dropOf(dropped, [...new Set(dropped.map((f) => f.folder ?? f.path))]);
+}
+
+/**
+ * The files to import under their paths (owner decision 57 (4)). `named`: each
+ * folder's own name first, `Vertrieb/auftrag.bpmn`, as several folders dropped
+ * side by side keep it. Without it the path below the folder, as one folder
+ * alone is the import root: `models/vertrieb/auftrag.bpmn` imports as
+ * `vertrieb/auftrag.bpmn`, like `analyzr import models`.
+ */
+export function uploadEntries({ files, alone }: Drop, named: boolean): UploadEntry[] {
+  return files.map(({ path, file, folder }) => {
+    if (named || folder === null) return { path, file };
+    const below = { path: path.slice(folder.length + 1), file };
+    return alone ? below : { ...below, from: path };
+  });
 }
 
 function readEntries(reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> {
@@ -87,25 +125,25 @@ async function walk(entry: FileSystemEntry, prefix: string, out: UploadEntry[]):
   }
 }
 
-/**
- * Files of a drop, folders included. A dropped folder is the import root:
- * its own name is not part of the paths.
- */
-export async function entriesFromDataTransfer(data: DataTransfer): Promise<UploadEntry[]> {
-  const roots = [...data.items]
+/** Files of a drop, folders included. */
+export async function dropFromDataTransfer(data: DataTransfer): Promise<Drop> {
+  const items = [...data.items]
     .filter((item) => item.kind === 'file')
     .map((item) => ({ entry: item.webkitGetAsEntry?.() ?? null, file: item.getAsFile() }));
-  const out: UploadEntry[] = [];
-  for (const { entry, file } of roots) {
+  const files: DroppedFile[] = [];
+  const roots: string[] = [];
+  for (const { entry, file } of items) {
     if (entry?.isDirectory) {
       const inner: UploadEntry[] = [];
       await walk(entry, '', inner);
-      out.push(...inner.map((e) => ({ ...e, path: stripRoot(e.path) })));
+      files.push(...inner.map((f) => ({ ...f, folder: entry.name })));
+      roots.push(entry.name);
     } else if (file) {
-      out.push({ path: file.name, file });
+      files.push({ path: file.name, file, folder: null });
+      roots.push(file.name);
     }
   }
-  return out;
+  return dropOf(files, roots);
 }
 
 /**
@@ -181,6 +219,8 @@ function failedLocally(
  * that may be no BPMN never keeps a model out. A plain `.xml` whose key a
  * `.bpmn…` file got is skipped (`key-taken`, `keyTakenBy`), as `analyzr
  * import` does; every other duplicate fails, naming the file that gets the key.
+ * Where several folders' names are left out (`from`), a key two of them give
+ * goes to neither: which folder's model the project has under it, nobody can say.
  */
 export function planUpload(
   entries: readonly UploadEntry[],
@@ -211,16 +251,27 @@ export function planUpload(
       .map((e) => e.path),
     keyOf,
   );
+  /** The dropped folder a file lay in, where the names are left out (`undefined`: a loose file). */
+  const folderOf = (entry: UploadEntry) => entry.from?.split('/', 1)[0];
+  const byKey = new Map<string, UploadEntry[]>();
+  for (const entry of sorted) {
+    const key = bpmnSuffixOf(entry.path) === null ? null : keyOf(entry.path);
+    if (key === null || keyTakenBy(entry.path, owners, keyOf) !== null) continue;
+    const same = byKey.get(key);
+    if (same) same.push(entry);
+    else byKey.set(key, [entry]);
+  }
   const sent = new Set<string>();
   for (const entry of sorted) {
+    const from = entry.from ?? entry.path;
     if (bpmnSuffixOf(entry.path) === null) {
-      skipped.push({ path: entry.path, reason: 'not-bpmn' });
+      skipped.push({ path: from, reason: 'not-bpmn' });
       continue;
     }
     const key = keyOf(entry.path);
     if (key === null) {
       failed.push(
-        failedLocally(entry.path, null, 'the path gives no valid model key', {
+        failedLocally(from, null, 'the path gives no valid model key', {
           reason: 'no-model-key',
         }),
       );
@@ -228,23 +279,22 @@ export function planUpload(
     }
     const takenBy = keyTakenBy(entry.path, owners, keyOf);
     if (takenBy !== null) {
-      skipped.push({ path: entry.path, reason: 'key-taken', takenBy });
+      skipped.push({ path: from, reason: 'key-taken', takenBy });
       continue;
     }
-    const owner = owners.get(key);
-    if (owner !== undefined && (owner !== entry.path || sent.has(key))) {
+    const rival = byKey.get(key)?.find((e) => folderOf(e) !== folderOf(entry));
+    const owner = rival ? (rival.from ?? rival.path) : owners.get(key);
+    if (owner !== undefined && (rival || owner !== entry.path || sent.has(key))) {
       failed.push(
-        failedLocally(
-          entry.path,
-          key,
-          `another file of this import has model key ${key} (${owner})`,
-          { reason: 'duplicate-key', owner },
-        ),
+        failedLocally(from, key, `another file of this import has model key ${key} (${owner})`, {
+          reason: 'duplicate-key',
+          owner,
+        }),
       );
       continue;
     }
     if (entry.file.size > limits.maxModelBytes) {
-      skipped.push({ path: entry.path, reason: 'too-large' });
+      skipped.push({ path: from, reason: 'too-large' });
       continue;
     }
     sent.add(key);

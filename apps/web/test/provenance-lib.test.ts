@@ -26,7 +26,7 @@ import {
   toolLinkOf,
   toolUrl,
 } from '../src/lib/provenance';
-import { planUpload, stripRoot } from '../src/lib/upload';
+import { dropFromFileList, planUpload, uploadEntries } from '../src/lib/upload';
 import {
   bundleFiles,
   bundleSummary,
@@ -34,6 +34,7 @@ import {
   readManifest,
 } from '../src/lib/upload-manifest';
 import { openQuestion } from './support/fixtures';
+import { pickedFile } from './support/drop';
 
 const BUNDLE = join(__dirname, '../../../tools/integrate/test/fixtures/signavio/bundle');
 
@@ -258,15 +259,15 @@ describe('provenance in German (UX8)', () => {
 });
 
 function bundleEntries(): { path: string; file: File }[] {
-  return readdirSync(BUNDLE, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile())
-    .map((e) => relative(BUNDLE, join(e.parentPath, e.name)).split(sep).join('/'))
-    .sort()
-    .map((p) => ({
-      // a dropped folder: its own name is not part of the paths
-      path: stripRoot(`2026-10-14-signavio/${p}`),
-      file: new File([readFileSync(join(BUNDLE, p))], p.slice(p.lastIndexOf('/') + 1)),
-    }));
+  const drop = dropFromFileList(
+    readdirSync(BUNDLE, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => relative(BUNDLE, join(e.parentPath, e.name)).split(sep).join('/'))
+      .sort()
+      .map((p) => pickedFile(`2026-10-14-signavio/${p}`, readFileSync(join(BUNDLE, p)))),
+  );
+  // a folder dropped alone: its own name is not part of the paths
+  return uploadEntries(drop, !drop.alone);
 }
 
 describe('a dropped bundle’s manifest (UX8)', () => {
@@ -346,7 +347,7 @@ describe('a dropped bundle’s manifest (UX8)', () => {
     expect(await readManifest(at('Bundle/analyzr-import.json', '{}'))).toEqual({
       kind: 'refused',
       reason:
-        'In „Bundle/“ liegt ein Bundle mit eigener analyzr-import.json. Leg diesen Ordner selbst ab; sonst beginnt jeder Kurzname mit „bundle/“. Nichts importiert.',
+        'In „Bundle/“ liegt ein Bundle mit eigener analyzr-import.json. Leg diesen Ordner allein ab; sonst beginnt jeder Kurzname mit „bundle/“. Nichts importiert.',
     });
   });
 });

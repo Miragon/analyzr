@@ -7,6 +7,7 @@ import { BPMN_FILE_SUFFIXES } from '@analyzr/contracts/paths';
 
 import { UploadPanel } from '../src/components/upload-panel';
 import { keys } from '../src/lib/queries';
+import { dataTransfer } from './support/drop';
 import { model, noLink, provenance, relation } from './support/fixtures';
 import { findToast, json, renderWithRouter, stubApi, type Call } from './support/render';
 
@@ -1236,7 +1237,7 @@ describe('UploadPanel', () => {
     fireEvent.dragOver(zone, { dataTransfer: { dropEffect: 'none' } });
     expect(screen.getByText('Dateien hier ablegen')).toBeTruthy();
     fireEvent.dragLeave(zone);
-    expect(screen.getByText('BPMN-Dateien oder einen Ordner hierher ziehen.')).toBeTruthy();
+    expect(screen.getByText('BPMN-Dateien oder Ordner hierher ziehen.')).toBeTruthy();
     // the converter for tool exports, copyable; the limits only in a skip or an error
     expect(screen.getByTestId('dropzone-convert').textContent).toContain(
       'Export aus Signavio, ARIS oder Visio? Wandle ihn zuerst mit/analyzr-integrate:integrate-landscape',
@@ -1258,6 +1259,270 @@ describe('UploadPanel', () => {
     );
     expect(within(line).getAllByRole('listitem', { hidden: true })).toHaveLength(5);
     expect(imports(calls)).toHaveLength(0);
+  });
+});
+
+describe('the names of dropped folders in the „Kurznamen“ (owner decision 57 (4))', () => {
+  const X = '<x/>';
+  /** Vertrieb/ and Lager/ side by side, both with an `Auftrag.bpmn`. */
+  const SIDE_BY_SIDE = {
+    Vertrieb: { 'Auftrag.bpmn': X, 'Storno.bpmn': X },
+    Lager: { 'Auftrag.bpmn': X },
+  };
+  const dropOn = (dropped: Parameters<typeof dataTransfer>[0]) =>
+    fireEvent.drop(screen.getByTestId('dropzone'), { dataTransfer: dataTransfer(dropped) });
+  const paths = (call: Call | undefined) => call?.body as string[];
+  /** A server whose project has the models `existing`. */
+  const server = (existing: string[], extra: Parameters<typeof stubApi>[0] = {}) =>
+    stubApi({
+      [`POST ${IMPORT_PATH}`]: (call) =>
+        json({
+          files: (call.body as string[]).map((path) => {
+            const modelKey = path.toLowerCase().replace(/\.bpmn$/, '');
+            const outcome = existing.includes(modelKey) ? 'revised' : 'created';
+            return { path, modelKey, outcome, problem: null };
+          }),
+        }),
+      'GET /api/v1/projects/demo/models': () =>
+        json({ items: existing.map((key) => model({ key })), nextCursor: null }),
+      ...extra,
+    });
+  const headline = (text: string) =>
+    waitFor(() => expect(screen.getByTestId('import-headline').textContent).toBe(text));
+
+  it('keeps the names of folders dropped side by side, says which, and sends them so', async () => {
+    const calls = server([]);
+    await render();
+    dropOn(SIDE_BY_SIDE);
+    await headline('Vorschau: 3 Modelle neu');
+    const choice = await screen.findByRole('radiogroup', {
+      name: 'Kurznamen – nach dem Import bleiben sie fest',
+    });
+    const [named, bare] = within(choice).getAllByRole<HTMLInputElement>('radio');
+    expect(named!.closest('label')?.textContent).toBe(
+      'Mit Ordnernamen (lager, vertrieb)z.\u00a0B. lager/auftrag',
+    );
+    expect(bare!.closest('label')?.textContent).toBe('Ohne Ordnernamenz.\u00a0B. auftrag');
+    expect([named!.checked, bare!.checked]).toEqual([true, false]);
+    // nothing in the project is missed, and no second hint about a folder's name
+    expect(within(choice).getByRole('status').textContent).toBe('');
+    expect(screen.queryByTestId('preview-folder')).toBeNull();
+    await importNow();
+    // no key refused as a duplicate, unlike before
+    await headline('3 Modelle importiert');
+    expect(imports(calls)).toHaveLength(1);
+    expect(paths(imports(calls)[0])).toEqual([
+      'Lager/Auftrag.bpmn',
+      'Vertrieb/Auftrag.bpmn',
+      'Vertrieb/Storno.bpmn',
+    ]);
+    // the names are settled: no choice any more
+    expect(screen.queryByTestId('upload-folders')).toBeNull();
+  });
+
+  it('warns where the project has the models without the folders’ names, and leaves them out on demand', async () => {
+    const calls = server(['storno', 'inkasso']);
+    await render();
+    dropOn({ Vertrieb: { 'Storno.bpmn': X }, Lager: { 'Versand.bpmn': X } });
+    await headline('Vorschau: 2 Modelle neu');
+    const choice = await screen.findByTestId('upload-folders');
+    const status = within(choice).getByRole('status');
+    await waitFor(() =>
+      expect(status.textContent).toBe(
+        '„storno“ gibt es schon ohne Ordnernamen. Mit Ordnernamen wird daraus ein neues Modell statt einer neuen Revision.',
+      ),
+    );
+    // the example is the model in question
+    expect(choice.textContent).toContain('z.\u00a0B. vertrieb/storno');
+    const bare = within(choice).getByRole<HTMLInputElement>('radio', { name: /^Ohne/ });
+    fireEvent.click(bare);
+    await headline('Vorschau: 1 Modell neu · 1 neue Revision');
+    // the same radio, so the focus stays; the warning went
+    expect(within(screen.getByTestId('upload-folders')).getByRole('radio', { name: /^Ohne/ })).toBe(
+      bare,
+    );
+    expect(bare.checked).toBe(true);
+    expect(status.textContent).toBe('');
+    expect(previews(calls).map(paths)).toEqual([
+      ['Lager/Versand.bpmn', 'Vertrieb/Storno.bpmn'],
+      ['Storno.bpmn', 'Versand.bpmn'],
+    ]);
+    expect(imports(calls)).toHaveLength(0);
+    // … and back again
+    fireEvent.click(within(choice).getByRole('radio', { name: /^Mit/ }));
+    await headline('Vorschau: 2 Modelle neu');
+    expect(status.textContent).toContain('„storno“ gibt es schon ohne Ordnernamen.');
+    fireEvent.click(bare);
+    await headline('Vorschau: 1 Modell neu · 1 neue Revision');
+    await importNow();
+    await headline('2 Modelle importiert');
+    expect(imports(calls).map(paths)).toEqual([['Storno.bpmn', 'Versand.bpmn']]);
+  });
+
+  it('sends neither of two files whose folders alone tell them apart, naming both', async () => {
+    const calls = server(['auftrag']);
+    await render();
+    dropOn(SIDE_BY_SIDE);
+    fireEvent.click(await screen.findByRole('radio', { name: /^Ohne/ }));
+    await headline('Vorschau: 1 Modell neu · 2 Fehler');
+    const failed = screen
+      .getAllByTestId('import-outcome')
+      .filter((row) => row.dataset['outcome'] === 'failed');
+    expect(failed.map((row) => within(row).getByTestId('import-path').textContent)).toEqual([
+      'Vertrieb/Auftrag.bpmn',
+      'Lager/Auftrag.bpmn',
+    ]);
+    expect(within(failed[0]!).getByTestId('import-problem').textContent).toBe(
+      'Eine andere Datei dieses Imports bekommt denselben Kurznamen: Lager/Auftrag.bpmn.',
+    );
+    expect(paths(previews(calls).at(-1))).toEqual(['Storno.bpmn']);
+  });
+
+  it('offers the name of a folder dropped alone where a file would have no folder', async () => {
+    const calls = server(['vertrieb/storno']);
+    await render();
+    dropOn({ Vertrieb: { 'Neu.bpmn': X, 'Storno.bpmn': X } });
+    await headline('Vorschau: 2 Modelle neu');
+    const choice = await screen.findByTestId('upload-folders');
+    // as ever: the folder is the import root
+    expect(within(choice).getByRole<HTMLInputElement>('radio', { name: /^Ohne/ }).checked).toBe(
+      true,
+    );
+    expect(paths(previews(calls)[0])).toEqual(['Neu.bpmn', 'Storno.bpmn']);
+    // uploaded side by side before: the name was kept then
+    await waitFor(() =>
+      expect(within(choice).getByRole('status').textContent).toBe(
+        '„vertrieb/storno“ gibt es schon mit Ordnernamen. Ohne Ordnernamen wird daraus ein neues Modell statt einer neuen Revision.',
+      ),
+    );
+    fireEvent.click(within(choice).getByRole('radio', { name: /^Mit/ }));
+    await headline('Vorschau: 1 Modell neu · 1 neue Revision');
+    expect(paths(previews(calls)[1])).toEqual(['Vertrieb/Neu.bpmn', 'Vertrieb/Storno.bpmn']);
+    // every key starts with „vertrieb/“ now, as chosen: no hint to drop the folder below
+    expect(screen.getByTestId('preview-import')).toBeTruthy();
+    expect(screen.queryByTestId('preview-folder')).toBeNull();
+  });
+
+  it('asks nothing for a folder of folders, for files, or for a bundle, whose manifest pins the keys', async () => {
+    const calls = server([]);
+    await render();
+    dropOn({ models: { vertrieb: { 'a.bpmn': X }, lager: { 'b.bpmn': X } } });
+    await headline('Vorschau: 2 Modelle neu');
+    expect(screen.queryByTestId('upload-folders')).toBeNull();
+    // the project's models are read for a folder only
+    const reads = () => calls.filter((c) => c.path.endsWith('/models')).length;
+    const before = reads();
+    expect(before).toBeGreaterThan(0);
+    dropOn({ 'c.bpmn': X });
+    await headline('Vorschau: 1 Modell neu');
+    expect(reads()).toBe(before);
+    dropOn({
+      export: {
+        'analyzr-import.json': JSON.stringify({
+          format: 'analyzr-import/1',
+          source: { system: 'signavio' },
+          files: [{ path: 'd.bpmn', key: 'd' }],
+        }),
+        'd.bpmn': X,
+      },
+    });
+    expect(await screen.findByTestId('upload-bundle')).toBeTruthy();
+    await headline('Vorschau: 1 Modell neu');
+    expect(screen.queryByTestId('upload-folders')).toBeNull();
+    expect(previews(calls)).toHaveLength(3);
+  });
+
+  it('refuses bundles side by side before anything is sent, saying what to do', async () => {
+    const calls = server([]);
+    await render();
+    const bundle = { 'analyzr-import.json': '{}', 'a.bpmn': X };
+    dropOn({ april: bundle, mai: bundle });
+    expect((await screen.findByTestId('upload-refused')).textContent).toContain(
+      'In „april/“ und „mai/“ liegen Bundles mit eigener analyzr-import.json. Leg jeden dieser Ordner allein ab. Nichts importiert.',
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it('offers „Importieren“ only once it knows the project’s models', async () => {
+    let answer = () => {};
+    server([], {
+      'GET /api/v1/projects/demo/models': () =>
+        new Promise((resolve) => {
+          answer = () => resolve(json({ items: [model({ key: 'storno' })], nextCursor: null }));
+        }),
+    });
+    await render();
+    dropOn({ Vertrieb: { 'Storno.bpmn': X }, Lager: { 'Versand.bpmn': X } });
+    // both files are previewed, the models are still on their way
+    await headline('Vorschau … 2 von 2 Dateien');
+    expect(screen.queryByTestId('preview-import')).toBeNull();
+    answer();
+    expect(await screen.findByTestId('preview-import')).toBeTruthy();
+    expect(screen.getByTestId('folders-missed').textContent).toContain(
+      '„storno“ gibt es schon ohne Ordnernamen.',
+    );
+  });
+
+  it('says so when the project’s models cannot be read', async () => {
+    server([], {
+      'GET /api/v1/projects/demo/models': () =>
+        json(
+          { type: 'urn:analyzr:problem:internal', title: 'x', status: 500, code: 'internal' },
+          500,
+        ),
+    });
+    await render();
+    dropOn(SIDE_BY_SIDE);
+    expect(await screen.findByTestId('preview-import')).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByTestId('folders-missed').textContent).toBe(
+        'Ob es diese Modelle schon unter dem anderen Kurznamen gibt, ließ sich nicht prüfen.',
+      ),
+    );
+  });
+
+  it('ends a running preview when the names are chosen anew, one request at a time', async () => {
+    const waiting: (() => void)[] = [];
+    const calls = server([], {
+      [`POST ${IMPORT_PATH}`]: (call) =>
+        new Promise((resolve) =>
+          waiting.push(() =>
+            resolve(
+              json({
+                files: (call.body as string[]).map((path) => ({
+                  path,
+                  modelKey: path.toLowerCase().replace(/\.bpmn$/, ''),
+                  outcome: 'created',
+                  problem: null,
+                })),
+              }),
+            ),
+          ),
+        ),
+    });
+    await render();
+    // 60 files a folder: three batches of at most 50
+    const many = (name: string) =>
+      Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`${name}${100 + i}.bpmn`, X]));
+    dropOn({ A: many('a'), B: many('b') });
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    fireEvent.click(await screen.findByRole('radio', { name: /^Ohne/ }));
+    await headline('Vorschau … 0 von 120 Dateien');
+    // the new preview waits for the request under way …
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(waiting).toHaveLength(1);
+    waiting[0]!();
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    // … which counts for nothing any more, and its other batches are not sent
+    expect(screen.getByTestId('import-headline').textContent).toBe('Vorschau … 0 von 120 Dateien');
+    expect(paths(previews(calls)[1])[0]).toBe('a100.bpmn');
+    waiting[1]!();
+    await waitFor(() => expect(waiting).toHaveLength(3));
+    waiting[2]!();
+    await waitFor(() => expect(waiting).toHaveLength(4));
+    waiting[3]!();
+    await headline('Vorschau: 120 Modelle neu');
+    expect(previews(calls)).toHaveLength(4);
   });
 });
 
