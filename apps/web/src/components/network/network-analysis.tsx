@@ -25,7 +25,7 @@ import { BackButton, NetworkLegend, type Picking } from './network-panel';
  * The selected process's analyses in the panel (M5 §4.3, §4.8): the three questions below
  * „Offene Enden“ and the frame of their answers (the way back, the heading, „Nur über geltende
  * Relationen“). The answers themselves (`network-analysis-answers.tsx`) are a chunk of their own,
- * so opening the map loads none of them (the bundle guard's 32 KB): the process view loads it
+ * so opening the map loads none of them (the bundle guard's 33 KB): the process view loads it
  * once a process is selected, a link's answer view at once, and the view shows an answer as soon
  * as both are there, without a Suspense fallback whose reveal React holds 300 ms (§9 "S5 as
  * delivered" D12).

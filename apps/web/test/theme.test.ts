@@ -121,6 +121,28 @@ describe('the process network canvas (M5 §4.4, §5)', () => {
     }
   });
 
+  it('the neighbours of a „Bereich“ stay readable: their names at 4.5:1 or more (M5 §4.5)', () => {
+    const opacityOf = (selector: string) =>
+      Number(own.slice(own.indexOf(`${selector} {`)).match(/^[^{]*\{[^}]*opacity: ([\d.]+);/)?.[1]);
+    const pale = opacityOf('.analyzr-net[data-area] .djs-element.analyzr-net-dim');
+    expect(opacityOf('.analyzr-net .djs-element.analyzr-net-dim')).toBe(0.25);
+    expect(own).toMatch(/\.analyzr-net-name,[^{]*\{\s*fill: var\(--cd-schwarz\)/);
+    /** WCAG's relative luminance of `colour` at the opacity `pale` over `behind`. */
+    const luminance = (colour: string, behind: string) => {
+      const channel = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+      return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+        const c = (pale * channel(colour, i) + (1 - pale) * channel(behind, i)) / 255;
+        return sum + weight * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      }, 0);
+    };
+    for (const behind of [palette.weiss, palette.grau]) {
+      const contrast =
+        (luminance(palette.weiss, behind) + 0.05) / (luminance(palette.schwarz, behind) + 0.05);
+      expect(contrast, behind).toBeGreaterThanOrEqual(4.5);
+      expect(contrast, behind).toBeLessThan(7);
+    }
+  });
+
   it('the app CSS has no rule of the map', () => {
     expect(indexCss).not.toContain('.analyzr-net');
   });

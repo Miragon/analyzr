@@ -52,12 +52,13 @@ import { chooseFocusLayout } from './layout';
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
  * Filters, the selection, the search, the selected process's impact or paths and the chosen step
- * only restyle (`drawingState`), never lay out again; the zoom changes only how the boxes show
- * their names, the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and
- * 48). The overview never goes below 0.3, by a fit of its whole („Einpassen“, and when it is first
- * drawn; `fitViewbox`) or by hand (`leastZoom`): only the strip „Ohne Verbindung im Netz“ can need
- * less, and it then runs on below the canvas. A focus view stops there too, or at its fit in a
- * window so small that it needs less.
+ * only restyle (`drawingState`), never lay out again; a „Bereich“ is a view of its own (its
+ * `graphKey`), whose neighbours dim as under a step, but readable (`data-area`). The zoom changes
+ * only how the boxes show their names, the text rows' size and where the overlays sit
+ * (`diagram.ts`, decisions 47 and 48). The overview never goes below 0.3, by a fit of its whole
+ * („Einpassen“, and when it is first drawn; `fitViewbox`) or by hand (`leastZoom`): only the strip
+ * „Ohne Verbindung im Netz“ can need less, and it then runs on below the canvas. A focus view stops
+ * there too, or at its fit in a window so small that it needs less.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -105,7 +106,8 @@ interface Drawn {
 
 const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
   function NetworkCanvas(props, ref) {
-    const { view, filters, selection, hits, analysis, step, unconnected, viewport, label } = props;
+    const { view, filters, selection, hits, analysis, step, area } = props;
+    const { unconnected, viewport, label } = props;
     const host = useRef<HTMLDivElement>(null);
     const diagram = useRef<NetworkDiagram | null>(null);
     const latest = useRef(props);
@@ -320,6 +322,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         aria-label={label}
         data-testid="network-canvas"
         data-view={view.kind}
+        data-area={area ? '' : undefined}
         data-drawn={drawn?.identity === identity ? 'true' : 'false'}
         data-rule={drawn?.drawing.rule ?? undefined}
       />

@@ -97,6 +97,7 @@ const baseProps = (view: NetworkCanvasProps['view'], viewport: NetworkViewportKi
     hits: new Set<string>(),
     analysis: null,
     step: null,
+    area: false,
     unconnected: false,
     viewport,
     label: 'Prozessnetz als Zeichnung; die Liste zeigt dasselbe',

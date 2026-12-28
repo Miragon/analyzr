@@ -138,6 +138,10 @@
 .analyzr-net .djs-element.analyzr-net-dim {
   opacity: 0.25;
 }
+/* „Bereich“: the neighbours around the area stay readable, names at 4.5:1 or more. */
+.analyzr-net[data-area] .djs-element.analyzr-net-dim {
+  opacity: 0.65;
+}
 
 /*
  * The boxes' names and the text rows follow the zoom in the renderer (decisions 47 and 48, its

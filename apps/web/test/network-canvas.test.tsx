@@ -133,6 +133,7 @@ function props(overrides: Partial<NetworkCanvasProps> = {}): NetworkCanvasProps 
     hits: new Set(),
     analysis: null,
     step: null,
+    area: false,
     unconnected: false,
     viewport: 'desktop',
     label: 'Prozessnetz',
@@ -262,6 +263,23 @@ describe('NetworkCanvas', () => {
     size = { width: 300, height: 300 };
     expect(d.least()).toBeGreaterThan(0);
     expect(d.least()).toBeLessThan(0.3);
+  });
+
+  it('a „Bereich“ dims as a step does, marked for the stylesheet; its part of the network is a view of its own', async () => {
+    const p = props();
+    const { rerender, getByTestId } = render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    expect(getByTestId('network-canvas').hasAttribute('data-area')).toBe(false);
+    const layouts = fake.layouts;
+    const area = { step: new Set(['a#P', 'b#P']), area: true };
+    rerender(<NetworkCanvas {...p} {...area} />);
+    expect(getByTestId('network-canvas').hasAttribute('data-area')).toBe(true);
+    // the marking alone restyles; the area's network has a graphKey of its own and is laid out
+    expect(fake.layouts).toBe(layouts);
+    const view = { kind: 'overview' as const, network: fresh() };
+    rerender(<NetworkCanvas {...p} {...area} view={view} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(2));
+    expect(fake.layouts).toBe(layouts + 1);
   });
 
   it('reports an overview that does not fit, and draws nothing', async () => {

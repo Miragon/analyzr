@@ -10,9 +10,10 @@ import type { NetworkEdgeType, NetworkStatus, ProcessNetwork } from '@analyzr/cl
 
 /**
  * What the canvas draws (M5 §4.4):
- * - `overview`: the whole network, laid out by ELK in a worker. The page
- *   sends one only within `NETWORK_OVERVIEW_CAP` and without `tooLarge`, so
- *   the canvas never lays out more than the cap.
+ * - `overview`: the whole network, or a „Bereich“'s part of it with a
+ *   `graphKey` of its own, laid out by ELK in a worker. The page sends one only
+ *   within `NETWORK_OVERVIEW_CAP` and without `tooLarge`, so the canvas never
+ *   lays out more than the cap.
  * - `focus`: `process` and its direct neighbours, the fixed layout of
  *   `focusLayout` (no ELK), over the `?focus=` answer.
  */
@@ -115,6 +116,11 @@ export interface NetworkCanvasProps {
    * nothing: that the filters do. It adds no text and no overlay to the drawing.
    */
   step: ReadonlySet<string> | null;
+  /**
+   * `step` holds a „Bereich“'s processes instead of a step's (M5 §4.5): what it dims, the direct
+   * neighbours around them, stays readable.
+   */
+  area: boolean;
   viewport: NetworkViewportKind;
   /** The drawing's accessible name: „Prozessnetz als Zeichnung; die Liste zeigt dasselbe“. */
   label: string;

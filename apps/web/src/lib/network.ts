@@ -15,7 +15,12 @@ import {
   type NetworkStatus,
   type ProcessNetwork,
 } from '@analyzr/client';
-import { compareNames } from '@analyzr/contracts/network-layout';
+import {
+  aboveOverviewCap,
+  compareNames,
+  overviewGraph,
+  type OverviewGraph,
+} from '@analyzr/contracts/network-layout';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 
 import { api, unwrapWithResponse } from './api';
@@ -467,6 +472,127 @@ export function openEndNodes(nodes: readonly NetworkNode[]): NetworkNode[] {
     .sort((a, b) => b.openEnds.total - a.openEnds.total || byName(a, b));
 }
 
+// ---------------------------------------------------------------- „Bereich“ (§4.5)
+
+/**
+ * The areas „Bereich“ offers, each with its number of processes: the folders of the models'
+ * „Kurznamen“ at every level (`einkauf`, `einkauf/archiv`), a folder before its subfolders. One
+ * that holds what the folder above it holds, or every process, divides nothing and is left out,
+ * but for the one a link has `chosen`; where no folder holds two processes there is nothing to
+ * group, so none.
+ */
+export function areasOf(
+  nodes: readonly NetworkNode[],
+  chosen?: string,
+): (readonly [folder: string, processes: number])[] {
+  // '' stands above every top folder: all processes
+  const count = new Map([['', nodes.length]]);
+  for (const { model } of nodes)
+    for (let i = model.key.indexOf('/'); i > 0; i = model.key.indexOf('/', i + 1)) {
+      const folder = model.key.slice(0, i);
+      count.set(folder, (count.get(folder) ?? 0) + 1);
+    }
+  const above = (folder: string) => folder.slice(0, Math.max(0, folder.lastIndexOf('/')));
+  const areas = [...count].filter(
+    ([id, n]) => id !== '' && (id === chosen || n !== count.get(above(id))),
+  );
+  if (!areas.some(([id, n]) => n > 1 || id === chosen)) return [];
+  const order = (folder: string) => folder.replaceAll('/', ' ');
+  return areas.sort(([a], [b]) => compareNames(order(a), order(b)));
+}
+
+/** What the map's overview counts, lists and draws: the whole network, or an area's part of it. */
+export interface OverviewPart {
+  /** The area's processes, every process without one. */
+  nodes: readonly NetworkNode[];
+  /** Their refs; `null` without an area. */
+  inside: ReadonlySet<string> | null;
+  /** The connections counted and listed: every one that touches the area. */
+  touching: ProcessNetwork;
+  /** What is drawn: `touching`, or past the overview's cap only the connections inside. */
+  network: ProcessNetwork;
+  graph: OverviewGraph;
+  aboveCap: boolean;
+  /** Only the connections inside the area are drawn. */
+  inner: boolean;
+}
+
+/**
+ * The part of the network a folder shows („Bereich“; `''`: the network as it is): its processes,
+ * their direct neighbours and every connection that touches it. Past the overview's cap only the
+ * connections inside, where there is one; `aboveCap` says that even those are too many.
+ */
+export function overviewPart(net: ProcessNetwork, folder: string): OverviewPart {
+  const drawn = (network: ProcessNetwork, inner: boolean) => {
+    const graph = overviewGraph(network);
+    return { network, graph, aboveCap: aboveOverviewCap(graph), inner };
+  };
+  if (folder === '') return { nodes: net.nodes, inside: null, touching: net, ...drawn(net, false) };
+  const nodes = net.nodes.filter((n) => n.model.key.startsWith(`${folder}/`));
+  const inside = new Set(nodes.map((n) => n.ref));
+  const cut = (ends: 'some' | 'every'): ProcessNetwork => {
+    const edges = net.edges.filter((e) => [e.from, e.to][ends]((ref) => inside.has(ref)));
+    const refs = new Set(inside);
+    // a connection without a live relation is no line: it brings no neighbour into the drawing
+    for (const e of edges) if (e.live) refs.add(e.from).add(e.to);
+    return {
+      ...net,
+      // the drawing's identity and its layout's key in the cache
+      graphKey: `${net.graphKey}/${ends}/${folder}`,
+      nodes: net.nodes.filter((n) => refs.has(n.ref)),
+      edges,
+    };
+  };
+  const touching = cut('some');
+  const all = drawn(touching, false);
+  const inner = all.aboveCap ? drawn(cut('every'), true) : all;
+  const usable = !inner.aboveCap && inner.graph.edges.length > 0;
+  return { nodes, inside, touching, ...(usable ? inner : all) };
+}
+
+/**
+ * Under „Bereich“ beside the area's drawing: what it leaves out and what is pale, `''` where there
+ * is nothing to say. The search's `hits` and the chosen step's processes (`step`, those on the
+ * map) are counted where not all of them are on it (`onDrawing`). Hits stay lit, and with a process
+ * of the step there the step dims, which „Schritt“ explains, so „Blass“ is not said then.
+ */
+export function areaNote(
+  { nodes, inside, network, graph, inner }: OverviewPart,
+  hits: ReadonlySet<string>,
+  step: readonly string[],
+  onDrawing: (ref: string) => boolean,
+): string {
+  const outward = nodes.filter((n) => n.connected && !graph.nodes.includes(n.ref)).length;
+  const pale = step.some(onDrawing)
+    ? 0
+    : network.nodes.filter((n) => !inside?.has(n.ref) && !hits.has(n.ref)).length;
+  const share = (refs: readonly string[], one: string, many: string) => {
+    const on = refs.filter(onDrawing).length;
+    if (on === refs.length) return [];
+    return on === 0
+      ? [`Kein ${one} steht in dieser Zeichnung.`]
+      : [
+          `${formatCount(on)} von ${formatCount(refs.length)} ${many} ${on === 1 ? 'steht' : 'stehen'} in dieser Zeichnung.`,
+        ];
+  };
+  return [
+    ...(inner
+      ? [
+          'Gezeichnet sind nur die Verbindungen innerhalb des Bereichs; mit allen wäre die Zeichnung zu groß.',
+          ...(outward > 0
+            ? [
+                `${processCount(outward)} nur mit Verbindungen nach außen ${outward === 1 ? 'fehlt' : 'fehlen'}.`,
+              ]
+            : []),
+          '„Liste“ zeigt alle.',
+        ]
+      : []),
+    ...(pale > 0 ? [`Blass: ${processCount(pale)} außerhalb, direkt verbunden.`] : []),
+    ...share([...hits], 'Treffer', 'Treffern'),
+    ...share(step, 'Prozess des Schritts', 'Prozessen des Schritts'),
+  ].join(' ');
+}
+
 // ---------------------------------------------------------------- texts
 
 const NUMBER = new Intl.NumberFormat('de-DE');
@@ -626,14 +752,21 @@ export const NO_FILTERS: NetworkFilters = {
 };
 
 /**
- * Said for an empty „Liste“: „Keine Verbindung passt zur Suche, zum Schritt und zu den Filtern.“,
- * each named only where it has a part in it, the filters where they took a row the others leave.
+ * Said for an empty „Liste“: „Keine Verbindung passt zur Suche, zum Bereich, zum Schritt und zu den
+ * Filtern.“, each named only where it has a part in it, the filters where they took a row the
+ * others leave.
  */
-export function nothingFits(by: { search: boolean; step: boolean; filters: boolean }): string {
+export function nothingFits(by: {
+  search: boolean;
+  area: boolean;
+  step: boolean;
+  filters: boolean;
+}): string {
   const parts = [
     ...(by.search ? ['zur Suche'] : []),
+    ...(by.area ? ['zum Bereich'] : []),
     ...(by.step ? ['zum Schritt'] : []),
-    ...(by.filters || !(by.search || by.step) ? ['zu den Filtern'] : []),
+    ...(by.filters || !(by.search || by.area || by.step) ? ['zu den Filtern'] : []),
   ];
   return `Keine Verbindung passt ${parts.join(', ').replace(/, (?!.*, )/, ' und ')}.`;
 }
