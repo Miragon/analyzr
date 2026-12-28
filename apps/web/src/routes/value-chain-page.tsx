@@ -94,6 +94,8 @@ const FINDING_LABELS = {
   'unresolved-link': 'Link ungelöst',
 } as const;
 
+const LOAD_FAILED = 'Die Kette konnte nicht geladen werden';
+
 /** The page of `valueChainRoute` (see there). */
 export function ValueChainPage() {
   const { project } = valueChainRoute.useParams();
@@ -283,6 +285,8 @@ export function ValueChainPage() {
       // `text` is what was saved; an edit made while the request ran stays unsaved (and a draft).
       canvas.current?.takePendingChange();
       onCanvasChange();
+      // The first save: „no chain“ is no longer an answer, not even until the next one is there.
+      if (before.rev === 0) void queryClient.resetQueries({ queryKey: keys.valueChain(project) });
       void queryClient.invalidateQueries({ queryKey: keys.project(project) });
       // The stored bytes are canonical like ours; if they ever differ, show what was stored.
       void queryClient
@@ -618,15 +622,18 @@ export function ValueChainPage() {
   const newest = revisionQ.data;
   const loadError = detailQ.error ?? contentQ.error ?? placementsQ.error;
   const showCanvas = canvasDoc !== null && (exists || mode === 'edit');
-  /** The phone's collapsed sheet: what the panel holds (UX6, „29 offen“). */
-  const panelSummary =
-    mode === 'edit'
+  /** The phone's collapsed sheet: what the panel holds (UX6, „29 offen“), also why it is empty. */
+  const panelSummary = loadError
+    ? LOAD_FAILED
+    : mode === 'edit'
       ? 'Bearbeiten'
       : selectedStep
         ? selectedStep.name || selectedStep.elementId
-        : queue.length > 0
-          ? `${queue.length} offen`
-          : 'Nichts offen';
+        : placementsQ.data === undefined
+          ? 'Wird geladen …'
+          : queue.length > 0
+            ? `${queue.length} offen`
+            : 'Nichts offen';
   const empty = missing && mode === 'view';
 
   return (
@@ -924,7 +931,7 @@ export function ValueChainPage() {
 
               {loadError ? (
                 <Alert variant="destructive">
-                  <AlertTitle>Die Kette konnte nicht geladen werden</AlertTitle>
+                  <AlertTitle>{LOAD_FAILED}</AlertTitle>
                   <AlertDescription>
                     <ErrorText error={loadError} />
                   </AlertDescription>

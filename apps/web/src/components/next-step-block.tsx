@@ -53,7 +53,8 @@ export function NextStepBlock({
           <h2 id="next-step-title" className="text-sm font-semibold text-muted-foreground">
             Als Nächstes
           </h2>
-          <Skeleton className="h-9 w-56" data-testid="next-step-loading" />
+          {/* narrower on a phone, so „Exportieren“ stands beside it as it does beside the step */}
+          <Skeleton className="h-9 w-40 sm:w-56" data-testid="next-step-loading" />
         </div>
         {aside}
       </section>

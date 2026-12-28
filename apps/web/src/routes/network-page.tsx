@@ -125,6 +125,8 @@ export const NETWORK_TEXTS = {
     'Noch keine Prozesse. Sobald Modelle hochgeladen sind, siehst du hier, wie sie zusammenhängen.',
   tooBig:
     'Das Netz ist zu groß für die Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.',
+  tooWide:
+    'Das ganze Netz passt nicht in dieses Fenster. Mach es größer, such einen Prozess oder nimm die Liste.',
   failed: 'Das Netz ließ sich nicht anordnen. Die Liste zeigt dieselben Verbindungen.',
   goneProcess: '1 Prozess aus dem Link gibt es nicht mehr.',
   goneEdge: '1 Verbindung aus dem Link gibt es nicht mehr.',
@@ -350,7 +352,8 @@ export function NetworkPage() {
   // The chain `main` once per page, cached per project; `null`: no chain, no „Schritt“.
   const chainQ = useQuery(valueChainQuery(project));
   const chain = chainQ.data;
-  const steps = useSteps(!!chain);
+  const hasSteps = !!chain;
+  const steps = useSteps(hasSteps);
   const stepsCode = steps.module;
   /** The chain or the chunk failed: „Schritt“ says why, `?step=` stays but marks nothing. */
   const stepsFailed = (chainQ.isError && chain === undefined) || steps.error !== null;
@@ -863,6 +866,7 @@ export function NetworkPage() {
               list={listMode}
               hidden={hidden}
               note={stepNote(node.ref)}
+              steps={hasSteps}
               onInclude={onInclude}
               onSelect={chooseProcess}
               onBack={backFromAnalysis}
@@ -877,6 +881,7 @@ export function NetworkPage() {
               list={listMode}
               hidden={hidden}
               note={stepNote(node.ref)}
+              steps={hasSteps}
               onInclude={onInclude}
               onBack={backFromAnalysis}
             />
@@ -900,6 +905,7 @@ export function NetworkPage() {
               project={project}
               node={node}
               note={stepNote(node.ref)}
+              steps={hasSteps}
               map={mapStateOf(search)}
               edges={edges}
               filters={filters}
@@ -917,6 +923,7 @@ export function NetworkPage() {
             <NetworkOverview
               project={project}
               search={searchInPanel ? (folded) => searchBox(undefined, folded) : null}
+              steps={hasSteps}
               stepChosen={placed !== null}
               step={
                 stepsFailed
@@ -1110,7 +1117,22 @@ export function NetworkPage() {
             ) : null}
             {tooBigCard ? (
               <StateCard testId="network-too-big">
-                <p>{NETWORK_TEXTS.tooBig}</p>
+                <p>
+                  {overviewState !== 'too-wide'
+                    ? NETWORK_TEXTS.tooBig
+                    : wide
+                      ? NETWORK_TEXTS.tooWide
+                      : `${NETWORK_TEXTS.wholeTooWide} Such einen Prozess oder nimm die Liste.`}
+                </p>
+                {overviewState === 'too-wide' ? (
+                  <button
+                    type="button"
+                    className="self-start text-link hover:underline"
+                    onClick={() => go({ view: 'list' })}
+                  >
+                    Liste zeigen
+                  </button>
+                ) : null}
                 {wide ? null : searchBox('network-search-card')}
               </StateCard>
             ) : null}

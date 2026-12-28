@@ -814,7 +814,12 @@ export function PlacePanel(props: PanelProps) {
       : [];
 
   let picker: ReactNode;
-  if (forStep) {
+  if (chain.data === null) {
+    // deleted since the question was listed
+    picker = (
+      <p className="text-sm text-destructive">Das Projekt hat keine Wertschöpfungskette mehr.</p>
+    );
+  } else if (forStep) {
     picker =
       loading && facts.length === 0 ? (
         <Skeleton className="h-32" />
@@ -873,7 +878,7 @@ export function PlacePanel(props: PanelProps) {
       onCancel={onCancel}
       submitLabel={forStep ? 'Zuordnen' : 'Platzieren'}
       submitIcon={<MapPinIcon data-icon="inline-start" />}
-      canSubmit={stepId !== null && processRef !== null}
+      canSubmit={chain.data !== null && stepId !== null && processRef !== null}
       pending={pending}
       error={error}
       onSubmit={() => {

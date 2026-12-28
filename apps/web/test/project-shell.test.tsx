@@ -5,17 +5,17 @@
  * of the menu, for whoever may, and nothing else on the page names a chain. A refetch, which in a
  * project without a chain is a 404 each time, moves neither.
  */
-import type { Project, ValueChainDetail } from '@analyzr/client';
+import type { Model, Project, ValueChainDetail } from '@analyzr/client';
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../src/app';
-import { healthQuery, projectQuery, valueChainQuery } from '../src/lib/queries';
+import { healthQuery, landscapeQuery, projectQuery, valueChainQuery } from '../src/lib/queries';
 import { createAppRouter } from '../src/router';
-import { chainDetail, model, placement, step } from './support/fixtures';
+import { agentToken, chainDetail, model, placement, step } from './support/fixtures';
 import { json, stubApi } from './support/render';
 
 const PROJECT = '/api/v1/projects/demo';
@@ -47,21 +47,22 @@ function setup(
     role = 'owner',
     demo = false,
     path = '/projects/demo',
-  }: { role?: Project['role']; demo?: boolean; path?: string } = {},
+    stage = 'incorporated',
+  }: { role?: Project['role']; demo?: boolean; path?: string; stage?: Model['stage'] } = {},
 ) {
-  const server = { chain };
-  const landscape = {
-    projectId: 'prj_01DEMO',
-    seq: 7,
-    models: [],
-    relations: [],
-    findings: [],
+  const demoModel = model({ key: 'a/x', stage });
+  const landscape = () =>
+    json({ projectId: 'prj_01DEMO', seq: 7, models: [demoModel], relations: [], findings: [] });
+  const server: Record<'chain' | 'landscape', () => Response | Promise<Response>> = {
+    chain,
+    landscape,
   };
   const calls = stubApi({
     [`GET ${PROJECT}`]: () => json(project(role)),
-    [`GET ${PROJECT}/models`]: () =>
-      json({ items: [model({ key: 'a/x', stage: 'incorporated' })], nextCursor: null }),
-    [`GET ${PROJECT}/landscape`]: () => json(landscape),
+    [`GET ${PROJECT}/models`]: () => json({ items: [demoModel], nextCursor: null }),
+    [`GET ${PROJECT}/landscape`]: () => server.landscape(),
+    [`GET ${PROJECT}/agent-tokens`]: () =>
+      json({ items: [agentToken({ id: 'agt_01SIM', name: 'sim' })], nextCursor: null }),
     [CHAIN]: () => server.chain(),
   });
   // as in main.tsx, so a refetch behaves as in the app; without its retries
@@ -194,6 +195,39 @@ describe('the tab row (owner decision 56)', () => {
     expect(loading).toBe(false);
   });
 
+  it('keeps „Als Nächstes“ while a failed request is asked again', async () => {
+    const { queryClient, server } = setup(none);
+    server.landscape = broken;
+    await waitFor(() => expect(screen.queryByTestId('next-step-loading')).toBeNull());
+    await queryClient.resetQueries({ queryKey: landscapeQuery('demo').queryKey });
+    await waitFor(() => expect(screen.queryByTestId('next-step-loading')).toBeNull());
+    expect(queryClient.getQueryState(landscapeQuery('demo').queryKey)?.status).toBe('error');
+    server.landscape = () => new Promise<Response>(() => undefined);
+    void queryClient.refetchQueries({ queryKey: landscapeQuery('demo').queryKey });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(landscapeQuery('demo').queryKey)?.fetchStatus).toBe(
+        'fetching',
+      ),
+    );
+    // the page renders the refetch's state in a task of its own
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId('next-step-loading')).toBeNull();
+  });
+
+  it.each([
+    ['/relations', 'incorporated', 'relations-agent-start'],
+    ['/review', 'waiting_for_agent', 'review-agent-start'],
+  ] as const)('starts the agent from %s without the placements', async (path, stage, start) => {
+    const { queryClient, user } = setup(none, { path: `/projects/demo${path}`, stage });
+    const button = await screen.findByTestId(start);
+    await settled(queryClient);
+    await user.click(button);
+    const text = screen.getByTestId('agent-start').textContent;
+    expect(text).toContain('/analyzr:relations demo');
+    expect(text).not.toContain('/analyzr:placements');
+    expect(text).not.toContain('Wertschöpfungskette');
+  });
+
   it.each([
     ['with a chain', () => json(withChain)],
     ['without one', none],
@@ -222,6 +256,87 @@ describe('the tab row (owner decision 56)', () => {
           .map((l) => l.textContent.replace(/\d+.*/, '')),
       ).toEqual([name]),
     );
+  });
+});
+
+describe('the tab row on a phone (§3.1 item 5)', () => {
+  /** A layout for jsdom, which has none: a row of 320 px with tabs of 100 px. */
+  const ROW = 320;
+  const TAB = 100;
+  const own = (prop: string, get: (el: HTMLElement) => number) =>
+    vi.spyOn(HTMLElement.prototype, prop as 'clientWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return get(this);
+    });
+  function layout() {
+    const isRow = (el: Element) => el.getAttribute('aria-label') === 'Projektbereiche';
+    // jsdom has both on Element only
+    for (const prop of ['clientWidth', 'scrollWidth'])
+      Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get: () => 0 });
+    own('clientWidth', (el) => (isRow(el) ? ROW : 0));
+    own('scrollWidth', (el) => (isRow(el) ? el.children.length * TAB : 0));
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const row = this.parentElement;
+      if (isRow(this)) return new DOMRect(0, 0, ROW, 40);
+      if (row && isRow(row))
+        return new DOMRect([...row.children].indexOf(this) * TAB - row.scrollLeft, 0, TAB, 40);
+      return new DOMRect();
+    });
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const prop of ['clientWidth', 'scrollWidth'])
+      Reflect.deleteProperty(HTMLElement.prototype, prop);
+  });
+  const more = () => [
+    screen.queryByTestId('tabs-more-left') !== null,
+    screen.queryByTestId('tabs-more-right') !== null,
+  ];
+
+  it('says on which side more tabs lie, a sign for the eye only', async () => {
+    layout();
+    const { queryClient } = setup(() => json(withChain));
+    await waitFor(() => expect(chainTab()).not.toBeNull());
+    await settled(queryClient);
+    await waitFor(() => expect(more()).toEqual([false, true]));
+    expect(screen.getByTestId('tabs-more-right').getAttribute('aria-hidden')).toBe('true');
+    expect(nav().contains(screen.getByTestId('tabs-more-right'))).toBe(false);
+    nav().scrollLeft = 60;
+    act(() => void nav().dispatchEvent(new Event('scroll')));
+    expect(more()).toEqual([true, true]);
+    nav().scrollLeft = 5 * TAB - ROW;
+    act(() => void nav().dispatchEvent(new Event('scroll')));
+    expect(more()).toEqual([true, false]);
+  });
+
+  it('says so too when the chain’s tab is what makes the row too long', async () => {
+    layout();
+    own('clientWidth', (el) => (el.getAttribute('aria-label') === 'Projektbereiche' ? 420 : 0));
+    let answer: (r: Response) => void = () => undefined;
+    const { queryClient } = setup(() => new Promise<Response>((resolve) => (answer = resolve)));
+    await screen.findByRole('button', { name: 'Einstellungen' });
+    await waitFor(() => expect(tabs()).toEqual(STANDARD));
+    expect(more()).toEqual([false, false]);
+    // a failed read: the tab comes without a badge, so no number of the row changes with it
+    answer(broken());
+    await settled(queryClient);
+    await waitFor(() => expect(more()).toEqual([false, true]));
+  });
+
+  it.each([
+    // the tab's box is 200 to 300 and 300 to 400 of the row, 48 px of the next one beside it
+    ['/review', 'Relationen', 200 + TAB + 48 - ROW],
+    ['/open-questions', 'Offene Fragen', 300 + TAB + 48 - ROW],
+  ])('scrolls %s into view with a bit of the next tab', async (path, name, left) => {
+    layout();
+    const { queryClient } = setup(() => json(withChain), { path: `/projects/demo${path}` });
+    await waitFor(() => expect(chainTab()).not.toBeNull());
+    await settled(queryClient);
+    expect(within(nav()).getByRole('link', { current: 'page' }).textContent).toContain(name);
+    await waitFor(() => expect(nav().scrollLeft).toBe(left));
   });
 });
 
@@ -275,6 +390,32 @@ describe('the menu „Einstellungen“ (owner decision 56)', () => {
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
     ).toEqual(OWNERS.map(([name]) => name));
+  });
+
+  it('stands left of „Hochladen“, so its appearance does not move that button', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    setup(() => new Promise<Response>((resolve) => (answer = resolve)), { role: 'editor' });
+    const upload = await screen.findByRole('link', { name: 'Hochladen' });
+    expect(screen.queryByRole('button', { name: 'Einstellungen' })).toBeNull();
+    answer(none());
+    const gear = await screen.findByRole('button', { name: 'Einstellungen' });
+    expect(gear.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeGreaterThan(
+      0,
+    );
+    expect(upload.nextElementSibling).toBeNull();
+  });
+
+  it('keeps its entries and the focus while it is open, also when a chain appears meanwhile', async () => {
+    const { queryClient, server, user } = setup(none, { role: 'editor' });
+    await user.click(await screen.findByRole('button', { name: 'Einstellungen' }));
+    const entry = screen.getByRole('menuitem', { name: 'Wertschöpfungskette anlegen' });
+    expect(document.activeElement).toBe(entry);
+    server.chain = () => json(withChain);
+    await act(() => queryClient.refetchQueries({ queryKey: valueChainQuery('demo').queryKey }));
+    await waitFor(() => expect(chainTab()).not.toBeNull());
+    expect(document.activeElement).toBe(entry);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Einstellungen' })).toBeNull());
   });
 
   it('leads an editor to the page that draws or imports one', async () => {

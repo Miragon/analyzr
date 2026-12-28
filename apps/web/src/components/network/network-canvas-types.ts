@@ -83,7 +83,7 @@ export interface NetworkLaidOut {
   /**
    * For `overview`: `overviewFits` on the canvas element's real size (S2's
    * rule, M5 §9 "S2 as delivered" D14). `false` makes the page show
-   * „Das Netz ist zu groß für die Gesamtansicht. …“ instead of the drawing.
+   * „Das ganze Netz passt nicht in dieses Fenster. …“ instead of the drawing.
    * Always `true` for `focus`.
    */
   fits: boolean;

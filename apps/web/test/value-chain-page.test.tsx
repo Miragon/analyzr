@@ -340,6 +340,55 @@ describe('value chain page', () => {
     expect(screen.queryByTestId('unsaved')).toBeNull();
   }, 30_000);
 
+  it('never says again that there is no chain once one is saved, whatever the next read does', async () => {
+    const created = { ...detail, valueChain: { ...detail.valueChain, headRev: 1 } };
+    let saved = false;
+    let answer: (r: Response) => void = () => undefined;
+    const { state, user } = setup('/projects/demo/value-chain', {
+      chain: null,
+      routes: {
+        [`GET ${BASE}`]: () =>
+          saved
+            ? new Promise<Response>((resolve) => (answer = resolve))
+            : json({ title: 'Not Found', status: 404, code: 'not-found' }, 404),
+        [`PUT ${BASE}/content`]: (call) => {
+          const dryRun = call.search === '?dryRun=true';
+          if (!dryRun) {
+            saved = true;
+            state.head = { text: EDITED, rev: 1 };
+          }
+          return json(
+            {
+              dryRun,
+              outcome: 'created',
+              valueChain: dryRun ? null : created.valueChain,
+              revision: null,
+              impact: impact(),
+            },
+            dryRun ? 200 : 201,
+          );
+        },
+      },
+    });
+    const empty = await screen.findByTestId('empty-chain', {}, { timeout: 15_000 });
+    await user.click(within(empty).getByRole('button', { name: /Wertschöpfungskette anlegen/ }));
+    await waitFor(() => expect(stub().dataset['mode']).toBe('edit'));
+    edit(EDITED);
+    await user.click(screen.getByTestId('save-chain'));
+    await waitFor(() => expect(screen.getByTestId('chain-rev').textContent).toBe('r1'));
+    await user.click(screen.getByTestId('finish-edit'));
+    // the chain is not read again yet: not known, so neither the empty page nor a drawing
+    await waitFor(() =>
+      expect(screen.getByTestId('value-chain-page').dataset['mode']).toBe('view'),
+    );
+    expect(screen.queryByTestId('empty-chain')).toBeNull();
+    expect(screen.queryByText('Noch keine Wertschöpfungskette')).toBeNull();
+    // a read that fails says so
+    answer(json({ title: 'Kaputt', status: 500, code: 'internal' }, 500));
+    expect(await screen.findByText('Die Kette konnte nicht geladen werden')).toBeTruthy();
+    expect(screen.queryByTestId('empty-chain')).toBeNull();
+  }, 30_000);
+
   it('shows the overview: coverage, „Platzierungen prüfen“, „Zu prüfen“, „Ohne Schritt“, the closed tree and @outside (UX6)', async () => {
     const { user } = setup('/projects/demo/value-chain');
     const overview = await screen.findByTestId('chain-overview');
@@ -628,6 +677,28 @@ describe('value chain page', () => {
     expect(canvas.props?.document.text).toBe('{"newer":true}');
     expect(stub().dataset['mode']).toBe('edit');
   });
+
+  it('on a 412 for a chain deleted meanwhile says that there is none to load', async () => {
+    const { state, user } = setup('/projects/demo/value-chain', {
+      routes: {
+        [`PUT ${BASE}/content`]: () =>
+          json({ title: 'Revision conflict', status: 412, code: 'revision-conflict' }, 412),
+      },
+    });
+    await editMode(user);
+    edit(EDITED);
+    await user.click(screen.getByTestId('save-chain'));
+    const dialog = await screen.findByTestId('conflict-dialog');
+    state.chain = null;
+    await user.click(within(dialog).getByRole('button', { name: /Neuere Revision laden/ }));
+    await waitFor(() =>
+      expect(getToasts().map((t) => [t.title, t.description])).toContainEqual([
+        'Neuere Revision nicht geladen',
+        'Die Wertschöpfungskette gibt es nicht mehr.',
+      ]),
+    );
+    expect(stub().dataset['mode']).toBe('edit');
+  });
 });
 
 const EMPTY_NAME = 'Demo – Wertschöpfungskette';
@@ -736,6 +807,18 @@ describe('value chain page: canvas, sheet and the way back (UX6 step 2)', () => 
     await user.keyboard('r');
     await waitFor(() => expect(panel.dataset['sheet']).toBe('expanded'));
     expect(screen.getByRole('form', { name: 'Ablehnen' })).toBeTruthy();
+  });
+
+  it('on a phone the collapsed sheet says when the chain is loading or did not load', async () => {
+    phone();
+    let answer: (r: Response) => void = () => undefined;
+    setup('/projects/demo/value-chain', {
+      routes: { [`GET ${BASE}`]: () => new Promise<Response>((resolve) => (answer = resolve)) },
+    });
+    const handle = await screen.findByTestId('panel-handle');
+    expect(handle.textContent).toBe('Wird geladen …');
+    answer(json({ title: 'Kaputt', status: 500, code: 'internal' }, 500));
+    await waitFor(() => expect(handle.textContent).toBe('Die Kette konnte nicht geladen werden'));
   });
 
   it('leads back to „Offene Fragen“ from there: the crumb, and after the decision', async () => {

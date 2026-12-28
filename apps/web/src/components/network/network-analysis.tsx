@@ -242,6 +242,8 @@ interface FrameProps {
   hidden: string | null;
   /** Under the heading: where the process lies on the chosen step (S6), if one is chosen. */
   note?: ReactNode;
+  /** For `NetworkLegend`. */
+  steps: boolean;
   onInclude: (accepted: boolean) => void;
   onBack: () => void;
 }
@@ -258,6 +260,7 @@ function Frame({
   list,
   hidden,
   note,
+  steps,
   onInclude,
   onBack,
   children,
@@ -294,7 +297,7 @@ function Frame({
         </p>
       ) : null}
       {children}
-      {list ? null : <NetworkLegend />}
+      {list ? null : <NetworkLegend steps={steps} />}
     </div>
   );
 }

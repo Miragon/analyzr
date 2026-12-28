@@ -681,6 +681,12 @@ function setup(
   return { calls, list, router, user: userEvent.setup() };
 }
 
+/** A project without a value chain (owner decision 56). */
+const NO_CHAIN = {
+  [`GET ${PROJECT}/value-chains/main`]: () =>
+    json({ title: 'Not Found', status: 404, code: 'not-found' }, 404),
+};
+
 const rows = () => screen.findAllByTestId('open-question');
 const row = async (id: string) => {
   const found = (await rows()).find((r) => r.dataset['questionId'] === id);
@@ -1029,6 +1035,43 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     expect(go.textContent).toBe('In „Relationen“ ansehen');
     await user.click(go);
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects/demo/relations'));
+  });
+
+  it('choose-copy: without a value chain no word of one, and none is asked of the server', async () => {
+    const { calls, user } = setup('/projects/demo/open-questions', { routes: NO_CHAIN });
+    const item = await row('q-00000000000000b5');
+    await user.click(primary(item));
+    const panel = within(item).getByTestId('question-action-panel');
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === `${PROJECT}/value-chains/main`)).toBe(true),
+    );
+    await user.click(within(panel).getAllByTestId('action-option')[1]!);
+    expect(within(panel).queryByTestId('action-copy-outside')).toBeNull();
+    expect(panel.textContent).not.toContain('Wertschöpfungskette');
+    await user.click(within(panel).getByTestId('action-submit'));
+    await findToast('Gültige Kopie gewählt');
+    expect(posts(calls, `${BASE}/q-00000000000000b5/actions`)[0]!.body).toEqual({
+      type: 'choose-copy',
+      process: 'e/dup#Process_Dup',
+      items: [
+        { id: 'rel_01CALLD', version: 2 },
+        { id: 'rel_01CALLE', version: 1 },
+      ],
+      placeOthersOutside: false,
+    });
+  });
+
+  it.each([
+    ['a process', 'q-00000000000000c1'],
+    ['a step', 'q-00000000000000c2'],
+  ])('place: %s of a chain deleted since says so and sends nothing', async (_, id) => {
+    const { user } = setup('/projects/demo/open-questions', { routes: NO_CHAIN });
+    const item = await row(id);
+    await user.click(primary(item));
+    const panel = within(item).getByTestId('question-action-panel');
+    await within(panel).findByText('Das Projekt hat keine Wertschöpfungskette mehr.');
+    expect(within(panel).queryAllByTestId('action-option')).toEqual([]);
+    expect(within(panel).getByTestId<HTMLButtonElement>('action-submit').disabled).toBe(true);
   });
 
   it('choose-copy: a stale call version is refused and nothing is written', async () => {

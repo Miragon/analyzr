@@ -486,6 +486,9 @@ describe('the process network map', () => {
     expect(aside.textContent).toContain(
       'Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein Treffer der Suche',
     );
+    // a project without a value chain has no „Schritt“, so the legend does not explain one
+    expect(aside.textContent).toContain('„Ziel“ im Kasten des Ziels.');
+    expect(aside.textContent).not.toContain('Schritt');
     // the zoom buttons work through the handle
     await userEvent.click(screen.getByRole('button', { name: 'Einpassen' }));
     expect(net.calls).toContain('fit');
@@ -1600,11 +1603,18 @@ describe('the map’s states (M5 §4.9)', () => {
     expect(screen.queryByTestId('network-status-chip')).toBeNull();
   }, 30_000);
 
-  it('an overview that fits only below 0.3 is too big as well', async () => {
+  it('an overview that fits only below 0.3: too wide for the window, with the way to „Liste“', async () => {
     net.outcome = 'too-wide';
-    setup('/projects/demo/network');
-    expect(await screen.findByTestId('network-too-big', {}, SLOW)).toBeTruthy();
+    const { router, user } = setup('/projects/demo/network');
+    const card = await screen.findByTestId('network-too-big', {}, SLOW);
+    expect(card.querySelector('p')?.textContent).toBe(
+      'Das ganze Netz passt nicht in dieses Fenster. Mach es größer, such einen Prozess oder nimm die Liste.',
+    );
     await waitFor(() => expect(screen.queryByTestId('network-canvas')).toBeNull());
+    await user.click(within(card).getByRole('button', { name: 'Liste zeigen' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ view: 'list' }));
+    expect(screen.getByTestId('network-page').dataset['view']).toBe('list');
+    expect(screen.queryByTestId('network-too-big')).toBeNull();
   }, 30_000);
 
   /**
@@ -3422,6 +3432,48 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     expect(
       within(screen.getByTestId('network-header')).getByTestId('canvas-back').textContent,
     ).toBe('Neuer Schritt');
+  }, 30_000);
+
+  it('known to have no chain, a failed refetch brings no error for a „Schritt“ that is not there', async () => {
+    const routes = {
+      [`GET ${CHAIN_URL}`]: () => json({ title: 'Kaputt', status: 500, code: 'internal' }, 500),
+    };
+    const { queryClient } = setup('/projects/demo/network', {
+      routes,
+      seed: (client) => client.setQueryData(valueChainQuery('demo').queryKey, null),
+    });
+    const aside = await panel();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(valueChainQuery('demo').queryKey)?.status).toBe('error'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(aside).queryByTestId('network-step-error')).toBeNull();
+  }, 30_000);
+
+  it('explains in „Legende“ what a step dims, in every view of the panel', async () => {
+    const { router, user } = setup('/projects/demo/network', {
+      routes: { ...WITH_CHAIN, [`GET ${BASE}/impact`]: () => json(IMPACT_KREDIT) },
+    });
+    await toggleOf();
+    for (const search of [
+      {},
+      { process: KREDIT.ref },
+      { process: KREDIT.ref, impact: 'dependents' as const },
+    ]) {
+      await act(() =>
+        router.navigate({ to: '/projects/$project/network', params: { project: 'demo' }, search }),
+      );
+      const aside = await panel();
+      const view =
+        'process' in search
+          ? 'impact' in search
+            ? 'network-impact'
+            : 'network-process'
+          : 'network-overview';
+      const body = await within(aside).findByTestId(view);
+      await user.click(within(body).getByTestId('network-legend-toggle'));
+      await waitFor(() => expect(body.textContent).toContain('Mit einem „Schritt“ ist blass'));
+    }
   }, 30_000);
 
   it('a chain that fails to load: „Schritt“ says why, ?step= stays and marks nothing', async () => {
