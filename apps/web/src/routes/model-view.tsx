@@ -44,6 +44,7 @@ import {
   modelsQuery,
   projectQuery,
 } from '@/lib/queries';
+import { onlyParsed } from '@/lib/read-search';
 import { splitRef, stripTrailingSlashes, type RefLabel, type RefResolver } from '@/lib/refs';
 import { useProjectPermissions } from '@/lib/permissions';
 import { touchesModel } from '@/lib/relation-filters';
@@ -136,7 +137,7 @@ export const modelViewRoute = createRoute({
       const map = parseMapState(search['map'], out.process);
       if (map) out.map = map;
     }
-    return out;
+    return onlyParsed(search, out);
   },
   component: ModelView,
 });

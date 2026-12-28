@@ -4572,7 +4572,8 @@ Prozessnetz zeigen“).
   `src/routes/network-page.tsx`, a lazy route chunk): all state lives in the URL (`view`, `process`,
   `edge`, `q`, `types`, `status`, `focus`, `shown`, `unconnected`; `src/lib/network-search.ts`).
   The router lays what `validateSearch` returns over the raw search, so the route returns what it
-  cannot read as `undefined`: left out, it would reach the page raw.
+  cannot read as `undefined` (`onlyParsed`, `src/lib/read-search.ts`; the model view and the review
+  screen too): left out, it would reach the page raw.
   Header, panel and list are in `src/components/network/` (`network-header.tsx`: „Status“, „Art“,
   the toggle group „Netz | Liste“, „Mehr“; `network-panel.tsx`: the search with up to eight hits,
   five beside „Liste“ in place of „Am stärksten verbunden“, and what a hit matched but its title;

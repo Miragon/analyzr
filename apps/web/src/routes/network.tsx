@@ -1,6 +1,7 @@
 import { createRoute, lazyRouteComponent } from '@tanstack/react-router';
 
 import { parseNetworkSearch, type NetworkSearch } from '@/lib/network-search';
+import { onlyParsed } from '@/lib/read-search';
 
 import { rootRoute } from './root';
 
@@ -13,11 +14,7 @@ import { rootRoute } from './root';
 export const networkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$project/network',
-  // The router lays the answer over the raw search: a parameter it leaves out would reach the page
-  // as the URL has it (`?q=2019` as a number), so every one that is dropped is given as undefined.
-  validateSearch: (search: Record<string, unknown>): NetworkSearch => ({
-    ...Object.fromEntries(Object.keys(search).map((key) => [key, undefined])),
-    ...parseNetworkSearch(search),
-  }),
+  validateSearch: (search: Record<string, unknown>): NetworkSearch =>
+    onlyParsed(search, parseNetworkSearch(search)),
   component: lazyRouteComponent(() => import('./network-page'), 'NetworkPage'),
 });

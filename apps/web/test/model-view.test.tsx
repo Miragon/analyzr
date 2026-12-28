@@ -237,6 +237,25 @@ describe('the model view (UX3)', () => {
     );
   }, 30_000);
 
+  it.each([
+    // JSON to the router: a number, a boolean, a list
+    ['from=network&process=2019', { from: 'network' }],
+    ['from=network&process=true&map=7&relation=1', { from: 'network' }],
+    [`element=2019&process=${encodeURIComponent('["a"]')}&bogus=1`, {}],
+  ])(
+    'a hand-edited link: ?%s shows the model without what it cannot read',
+    async (query, kept) => {
+      const { router } = setup(`/projects/demo/models/a/order?${query}`);
+      const header = await screen.findByTestId('model-header');
+      expect(within(header).getByTestId('canvas-title').textContent).toBe('Auftrag');
+      expect(within(header).getByTestId('canvas-back').textContent).toBe(
+        'from' in kept ? 'Prozessnetz' : 'Übersicht',
+      );
+      expect(router.state.location.search).toEqual(kept);
+    },
+    30_000,
+  );
+
   it('offers „Im Prozessnetz zeigen“ for the model’s one process, and none without a process', async () => {
     const { user } = setup('/projects/demo/models/a/order', () => questions, [
       {

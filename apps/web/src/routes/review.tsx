@@ -48,6 +48,7 @@ import {
   modelsQuery,
   relationQuery,
 } from '@/lib/queries';
+import { onlyParsed } from '@/lib/read-search';
 import { splitRef } from '@/lib/refs';
 import {
   RESULT_VIEW_LABELS,
@@ -128,17 +129,18 @@ function networkOrigin(
 export const reviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$project/review/$relation',
-  validateSearch: (search: Record<string, unknown>): ReviewScreenSearch => ({
-    ...(search['from'] === 'relations'
-      ? { ...parseResultViewSearch(search), from: 'relations' as const }
-      : {
-          ...parseQueueFilters(search),
-          ...(search['view'] === 'held' ? { view: 'held' as const } : {}),
-          ...(search['from'] === 'open-questions' ? { from: 'open-questions' as const } : {}),
-          ...(search['from'] === 'network' ? networkOrigin(search) : {}),
-        }),
-    ...(search['pane'] === 'from' || search['pane'] === 'to' ? { pane: search['pane'] } : {}),
-  }),
+  validateSearch: (search: Record<string, unknown>): ReviewScreenSearch =>
+    onlyParsed(search, {
+      ...(search['from'] === 'relations'
+        ? { ...parseResultViewSearch(search), from: 'relations' as const }
+        : {
+            ...parseQueueFilters(search),
+            ...(search['view'] === 'held' ? { view: 'held' as const } : {}),
+            ...(search['from'] === 'open-questions' ? { from: 'open-questions' as const } : {}),
+            ...(search['from'] === 'network' ? networkOrigin(search) : {}),
+          }),
+      ...(search['pane'] === 'from' || search['pane'] === 'to' ? { pane: search['pane'] } : {}),
+    }),
   component: ReviewScreen,
 });
 

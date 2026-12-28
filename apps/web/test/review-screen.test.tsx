@@ -300,6 +300,19 @@ describe('the review screen since UX5', () => {
     });
   });
 
+  it('leads back to the map where a hand-edited link names no process it can read', async () => {
+    const { router } = setup(
+      '/projects/demo/review/rel_01X?from=network&process=2019&map=7&pane=1',
+      {
+        role: 'owner',
+      },
+    );
+    const back = await screen.findByTestId('review-back');
+    expect(back.textContent).toBe('Prozessnetz');
+    expect(back.getAttribute('href')).toBe('/projects/demo/network');
+    expect(router.state.location.search).toEqual({ from: 'network' });
+  });
+
   it('shows the source’s process in the map, found from its fact', async () => {
     setup('/projects/demo/review/rel_01X', {
       role: 'owner',

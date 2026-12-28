@@ -2969,7 +2969,9 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   - The edge view says when the filters hide its line (§4.3).
   - `?q=2019` in a hand-edited link crashed the page, and `depth=99` read as a process that is gone:
     the router lays what `validateSearch` returns over the raw search, so a parameter it left out
-    came through raw. The route returns each such parameter as `undefined` now (§3.4).
+    came through raw. The route returns each such parameter as `undefined` now (§3.4). The final
+    look in the browser (2026-12-28) found the same in the way back of the model view and the review
+    screen (`from=network&process=2019`): both routes do so too (`src/lib/read-search.ts`).
 
   The seventh stays: a click on the drawing paints the focus frame around the whole canvas, as in
   the model view and the value chain.
@@ -2984,7 +2986,10 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   lost after a visit to a model, Enter in „Weg suchen“'s search, the names in a found path as plain
   text, a stray „·“ before some certainties, „Order handling“ 10 in the overview (relations) against
   3 + 6 in its panel (connections), and „Failed to fetch dynamically imported module“ in English
-  when offline. The server sends its files uncompressed, which is not the map's.
+  when offline. The server sends its files uncompressed, which is not the map's. From the final look
+  (2026-12-28): the edge view does not say that its line is gone once the connection is rejected
+  (the panel shows „Abgelehnt“); „Übersicht“ lists two hits of one name without their „Kurzname“;
+  at 390 px the review screen's „Im Prozessnetz zeigen“ wraps onto a second row of the header.
 - **Numbers.** The map-only code 31,556 B gzip of 32,768 (30.8 of 32 KB: the page 14,570 B, the
   canvas 10,341 B, the chunk both share 6,645 B), 1,212 B free; 31,454 B before the recheck,
   31,216 B before the independent check, 30,328 B before the look. The answers 2,963 B of 4,096, the
