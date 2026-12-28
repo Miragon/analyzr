@@ -4637,12 +4637,11 @@ with what it lacked: vite's override, `pnpm dedupe` and `pnpm notices`.
 **Folder names on upload** (2026-12-28, decision 57 (4)), on the branch
 `dominikhorn93/upload-folders`, web only (DEVELOPMENT.md "Web UI", „Hochladen“; UX-SIMPLIFICATION.md
 §3.9 item 6): folders dropped side by side keep their names in the „Kurznamen“, one alone stays the
-import root, and the preview asks „Mit Ordnernamen“ or „Ohne Ordnernamen“ where it matters, warning
-of the models the project has under the other key. Open: dropping the parent folder of folders that
-were dropped side by side before this change gives `vertrieb/auftrag` beside the old `auftrag`, and
-only the preview's „Wird neu“ tells (the choice knows the dropped folder's own name, not the ones
-below it); and a file that revises another department's model of the same name shows as „Neue
-Revision“ beside the choice, without a warning of its own.
+import root, and the preview asks „Mit Ordnernamen“ or „Ohne Ordnernamen“ where it matters, saying
+what becomes of the models the project has under a key of the drop. An independent review found no
+blocker; its findings are fixed. Open: dropping the parent folder of folders that were dropped side
+by side before this change gives `vertrieb/auftrag` beside the old `auftrag`, and only the preview's
+„Wird neu“ tells (the choice knows the dropped folder's own name, not the ones below it).
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters

@@ -801,9 +801,14 @@ Appendix A.
    vertrieb) z. B. lager/auftrag“, „Ohne Ordnernamen z. B. auftrag“. That is for several folders,
    and for one alone when a file ends up without any folder (it would have no area on the map, and
    could revise another department's model of the same name) or the project has its models under
-   the folder's name. One line warns of what a wrong choice does: „2 Modelle gibt es schon ohne
-   Ordnernamen, z. B. „auftrag“. Mit Ordnernamen werden daraus neue Modelle statt neuer
-   Revisionen.“ Choosing the other way previews it at once; nothing is sent before „Importieren“.
+   the folder's name. One line says what becomes of the project's models: which ones this way
+   misses, „2 Modelle gibt es schon ohne Ordnernamen, z. B. „storno“. Mit Ordnernamen entstehen
+   daneben neue Modelle, keine neuen Revisionen.“; which ones neither way reaches, „„auftrag“ gibt
+   es schon, kommt hier aber aus mehreren Ordnern. Für eine neue Revision leg den passenden Ordner
+   allein ab.“; and for one folder alone both ways without taking sides, as nobody can say whose
+   model it is, „„auftrag“ gibt es schon: Ohne Ordnernamen gehört die Datei zu diesem Modell, mit
+   Ordnernamen zu einem eigenen.“ Choosing the other way previews it at once; nothing is imported
+   before „Importieren“, which never stands there without the choice.
 
 ### 3.10 „Relationen“: the result views (today's „Relationen“ tab; `routes/project-relations.tsx`, `components/relation-table.tsx`, `lib/relation-filters.ts`)
 
