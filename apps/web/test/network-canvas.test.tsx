@@ -25,6 +25,8 @@ interface FakeDiagram {
   /** The least zoom by hand, asked at each zoom. */
   least: () => number;
   applies: number;
+  /** The last state's `pale`. */
+  pale: boolean;
   zooms: number[];
   destroyed: boolean;
   pick: (picked: { kind: 'node' | 'edge'; id: string } | null) => void;
@@ -55,6 +57,7 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
       floors: [],
       least,
       applies: 0,
+      pale: false,
       zooms: [],
       destroyed: false,
       pick: onPick,
@@ -66,8 +69,9 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
         fake.log.push('draw');
         queueMicrotask(() => fake.log.push('drawn'));
       },
-      apply: (state: { hidden: ReadonlySet<string> }) => {
+      apply: (state: { hidden: ReadonlySet<string>; pale: boolean }) => {
         d.applies += 1;
+        d.pale = state.pale;
         fake.log.push(`apply, ${state.hidden.size} hidden`);
       },
       fit: (_box: unknown, _area: unknown, min = 0) => {
@@ -270,10 +274,12 @@ describe('NetworkCanvas', () => {
     const { rerender, getByTestId } = render(<NetworkCanvas {...p} />);
     await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
     expect(getByTestId('network-canvas').hasAttribute('data-area')).toBe(false);
+    expect(fake.diagrams.at(-1)!.pale).toBe(false);
     const layouts = fake.layouts;
     const area = { step: new Set(['a#P', 'b#P']), area: true };
     rerender(<NetworkCanvas {...p} {...area} />);
     expect(getByTestId('network-canvas').hasAttribute('data-area')).toBe(true);
+    expect(fake.diagrams.at(-1)!.pale).toBe(true);
     // the marking alone restyles; the area's network has a graphKey of its own and is laid out
     expect(fake.layouts).toBe(layouts);
     const view = { kind: 'overview' as const, network: fresh() };

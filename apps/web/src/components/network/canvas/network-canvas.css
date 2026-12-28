@@ -249,6 +249,10 @@
   pointer-events: none;
   transform: translate(calc(-100% - 3px), -50%);
 }
+/* A „Bereich“'s neighbour: quieter with its box, but no box border shows through „2 offen“. */
+.analyzr-net .analyzr-net-pale {
+  color: var(--cd-text-leise);
+}
 /* „ offen“ after the tag's number, for screen readers only: the tag reads „2 offen“. */
 .analyzr-net .analyzr-net-sr {
   position: absolute;

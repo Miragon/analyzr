@@ -4146,6 +4146,19 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     expect(networkCalls(calls)).toHaveLength(1);
   }, 30_000);
 
+  it('under a filter the note counts the neighbours left without a line', async () => {
+    setup(search({ area: 'finanzen', status: 'proposed' }));
+    await canvas();
+    // „Order handling“ and „Parcel shipping“ have a proposed connection to the area,
+    // „Bestellanforderung“ an accepted one only
+    await waitFor(() =>
+      expect(noteOf()).toBe(
+        'Blass: 3 Prozesse außerhalb, direkt verbunden, davon 1 nur über ausgeblendete Verbindungen.',
+      ),
+    );
+    expect(statusOf()).toBe(noteOf());
+  }, 30_000);
+
   it('a neighbour behind a rejected relation only is no neighbour on the drawing', async () => {
     setup(search({ area: 'vertrieb' }));
     await areaSelect();
@@ -4278,8 +4291,9 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     await screen.findByTestId('network-process');
     const drawing = screen.getByTestId('network-canvas');
     expect(drawing.dataset['view']).toBe('overview');
-    // the selection dims as ever, not as an area
+    // the selection dims as ever, not as an area, so a screen reader finds nothing of what is pale
     expect(drawing.dataset['area']).toBeUndefined();
+    expect(statusOf()).toBe('');
     // „Order handling“ also hands over to „Parcel shipping“, both outside the area
     expect(lackOf()).toBe('Nicht jede Verbindung steht in der Zeichnung des Bereichs.');
     // one with every connection drawn says nothing
@@ -4331,6 +4345,24 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     expect(noteOf()).toBe(
       'Blass: 2 Prozesse außerhalb, direkt verbunden. Kein Treffer steht in dieser Zeichnung.',
     );
+    expect(statusOf()).toBe(noteOf());
+  }, 30_000);
+
+  it('its „Umfeld“ asked for offers no „Zum Bereich“: the area’s drawing would not hold it', async () => {
+    setup(search({ area: 'logistik', process: KREDIT.ref, focus: '1' }));
+    await screen.findByTestId('network-process', {}, SLOW);
+    expect((await canvas()).dataset['view']).toBe('focus');
+    expect(screen.queryByTestId('network-whole')).toBeNull();
+    expect(screen.queryByTestId('network-whole-floating')).toBeNull();
+    // asked for in the link, so nothing is said of the area's drawing
+    expect(lackOf()).toBeNull();
+  }, 30_000);
+
+  it('beside „Liste“ a process off the drawing takes no request of its own', async () => {
+    const { calls } = setup(search({ area: 'logistik', process: KREDIT.ref, view: 'list' }));
+    await screen.findByTestId('network-process', {}, SLOW);
+    await screen.findByTestId('network-list');
+    expect(networkCalls(calls).map((c) => c.search)).toEqual(['']);
   }, 30_000);
 
   it('the area’s own process without a connection keeps the drawing, as it does without an area', async () => {
@@ -4356,9 +4388,38 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     await waitFor(() =>
       expect(lackOf()).toBe('Diese Verbindung steht nicht in der Zeichnung des Bereichs.'),
     );
-    // one that is drawn says nothing
+    // nothing of it to light there: the area keeps its look, its neighbours pale
+    const drawing = screen.getByTestId('network-canvas');
+    expect(drawing.dataset['selection']).toBe('');
+    expect(drawing.dataset['step']).toBe(refs(KREDIT, RECHNUNG));
+    expect(drawing.dataset['area']).toBe('');
+    expect(statusOf()).toBe('');
+    expect(screen.getByRole('button', { name: 'Auswahl einpassen' }).hasAttribute('disabled')).toBe(
+      true,
+    );
+    // one that is drawn says nothing, and is lit
     act(() => void router.navigate({ to: '.', search: { area: 'finanzen', edge: CALL.key } }));
     await waitFor(() => expect(lackOf()).toBeNull());
+    expect(drawing.dataset['selection']).toBe(CALL.key);
+    expect(drawing.dataset['area']).toBeUndefined();
+    // nor does a rejected one, which no drawing holds
+    act(() => void router.navigate({ to: '.', search: { area: 'einkauf', edge: REJECTED.key } }));
+    await waitFor(() =>
+      expect(screen.getByTestId('network-edge').textContent).toContain('Abgelehnt'),
+    );
+    expect(lackOf()).toBeNull();
+    expect(screen.getByTestId('network-canvas').dataset['area']).toBe('');
+    // of a process off the drawing the connection view says nothing either, beside its „Umfeld“
+    act(
+      () =>
+        void router.navigate({
+          to: '.',
+          search: { area: 'logistik', process: KREDIT.ref, edge: CALL.key },
+        }),
+    );
+    await waitFor(() => expect(screen.getByTestId('network-canvas').dataset['view']).toBe('focus'));
+    expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(CALL.key);
+    expect(lackOf()).toBeNull();
     // the impact of „Kreditprüfung“ runs over „Order handling → Parcel shipping“
     act(() => void router.navigate({ to: '.', search: { area: 'finanzen', process: KREDIT.ref } }));
     await user.click(await screen.findByTestId('network-dependents'));
@@ -4386,6 +4447,28 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
         }),
     );
     await waitFor(() => expect(lackOf()).toBeNull());
+  }, 30_000);
+
+  it('„Kein Weg“ has no part that the drawing could lack', async () => {
+    setup(search({ area: 'einkauf', process: BESTELL.ref, to: RECHNUNG.ref }), {
+      routes: {
+        [`GET ${PATHS_URL}`]: () =>
+          json({
+            ...NO_PATH(null),
+            from: { ref: BESTELL.ref, name: 'Bestellanforderung' },
+          }),
+      },
+    });
+    const view = await screen.findByTestId('network-paths-view', {}, SLOW);
+    await waitFor(() => expect(view.textContent).toContain('Kein Weg von „Bestellanforderung“'));
+    // „Rechnungsstellung“ is not on the drawing, the marks are there
+    await waitFor(() =>
+      expect(screen.getByTestId('network-canvas').dataset['analysis']).toBe(
+        `paths:${RECHNUNG.ref}=>|`,
+      ),
+    );
+    expect(net.props!.view.network.nodes.map((n) => n.ref)).not.toContain(RECHNUNG.ref);
+    expect(lackOf()).toBeNull();
   }, 30_000);
 
   it('an answer wholly on the area’s drawing says nothing, and beside „Liste“ none does', async () => {
@@ -4518,7 +4601,7 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     await user.selectOptions(select, 'werk-b');
     await waitFor(() =>
       expect(screen.getByTestId('network-too-big').textContent).toBe(
-        'Dieser Bereich ist zu groß für eine Zeichnung. Wähl einen kleineren Bereich oder such einen Prozess, dann zeigen wir sein Umfeld.',
+        'Dieser Bereich ist mit seinen Verbindungen zu groß für eine Zeichnung. Wähl einen kleineren Bereich oder such einen Prozess, dann zeigen wir sein Umfeld.',
       ),
     );
     expect(statusOf()).toBe(screen.getByTestId('network-too-big').textContent);
@@ -4545,7 +4628,7 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
   }, 30_000);
 
   it('with a step the drawing lights the step’s processes, and both say what it lacks', async () => {
-    const { user } = setup(search({ area: 'finanzen', step: 's-logistik' }), {
+    const { router, user } = setup(search({ area: 'finanzen', step: 's-logistik' }), {
       routes: WITH_CHAIN,
     });
     await screen.findByTestId('network-step-count', {}, SLOW);
@@ -4560,6 +4643,22 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     expect(screen.getByRole('button', { name: 'Schritt einpassen' }).hasAttribute('disabled')).toBe(
       false,
     );
+    // a connection off the drawing: the step gives way to it, as the note says
+    act(
+      () =>
+        void router.navigate({
+          to: '.',
+          search: { area: 'vertrieb', step: 's-logistik', edge: MANUAL.key },
+        }),
+    );
+    await waitFor(() =>
+      expect(lackOf()).toBe('Diese Verbindung steht nicht in der Zeichnung des Bereichs.'),
+    );
+    expect(screen.getByTestId('network-step-note').textContent).toContain(
+      'zeigt die Zeichnung den Schritt nicht.',
+    );
+    expect(screen.getByTestId('network-canvas').dataset['selection']).toBe(MANUAL.key);
+    act(() => void router.navigate({ to: '.', search: { area: 'finanzen', step: 's-logistik' } }));
     // the area without one of the step's processes: the area's look, and „Schritt“ says nothing
     // of what is pale
     await user.selectOptions(await areaSelect(), 'einkauf');
@@ -4577,6 +4676,20 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     await waitFor(() => expect(drawing.dataset['step']).toContain(ORDER.ref));
     expect(noteOf()).toBeNull();
     expect(screen.getByTestId('network-step').textContent).toContain('Blass ist');
+  }, 30_000);
+
+  it('„Schritt“’s picker scrolls into view when it opens: „Bereich“ above it takes room in a sheet', async () => {
+    const { user } = setup('/projects/demo/network', { routes: WITH_CHAIN });
+    const toggle = await toggleOf();
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+    await user.click(toggle);
+    const at = scroll.mock.contexts.findIndex((el) => (el as Element).contains(toggle));
+    expect(scroll.mock.calls[at]).toEqual([{ block: 'nearest' }]);
+    scroll.mockClear();
+    // closed again it moves nothing
+    await user.click(toggle);
+    expect(scroll).not.toHaveBeenCalled();
+    scroll.mockRestore();
   }, 30_000);
 
   it('beside „Liste“ at its fullest the panel stays within UX9’s 60 controls with „Bereich“ too', async () => {
@@ -4625,25 +4738,105 @@ describe('„Bereich“ on the map (M5 §4.5)', () => {
     await waitFor(() => expect(handle.textContent).toBe('Bereich „finanzen“, Schritt „Logistik“'));
   }, 30_000);
 
-  it('on a phone the card has the one select, above its search', async () => {
+  /** The one select and the one search box in „Netz“, both in `place`. */
+  const expectControlsIn = (place: HTMLElement) => {
+    const selects = screen.getAllByRole('combobox', { name: 'Bereich', hidden: true });
+    const boxes = screen.getAllByRole('searchbox', { name: 'Prozess suchen', hidden: true });
+    expect([selects.length, boxes.length]).toEqual([1, 1]);
+    expect([place.contains(selects[0]!), place.contains(boxes[0]!)]).toEqual([true, true]);
+    return { select: selects[0] as HTMLSelectElement, box: boxes[0]! };
+  };
+
+  it('on a phone the card has the one select, above its search, the open sheet both', async () => {
     phone();
     const { user } = setup('/projects/demo/network?view=net', { network: LARGE });
     const card = await screen.findByTestId('network-too-big', {}, SLOW);
-    await user.click(screen.getByTestId('panel-handle'));
-    const selects = screen.getAllByRole('combobox', { name: 'Bereich', hidden: true });
-    expect(selects).toHaveLength(1);
-    expect(card.contains(selects[0]!)).toBe(true);
-    const box = within(card).getByRole('searchbox', { name: 'Prozess suchen' });
-    expect(
-      selects[0]!.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    // chosen there, the drawing takes the card's place and the sheet has the select
-    await user.click(screen.getByTestId('panel-handle'));
-    await user.selectOptions(selects[0]!, 'werk-a/lager');
+    const { select, box } = expectControlsIn(card);
+    expect(select.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // the open sheet covers the card where the window is low
+    const handle = screen.getByTestId('panel-handle');
+    await user.click(handle);
+    expectControlsIn(await panel());
+    expect(screen.getByTestId('network-too-big')).toBe(card);
+    await user.click(handle);
+    // chosen in the card, the drawing takes its place and the sheet has the select
+    await user.selectOptions(expectControlsIn(card).select, 'werk-a/lager');
     expect((await canvas()).dataset['area']).toBe('');
-    expect(screen.getByTestId('panel-handle').textContent).toBe(
-      'Bereich „werk-a/lager“: 5 Prozesse',
+    expect(handle.textContent).toBe('Bereich „werk-a/lager“: 5 Prozesse');
+  }, 30_000);
+
+  it('a phone’s open sheet that leaves the drawing no room keeps „Bereich“, and says no more than that', async () => {
+    phone();
+    const { router, user } = setup(search({ area: 'finanzen', view: 'net' }));
+    await canvas();
+    const handle = screen.getByTestId('panel-handle');
+    await user.click(handle);
+    const { select } = expectControlsIn(await panel());
+    // the canvas, shrunk to what the sheet leaves, reports that the drawing does not fit there
+    const narrow = () =>
+      act(() =>
+        net.props!.onLaidOut({
+          kind: 'overview',
+          width: 900,
+          height: 600,
+          scale: 0.2,
+          fits: false,
+        }),
+      );
+    narrow();
+    const card = await screen.findByTestId('network-too-big');
+    expect(card.querySelector('p')?.textContent).toBe(
+      'Hier ist gerade kein Platz für die Zeichnung.',
     );
+    expect(expectControlsIn(await panel()).select).toBe(select);
+    // the focus stays, so another area is a key away
+    select.focus();
+    await user.selectOptions(select, 'einkauf');
+    await waitFor(() => expect(router.state.location.search['area']).toBe('einkauf'));
+    expect(document.activeElement).toBe(select);
+    expect((await canvas()).dataset['area']).toBe('');
+    // the whole network's card is as it was
+    await user.selectOptions(select, 'Alle Bereiche');
+    await canvas();
+    narrow();
+    await waitFor(() =>
+      expect(screen.getByTestId('network-too-big').querySelector('p')?.textContent).toBe(
+        'Das ganze Netz passt nicht auf diesen Bildschirm. Such einen Prozess, wähl einen Bereich oder nimm die Liste.',
+      ),
+    );
+    // closed, an area that is too wide by itself says so
+    await user.selectOptions(select, 'finanzen');
+    await user.click(handle);
+    await waitFor(() =>
+      expect(screen.getByTestId('network-too-big').querySelector('p')?.textContent).toBe(
+        'Dieser Bereich passt nicht auf diesen Bildschirm. Such einen Prozess, wähl einen kleineren Bereich oder nimm die Liste.',
+      ),
+    );
+    expectControlsIn(screen.getByTestId('network-too-big'));
+  }, 30_000);
+
+  it('the focus goes from the card’s select to the sheet’s handle, which names the area', async () => {
+    phone();
+    const { user, view } = setup('/projects/demo/network?view=net', { network: LARGE });
+    const card = await screen.findByTestId('network-too-big', {}, SLOW);
+    const handle = screen.getByTestId('panel-handle');
+    const { select } = expectControlsIn(card);
+    act(() => select.focus());
+    // too big as well: the card stays, and the focus with it
+    await user.selectOptions(select, 'werk-b');
+    await waitFor(() => expect(card.textContent).toContain('Dieser Bereich'));
+    expect(document.activeElement).toBe(select);
+    await user.selectOptions(select, 'werk-a/lager');
+    await canvas();
+    await waitFor(() => expect(document.activeElement).toBe(handle));
+    expect(handle.textContent).toBe('Bereich „werk-a/lager“: 5 Prozesse');
+    view.unmount();
+    // only „Bereich“ hands it over: a process found in the card's search does not
+    const second = setup('/projects/demo/network?view=net', { network: LARGE });
+    const { box } = expectControlsIn(await screen.findByTestId('network-too-big', {}, SLOW));
+    await second.user.type(box, 'lager 1{Enter}');
+    expect((await canvas()).dataset['view']).toBe('focus');
+    expect(document.activeElement).not.toBe(screen.getByTestId('panel-handle'));
   }, 30_000);
 
   it('„Zum Bereich“ on a phone too small for it: the „Umfeld“ again, with a note', async () => {

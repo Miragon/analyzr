@@ -19,16 +19,17 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  *
  * As the server answers it: „Bereich“ lists the folders of the models' „Kurznamen“ as an oracle
  * over the REST answer counts them; each folder draws its processes and their direct neighbours,
- * the neighbours at 0.65 with their names at 11 px or more, every line that touches the area and
- * no other; its counts and „Liste“; „Zurück“ to the whole network, which stands where it stood; a
- * step under an area; a process on and off the area's drawing and the ways back.
+ * the neighbours at 0.65 with their names at 11 px or more and their open ends, every line that
+ * touches the area and no other; its counts and „Liste“; „Zurück“ to the whole network, which stands where it stood; a
+ * step under an area; a process on and off the area's drawing and the ways back; in windows as low
+ * as a phone on its side, where the open sheet takes the drawing's room, „Bereich“ within reach.
  *
  * Then a landscape too big to draw, without a chain: the same answer copied four times under
  * `werk-01/` to `werk-04/`, its copies linked in a ring, in place of the server's (which takes
  * no request of its own from „Bereich“). At 1440 × 900, 1280 × 800 and 390 × 844: the card that
  * leads to „Bereich“, a site and a department drawn, „nur die Verbindungen innerhalb“ past the
  * cap, what is not drawn named, every screen within UX9's 60 controls and without a sideways
- * scroll. ANALYZR_SCREENSHOTS_DIR=<dir> saves `areas-*.png` there. Skips itself when no server
+ * scroll; at 800 × 900 the card's dropdown by keyboard. ANALYZR_SCREENSHOTS_DIR=<dir> saves `areas-*.png` there. Skips itself when no server
  * answers, on the demo and without the project.
  */
 
@@ -38,12 +39,15 @@ const MAP = `/projects/${PROJECT}/network`;
 const API = `/api/v1/projects/${PROJECT}`;
 /** `NETWORK_OVERVIEW_CAP`. */
 const CAP = { processes: 48, edges: 60 };
+/** `--cd-schwarz`, as the browser computes it. */
+const SCHWARZ = 'rgb(29, 29, 29)';
 
 interface Node {
   ref: string;
   name: string;
   model: { key: string };
   connected: boolean;
+  openEnds: { total: number };
 }
 interface Edge {
   key: string;
@@ -131,6 +135,12 @@ const see = (page: Page) =>
         };
       }),
       lines: elements('edge-').map((g) => Number(getComputedStyle(g).opacity)),
+      openEnds: [...document.querySelectorAll('.analyzr-net-tag, .analyzr-net-badge')].map(
+        (el) => ({
+          text: el.textContent ?? '',
+          colour: getComputedStyle(el).color,
+        }),
+      ),
     };
   });
 type Seen = Awaited<ReturnType<typeof see>>;
@@ -166,6 +176,18 @@ async function expectArea(page: Page, of: Network, folder: string): Promise<Seen
   expect([...new Set(pale.map((b) => b.opacity))], `${folder}: the neighbours`).toEqual(
     pale.length > 0 ? [0.65] : [],
   );
+  // a neighbour's open ends show too, or it would read as having none
+  const open = (inside: boolean) =>
+    of.nodes
+      .filter((n) => refs(inside).has(n.ref) && n.openEnds.total > 0)
+      .map((n) => `${n.openEnds.total} offen`)
+      .sort();
+  const shown = (dark: boolean) =>
+    seen.openEnds
+      .filter((o) => (o.colour === SCHWARZ) === dark)
+      .map((o) => o.text)
+      .sort();
+  expect([shown(true), shown(false)], `${folder}: open ends`).toEqual([open(true), open(false)]);
   // every line touches the area, so none is pale
   expect(new Set(seen.lines), `${folder}: every line lit`).toEqual(new Set([1]));
   expect(seen.zoom, `${folder}: names at the fit (decision 47)`).toBeGreaterThanOrEqual(0.3);
@@ -443,6 +465,52 @@ test('a process on the area’s drawing and one off it: selected in place, its �
   await expect(select(page)).toHaveValue(folder);
 });
 
+/** Whether a click in the middle of „Bereich“ would reach it, and in which place it stands. */
+const reach = (page: Page) =>
+  select(page).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return `${el.closest('aside') ? 'panel' : 'card'}, ${hit === el ? 'in reach' : 'covered'}`;
+  });
+
+for (const [width, height, screen] of [
+  [960, 520, 'a laptop at 150 % zoom'],
+  [844, 390, 'a phone on its side'],
+] as const)
+  test(`${width} × ${height}, ${screen}: „Bereich“ stays within reach in the open sheet`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height });
+    const drawable = [...foldersOf(net)]
+      .filter(([id]) => !id.includes('/') && areaOf(net, id).boxes.size > 1)
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+    const [large, other] = [drawable[0]!, drawable[1]!];
+    await page.goto(`${MAP}?view=net&area=${encodeURIComponent(large)}`);
+    await expect(canvas(page)).toHaveAttribute('data-area', '', { timeout: 30_000 });
+    const handle = page.getByTestId('panel-handle');
+    const card = page.getByTestId('network-too-big');
+    await handle.click();
+    // the sheet leaves the drawing no room, and says that rather than „zu groß“
+    await expect(card).toContainText('Hier ist gerade kein Platz für die Zeichnung.');
+    await expect.poll(() => reach(page)).toBe('panel, in reach');
+    await expect(page.getByRole('searchbox', { name: 'Prozess suchen' })).toHaveCount(1);
+    await shot(page, `${width}-low-sheet`);
+    await select(page).selectOption(other);
+    await expect(page).toHaveURL(new RegExp(`area=${encodeURIComponent(other)}$`));
+    await expect.poll(() => reach(page)).toBe('panel, in reach');
+    // closed, the area chosen there is drawn
+    await page.keyboard.press('Escape');
+    await expect(handle).toHaveAttribute('aria-expanded', 'false');
+    await expect(canvas(page)).toHaveAttribute('data-area', '');
+    await expect(card).toHaveCount(0);
+    expect((await see(page)).boxes).toHaveLength(areaOf(net, other).boxes.size);
+    await handle.click();
+    await select(page).selectOption('');
+    await expect(page).toHaveURL(/view=net$/);
+    await expect.poll(() => reach(page)).toBe('panel, in reach');
+  });
+
 // ------------------------------------------------------------------ too big to draw, no chain
 
 /**
@@ -604,6 +672,31 @@ test('past the cap only the connections inside are drawn, and the note names wha
   await expectLight(page, 'Bereich, nur innen');
 });
 
+test('800 × 900: the card’s select by keyboard hands the focus to the sheet’s handle', async ({
+  page,
+}) => {
+  await stub(page, landscape());
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto(`${MAP}?view=net`);
+  const card = page.getByTestId('network-too-big');
+  const handle = page.getByTestId('panel-handle');
+  await card.getByRole('combobox', { name: 'Bereich' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page).toHaveURL(/area=werk-01$/);
+  await expect(canvas(page)).toBeVisible({ timeout: 30_000 });
+  await expect(handle).toBeFocused();
+  await expect(handle).toContainText('Bereich „werk-01“');
+  // from there the arrow keys go through the areas in the sheet, also where it leaves no room
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+  await select(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  const third = await select(page).locator('option').nth(3).getAttribute('value');
+  await expect(select(page)).toHaveValue(third!);
+  await expect(select(page)).toBeFocused();
+});
+
 async function phone(browser: Browser): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -653,6 +746,13 @@ test('390 × 844: „Liste“ of an area with the sheet naming it, the card with
     await expect(card.getByRole('combobox', { name: 'Bereich' })).toBeVisible();
     await shot(page, '390-card');
     await expectLight(page, 'Karte');
+    // the open sheet has it, not the card behind it
+    await handle.click();
+    await expect.poll(() => reach(page)).toBe('panel, in reach');
+    await expect(card).toHaveText(/^Hier ist gerade kein Platz für die Zeichnung\./);
+    await expectLight(page, 'Karte › Blatt');
+    await handle.click();
+    await expect.poll(() => reach(page)).toBe('card, in reach');
 
     // the first department that this screen holds
     const departments = [...foldersOf(large)]

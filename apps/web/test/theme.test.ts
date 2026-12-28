@@ -126,6 +126,13 @@ describe('the process network canvas (M5 §4.4, §5)', () => {
       Number(own.slice(own.indexOf(`${selector} {`)).match(/^[^{]*\{[^}]*opacity: ([\d.]+);/)?.[1]);
     const pale = opacityOf('.analyzr-net[data-area] .djs-element.analyzr-net-dim');
     expect(opacityOf('.analyzr-net .djs-element.analyzr-net-dim')).toBe(0.25);
+    // their open ends in the app's muted text colour, not see-through: the box's border runs there
+    expect(own).toMatch(/\.analyzr-net-pale \{\s*color: var\(--cd-text-leise\);\s*\}/);
+    // after the badge and the tag, whose colour it takes over
+    for (const tag of ['badge', 'tag'])
+      expect(own.indexOf('.analyzr-net-pale {')).toBeGreaterThan(
+        own.lastIndexOf(`.analyzr-net-${tag} {`),
+      );
     expect(own).toMatch(/\.analyzr-net-name,[^{]*\{\s*fill: var\(--cd-schwarz\)/);
     /** WCAG's relative luminance of `colour` at the opacity `pale` over `behind`. */
     const luminance = (colour: string, behind: string) => {

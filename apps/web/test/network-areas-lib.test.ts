@@ -7,7 +7,7 @@ import type { NetworkNode, ProcessNetwork } from '@analyzr/client';
 import { NETWORK_OVERVIEW_CAP } from '@analyzr/contracts/network-layout';
 import { describe, expect, it } from 'vitest';
 
-import { areaNote, areasOf, nothingFits, overviewPart } from '@/lib/network';
+import { areaNote, areasOf, filtersOf, nothingFits, overviewPart } from '@/lib/network';
 import { mapStateOf, parseMapState, parseNetworkSearch } from '@/lib/network-search';
 
 import { networkEdge, networkMember, networkNode, processNetwork } from './support/fixtures';
@@ -16,7 +16,11 @@ const node = (key: string, overrides: Partial<NetworkNode> = {}) =>
   networkNode({ ref: `${key}#P`, name: key, ...overrides });
 const keys = (...all: string[]) => all.map((key) => node(key));
 let ids = 0;
-const line = (from: string, to: string, status: 'accepted' | 'rejected' = 'accepted') =>
+const line = (
+  from: string,
+  to: string,
+  status: 'accepted' | 'proposed' | 'rejected' = 'accepted',
+) =>
   networkEdge({
     type: 'message',
     from: `${from}#P`,
@@ -24,6 +28,14 @@ const line = (from: string, to: string, status: 'accepted' | 'rejected' = 'accep
     relations: [networkMember({ id: `rel_${++ids}`, status })],
   });
 const refsOf = (net: ProcessNetwork) => net.nodes.map((n) => n.model.key);
+/** The note under the filters as the map opens: every status but Abgelehnt, every type. */
+const noteOf = (
+  part: Parameters<typeof areaNote>[0],
+  hits: ReadonlySet<string>,
+  step: readonly string[],
+  onDrawing: (ref: string) => boolean,
+  filters: Parameters<typeof filtersOf>[0] = {},
+) => areaNote(part, hits, step, onDrawing, filtersOf(filters));
 const areaKeys = (...all: string[]) => areasOf(keys(...all)).map(([folder]) => folder);
 
 describe('the areas „Bereich“ offers', () => {
@@ -179,7 +191,7 @@ describe('the network’s part under an area', () => {
     );
     const part = overviewPart(lacking, 'gross');
     expect(part.inner).toBe(true);
-    expect(areaNote(part, new Set(), [], () => true)).toBe(
+    expect(noteOf(part, new Set(), [], () => true)).toBe(
       'Gezeichnet sind nur die Verbindungen innerhalb des Bereichs; mit allen wäre die Zeichnung zu groß. 2 Prozesse nur mit Verbindungen nach außen fehlen. „Liste“ zeigt alle.',
     );
   });
@@ -208,36 +220,62 @@ describe('the note under „Bereich“', () => {
   const none = new Set<string>();
 
   it('counts what is pale: the neighbours, but no search hit among them', () => {
-    expect(areaNote(part, none, [], everywhere)).toBe(
+    expect(noteOf(part, none, [], everywhere)).toBe(
       'Blass: 2 Prozesse außerhalb, direkt verbunden.',
     );
-    expect(areaNote(part, new Set(['b/x#P']), [], everywhere)).toBe(
+    expect(noteOf(part, new Set(['b/x#P']), [], everywhere)).toBe(
       'Blass: 1 Prozess außerhalb, direkt verbunden.',
     );
-    expect(areaNote(part, new Set(['b/x#P', 'c/x#P']), [], everywhere)).toBe('');
+    expect(noteOf(part, new Set(['b/x#P', 'c/x#P']), [], everywhere)).toBe('');
     const alone = processNetwork(keys('a/x', 'a/y', 'b/x', 'b/y'), [
       line('a/x', 'a/y'),
       line('b/x', 'b/y'),
     ]);
-    expect(areaNote(overviewPart(alone, 'a'), none, [], everywhere)).toBe('');
+    expect(noteOf(overviewPart(alone, 'a'), none, [], everywhere)).toBe('');
+  });
+
+  it('counts the neighbours the filters leave without a line', () => {
+    const mixed = overviewPart(
+      processNetwork(keys('a/x', 'a/y', 'b/x', 'c/x'), [
+        line('a/x', 'a/y'),
+        line('a/x', 'b/x'),
+        line('a/y', 'c/x', 'proposed'),
+        // in the model, so without a status: b/x keeps it under every status
+        networkEdge({ type: 'flow', from: 'a/y#P', to: 'b/x#P', keys: ['Auftrag'] }),
+      ]),
+      'a',
+    );
+    const under = (filters: Parameters<typeof filtersOf>[0], hits = none) =>
+      noteOf(mixed, hits, [], everywhere, filters);
+    expect(under({})).toBe('Blass: 2 Prozesse außerhalb, direkt verbunden.');
+    expect(under({ status: 'accepted' })).toBe(
+      'Blass: 2 Prozesse außerhalb, direkt verbunden, davon 1 nur über ausgeblendete Verbindungen.',
+    );
+    expect(under({ status: 'held', types: 'message' })).toBe(
+      'Blass: 2 Prozesse außerhalb, direkt verbunden, davon 2 nur über ausgeblendete Verbindungen.',
+    );
+    // a hit is not pale, so it is not counted there either
+    expect(under({ status: 'accepted' }, new Set(['c/x#P']))).toBe(
+      'Blass: 1 Prozess außerhalb, direkt verbunden.',
+    );
   });
 
   it('says how many of the step’s processes and of the hits the drawing holds', () => {
     // the step has a process there: it dims, not the area, so nothing is said of „Blass“
-    expect(areaNote(part, none, ['a/x#P', 'd/x#P', 'd/y#P'], on('a/x#P'))).toBe(
+    expect(noteOf(part, none, ['a/x#P', 'd/x#P', 'd/y#P'], on('a/x#P'))).toBe(
       '1 von 3 Prozessen des Schritts steht in dieser Zeichnung.',
     );
-    expect(areaNote(part, none, ['a/x#P', 'a/y#P', 'd/x#P'], on('a/x#P', 'a/y#P'))).toBe(
+    expect(noteOf(part, none, ['a/x#P', 'a/y#P', 'd/x#P'], on('a/x#P', 'a/y#P'))).toBe(
       '2 von 3 Prozessen des Schritts stehen in dieser Zeichnung.',
     );
-    expect(areaNote(part, none, ['a/x#P'], everywhere)).toBe('');
-    expect(areaNote(part, none, ['d/x#P'], on())).toBe(
+    expect(noteOf(part, none, ['a/x#P'], everywhere)).toBe('');
+    expect(noteOf(part, none, ['d/x#P'], on())).toBe(
       'Blass: 2 Prozesse außerhalb, direkt verbunden. Kein Prozess des Schritts steht in dieser Zeichnung.',
     );
-    expect(areaNote(part, new Set(['a/x#P', 'd/x#P']), [], on('a/x#P'))).toBe(
+    expect(noteOf(part, new Set(['a/x#P', 'd/x#P']), [], on('a/x#P'))).toBe(
       'Blass: 2 Prozesse außerhalb, direkt verbunden. 1 von 2 Treffern steht in dieser Zeichnung.',
     );
-    expect(areaNote(part, new Set(['d/x#P']), [], on())).toBe(
+    expect(noteOf(part, new Set(['d/x#P']), [], on())).toBe(
       'Blass: 2 Prozesse außerhalb, direkt verbunden. Kein Treffer steht in dieser Zeichnung.',
     );
   });

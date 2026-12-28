@@ -676,6 +676,7 @@ describe('the count tag and „2 offen“ (§4.4, decision 48)', () => {
     marks: new Map(),
     ways: new Set<string>(),
     lacking: 0,
+    pale: false,
   };
   /** Screen rectangles relative to the canvas at `zoom` (the drawing's origin at 0). */
   type Rect = { left: number; top: number; right: number; bottom: number };
@@ -2115,6 +2116,45 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
       elementOf,
     );
     expect(added).toEqual([]);
+  });
+
+  it('the pale neighbours of a „Bereich“ keep their open ends, quieter', () => {
+    const added: { id: string; className: string; text: string }[] = [];
+    const overlays = {
+      add: (element: { id: string }, _type: string, o: { html: HTMLElement }) => {
+        added.push({ id: element.id, className: o.html.className, text: o.html.textContent });
+      },
+      remove: vi.fn(),
+    };
+    const elementOf = (id: string) => ({ id }) as never;
+    const shown = { ...base, filters: filters(['accepted', 'proposed', 'held']) };
+    /** The open ends shown under `input`, in both of the names' modes. */
+    const openEnds = (input: Parameters<typeof drawingState>[2]) =>
+      (['line', 'lines'] as const).map((mode) => {
+        added.length = 0;
+        applyOverlays(
+          overlays as never,
+          drawing,
+          drawingState(drawing, network, input),
+          elementOf,
+          {
+            mode,
+          },
+        );
+        return added.filter((a) => a.text.endsWith('offen'));
+      });
+    // „Bonität“ (b#P) has the open ends: a neighbour of the area a#P, then a process of its own
+    const id = idOf('b#P');
+    expect(openEnds({ ...shown, step: new Set(['a#P']), area: true })).toEqual([
+      [{ id, className: 'analyzr-net-tag analyzr-net-pale', text: '2 offen' }],
+      [{ id, className: 'analyzr-net-badge analyzr-net-pale', text: '2 offen' }],
+    ]);
+    expect(openEnds({ ...shown, step: new Set(['b#P']), area: true })).toEqual([
+      [{ id, className: 'analyzr-net-tag', text: '2 offen' }],
+      [{ id, className: 'analyzr-net-badge', text: '2 offen' }],
+    ]);
+    // a step dims too strongly for them
+    expect(openEnds({ ...shown, step: new Set(['a#P']) })).toEqual([[], []]);
   });
 
   it('fits the selection around what it keeps lit', () => {

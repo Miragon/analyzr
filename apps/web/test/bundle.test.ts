@@ -88,7 +88,8 @@ const BUDGET = 40 * 1024;
  * recheck's; 31,895 B with S6 on top (2026-12-28), 32,100 B with its check's fixes; 32,142 B with
  * the map's state before the first process and the card of a window too small (decision 56) and
  * Vite 8.4.6. 33 KB since „Bereich“ (decision 57 (3), M5 §9 "Bereich as delivered"): 31,681 B once
- * „Nach …“ and the answers' marks moved to the answers' chunk, 33,517 B with it.
+ * „Nach …“ and the answers' marks moved to the answers' chunk, 33,517 B with it, 33,740 B with its
+ * review's fixes.
  */
 const NETWORK_BUDGET = 33 * 1024;
 /**

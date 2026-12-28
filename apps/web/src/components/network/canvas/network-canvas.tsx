@@ -244,7 +244,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     // Filters, the selection, the search, an analysis and a step restyle what is drawn.
     useEffect(() => {
       if (drawn) restyle(drawn);
-    }, [restyle, drawn, filters, selection, hits, analysis, step]);
+    }, [restyle, drawn, filters, selection, hits, analysis, step, area]);
 
     // The container changes size with the window and the panel's sheet: diagram-js must know, a
     // focus view may switch between three columns and the stacked column, and an overview that

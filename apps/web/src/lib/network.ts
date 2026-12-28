@@ -552,20 +552,26 @@ export function overviewPart(net: ProcessNetwork, folder: string): OverviewPart 
 
 /**
  * Under „Bereich“ beside the area's drawing: what it leaves out and what is pale, `''` where there
- * is nothing to say. The search's `hits` and the chosen step's processes (`step`, those on the
- * map) are counted where not all of them are on it (`onDrawing`). Hits stay lit, and with a process
- * of the step there the step dims, which „Schritt“ explains, so „Blass“ is not said then.
+ * is nothing to say. Of the pale neighbours it counts those the `filters` leave without a line. The
+ * search's `hits` and the chosen step's processes (`step`, those on the map) are counted where not
+ * all of them are on it (`onDrawing`). Hits stay lit, and with a process of the step there the step
+ * dims, which „Schritt“ explains, so „Blass“ is not said then.
  */
 export function areaNote(
   { nodes, inside, network, graph, inner }: OverviewPart,
   hits: ReadonlySet<string>,
   step: readonly string[],
   onDrawing: (ref: string) => boolean,
+  filters: NetworkFilters,
 ): string {
   const outward = nodes.filter((n) => n.connected && !graph.nodes.includes(n.ref)).length;
   const pale = step.some(onDrawing)
-    ? 0
-    : network.nodes.filter((n) => !inside?.has(n.ref) && !hits.has(n.ref)).length;
+    ? []
+    : network.nodes.filter((n) => !inside?.has(n.ref) && !hits.has(n.ref));
+  const bare = pale.filter(
+    ({ ref }) =>
+      !network.edges.some((e) => (e.from === ref || e.to === ref) && edgePasses(e, filters, false)),
+  ).length;
   const share = (refs: readonly string[], one: string, many: string) => {
     const on = refs.filter(onDrawing).length;
     if (on === refs.length) return [];
@@ -587,7 +593,11 @@ export function areaNote(
           '„Liste“ zeigt alle.',
         ]
       : []),
-    ...(pale > 0 ? [`Blass: ${processCount(pale)} außerhalb, direkt verbunden.`] : []),
+    ...(pale.length > 0
+      ? [
+          `Blass: ${processCount(pale.length)} außerhalb, direkt verbunden${bare > 0 ? `, davon ${formatCount(bare)} nur über ausgeblendete Verbindungen` : ''}.`,
+        ]
+      : []),
     ...share([...hits], 'Treffer', 'Treffern'),
     ...share(step, 'Prozess des Schritts', 'Prozessen des Schritts'),
   ].join(' ');

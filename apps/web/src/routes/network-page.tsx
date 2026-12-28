@@ -129,6 +129,8 @@ export const NETWORK_TEXTS = {
   goneStep: '1 Schritt aus dem Link gibt es nicht mehr.',
   goneArea: '1 Bereich aus dem Link gibt es nicht mehr.',
   areaEmpty: 'In diesem Bereich hat kein Prozess eine Verbindung.',
+  /** The card above a phone's open sheet: with the sheet closed the area may well fit. */
+  areaNoRoom: 'Hier ist gerade kein Platz für die Zeichnung.',
   /** Under an area, what its drawing leaves out of what the panel shows. */
   areaLacks: {
     process: 'Nicht jede Verbindung steht in der Zeichnung des Bereichs.',
@@ -164,7 +166,7 @@ export const NO_DRAWING = {
       'Das ganze Netz passt nicht auf diesen Bildschirm. Such einen Prozess, wähl einen Bereich oder nimm die Liste.',
   },
   area: {
-    big: 'Dieser Bereich ist zu groß für eine Zeichnung. Wähl einen kleineren Bereich oder such einen Prozess, dann zeigen wir sein Umfeld.',
+    big: 'Dieser Bereich ist mit seinen Verbindungen zu groß für eine Zeichnung. Wähl einen kleineren Bereich oder such einen Prozess, dann zeigen wir sein Umfeld.',
     window:
       'Dieser Bereich passt nicht in dieses Fenster. Mach es größer, such einen Prozess, wähl einen kleineren Bereich oder nimm die Liste.',
     screen:
@@ -610,11 +612,6 @@ export function NetworkPage() {
   }, [missingProcess, focusMissing, missingEdge, go]);
 
   // ------------------------------------------------------------ selection
-  const selection: NetworkSelection = edgeKey
-    ? { kind: 'edge', key: edgeKey }
-    : process
-      ? { kind: 'process', ref: process }
-      : null;
   const chooseProcess = (ref: string) => {
     setWholeAsked(null);
     go(
@@ -838,10 +835,29 @@ export function NetworkPage() {
       {...(testId ? { testId } : {})}
     />
   );
+  const tooBigCard = !listMode && tooBig && !focusWanted;
+  /**
+   * „Bereich“ and the search stand in the panel; on a phone in the card in place of a drawing, but
+   * only while the sheet is closed: an open one covers the card, and may be what leaves the drawing
+   * no room.
+   */
+  const inPanel = wide || !tooBigCard || sheet.expanded;
+  /**
+   * An area chosen in the card takes the card away and „Bereich“ with it: its focus goes to the
+   * sheet's handle, which names the area.
+   */
+  const inCard = useCallback(
+    (select: HTMLSelectElement) => () => {
+      if (document.activeElement === select)
+        panelBody.current?.closest('aside')?.querySelector('button')?.focus();
+    },
+    [],
+  );
   /** „Bereich“, `null` where no folder divides the processes. */
   const areaSelect =
     areas.length > 0 ? (
       <NativeSelect
+        ref={inPanel ? null : inCard}
         size="sm"
         className="w-full"
         aria-label="Bereich"
@@ -906,11 +922,12 @@ export function NetworkPage() {
     />
   );
 
-  const tooBigCard = !listMode && tooBig && !focusWanted;
   const cardText =
-    NO_DRAWING[folder ? 'area' : areaSelect ? 'areas' : 'network'][
-      overviewState !== 'too-wide' ? 'big' : wide ? 'window' : 'screen'
-    ];
+    folder && overviewState === 'too-wide' && !wide && sheet.expanded
+      ? NETWORK_TEXTS.areaNoRoom
+      : NO_DRAWING[folder ? 'area' : areaSelect ? 'areas' : 'network'][
+          overviewState !== 'too-wide' ? 'big' : wide ? 'window' : 'screen'
+        ];
   const emptyCard = empty && !focusWanted;
   const emptyText = bare
     ? NETWORK_TEXTS.noProcess
@@ -933,10 +950,21 @@ export function NetworkPage() {
   const stepShows = drawn && (areaRefs === null || stepDrawn);
   const note =
     part && areaRefs && !listMode && overviewDrawable
-      ? areaNote(part, hits.refs, stepOnMap, onDrawing)
+      ? areaNote(part, hits.refs, stepOnMap, onDrawing, filters)
       : '';
+  /**
+   * What is selected on the drawing. A connection that an area's drawing lacks is not: the area
+   * keeps its look, where every box would stand lit without it.
+   */
+  const selection: NetworkSelection = edgeKey
+    ? areaRefs && !stepDrawn && drawingKind === 'overview' && !onGraph.has(edgeKey)
+      ? null
+      : { kind: 'edge', key: edgeKey }
+    : process
+      ? { kind: 'process', ref: process }
+      : null;
   const fitLabel = selection === null && stepRefs ? 'Schritt einpassen' : 'Auswahl einpassen';
-  const searchInPanel = wide || (!listMode && !tooBigCard);
+  const searchInPanel = inPanel && (wide || !listMode);
   const loading =
     overviewQ.isPending || (focusWanted && focusQ.isPending) || (drawing && layingOut);
 
@@ -951,15 +979,19 @@ export function NetworkPage() {
     if (drawingKind === 'focus')
       return offDrawing && search.focus !== 1 && !edgeKey ? texts.focus : null;
     if (edgeKey) return listedEdge?.live && !onGraph.has(edgeKey) ? texts.edge : null;
-    if (impactAsked || pathsAsked) {
-      const marked = analysisMarks ? [...analysisMarks.nodes.keys(), ...analysisMarks.edges] : [];
-      return marked.every((id) => onGraph.has(id)) ? null : texts.analysis;
-    }
+    // every process an answer reaches is an end of its connections, of which „Kein Weg“ has none
+    if (impactAsked || pathsAsked)
+      return [...(analysisMarks?.edges ?? [])].every((key) => onGraph.has(key))
+        ? null
+        : texts.analysis;
     // the connections the panel lists beside the drawing
-    const listed = edges.filter(
-      (e) => (e.from === process || e.to === process) && edgePasses(e, filters, false),
+    const lacking = edges.some(
+      (e) =>
+        (e.from === process || e.to === process) &&
+        edgePasses(e, filters, false) &&
+        !onGraph.has(e.key),
     );
-    return listed.every((e) => onGraph.has(e.key)) ? null : texts.process;
+    return lacking ? texts.process : null;
   };
   /**
    * In a process, edge or analysis view: where it lies on the chosen step, which gives way to it on
@@ -1092,8 +1124,7 @@ export function NetworkPage() {
               project={project}
               search={searchInPanel ? (folded) => searchBox(undefined, folded) : null}
               area={
-                // a phone's card has it, above its search box
-                areaSelect && (wide || !tooBigCard) ? (
+                areaSelect && inPanel ? (
                   <Section title="Bereich">
                     {areaSelect}
                     {note ? (
@@ -1310,8 +1341,8 @@ export function NetworkPage() {
                     Liste zeigen
                   </button>
                 ) : null}
-                {wide ? null : areaSelect}
-                {wide ? null : searchBox('network-search-card')}
+                {inPanel ? null : areaSelect}
+                {inPanel ? null : searchBox('network-search-card')}
               </StateCard>
             ) : null}
             {drawing && !layingOut ? (
@@ -1393,9 +1424,15 @@ export function NetworkPage() {
         more={more}
       />
       {panel}
-      {/* what „Bereich“ led to, for a screen reader: the note under it, or the card */}
+      {/* what „Bereich“ shows, for a screen reader, beside the overview: its note, or the card */}
       <p className="sr-only" aria-live="polite" data-testid="network-area-status">
-        {areaSelect && !listMode ? (tooBigCard ? cardText : emptyCard ? emptyText : note) : null}
+        {areaSelect && !listMode && panelView === 'overview'
+          ? tooBigCard
+            ? cardText
+            : emptyCard
+              ? emptyText
+              : note
+          : null}
       </p>
     </div>
   );
