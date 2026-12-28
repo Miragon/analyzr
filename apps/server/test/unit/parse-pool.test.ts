@@ -176,14 +176,15 @@ describe('parse pool', { timeout: 60_000 }, () => {
 
   it('takes an answer that came before its limit, where the event loop looks only after the limit', async () => {
     // the task answers after 0.3 s; the main thread is held from before
-    // that until after the backstop (1 s) and finds both due at once
-    const p = pool({ size: 1, taskWallMs: 1_000 });
+    // that until after the backstop (3 s) and finds both due at once (on a
+    // loaded machine the worker had not answered within a backstop of 1 s)
+    const p = pool({ size: 1, taskWallMs: 3_000 });
     ran(await p.run(task('a')));
     const reply = p.run(task('wait-300'));
     await vi.waitFor(() => expect(p.running).toBe(1), { timeout: 10_000, interval: 5 });
     await new Promise<void>((resolve) =>
       setImmediate(() => {
-        holdMainThread(2_500);
+        holdMainThread(4_500);
         resolve();
       }),
     );
@@ -434,7 +435,9 @@ describe('parse pool', { timeout: 60_000 }, () => {
     await closing!.then(() => order.push('closed'));
     expect((await answered).modelKey).toBe('t/serialize-50');
     expect(order).toEqual(['closed', 'answered']);
-    expect(charged(budget)).toBeGreaterThanOrEqual(50);
+    // the worker is gone, so the wall time is charged; the 50 ms it spun are CPU time, whose clock
+    // advances in kernel ticks, and may take a tick or so less than 50 ms on the wall clock
+    expect(charged(budget)).toBeGreaterThan(40);
   });
 
   it('refuses a task of a request with no budget left before it takes or starts a worker', async () => {
