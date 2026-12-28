@@ -1721,7 +1721,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BlueOak-1.0.0
 
-### `@isaacs/nonrecursive-glob-match@1.1.0`, `isexe@3.1.5`
+### `@isaacs/nonrecursive-glob-match@1.1.10`, `isexe@3.1.5`
 
 LICENSE.md:
 
@@ -1783,7 +1783,7 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-### `minimatch@11.0.10`
+### `minimatch@11.0.22`
 
 LICENSE.md:
 
@@ -2644,7 +2644,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### `lucide-react@1.94.0`
+### `lucide-react@1.95.0`
 
 LICENSE:
 
@@ -3117,7 +3117,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `@hono/node-server@2.1.13`, `@hono/zod-openapi@1.6.4`
+### `@hono/node-server@2.1.13`, `@hono/zod-openapi@1.6.5`, `@hono/zod-validator@0.9.2`
 
 LICENSE:
 
@@ -3762,7 +3762,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### `brace-expansion@5.0.12`
+### `brace-expansion@5.1.6`
 
 LICENSE:
 
@@ -5217,7 +5217,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `openapi3-ts@4.6.1`
+### `openapi3-ts@4.6.3`
 
 LICENSE:
 
@@ -5799,7 +5799,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `rolldown@1.5.1`
+### `rolldown@1.6.0`
 
 LICENSE:
 
@@ -6897,7 +6897,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `vite@8.4.4`
+### `vite@8.4.6`
 
 LICENSE.md:
 
@@ -8062,7 +8062,7 @@ Repository: https://github.com/lodash/lodash
 ## magic-string
 License: MIT
 By: Rich Harris
-Repository: https://github.com/Rich-Harris/magic-string
+Repository: https://github.com/made-in-common/magic-string
 
 > Copyright 2018 Rich Harris
 >
@@ -9282,7 +9282,6 @@ SOFTWARE.
 These packages ship no license file; their package.json declares MIT.
 
 - `@bpmn-io/semver-compat@0.1.0`, by bpmn.io contributors, <https://github.com/bpmn-io/semver-compat#readme>
-- `@hono/zod-validator@0.9.1`, <https://github.com/honojs/middleware>
 - `@miragon/value-chain-renderer@0.13.0`, by Miragon GmbH, <https://miragon.github.io/modeler-suite/modelers/value-chain>
 - `@miragon/value-chain-schema-model@0.9.0`, by Miragon GmbH, <https://miragon.github.io/modeler-suite/modelers/value-chain>
 - `pg-types@2.2.0`, by Brian M. Carlson, <https://github.com/brianc/node-pg-types>

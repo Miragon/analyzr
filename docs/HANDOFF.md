@@ -101,8 +101,8 @@ and code are in English.
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** built on the branch
-  `dominikhorn93/network-tab`, from `main` at `96d23d1`, the squash merge of
-  [#79 docs: HANDOFF for M5 S6 merged, its last check and the open points](https://github.com/Miragon/analyzr/pull/79);
+  `dominikhorn93/network-tab`, from `main` at `0ff6679`, the squash merge of
+  [#77 fix(deps): bump the npm-minor-patch group across 1 directory with 6 updates](https://github.com/Miragon/analyzr/pull/77);
   not merged. The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
   the project has a value chain, „Wertschöpfungskette“; without one the menu „Einstellungen“ offers
   „Wertschöpfungskette anlegen“ (UX-SIMPLIFICATION.md §7, M5 §9 "The map as a tab as delivered").
@@ -212,8 +212,8 @@ and code are in English.
   landscape and model incl. the holdout), a chain drafted in Claude Desktop and rated, the holdout
   import check. After the live runs the owner chooses auto-accept thresholds from the what-if (§7
   "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
-  left are S7 (MCP), after the live runs, the owner's look at the holdout's map (M5 §6.6: „lesbar“
-  or „nicht lesbar“) and small open points (§7); OKF
+  left are S7 (MCP), after the live runs, and small open points (§7); asked whether the holdout's
+  map is readable (M5 §6.6), the owner answered on 2026-12-28 „prozessnetz passt erstmal so“; OKF
   (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
   (`docs/M6-INTEGRATION-AND-GAPS.md`, branch `feat/integration-and-gaps`): the owner's wish for
@@ -4617,8 +4617,9 @@ and that the same day with
 [#74 fix(deps): bump the npm-minor-patch group across 1 directory with 12 updates](https://github.com/Miragon/analyzr/pull/74)
 and, once 0.1.13 was merged with the six it bundles (decision 54 (2)), with
 [#77 fix(deps): bump the npm-minor-patch group across 1 directory with 6 updates](https://github.com/Miragon/analyzr/pull/77)
-(merged 2026-12-28 as `0ff6679`): typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1,
-@hono/zod-openapi 1.6.5, @vitejs/plugin-react 6.4.0 and vite 8.4.6.
+(typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1, @hono/zod-openapi 1.6.5,
+@vitejs/plugin-react 6.4.0 and vite 8.4.6), merged as `0ff6679` on the owner's OK of 2026-12-28
+with what it lacked: vite's override, `pnpm dedupe` and `pnpm notices`.
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters

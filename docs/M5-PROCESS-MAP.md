@@ -1174,7 +1174,8 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
 
 As M4's import check (M4 §9): the owner opens the holdout's map on their own stack or in the demo
 and answers „lesbar“ or „nicht lesbar“. HANDOFF records only that answer and decision 33's view. No
-agent drives a browser on the holdout's project.
+agent drives a browser on the holdout's project. Asked for it, the owner answered on 2026-12-28
+„prozessnetz passt erstmal so“ (HANDOFF).
 
 ### 6.7 Gates
 
@@ -3430,7 +3431,7 @@ changed, and the integrate plugin stays at S3's 0.1.14.
     passed in three repeats: it seems to read the attribute a frame before React has set it.
 
 **The map as a tab as delivered** (2026-12-28, on the branch `dominikhorn93/network-tab` from `main`
-at `96d23d1`; decision 56 (1), the rest of it in UX-SIMPLIFICATION.md §7):
+at `0ff6679`; decision 56 (1), the rest of it in UX-SIMPLIFICATION.md §7):
 
 - „Prozessnetz“ is the second tab; the route, its URL state, the canvas and the ways from context
   are as S4 to S6 left them. The toolbar button on „Übersicht“ is gone.
@@ -3445,8 +3446,8 @@ at `96d23d1`; decision 56 (1), the rest of it in UX-SIMPLIFICATION.md §7):
 - „Schritt“ stays hidden without a chain, and „Legende“ then does not explain it. Grouping such a
   project's processes is the next step: a filter „Bereich“ from the models' folders, in a pull
   request of its own (decision 56 (2)).
-- Numbers: the map-only code 32,284 B of 32,768 (184 more), „Schritt“ 3,060 of 3,072, the entry
-  243,506 B (143 more). The web suite 1,012 tests in 59 files, the server's 2,123 in 124.
+- Numbers, with Vite 8.4.6: the map-only code 32,142 B of 32,768, „Schritt“ 3,044 of 3,072, the
+  entry 243,398 B of 245,760. The web suite 1,012 tests in 59 files, the server's 2,123 in 124.
 - Playwright with Chromium's sandbox on a stack of its own, 163 passed: the new `without-chain` 6,
   `ui-load` 36, `network.spec` 41, `smoke` and `open-questions` 26, `value-chain.spec` 16, the specs
   of review, pipeline, rules, amendments, upload and the placement agent 38. `demo.spec` was adapted

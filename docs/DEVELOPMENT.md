@@ -111,7 +111,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
 | Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST, read by the web's map (M5 S4, S5); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; its contracts in the integrate plugin 0.1.14; no MCP tool before S7 |
-| The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from the tab „Prozessnetz“ (since decision 56, a button on „Übersicht“ before), the search on „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decisions 47 and 48, one line of 11 px from 0.3 up to 0.85 with the open ends as a tag of their number inside the box and „2×“ on or 2 px beside its line, two lines and „2 offen“ from 0.85, no name or open ends below 0.3, the text rows at 11 px where they fit their row, overlays that let clicks through but for „2×“, no drawing below 0.3 but a focus view whose fit needs less, lines at least 1 px wide on screen, owner decision 55; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | working ([below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), the real diagram-js on a stubbed SVG geometry (`network-diagram.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (at S4: entry 235.0 KB; map-only code 25.1 KB, now 31.5 of 32 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10, now 41), `ui-load` (32, the map's own budget), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
+| The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from the tab „Prozessnetz“ (since decision 56, a button on „Übersicht“ before), the search on „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decisions 47 and 48, one line of 11 px from 0.3 up to 0.85 with the open ends as a tag of their number inside the box and „2×“ on or 2 px beside its line, two lines and „2 offen“ from 0.85, no name or open ends below 0.3, the text rows at 11 px where they fit their row, overlays that let clicks through but for „2×“, no drawing below 0.3 but a focus view whose fit needs less, lines at least 1 px wide on screen, owner decision 55; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | working ([below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), the real diagram-js on a stubbed SVG geometry (`network-diagram.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (at S4: entry 235.0 KB; map-only code 25.1 KB, now 31.4 of 32 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10, now 41), `ui-load` (32, the map's own budget), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
 | Impact and paths on the map (M5 S5, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.8 and §9 "S5 as delivered", owner decision 49): in the process view „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ with its „Nach …“ picker; the answers of S3's `GET …/network/impact` and `…/network/paths` as the server gives them, in their order (reasons, „gilt“ or „nur über offene Relationen“, „Tiefe: bis 3“, „und n weitere“, the reply rule's count, „Hier endet das Wissen …“, the hints of „Kein Weg“), „Nur über geltende Relationen“, in a chunk of their own that the process view starts loading; the analysis in the URL (`impact`, `depth`, `to`, `maxHops`, `include=accepted`, with `process` only, one at a time); the marks on the canvas (the distance or „Ziel“ as a tag in the count tag's place from zoom 0.3, no count tag while an analysis is shown, a solid outline for „gilt“, a tint for open ones, the ways in schwarz, the rest dimmed) within decisions 47 and 48; beside „Liste“ five neighbours, eight rows and three options, the neighbours folded while the picker is open (D10); the review round's fixes (M5 §9 "S5 as delivered"); then the look at the map with its fixes to S4 and S5 (M5 §9 "The look at the map", owner decision 55) | working ([below](#impact-and-paths-on-the-map-m5-s5)); jsdom tests (`network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-analysis-lib.test.ts`; the web suite 908 tests), the bundle guard (map-only code 30.8 of 32 KB, the answers 2.9 KB, the entry 237.5 of 240 KB with `main`'s npm updates of 2026-12-27); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (30), `ui-load` (34), `smoke` (5), `value-chain.spec` (16) and, in the independent check, `demo.spec` on a demo stack of its own (10) |
 | The step filter on the map (M5 S6, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.5 and §9 "S6 as delivered", owner decisions 50 (1), 51 and 55): „Schritt“ in the map's panel from the chain `main` (`GET …/value-chains/main`), sub-steps included, a picker opened from a button with „Schritt zeigen“, every top-level step in it, the sub-steps under the chosen one and through the search (D18); the step's processes and the lines touching them lit, the rest dimmed, no node moved and no canvas mark; `step` and `from=step` in the URL; „Liste“ with only the step's connections and „Auf dem Schritt: …“; one dimming at a time beside S5's analyses and the selection; the phone's collapsed sheet naming the step; „Im Prozessnetz zeigen“ in the step view, the map's crumb leading back; the review round's fixes (M5 §9 "S6 as delivered", D11 to D17: the picker's search, Esc on a phone, a cached chain, a note in every view, the search's hits lit, „Schritt einpassen“, the count) | working ([below](#the-step-filter-on-the-map-m5-s6)); jsdom tests (`network-steps-lib.test.ts` with the event-253 fixture, `network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-canvas.test.tsx`, `step-view.test.tsx`; the web suite 967 tests), the bundle guard (at S6: map-only code 31.3 of 32 KB, „Schritt“ 3.0 KB and the legend's body 1.3 KB in chunks of their own, none reaching diagram-js, the entry 237.7 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (41), `ui-load` (36), `smoke` (5), the four `value-chain` specs (25) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
@@ -4008,9 +4008,9 @@ row (on a phone a horizontally scrolling one of 35 px: a chevron on a fade, `Row
 where more tabs lie, also where the row ends between two of them, and the active tab scrolled in
 with 48 px of its neighbour, clear of the chevron), each badge its object's open work and never 0,
 all from `src/lib/project-counts.ts` `useProjectCounts` (the same numbers feed „Als Nächstes“ and
-„Offene Punkte“; the three badges never count one item: „Relationen“ `isReviewItem`, „Wertschöpfungskette“
-`isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there; while the head's candidates are
-missing, `candidatesUnavailable`, „Offene Fragen“ shows its count with „+“, also „0+“, and why as
+„Offene Punkte“; the three badges never count one item: „Relationen“ `isReviewItem`,
+„Wertschöpfungskette“ `isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there;
+while the head's candidates are missing, `candidatesUnavailable`, „Offene Fragen“ shows its count with „+“, also „0+“, and why as
 its title and to screen readers, since „Prozess ohne Verbindung“ is held back then, blind review
 15). **The chain's tab** (`chainTab`) waits for the first answer: a project without a chain, a 404
 that `valueChainQuery` (`src/lib/queries.ts`) reads as the data `null` and not as an error, never
@@ -4627,7 +4627,8 @@ of the filters, the list or the panel.
   else the card „Das Netz ist zu groß für die Gesamtansicht. …“, where only the window is too small
   for it „Das ganze Netz passt nicht in dieses Fenster. …“ with „Liste zeigen“ (since decision 56),
   and, for a chosen process, its focus view (`?focus=`, no ELK). „Ganzes Netz“ that meets an
-  overview too wide for the viewport keeps the focus view and says so in a toast. A phone (below 1024 px) opens in „Liste“ with the search on
+  overview too wide for the viewport keeps the focus view and says so in a toast.
+  A phone (below 1024 px) opens in „Liste“ with the search on
   top; a process chosen there opens its focus view with the sheet collapsed. When a panel view
   replaces another, the focus moves on the way back to the row of the view left, else to the new
   heading. Nothing on the map writes, for every role.
@@ -4680,10 +4681,10 @@ of the filters, the list or the panel.
   the card asks for a process. It is drawn from a window of about 1,230 px. The focus views take
   three columns at 1440 × 900 and the stacked column capped at 4 on a phone, all 32 of them.
 - **Bundle** (the bundle guard, `test/bundle.test.ts`): the entry 235.0 KB gzip (233.1 KB on S3's
-  head, +1.9 KB; 237.5 KB with S5 and `main`'s npm updates of 2026-12-27, 237.7 KB with S6, 237.8
-  since decision 56) with no network module, elkjs or `network-layout` in its static closure; the
-  map-only code 31.5 KB (32,284 B; 32,100 before decision 56, 30.8 KB before S6) of its own 32 KB
-  budget (`NETWORK_BUDGET`: the page 14.6, the canvas 10.2, the chunk both share 5.9, the line ends
+  head, +1.9 KB; 237.5 KB with S5 and `main`'s npm updates of 2026-12-27, 237.7 KB with S6
+  and since decision 56) with no network module, elkjs or `network-layout` in its static closure;
+  the map-only code 31.4 KB (32,142 B; 32,100 before decision 56, 30.8 KB before S6) of its own 32
+  KB budget (`NETWORK_BUDGET`: the page 14.5, the canvas 10.2, the chunk both share 5.9, the line ends
   0.8; 25.1 at S4, 29.6 with S5, both of 30 KB; 32 since owner decision 55), no zod; diagram-js 73.3
   KB in the guard's measuring build, which groups it in one chunk (the shipped canvas reaches it
   through the `zoomscroll` chunk it shares with bpmn-js and the chain, 22.1 KB); the ELK worker one
@@ -4753,7 +4754,7 @@ S3's `GET /projects/{p}/network/impact` and `…/network/paths`
   47 and 48 hold for the tag as for the count tag (M5 §9 "S5 as delivered", the marks' rule).
 - **Budgets.** Beside „Liste“ the process view lists five neighbours in all
   (`NEIGHBOURS_SHOWN_LIST`), so with a full page of 40 rows every screen stays within UX9's 60
-  controls; the map-only code is 31.5 of 32 KB gzip, the answers' chunk 2.9 KB within a ceiling
+  controls; the map-only code is 31.4 of 32 KB gzip, the answers' chunk 2.9 KB within a ceiling
   of its own, 4 KB (`NETWORK_ANSWERS_CEILING`, owner decision 50 (4)).
 - **Measured** (on `analyzr-m5`, median of 7 loads): from the request to the panel's first row 15
   to 23 ms, the request itself 4 ms. Before the review round about 310 ms: React's Suspense
@@ -4813,8 +4814,8 @@ changed.
   role and in the demo, opens `/projects/$project/network?step=<elementId>&from=step`. The map's
   crumb then reads the step's name and leads back to the step view; a screen reader hears
   „Schritt „Vertrieb““, so the crumb does not read like a process of that name.
-- **Budgets.** The map-only code is 32,284 of 32,768 B gzip, the legend's body in a chunk of its own
-  (M5 §9 "S6 as delivered" D8); „Schritt“ (3.0 KB, 12 B below its ceiling) and the legend (1.3 KB)
+- **Budgets.** The map-only code is 32,142 of 32,768 B gzip, the legend's body in a chunk of its own
+  (M5 §9 "S6 as delivered" D8); „Schritt“ (3.0 KB, 28 B below its ceiling) and the legend (1.3 KB)
   are checked outside the entry and the map-only code, neither reaching diagram-js, within ceilings
   of their own, 3 KB (`NETWORK_STEPS_CEILING`) and 2 KB (`NETWORK_LEGEND_CEILING`, both owner
   decision 51 (2)). Every screen with „Schritt“ stays within UX9's 60 controls (`ui-load`) but one:
@@ -4869,12 +4870,13 @@ requires:
   properties;
 - `import type` for types (`verbatimModuleSyntax`).
 
-TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.76 supports `<6.1`.
+TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.77 supports `<6.1`.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.4
-since 2026-12-19) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.7`
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.6
+since 2026-12-28; Dependabot raises only the web's pin, so raise the override with it) and, since
+owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.7`
 since plugin 0.1.13, 4.6.6 before: 4.6.5 has GHSA-mrhx-c7xc-m3w5, an oversized collection exhausts
 memory, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
@@ -4991,8 +4993,9 @@ warning, a generic attribute without namespace information that it drops, to std
 the attribute just as before, without printing); counting them as losses, a follow-up, needs the
 next `NORMALIZE_BPMN_VERSION`. `pnpm dedupe` leaves one copy of each: bpmn-js in the web reads with
 bpmn-moddle 10.4.0 and moddle-xml 13.0.0 too, the server's `@hono/zod-openapi` takes zod-to-openapi
-9.3.0, and tools/integrate's rolldown 1.5.1 is the one the web has built with since 2026-12-19 (Vite
-takes `~1.5.0`, so a lower pin there would lower the web's). radix-ui is 1.9.1 since
+9.3.0, and tools/integrate's rolldown 1.5.1 was the one the web built with from 2026-12-19 on, until Vite
+8.4.6 (2026-12-28) took 1.6.0 for the web alone; the plugin keeps 1.5.1 until its next version.
+radix-ui is 1.9.1 since
 2026-12-27 (1.8.4 since 2026-12-18): the Escape flake that kept it at 1.6.7 (with 1.8.1 on
 2026-12-06 and 2026-12-07) came from the tests: the toast store outlived a test, react-toast 1.3
 mounts a later test's stale toasts inside `startTransition`, after that test's dialog opened,
