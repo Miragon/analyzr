@@ -20,7 +20,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
 import { errorMessage } from '@/lib/api';
 import { downloadText } from '@/lib/download';
-import { keys, readValueChain, valueChainContentQuery } from '@/lib/queries';
+import { keys, valueChainContentQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 import { documentFileName } from '@/lib/value-chain';
 import {
@@ -29,9 +29,10 @@ import {
   deletionConsent,
   deletionFacts,
   deletionLosses,
-  deletionReturn,
+  deletionUndo,
   forgetChain,
   isEmptyChain,
+  lookAtChain,
   sameFacts,
   type DeletionFacts,
 } from '@/lib/value-chain-delete';
@@ -41,7 +42,9 @@ type Notice = { kind: 'changed' } | { kind: 'failed'; error: unknown };
 
 const failedTitle = (error: unknown): string =>
   error instanceof DeletionUnclearError
-    ? 'Unklar, ob die Wertschöpfungskette gelöscht ist'
+    ? error.chainThere
+      ? 'Wertschöpfungskette noch nicht gelöscht'
+      : 'Unklar, ob die Wertschöpfungskette gelöscht ist'
     : 'Wertschöpfungskette nicht gelöscht';
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
@@ -73,14 +76,20 @@ function DeleteBody({
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [download, setDownload] = useState<{ file: string } | { error: unknown } | null>(null);
+  const [download, setDownload] = useState<
+    { file: string; rev: number } | { error: unknown } | null
+  >(null);
   const noticeBox = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
-  /** For the read that started with the dialog, which ends after later renders. */
-  const latest = useRef({ facts, sure, busy });
+  /** For the read that starts with the dialog and ends after later renders: the box now. */
+  const ticked = useRef(sure);
   useEffect(() => {
-    latest.current = { facts, sure, busy };
+    ticked.current = sure;
   });
+  /** Confirmed at least once: from then on only the confirmation's own reads count. */
+  const asked = useRef(false);
+  /** A deletion of ours was sent whose end is not known: a chain gone after it is our doing. */
+  const sent = useRef(false);
   // The button that had the focus is disabled by now: the keyboard goes on from what happened.
   useEffect(() => {
     if (notice) noticeBox.current?.focus();
@@ -117,18 +126,19 @@ function DeleteBody({
     if (mounted.current) onDeleted();
   };
 
-  // The page's numbers may be older than the chain: look once as the question opens.
+  // The page's numbers may be older than the chain: look once as the question opens. An answer
+  // later than the confirmation is dropped: that one read the chain after it.
   useEffect(() => {
     mounted.current = true;
     const look = async () => {
-      const now = await readValueChain(project);
-      if (!mounted.current || latest.current.busy) return;
+      const now = await lookAtChain(project);
+      if (!mounted.current || asked.current) return;
       if (now === null) {
         await done(true);
         return;
       }
       const fresh = deletionFacts(now);
-      if (!sameFacts(fresh, latest.current.facts)) show(fresh, latest.current.sure);
+      if (!sameFacts(fresh, facts)) show(fresh, ticked.current);
     };
     // Failed: the deletion reads the chain again, and says why it cannot.
     look().catch(() => undefined);
@@ -140,16 +150,18 @@ function DeleteBody({
 
   async function confirm() {
     if (busy) return;
+    asked.current = true;
     working(true);
     setNotice(null);
     try {
       const outcome = await deleteSeenChain(project, facts);
       if (outcome.kind !== 'changed') {
-        await done(outcome.kind === 'gone');
+        await done(outcome.kind === 'gone' && !sent.current);
         return;
       }
       show(outcome.facts, true);
     } catch (error) {
+      if (error instanceof DeletionUnclearError) sent.current = true;
       if (mounted.current) setNotice({ kind: 'failed', error });
       else
         toast({
@@ -173,7 +185,7 @@ function DeleteBody({
       });
       const file = documentFileName(project, rev, false);
       downloadText(file, text, 'application/json');
-      setDownload({ file });
+      setDownload({ file, rev });
     } catch (error) {
       setDownload({ error });
     }
@@ -208,16 +220,13 @@ function DeleteBody({
             </Part>
             {empty ? null : (
               <Part title="Rückgängig machen kannst du es nicht">
-                <p>
-                  Nur die Zeichnung kannst du behalten: Lade sie als Datei herunter, dann kannst du
-                  sie später wieder importieren. {deletionReturn(facts)}
-                </p>
+                <p>{deletionUndo(facts)}</p>
               </Part>
             )}
           </div>
         </AlertDialogDescription>
       </AlertDialogHeader>
-      {empty ? null : (
+      {facts.blank ? null : (
         <div className="flex flex-col items-start gap-1.5">
           <Button
             variant="outline"
@@ -231,7 +240,15 @@ function DeleteBody({
           </Button>
           <div role="status" className="min-w-0 text-xs text-muted-foreground">
             {download === null ? null : 'file' in download ? (
-              <p className="break-all">Heruntergeladen: {download.file}</p>
+              <>
+                <p className="break-all">Heruntergeladen: {download.file}</p>
+                {download.rev < facts.rev ? (
+                  <p className="font-medium text-foreground">
+                    Darin steht der alte Stand (Revision&nbsp;{download.rev}). Lade die Datei noch
+                    einmal herunter, wenn du den neuen behalten willst.
+                  </p>
+                ) : null}
+              </>
             ) : (
               <>
                 <p className="font-medium text-destructive">Nicht heruntergeladen</p>

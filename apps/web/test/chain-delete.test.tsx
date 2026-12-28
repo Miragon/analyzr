@@ -21,7 +21,7 @@ import {
   deletionConsent,
   deletionFacts,
   deletionLosses,
-  deletionReturn,
+  deletionUndo,
   forgetChain,
   isEmptyChain,
 } from '../src/lib/value-chain-delete';
@@ -74,8 +74,9 @@ const TEXT = '{"connections":[],"elements":[],"meta":{"name":"Demo"},"schemaVers
 
 const placed = (id: string, overrides: Partial<Placement> = {}) =>
   placement({ id, elementId: 's-1', process: `a/${id}#P`, ...overrides });
-/** 3 accepted, one of them to confirm again; 2 proposed; 1 held; 1 rejected. */
+/** 4 accepted, one of them to confirm again, one outside; 2 proposed; 1 held; 1 rejected. */
 const placements = [
+  placed('o1', { status: 'accepted', elementId: '@outside' }),
   placed('a1', { status: 'accepted' }),
   placed('a2', { status: 'accepted' }),
   placed('a3', { status: 'accepted', endpointState: 'changed' }),
@@ -104,8 +105,10 @@ interface Setup {
   path?: string;
   /** Answers `DELETE`; without it the chain goes. */
   remove?: (state: { detail: ValueChainDetail | null }) => Response | Promise<Response>;
-  /** Answers `GET` of the chain in place of what `state.detail` is. */
+  /** Answers `GET` of the chain in place of what `state.detail` is; the page reads it first. */
   read?: (count: number) => Response | Promise<Response> | undefined;
+  /** A second project `other` with a chain of its own. */
+  other?: boolean;
 }
 
 function setup({
@@ -115,8 +118,9 @@ function setup({
   path = '/projects/demo/value-chain',
   remove,
   read,
+  other = false,
 }: Setup = {}) {
-  const state = { detail, reads: 0 };
+  const state = { detail, reads: 0, role: role as typeof role | null };
   const project = {
     id: 'prj_01DEMO',
     key: 'demo',
@@ -125,8 +129,32 @@ function setup({
     lastSeq: 1,
     createdAt: '2026-10-07T09:00:00.000Z',
   };
+  const second = '/api/v1/projects/other';
+  const theirs = rev(chain, 9);
   const calls = stubApi({
-    [`GET ${PROJECT}`]: () => json(project),
+    ...(other
+      ? {
+          [`GET ${second}`]: () => json({ ...project, id: 'prj_01OTHER', key: 'other' }),
+          [`GET ${second}/models`]: () => json({ items: [], nextCursor: null }),
+          [`GET ${second}/landscape`]: () =>
+            json({ projectId: 'prj_01OTHER', seq: 1, models: [], relations: [], findings: [] }),
+          [`GET ${second}/value-chains/main`]: () => json(theirs),
+          [`GET ${second}/value-chains/main/content`]: () =>
+            new Response(TEXT, {
+              status: 200,
+              headers: { 'content-type': 'application/json', etag: '"r9"' },
+            }),
+          [`GET ${second}/value-chains/main/placements`]: () =>
+            json({ items: placements, nextCursor: null }),
+          [`GET ${second}/value-chains/main/unplaced-processes`]: () =>
+            json({ items: [], nextCursor: null }),
+          [`GET ${second}/value-chains/main/revisions`]: () =>
+            json({ items: [], nextCursor: null }),
+        }
+      : {}),
+    // no role: the project is not there for this user (any more)
+    [`GET ${PROJECT}`]: () =>
+      state.role === null ? notFound() : json({ ...project, role: state.role }),
     [`GET ${PROJECT}/models`]: () => json({ items: [], nextCursor: null }),
     [`GET ${PROJECT}/landscape`]: () =>
       json({ projectId: 'prj_01DEMO', seq: 1, models: [], relations: [], findings: [] }),
@@ -202,47 +230,84 @@ describe('what the question names', () => {
     const facts = deletionFacts(chain);
     expect(facts).toMatchObject({
       steps: 2,
-      accepted: 2,
+      accepted: 3,
       open: 3,
       held: 1,
       rejected: 1,
-      decided: 5,
+      decided: 6,
       agentAtWork: false,
     });
     expect(deletionLosses(facts).map(plain)).toEqual([
-      'die Zeichnung mit 2 Schritten',
-      '7 Platzierungen: 2 angenommen, 3 offen, 1 vorgemerkt, 1 abgelehnt',
+      'die Zeichnung mit 2 Schritten, auch in ihren früheren Revisionen',
+      '8 Platzierungen: 3 angenommen, 3 offen, 1 vorgemerkt, 1 abgelehnt',
       'die Fragen zur Kette unter „Offene Fragen“ und der Filter „Schritt“ im Prozessnetz',
     ]);
-    expect(plain(deletionReturn(facts))).toBe(
-      'Die Platzierungen stehen nicht darin: Die Prozesse werden dann neu zugeordnet. Die 5 schon entschiedenen stehen danach unter „Auf entfernten Schritten“.',
-    );
     expect(plain(deletionConsent(facts))).toBe(
-      'Ja, die Kette mit 2 Schritten und 7 Platzierungen löschen',
+      'Ja, die Kette mit 2 Schritten und 8 Platzierungen löschen',
     );
+  });
+
+  it('says what a new chain brings back without a place, since those outside have another, and that accepted ones are open work', () => {
+    expect(plain(deletionUndo(deletionFacts(chain)))).toBe(
+      'Nur die Zeichnung kannst du behalten: Lade sie als Datei herunter, dann kannst du sie später wieder importieren. Die Platzierungen stehen nicht darin: Die Prozesse werden dann neu zugeordnet. Was schon entschieden ist, steht auch in einer neuen Kette, gilt dort aber nicht mehr: Die 3 angenommenen Platzierungen sind wieder offen, und du kannst sie nur ablehnen oder korrigieren.',
+    );
+    const rejected = chainDetail({ steps, placements: [placed('r1', { status: 'rejected' })] });
+    expect(deletionUndo(deletionFacts(rejected))).toMatch(/gilt dort aber nicht mehr\.$/);
+  });
+
+  it('knows an empty chain from one that holds something, or once did', () => {
+    const facts = (detail: ValueChainDetail, headRev: number) =>
+      deletionFacts(rev(detail, headRev));
+    const never = facts(empty, 1);
+    expect(isEmptyChain(never)).toBe(true);
+
+    const emptied = facts(empty, 2);
+    expect(isEmptyChain(emptied)).toBe(false);
+    expect(deletionLosses(emptied)[0]).toBe(
+      'die Zeichnung (ohne Schritt), auch in ihren früheren Revisionen',
+    );
+    expect(deletionUndo(emptied)).toBe(
+      'Eine Datei zum Aufheben gibt es nicht: Die Zeichnung ist leer, und frühere Revisionen kannst du hier nicht herunterladen.',
+    );
+    expect(deletionConsent(emptied)).toBe('Ja, die Kette löschen');
+
+    const outside = facts(chainDetail({ placements: [placements[0]!] }), 1);
+    expect(isEmptyChain(outside)).toBe(false);
+    expect(deletionUndo(outside)).toMatch(/^Eine Datei zum Aufheben .* ist leer\. Was schon/);
+
+    const units = facts(
+      chainDetail({ orgUnits: [{ elementId: 'o-1', name: 'Einkauf', stepIds: [] }] }),
+      1,
+    );
+    expect(isEmptyChain(units)).toBe(false);
+    expect(units.blank).toBe(false);
+    expect(deletionLosses(units)[0]).toBe('die Zeichnung (ohne Schritt)');
   });
 
   it('speaks of one in the singular and leaves out what is not there', () => {
     const one = deletionFacts(
-      chainDetail({ steps: [steps[0]!], placements: [placed('a1', { status: 'accepted' })] }),
+      rev(
+        chainDetail({ steps: [steps[0]!], placements: [placed('a1', { status: 'accepted' })] }),
+        1,
+      ),
     );
     expect(deletionLosses(one).map(plain).slice(0, 2)).toEqual([
       'die Zeichnung mit 1 Schritt',
       '1 angenommene Platzierung',
     ]);
-    expect(deletionReturn(one)).toContain('Die eine schon entschiedene steht');
+    expect(deletionUndo(one)).toContain('Die eine angenommene Platzierung ist wieder offen');
     expect(plain(deletionConsent(one))).toBe(
       'Ja, die Kette mit 1 Schritt und 1 Platzierung löschen',
     );
     const drawn = deletionFacts(chainDetail({ steps }));
     expect(deletionLosses(drawn).join()).not.toContain('Platzierung');
-    expect(deletionReturn(drawn)).not.toContain('entschieden');
+    expect(deletionUndo(drawn)).not.toContain('entschieden');
     expect(plain(deletionConsent(drawn))).toBe('Ja, die Kette mit 2 Schritten löschen');
   });
 
   it('names an agent’s work on the chain, but not a task nobody has taken', () => {
     const task = (state: 'queued' | 'claimed') => {
-      const base = chainDetail();
+      const base = rev(empty, 1);
       return deletionFacts({
         ...base,
         pipeline: { ...base.pipeline, task: { id: 'ana_01', state } as never },
@@ -298,7 +363,7 @@ describe('the question', () => {
     const cancel = within(dialog()).getByRole('button', { name: 'Abbrechen' });
     await waitFor(() => expect(document.activeElement).toBe(cancel));
     expect(text(dialog())).toContain('„Demo – Wertschöpfungskette“ (Revision 3) verschwindet');
-    expect(text(dialog())).toContain('7 Platzierungen: 2 angenommen, 3 offen');
+    expect(text(dialog())).toContain('8 Platzierungen: 3 angenommen, 3 offen');
     expect(text(dialog())).toContain('Rückgängig machen kannst du es nicht');
     expect(confirm().disabled).toBe(true);
     // the box is reached and ticked by keyboard, which frees the button; unticked, it locks again
@@ -335,8 +400,45 @@ describe('the question', () => {
     expect(s.deletions()).toBe(0);
   }, 30_000);
 
+  it('says that the file holds an older revision once the chain changed, until it is had anew', async () => {
+    const s = setup();
+    await sure(s);
+    await s.user.click(screen.getByTestId('delete-chain-download'));
+    await waitFor(() => expect(text(dialog())).toContain('-r3.vc.json'));
+    expect(text(dialog())).not.toContain('der alte Stand');
+    s.state.detail = rev(chain, 4);
+    await s.user.click(confirm());
+    await screen.findByTestId('delete-chain-notice');
+    expect(text(dialog())).toContain('Darin steht der alte Stand (Revision 3).');
+    await s.user.click(screen.getByTestId('delete-chain-download'));
+    await waitFor(() => expect(text(dialog())).toContain('-r4.vc.json'));
+    expect(text(dialog())).not.toContain('der alte Stand');
+    expect(s.deletions()).toBe(0);
+  }, 30_000);
+
+  it('a chain with org units only has a drawing to keep: the box and the file', async () => {
+    const units = chainDetail({ orgUnits: [{ elementId: 'o-1', name: 'Einkauf', stepIds: [] }] });
+    const { user } = setup({ detail: rev(units, 1) });
+    await ask(user);
+    expect(confirm().disabled).toBe(true);
+    expect(screen.getByRole('checkbox')).toBeTruthy();
+    expect(screen.getByTestId('delete-chain-download')).toBeTruthy();
+  }, 30_000);
+
+  it('a chain emptied by a later revision needs the box: its earlier ones go too, and there is no file', async () => {
+    const { user } = setup({ detail: rev(empty, 2) });
+    await ask(user);
+    expect(text(dialog())).not.toContain('geht nichts verloren');
+    expect(text(dialog())).toContain('auch in ihren früheren Revisionen');
+    expect(text(dialog())).toContain('Rückgängig machen kannst du es nicht');
+    expect(screen.queryByTestId('delete-chain-download')).toBeNull();
+    expect(confirm().disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox'));
+    expect(confirm().disabled).toBe(false);
+  }, 30_000);
+
   it('asks no more than once about an empty chain: no box, no file', async () => {
-    const { user, router, deletions } = setup({ detail: empty });
+    const { user, router, deletions } = setup({ detail: rev(empty, 1) });
     await ask(user);
     expect(text(dialog())).toContain('Sie ist leer: Außer ihr selbst geht nichts verloren.');
     expect(screen.queryByRole('checkbox')).toBeNull();
@@ -356,6 +458,98 @@ describe('the question', () => {
     expect(screen.queryByTestId('delete-chain-notice')).toBeNull();
     expect(deletions()).toBe(0);
   }, 30_000);
+
+  /** The question's own first look (the second read) is answered only once `answer` is called. */
+  const heldLook = (options: Setup = {}) => {
+    let answer: (r: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => (answer = resolve));
+    const s = setup({ ...options, read: (n) => (n === 2 ? held : undefined) });
+    return {
+      ...s,
+      answer: (r: Response) =>
+        act(async () => {
+          answer(r);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }),
+    };
+  };
+
+  it('announces a change its first look finds under a box ticked already', async () => {
+    const s = heldLook();
+    await sure(s);
+    await s.answer(json(rev(chain, 4)));
+    expect(text(await screen.findByTestId('delete-chain-notice'))).toContain(
+      'Gelöscht ist nichts.',
+    );
+    expect(text(dialog())).toContain('(Revision 4)');
+    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('false');
+    expect(s.deletions()).toBe(0);
+  }, 30_000);
+
+  it('drops a first look that answers after the confirmation, which showed a newer chain', async () => {
+    const s = heldLook();
+    await sure(s);
+    s.state.detail = rev(chain, 4);
+    await s.user.click(confirm());
+    await waitFor(() => expect(text(dialog())).toContain('(Revision 4)'));
+    await s.user.click(screen.getByRole('checkbox'));
+    await s.answer(json(chain));
+    expect(text(dialog())).toContain('(Revision 4)');
+    expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true');
+  }, 30_000);
+
+  it('ends by itself when its first look finds no chain', async () => {
+    const s = heldLook();
+    await ask(s.user);
+    s.state.detail = null;
+    await s.answer(notFound());
+    await waitFor(() => expect(s.router.state.location.pathname).toBe('/projects/demo'));
+    expect(toasts()).toEqual(['Die Wertschöpfungskette gab es schon nicht mehr']);
+    expect(s.deletions()).toBe(0);
+  }, 30_000);
+
+  it('goes on without a word when its first look fails: the deletion looks again', async () => {
+    const s = heldLook();
+    await sure(s);
+    await s.answer(problem(500, 'internal'));
+    expect(screen.queryByTestId('delete-chain-notice')).toBeNull();
+    await s.user.click(confirm());
+    await waitFor(() => expect(s.router.state.location.pathname).toBe('/projects/demo'));
+    expect(s.deletions()).toBe(1);
+  }, 30_000);
+
+  it('stays with its project: gone on another’s chain, not back by itself, and nothing left of a deletion that ended meanwhile', async () => {
+    let answer: (r: Response) => void = () => undefined;
+    const s = setup({
+      other: true,
+      remove: () => new Promise((resolve) => (answer = resolve)),
+    });
+    const to = (project: string) =>
+      act(() => s.router.navigate({ to: '/projects/$project/value-chain', params: { project } }));
+    await ask(s.user);
+    await to('other');
+    await screen.findByTestId('chain-more');
+    expect(screen.queryByTestId('delete-chain-dialog')).toBeNull();
+    await to('demo');
+    await screen.findByTestId('chain-more');
+    expect(screen.queryByTestId('delete-chain-dialog')).toBeNull();
+
+    await sure(s);
+    await s.user.click(confirm());
+    await waitFor(() => expect(s.deletions()).toBe(1));
+    await to('other');
+    s.state.detail = null;
+    await act(async () => {
+      answer(new Response(null, { status: 204 }));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(toasts()).toEqual(['Wertschöpfungskette gelöscht']));
+    expect(s.router.state.location.pathname).toBe('/projects/other/value-chain');
+    await ask(s.user);
+    expect(text(dialog())).toContain('(Revision 9)');
+    await s.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('delete-chain-dialog')).toBeNull());
+  }, 60_000);
 });
 
 describe('the deletion', () => {
@@ -389,6 +583,16 @@ describe('the deletion', () => {
     await waitFor(() => expect(s.router.state.location.pathname).toBe('/projects/demo'));
     expect(screen.queryByTestId('value-chain-page')).toBeNull();
   }, 30_000);
+
+  it('drops the counts the chain is part of and has the project read again', async () => {
+    const queryClient = new QueryClient();
+    for (const key of [keys.project('demo'), keys.projectSummary('demo'), keys.project('other')])
+      queryClient.setQueryData(key, { old: true });
+    await forgetChain(queryClient, 'demo');
+    expect(queryClient.getQueryData(keys.projectSummary('demo'))).toBeUndefined();
+    expect(queryClient.getQueryState(keys.project('demo'))?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(keys.project('other'))?.isInvalidated).toBe(false);
+  });
 
   it('a read nobody waits for any more does not bring the chain back either', async () => {
     const queryClient = new QueryClient();
@@ -433,8 +637,8 @@ describe('the deletion', () => {
     ['saved', rev(chain, 4), '(Revision 4)'],
     [
       'decided on',
-      chainDetail({ steps, placements: placements.slice(0, 6) }),
-      '6 Platzierungen: 2 angenommen',
+      chainDetail({ steps, placements: placements.slice(0, 7) }),
+      '7 Platzierungen: 3 angenommen',
     ],
   ])(
     'deletes nothing when the chain was %s meanwhile: the new numbers, the box empty, the message focused',
@@ -482,13 +686,17 @@ describe('the deletion', () => {
     expect(toasts()).toEqual(['Die Wertschöpfungskette gab es schon nicht mehr']);
   }, 30_000);
 
+  const refused = 'Wertschöpfungskette nicht gelöscht';
+  const pending = 'Wertschöpfungskette noch nicht gelöscht';
   it.each([
-    ['refused', () => problem(403, 'forbidden')],
-    ['failed', () => problem(500, 'internal')],
-    ['lost on the way', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['refused', refused, () => problem(403, 'forbidden')],
+    ['failed', refused, () => problem(500, 'internal')],
+    ['refused by a busy server', refused, () => problem(503, 'server-busy')],
+    ['lost on the way', pending, () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['given up on by a gateway', pending, () => new Response('Gateway Timeout', { status: 504 })],
   ])(
-    '%s: the chain stays, the question says so and can be answered again',
-    async (_how, remove) => {
+    '%s: the chain stays, the question says „%s“ and can be answered again',
+    async (_how, title, remove) => {
       let first = true;
       const s = setup({
         remove: (state) => {
@@ -503,7 +711,7 @@ describe('the deletion', () => {
       await sure(s);
       await s.user.click(confirm());
       const notice = await screen.findByTestId('delete-chain-notice');
-      expect(text(notice)).toContain('Wertschöpfungskette nicht gelöscht');
+      expect(text(notice)).toContain(title);
       await waitFor(() => expect(document.activeElement).toBe(notice));
       expect(s.router.state.location.pathname).toBe('/projects/demo/value-chain');
       expect(getToasts()).toEqual([]);
@@ -535,6 +743,52 @@ describe('the deletion', () => {
     30_000,
   );
 
+  it('a gateway gave up and the chain goes only afterwards: the next try finds it deleted, by nobody else', async () => {
+    const s = setup({ remove: () => problem(504, 'internal') });
+    await sure(s);
+    await s.user.click(confirm());
+    expect(text(await screen.findByTestId('delete-chain-notice'))).toContain(pending);
+    s.state.detail = null;
+    await s.user.click(confirm());
+    await waitFor(() => expect(s.router.state.location.pathname).toBe('/projects/demo'));
+    expect(toasts()).toEqual(['Wertschöpfungskette gelöscht']);
+    expect(s.deletions()).toBe(1);
+  }, 30_000);
+
+  it.each([
+    ['before it is sent', false],
+    ['as it is sent', true],
+  ])(
+    'a project out of reach %s: its 404 is not taken for a deleted chain',
+    async (_when, sent) => {
+      const s = setup({
+        remove: () => {
+          s.state.role = null;
+          return notFound();
+        },
+        read: () => (s.state.role === null ? notFound() : undefined),
+      });
+      await sure(s);
+      if (!sent) s.state.role = null;
+      await s.user.click(confirm());
+      const notice = await screen.findByTestId('delete-chain-notice');
+      expect(text(notice)).toContain(refused);
+      expect(text(notice)).toContain('Das Projekt ist für dich nicht mehr erreichbar.');
+      expect(getToasts()).toEqual([]);
+      expect(s.deletions()).toBe(sent ? 1 : 0);
+    },
+    30_000,
+  );
+
+  it('a refusal has the page catch up: with the role taken away, no „Mehr“ is left', async () => {
+    const s = setup({ remove: () => problem(403, 'forbidden') });
+    await sure(s);
+    s.state.role = 'editor';
+    await s.user.click(confirm());
+    await screen.findByTestId('delete-chain-notice');
+    await waitFor(() => expect(screen.queryByTestId('chain-more')).toBeNull());
+  }, 30_000);
+
   it('no answer and no way to look: says that it is unclear, and the next try looks first', async () => {
     let down = false;
     const s = setup({
@@ -553,6 +807,8 @@ describe('the deletion', () => {
     down = false;
     await s.user.click(confirm());
     await waitFor(() => expect(s.router.state.location.pathname).toBe('/projects/demo'));
+    // it was our own first try, not someone else
+    expect(toasts()).toEqual(['Wertschöpfungskette gelöscht']);
     expect(s.deletions()).toBe(1);
   }, 30_000);
 

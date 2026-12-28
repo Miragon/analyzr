@@ -1,4 +1,4 @@
-import { deleteValueChain, type ValueChainDetail } from '@analyzr/client';
+import { deleteValueChain, getProject, type ValueChainDetail } from '@analyzr/client';
 import type { QueryClient } from '@tanstack/react-query';
 
 import { ApiError, api, unwrap } from './api';
@@ -28,7 +28,7 @@ export interface DeletionFacts {
   open: number;
   held: number;
   rejected: number;
-  /** With a human's or a rule's decision, open ones to confirm again too: these are kept. */
+  /** Decided by a human or a rule, open ones to confirm again too: a chain made anew has them. */
   decided: number;
   /** An agent holds the placement task, which the deletion cancels. */
   agentAtWork: boolean;
@@ -57,9 +57,12 @@ export const sameFacts = (a: DeletionFacts, b: DeletionFacts): boolean =>
 
 const placementTotal = (f: DeletionFacts): number => f.accepted + f.open + f.held + f.rejected;
 
-/** Nothing drawn and nothing placed, as in a chain saved by mistake: nothing to lose but itself. */
+/**
+ * Nothing drawn, not in an earlier revision either, and nothing placed, as in a chain saved by
+ * mistake: nothing to lose but itself.
+ */
 export const isEmptyChain = (f: DeletionFacts): boolean =>
-  f.blank && !f.agentAtWork && placementTotal(f) === 0;
+  f.blank && f.rev === 1 && !f.agentAtWork && placementTotal(f) === 0;
 
 /** „1 Schritt“, „34 Schritten“; the number and its word stay on one line. */
 const counted = (n: number, one: string, many: string) => `${n}\u00a0${n === 1 ? one : many}`;
@@ -82,18 +85,22 @@ function placementLoss(f: DeletionFacts): string | null {
 }
 
 /**
- * What becomes of the placements, which the drawing's file does not hold: a chain made anew has
- * the same key, so the old decisions come back with it, on steps that count as removed even if
- * the same drawing is imported (M4 §2: decisions stay, a deleted step never comes back).
+ * What can be kept, and what a chain made anew brings back: it has the same key, so the old
+ * decisions are there again, but on removed generations, `@outside`'s too, even if the same
+ * drawing is imported (M4 §2). The accepted ones are open work then, to reject or to correct.
  */
-export function deletionReturn(f: DeletionFacts): string {
-  const decided =
-    f.decided === 0
+export function deletionUndo(f: DeletionFacts): string {
+  const kept = f.blank
+    ? `Eine Datei zum Aufheben gibt es nicht: Die Zeichnung ist leer${f.rev > 1 ? ', und frühere Revisionen kannst du hier nicht herunterladen' : ''}.`
+    : 'Nur die Zeichnung kannst du behalten: Lade sie als Datei herunter, dann kannst du sie später wieder importieren. Die Platzierungen stehen nicht darin: Die Prozesse werden dann neu zugeordnet.';
+  if (f.decided === 0) return kept;
+  const accepted =
+    f.accepted === 0
       ? ''
-      : f.decided === 1
-        ? ' Die eine schon entschiedene steht danach unter „Auf entfernten Schritten“.'
-        : ` Die ${counted(f.decided, '', 'schon entschiedenen')} stehen danach unter „Auf entfernten Schritten“.`;
-  return `Die Platzierungen stehen nicht darin: Die Prozesse werden dann neu zugeordnet.${decided}`;
+      : f.accepted === 1
+        ? ': Die eine angenommene Platzierung ist wieder offen, und du kannst sie nur ablehnen oder korrigieren'
+        : `: Die ${counted(f.accepted, '', 'angenommenen Platzierungen')} sind wieder offen, und du kannst sie nur ablehnen oder korrigieren`;
+  return `${kept} Was schon entschieden ist, steht auch in einer neuen Kette, gilt dort aber nicht mehr${accepted}.`;
 }
 
 /** The box to tick: „Ja, die Kette mit 34 Schritten und 29 Platzierungen löschen“. */
@@ -109,10 +116,12 @@ export function deletionConsent(f: DeletionFacts): string {
 /** What goes with the chain, one line each (not for an empty one). */
 export function deletionLosses(f: DeletionFacts): string[] {
   const placements = placementLoss(f);
-  return [
+  const drawing =
     f.steps === 0
-      ? 'die Zeichnung (noch ohne Schritt)'
-      : `die Zeichnung mit ${counted(f.steps, 'Schritt', 'Schritten')}`,
+      ? 'die Zeichnung (ohne Schritt)'
+      : `die Zeichnung mit ${counted(f.steps, 'Schritt', 'Schritten')}`;
+  return [
+    f.rev > 1 ? `${drawing}, auch in ihren früheren Revisionen` : drawing,
     ...(placements ? [placements] : []),
     ...(f.agentAtWork ? ['die Arbeit des Agenten, der gerade Prozesse zuordnet'] : []),
     'die Fragen zur Kette unter „Offene Fragen“ und der Filter „Schritt“ im Prozessnetz',
@@ -126,28 +135,60 @@ export type DeletionOutcome =
   /** No longer what the question named: nothing deleted. */
   | { kind: 'changed'; facts: DeletionFacts };
 
-/** The deletion was sent, no answer came, and the server cannot be asked what became of it. */
+/**
+ * The deletion was sent and may still take effect: no answer came, or a gateway's. `chainThere`:
+ * the chain was still there right after it; otherwise nobody could be asked.
+ */
 export class DeletionUnclearError extends Error {
-  constructor(cause: unknown) {
+  readonly chainThere: boolean;
+  constructor(chainThere: boolean, cause: unknown) {
     super(
-      'Der Server hat auf das Löschen nicht geantwortet und ist nicht erreichbar. Versuch es noch einmal: analyzr sieht zuerst nach, ob es die Kette noch gibt.',
+      chainThere
+        ? 'Der Server hat auf das Löschen nicht geantwortet, und noch gibt es die Kette. Vielleicht löscht er sie gleich noch. Versuch es sonst noch einmal: analyzr sieht zuerst nach, ob es sie noch gibt.'
+        : 'Der Server hat auf das Löschen nicht geantwortet, und analyzr kann gerade nicht nachsehen. Versuch es noch einmal: analyzr sieht zuerst nach, ob es die Kette noch gibt.',
       { cause },
     );
     this.name = 'DeletionUnclearError';
+    this.chainThere = chainThere;
   }
+}
+
+/** analyzr itself said no (its 503 `server-busy` too), so nothing is still on its way. */
+const isRefusal = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  (![502, 503, 504].includes(error.status) || error.problem.code === 'server-busy');
+
+/**
+ * The chain as it is now; `null` once it is gone.
+ *
+ * @throws also when the project is not there (any more) for this user: its 404 is no chain's end
+ */
+export async function lookAtChain(project: string): Promise<ValueChainDetail | null> {
+  const detail = await readValueChain(project);
+  if (detail !== null) return detail;
+  try {
+    await unwrap(getProject({ client: api, path: { project } }));
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 404)) throw error;
+    throw new Error(
+      'Das Projekt ist für dich nicht mehr erreichbar. Vielleicht wurde dir der Zugriff genommen.',
+      { cause: error },
+    );
+  }
+  return null;
 }
 
 /**
  * Deletes the chain if it still is what the user confirmed (`seen`).
  *
  * @throws a refusal or a failure after which the chain is still there;
- *   {@link DeletionUnclearError} when that is not known
+ *   {@link DeletionUnclearError} when that is not certain
  */
 export async function deleteSeenChain(
   project: string,
   seen: DeletionFacts,
 ): Promise<DeletionOutcome> {
-  const now = await readValueChain(project);
+  const now = await lookAtChain(project);
   if (now === null) return { kind: 'gone' };
   const facts = deletionFacts(now);
   if (!sameFacts(facts, seen)) return { kind: 'changed', facts };
@@ -155,17 +196,18 @@ export async function deleteSeenChain(
     await unwrap(deleteValueChain({ client: api, path: { project, key: VALUE_CHAIN_KEY } }));
     return { kind: 'deleted' };
   } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return { kind: 'gone' };
-    if (error instanceof ApiError && error.status < 500) throw error;
-    // No answer, or a gateway's: the deletion may have arrived all the same.
+    const status = error instanceof ApiError ? error.status : null;
+    if (status !== null && status < 500 && status !== 404) throw error;
+    // Gone already, or no answer, or a gateway's: the deletion may have arrived all the same.
     let after: ValueChainDetail | null;
     try {
-      after = await readValueChain(project);
-    } catch {
-      throw new DeletionUnclearError(error);
+      after = await lookAtChain(project);
+    } catch (blind) {
+      if (status === 404) throw blind;
+      throw new DeletionUnclearError(false, error);
     }
-    if (after === null) return { kind: 'deleted' };
-    throw error;
+    if (after === null) return { kind: status === 404 ? 'gone' : 'deleted' };
+    throw isRefusal(error) ? error : new DeletionUnclearError(true, error);
   }
 }
 

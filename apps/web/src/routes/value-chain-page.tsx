@@ -178,6 +178,8 @@ export function ValueChainPage() {
   const [deleting, setDeleting] = useState<{ project: string; detail: ValueChainDetail } | null>(
     null,
   );
+  // „Zurück“ to another project's chain keeps this page, but not the question.
+  if (deleting && deleting.project !== project) setDeleting(null);
   const [panelFocus, setPanelFocus] = useState(false);
   /** The refused save whose violations the user closed (a new refusal shows again). */
   const [closedInvalid, setClosedInvalid] = useState<object | null>(null);
@@ -1025,9 +1027,10 @@ export function ValueChainPage() {
         />
       ) : null}
       <DeleteChainDialog
+        // A deletion still running for the project left for this one is not this question's.
+        key={project}
         project={project}
-        // „Zurück“ to another project's chain keeps this page: the question stays with its own.
-        detail={deleting?.project === project ? deleting.detail : null}
+        detail={deleting?.detail ?? null}
         onClose={() => setDeleting(null)}
         // Replaced: „Zurück“ does not lead to the page of a chain that is gone.
         onDeleted={() =>
