@@ -363,16 +363,18 @@ test.afterAll(async () => {
 
 // ------------------------------------------------------------------ the shell and „Übersicht“ (UX1)
 
-test('UX1 desktop: four tabs and three badges in one row, „Als Nächstes“ within its budget', async ({
+test('UX1 desktop: five tabs and three badges in one row, „Als Nächstes“ within its budget', async ({
   page,
 }) => {
   await settle(page, `/projects/${NORDWIND}`, '[data-testid=next-step]');
   const links = tabs(page);
+  // the project has a chain, so its tab comes last (owner decision 56)
   expect((await links.allInnerTexts()).map((t) => t.replace(/\d+.*/s, '').trim())).toEqual([
     'Übersicht',
+    'Prozessnetz',
     'Relationen',
-    'Wertschöpfungskette',
     'Offene Fragen',
+    'Wertschöpfungskette',
   ]);
   // three badges, never 0; one row (every tab at the same height)
   expect((await links.allInnerTexts()).filter((t) => /\d/.test(t))).toHaveLength(3);
@@ -431,19 +433,29 @@ test('UX1 mobile: one tab row of at most 48 px, „Hochladen“ visible, the pri
     expect(m.scrollWidth, 'no sideways scroll').toBeLessThanOrEqual(390);
     expect(await visibleText(page)).not.toMatch(ID_PATTERN);
 
-    // the active tab is scrolled into the row (with its badge), also on the last tab
-    await settle(page, `/projects/${NORDWIND}/open-questions`, '[data-testid=open-question]');
-    const nav = await page.getByRole('navigation', { name: 'Projektbereiche' }).boundingBox();
-    const active = await page
-      .getByRole('navigation', { name: 'Projektbereiche' })
-      .locator('[aria-current=page]')
-      .boundingBox();
-    expect(nav).not.toBeNull();
-    expect(active).not.toBeNull();
-    expect(active!.x, 'active tab starts inside the row').toBeGreaterThanOrEqual(nav!.x - 1);
-    expect(active!.x + active!.width, 'active tab ends inside the row').toBeLessThanOrEqual(
-      nav!.x + nav!.width + 1,
+    // the active tab is scrolled into the row (with its badge), also the last one: the chain's,
+    // active on its step views
+    const chain = await json<{ steps: { elementId: string }[] }>(
+      `/api/v1/projects/${NORDWIND}/value-chains/main`,
     );
+    for (const [path, ready] of [
+      ['open-questions', '[data-testid=open-question]'],
+      [`value-chain/steps/${chain.steps[0]!.elementId}`, '[data-testid=step-view]'],
+    ] as const) {
+      await settle(page, `/projects/${NORDWIND}/${path}`, ready);
+      const row = page.getByRole('navigation', { name: 'Projektbereiche' });
+      const nav = await row.boundingBox();
+      const active = await row.locator('[aria-current=page]').boundingBox();
+      expect(nav).not.toBeNull();
+      expect(active, path).not.toBeNull();
+      expect(active!.x, `${path}: active tab starts inside the row`).toBeGreaterThanOrEqual(
+        nav!.x - 1,
+      );
+      expect(
+        active!.x + active!.width,
+        `${path}: active tab ends inside the row`,
+      ).toBeLessThanOrEqual(nav!.x + nav!.width + 1);
+    }
   } finally {
     await context.close();
   }
@@ -672,12 +684,12 @@ test('UX1: the other two projects and the projects list, desktop and mobile', as
     'Übersicht',
     '[data-testid=next-step] a, [data-testid=next-step] button',
   );
-  // the empty project: the four tabs without badges, one primary action
+  // the empty project: the four standard tabs without badges, one primary action
   await settle(page, `/projects/${EMPTY}`, '[data-slot=empty]');
   expect(await tabs(page).allInnerTexts()).toEqual([
     'Übersicht',
+    'Prozessnetz',
     'Relationen',
-    'Wertschöpfungskette',
     'Offene Fragen',
   ]);
   await expect(page.getByRole('link', { name: 'Modelle hochladen' })).toBeVisible();

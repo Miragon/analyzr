@@ -13,7 +13,7 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * (REST, agent token) propose one pair with a question that carries HTML and
  * a summary, holds a key-tier proposal as the owner (note, question, label)
  * and pushes the golden dev chain. In the browser: the tab last of the four
- * tabs, its badge, count line and cards „Zu klären“ in the API's order (the
+ * standard tabs, before the chain's, its badge, count line and cards „Zu klären“ in the API's order (the
  * agents' questions and the chain's proposals not listed, „Zur Information“
  * closed), the three filters and a source chip giving what the API gives,
  * human and agent texts as plain text, the subjects leading to the review
@@ -325,11 +325,19 @@ test('the tab lists „Zu klären“ in the API’s order: badge, count line and
 
   await page.goto(`/projects/${PROJECT}`);
   const nav = page.getByRole('navigation', { name: 'Projektbereiche' });
+  await expect(nav.getByRole('link', { name: /^Wertschöpfungskette/ })).toBeVisible();
   const names = (await nav.getByRole('link').allTextContents()).map((t) =>
     t.replace(/\d+.*/, '').trim(),
   );
-  // Owner decision 26: four object tabs; the badge counts „Zu klären“ (`totals.ask`).
-  expect(names).toEqual(['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen']);
+  // Owner decisions 26 and 56: the object tabs, the chain's last where there is one; the badge
+  // counts „Zu klären“ (`totals.ask`).
+  expect(names).toEqual([
+    'Übersicht',
+    'Prozessnetz',
+    'Relationen',
+    'Offene Fragen',
+    'Wertschöpfungskette',
+  ]);
   const tab = nav.getByRole('link', { name: /Offene Fragen/ });
   await expect(tab).toHaveText(`Offene Fragen${ask.length} zu klären`);
   await tab.click();

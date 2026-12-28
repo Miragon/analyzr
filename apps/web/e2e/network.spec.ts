@@ -732,7 +732,10 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   expect(await page.getByTestId('network-top').getByRole('listitem').allInnerTexts()).toEqual(
     top.map((n) => `${title(n)}\n${n.degree.in + n.degree.out}`),
   );
-  // „Netz | Liste“, „Status“ and „Art“ in the header; the four tabs are not on this page
+  // „Netz | Liste“, „Status“ and „Art“ in the header; the project's tabs are not on this page, the
+  // project's name is the way back to them (owner decision 56)
+  await expect(page.getByRole('navigation', { name: 'Projektbereiche' })).toHaveCount(0);
+  await expect(page.getByTestId('canvas-back')).toHaveAttribute('href', `/projects/${PROJECT}`);
   await expect(page.getByTestId('network-status-chip')).toHaveText(/Status/);
   await expect(page.getByTestId('network-type-chip')).toHaveText(/Art/);
   await shot(page, '01-overview-1440');
