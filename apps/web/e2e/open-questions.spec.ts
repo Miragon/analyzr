@@ -13,12 +13,12 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * (REST, agent token) propose one pair with a question that carries HTML and
  * a summary, holds a key-tier proposal as the owner (note, question, label)
  * and pushes the golden dev chain. In the browser: the tab last of the four
- * standard tabs, before the chain's, its badge, count line and cards „Zu klären“ in the API's order (the
- * agents' questions and the chain's proposals not listed, „Zur Information“
- * closed), the three filters and a source chip giving what the API gives,
- * human and agent texts as plain text, the subjects leading to the review
- * screen, the chain page and the model view, the export dialog for the
- * customer („Zu klären“ by default under the old file name, the agents'
+ * standard tabs, before the chain's, its badge, count line and cards „Zu
+ * klären“ in the API's order (the agents' questions and the chain's proposals
+ * not listed, „Zur Information“ closed), the three filters and a source chip
+ * giving what the API gives, human and agent texts as plain text, the
+ * subjects leading to the review screen, the chain page and the model view, the
+ * export dialog for the customer („Zu klären“ by default under the old file name, the agents'
  * questions on request, both formats through the export route), and the
  * model view's „Fragen“ (`ask` only).
  * Actions (M6 §4.8 a, S5c-1; UX2b), after the reading tests: every card's

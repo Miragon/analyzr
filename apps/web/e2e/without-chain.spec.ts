@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 import { DEMO_SKIP, probeServer } from './server-mode';
 
@@ -14,7 +14,9 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  * is read again (a missing chain is a 404 each time); the chain made through „Einstellungen ›
  * Wertschöpfungskette anlegen“ by importing the golden one, after which its tab comes last and the
  * entry is gone, and the other way round once it is deleted; the map before the first process; the
- * tab row on a phone. Skips itself when no server answers and on the demo.
+ * tab row on phones of 360 to 430 px: a sign on each side more tabs lie, the active tab clear of
+ * it, „Exportieren“ beside „Als Nächstes“ while that loads. Skips itself when no server answers and
+ * on the demo.
  */
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -115,6 +117,10 @@ test('four tabs and no word of a chain; the map from its tab and back by the pro
     timeout: 30_000,
   });
   await expect(page.getByTestId('network-step')).toHaveCount(0);
+  // nor does „Legende“ explain the step filter that is not there
+  await page.getByTestId('network-legend-toggle').click();
+  await expect(page.getByTestId('network-panel')).toContainText('„Ziel“ im Kasten des Ziels.');
+  await expect(page.getByTestId('network-panel')).not.toContainText('Schritt');
   await expect(page.locator('body')).not.toContainText(CHAIN);
   const back = page.getByTestId('canvas-back');
   await expect(back).toHaveText('Nordwind ohne Kette');
@@ -132,6 +138,17 @@ test('four tabs and no word of a chain; the map from its tab and back by the pro
     // also in what is closed („So funktioniert es“, „Warum?“)
     expect(await page.locator('body').evaluate((el) => el.textContent), tab).not.toContain(CHAIN);
   }
+});
+
+test('„Neue Annahmeregel“ offers no „Platzierungen“', async ({ page }) => {
+  const answered = chainAnswer(page);
+  await page.goto(`/projects/${PROJECT}/rules`);
+  expect((await answered).status()).toBe(404);
+  await page.getByRole('button', { name: 'Erste Regel anlegen' }).click();
+  await expect(page.getByTestId('rule-dialog').getByLabel('Art').getByRole('option')).toHaveText([
+    'Relationen',
+    'Eindeutige Aufrufe aus abgeleiteten Modellen',
+  ]);
 });
 
 test('nothing of the shell moves while the project is read again', async ({ page }) => {
@@ -240,6 +257,71 @@ test('the map before the first process says so and leads to „Hochladen“, the
     expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       390,
     );
+  } finally {
+    await context.close();
+  }
+});
+
+test('phones of 360 to 430 px: a sign where more tabs lie, the active tab clear of it', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({
+    baseURL: baseURL ?? 'http://127.0.0.1:7400',
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    locale: 'de-DE',
+  });
+  try {
+    const page = await context.newPage();
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    const [left, right] = [page.getByTestId('tabs-more-left'), page.getByTestId('tabs-more-right')];
+    for (const project of [PROJECT, EMPTY])
+      for (const width of [360, 375, 390, 412, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        // „Übersicht“: the last tab is out of view, also where the row ends between two tabs
+        await page.goto(`/projects/${project}`);
+        await expect(page.getByTestId('next-step-loading')).toHaveCount(0);
+        await expect(right).toBeVisible();
+        await expect(left).toHaveCount(0);
+        // „Relationen“: tabs on both sides; its badge clear of the sign
+        await page.goto(`/projects/${project}/review`);
+        await expect(left).toBeVisible();
+        await expect(right).toBeVisible();
+        await expect
+          .poll(async () => {
+            const [tab, l, r] = await Promise.all([
+              box(nav(page).locator('[aria-current=page]')),
+              box(left),
+              box(right),
+            ]);
+            return tab.x >= l.x + l.width && tab.x + tab.width <= r.x;
+          }, `${project} at ${width} px`)
+          .toBe(true);
+        // „Offene Fragen“: the last one
+        await page.goto(`/projects/${project}/open-questions`);
+        await expect(left).toBeVisible();
+        await expect(right).toHaveCount(0);
+      }
+
+    // „Exportieren“ stands beside the placeholder of „Als Nächstes“, not on a line of its own, which
+    // pushed the table down until the counts were there
+    await page.setViewportSize({ width: 390, height: 844 });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/value-chains/main', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/projects/${PROJECT}`);
+    const placeholder = page.getByTestId('next-step-loading');
+    await expect(placeholder).toBeVisible();
+    const aside = await box(page.getByRole('button', { name: 'Exportieren' }));
+    expect(aside.y).toBeLessThan((await box(placeholder)).y);
+    release();
+    await expect(placeholder).toHaveCount(0);
   } finally {
     await context.close();
   }

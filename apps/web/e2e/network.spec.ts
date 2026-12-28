@@ -1724,6 +1724,8 @@ test('390 × 844: the card of a net too big for the drawing stays on the screen,
     await openMap(page, '?view=net');
     const card = page.getByTestId('network-too-big');
     await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card).toContainText('Das ganze Netz passt nicht auf diesen Bildschirm.');
+    await expect(card.getByRole('button', { name: 'Liste zeigen' })).toBeVisible();
     // a hit with its pool, wider than the screen on one line, is cut inside the card, which it
     // pushed to 421 px
     const credit = byName('Kreditprüfung');

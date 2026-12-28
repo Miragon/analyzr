@@ -455,6 +455,15 @@ test('UX1 mobile: one tab row of at most 48 px, „Hochladen“ visible, the pri
         active!.x + active!.width,
         `${path}: active tab ends inside the row`,
       ).toBeLessThanOrEqual(nav!.x + nav!.width + 1);
+      // clear of the signs for more tabs on either side, its badge with it
+      const left = await page.getByTestId('tabs-more-left').boundingBox();
+      expect(active!.x, path).toBeGreaterThanOrEqual((left?.x ?? 0) + (left?.width ?? 0));
+      const right = await page.getByTestId('tabs-more-right').count();
+      expect(right, path).toBe(path === 'open-questions' ? 1 : 0);
+      if (right > 0)
+        expect(active!.x + active!.width, path).toBeLessThanOrEqual(
+          (await page.getByTestId('tabs-more-right').boundingBox())!.x,
+        );
     }
   } finally {
     await context.close();
