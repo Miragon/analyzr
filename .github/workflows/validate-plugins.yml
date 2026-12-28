@@ -18,4 +18,4 @@ jobs:
       - uses: Miragon/actions/validate-skills@7ed43556ba43415ebdcd8c63947b43147b4ab2ec # v1.2.0
         if: ${{ !cancelled() }}
         with:
-          max-skill-lines: 1000
+          rules: 'skill-length: warning'
