@@ -518,6 +518,32 @@ chain's open placements (live steps in tree order, then `@outside`, then removed
 asks for confirmation when it strands placements, sends accepted ones to re-confirm or withdraws
 proposals (stricter than the CLI, which ignores withdrawn proposals).
 
+**Deleting the chain** (2026-12-28, owner decision 57 (4); `delete-chain-dialog.tsx`,
+`lib/value-chain-delete.ts`; web only): „Mehr › Wertschöpfungskette löschen…“ in the header's view
+mode. The web offers it to owners only, as the owner was told; the route takes any reviewer (§7).
+- **The question** names the chain, its revision, its steps and its placements by status (open ones
+  as at the tab's badge), an agent holding the placement task, whose claim the deletion cancels, and
+  what stays (models, relations, rules, the process network, the other open questions). It says that
+  there is no way back but the drawing's file, offers that file, and that the decisions of now
+  stand under „Auf entfernten Schritten“ of a chain made anew (§2: a revived chain has new
+  generations, also for the same drawing). It opens on „Abbrechen“ and needs a box ticked; an empty
+  chain, the one saved by mistake, needs none and offers no file.
+- **Nothing is deleted by accident.** The route takes no `If-Match`, so the web reads the chain when
+  the question opens and again right before the deletion: any difference in what the question named
+  deletes nothing, shows the new state and unticks the box. What is left is the time of one request:
+  a revision saved in it goes with the chain, unnamed, but stays stored and is readable again once
+  the chain is made anew (`analyzr value-chain pull --rev`). An `If-Match` on the route would close
+  it; it changes `analyzr.mjs`, which bundles the contracts' routes, so it belongs in a plugin
+  release.
+- **Every outcome says what became of the chain:** gone already (404, before or at the deletion)
+  counts as deleted; a refusal and a failure leave the question open with the reason; an answer
+  lost on the way is looked up; when that fails too, „Unklar, ob die Wertschöpfungskette gelöscht
+  ist“. The requests go past React Query, which would keep a deletion started offline and send it
+  once the network is back.
+- **Afterwards** the session forgets the chain (`forgetChain`), „Übersicht“ replaces its page in the
+  history, the tab and the map's „Schritt“ are gone and „Einstellungen › Wertschöpfungskette
+  anlegen“ is there again.
+
 ## 5. Packaging
 
 - `apps/web` depends on `@miragon/value-chain-renderer` and `@miragon/value-chain-schema-model`,
