@@ -4653,7 +4653,7 @@ left for later (M5 §9 "S6 as delivered").
 
 **The filter „Bereich“** (decisions 56 (2) and 57 (2), (3)) is done in a pull request of its own
 from `dominikhorn93/network-areas` (M5 §9 "Bereich as delivered"): the models' folders as areas on
-the map, drawn also where the whole network is too big. The map-only code has 52 B left of its
+the map, drawn also where the whole network is too big. The map-only code has 76 B left of its
 33 KB; what it adds next needs room made first, or a higher ceiling.
 
 **Hand-edited links** still crash three older pages („Something went wrong!“; the app writes no such

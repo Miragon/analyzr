@@ -3591,16 +3591,16 @@ procedure changed. §4.3 to §4.9 say what it does; here why, and what was measu
     in one folder.
 - **Room for it.** „Weg suchen“'s „Nach …“ and what an answer marks moved from the map's code to the
   answers' chunk (32,142 to 31,681 B), which loads with a selected process, as before. With
-  „Bereich“ the map-only code is 33,740 B of 33,792 (the page 15,820, the canvas 10,481, the chunk
-  both share 6,602, the line ends 837; 33,517 before the review's fixes); the answers 3,629 of
-  4,096, „Schritt“ 3,044 of 3,072, the legend 1,303 of 2,048, the entry 243,419 of 245,760.
+  „Bereich“ the map-only code is 33,716 B of 33,792 (the page 15,783, the canvas 10,494, the chunk
+  both share 6,602, the line ends 837; 33,517 before the review's fixes); the answers 3,631 of
+  4,096, „Schritt“ 3,044 of 3,072, the legend 1,305 of 2,048, the entry 243,418 of 245,760.
 - **Controls** (`ui-load`): a full page of „Liste“ with „Bereich“ 57 at 1440 × 900, 58 in a phone's
   sheet; „Schritt“'s open picker, over the 60 by its options (D18), 66 and 67.
 - **Tests.** Each rule fails without its change (ten mutations, each undone): the slash in the
   folder's prefix, neighbours over live connections only, the fallback past the cap, the history
   entry, a gone folder only on a settled answer, the area's own unconnected process, the „Umfeld“ of
   one that is not on the drawing, the area with a step (two) and the neighbours' opacity. The web
-  suite 1,063 tests in 60 files.
+  suite 1,066 tests in 60 files.
 - **After an independent review** (ten findings; each fix of the behaviour has a test that fails
   without it, 21 mutations in all). In a window narrower than 1024 px and about 600 px high or less,
   a phone on its side or a laptop at 150 % zoom, the open sheet covered the card with „Bereich“ in
@@ -3614,6 +3614,11 @@ procedure changed. §4.3 to §4.9 say what it does; here why, and what was measu
   `network-harness` 5, `smoke` 5. `demo.spec` was not run. `network.spec` found the picker of
   „Schritt“ pushed out of a phone's sheet (§4.3). The implementing agent looked at the pictures at
   1440, 1280, 960, 844 and 390 px.
+- **Found under load** (every spec at once on a busy machine, 8 of 24 repeats): closing the sheet
+  while the layout still ran left „passt nicht auf diesen Bildschirm“ for good. The canvas had
+  measured its room before it waited for the layout, and the page took the size it first saw as the
+  one to outgrow. The canvas now measures after the wait, and the page checks every size held for
+  200 ms, the first one too. The whole network had the same fault since S4.
 - Left as it is: a click on a neighbour in the „Umfeld“ of a process outside the area can lead back
   to the area's drawing, since that neighbour is on it. Not checked: a real phone, a screen reader,
   Firefox and Safari.

@@ -299,6 +299,25 @@ describe('NetworkCanvas', () => {
     expect(fake.diagrams[0]!.draws).toEqual([]);
   });
 
+  it.each([
+    ['grown meanwhile (the sheet closed): it fits', [200, 300], [1400, 900], true],
+    ['shrunk meanwhile (the sheet opened): it does not', [1400, 900], [200, 300], false],
+  ] as const)(
+    'decides the fit on the size after the layout, %s',
+    async (_, before, after, fits) => {
+      fake.hold = true;
+      size = { width: before[0], height: before[1] };
+      const p = props();
+      render(<NetworkCanvas {...p} />);
+      await waitFor(() => expect(fake.layouts).toBe(1));
+      size = { width: after[0], height: after[1] };
+      act(() => fake.gates.splice(0).forEach((g) => g()));
+      await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+      expect(p.onLaidOut).toHaveBeenCalledWith(expect.objectContaining({ kind: 'overview', fits }));
+      expect(fake.diagrams[0]!.draws).toHaveLength(fits ? 1 : 0);
+    },
+  );
+
   it('reports a drawn overview again as not fitting when a resize leaves it below 0.3', async () => {
     // a resize observer the test drives: the first call sets the size, later ones resize
     const observers: { cb: ResizeObserverCallback; el: Element | null }[] = [];

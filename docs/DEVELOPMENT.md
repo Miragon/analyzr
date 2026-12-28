@@ -4685,7 +4685,7 @@ of the filters, the list or the panel.
 - **Bundle** (the bundle guard, `test/bundle.test.ts`): the entry 235.0 KB gzip (233.1 KB on S3's
   head, +1.9 KB; 237.5 KB with S5 and `main`'s npm updates of 2026-12-27, 237.7 KB with S6
   and since decision 56) with no network module, elkjs or `network-layout` in its static closure;
-  the map-only code 32.9 KB (33,740 B with „Bereich“; 32,142 before it, 32,100 before decision 56,
+  the map-only code 32.9 KB (33,716 B with „Bereich“; 32,142 before it, 32,100 before decision 56,
   30.8 KB before S6) of its own 33 KB budget (`NETWORK_BUDGET`: the page 15.4, the canvas 10.2, the
   chunk both share 6.4, the line ends 0.8; 25.1 at S4, 29.6 with S5, both of 30 KB; 32 since owner
   decision 55, 33 since decision 57), no zod;
@@ -4819,7 +4819,7 @@ changed.
   role and in the demo, opens `/projects/$project/network?step=<elementId>&from=step`. The map's
   crumb then reads the step's name and leads back to the step view; a screen reader hears
   „Schritt „Vertrieb““, so the crumb does not read like a process of that name.
-- **Budgets.** The map-only code is 33,740 of 33,792 B gzip, the legend's body in a chunk of its own
+- **Budgets.** The map-only code is 33,716 of 33,792 B gzip, the legend's body in a chunk of its own
   (M5 §9 "S6 as delivered" D8); „Schritt“ (3.0 KB, 28 B below its ceiling) and the legend (1.3 KB)
   are checked outside the entry and the map-only code, neither reaching diagram-js, within ceilings
   of their own, 3 KB (`NETWORK_STEPS_CEILING`) and 2 KB (`NETWORK_LEGEND_CEILING`, both owner
@@ -4849,8 +4849,8 @@ and 57, web only and from the network answer the page already has.
 - **What a drawing lacks** is said in three places of `network-page.tsx`: `areaNote` under the
   select, `areaLack` in the process, edge, impact and paths views, and `NO_DRAWING` in the card. One
   visually hidden live region announces the first and the last, while the panel shows the overview.
-- **Budgets.** The map-only code 33,740 of 33,792 B gzip (`NETWORK_BUDGET`, 33 KB since decision 57
-  (3)): 52 B free, so the next addition needs room made first.
+- **Budgets.** The map-only code 33,716 of 33,792 B gzip (`NETWORK_BUDGET`, 33 KB since decision 57
+  (3)): 76 B free, so the next addition needs room made first.
 - **Measured** on `analyzr-areas` at event 253 (seven areas, twice, by hand): from the choice to the
   laid out and drawn area a median of 26 to 28 ms, the first after the page's load 75 ms; an area
   laid out before 11 to 14 ms.

@@ -197,29 +197,24 @@ type LayoutState = 'shown' | 'too-wide' | 'failed';
 const REFIT_DELAY_MS = 200;
 
 /**
- * Calls `grown` once `el` has grown (wider or taller) beyond its size at the first observation
- * and kept that size for {@link REFIT_DELAY_MS}. A window that is widened while the overview is
- * too wide for it lets the page check the overview again; shrinking cannot make it fit.
+ * Calls `held` once `el` has kept a size for {@link REFIT_DELAY_MS}: the one it has at first, as
+ * it may have grown since the canvas measured it, and every later one. While the overview is too
+ * wide, the page checks it again there.
  */
-function useGrowth(el: HTMLElement | null, active: boolean, grown: () => void): void {
+function useHeldSize(el: HTMLElement | null, active: boolean, held: () => void): void {
   useEffect(() => {
     if (!el || !active || typeof ResizeObserver === 'undefined') return;
-    let first: { width: number; height: number } | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new ResizeObserver(() => {
-      const now = { width: el.clientWidth, height: el.clientHeight };
-      first ??= now;
       clearTimeout(timer);
-      if (now.width > first.width || now.height > first.height) {
-        timer = setTimeout(grown, REFIT_DELAY_MS);
-      }
+      timer = setTimeout(held, REFIT_DELAY_MS);
     });
     observer.observe(el);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
     };
-  }, [el, active, grown]);
+  }, [el, active, held]);
 }
 
 type Patch = { [K in keyof NetworkSearch]?: NetworkSearch[K] | undefined };
@@ -559,8 +554,8 @@ export function NetworkPage() {
     },
     [canvasId],
   );
-  // A too-wide overview is tried again when the area grows enough for it: the page checks
-  // `overviewFits` with the size the canvas reported on the grown area first, so a window still
+  // A too-wide overview is tried again when the area has room enough for it: the page checks
+  // `overviewFits` with the size the canvas reported on the area it has first, so a window still
   // too narrow keeps the card or the focus view instead of flashing the overview that does not
   // fit; the layouter's cache has its geometry, so ELK does not run again, and the canvas decides
   // the fit on the new size.
@@ -578,7 +573,7 @@ export function NetworkPage() {
       return rest;
     });
   }, [overviewId, area, viewport]);
-  useGrowth(area, overviewState === 'too-wide', refit);
+  useHeldSize(area, overviewState === 'too-wide', refit);
   const onLayoutFailed = useCallback(
     (error: unknown) => {
       if (canvasId === null) return;

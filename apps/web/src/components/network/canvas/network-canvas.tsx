@@ -179,14 +179,16 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         overlayMeasure.current ??= textMeasure(OVERLAY_FONT_CSS, LABEL_PX);
         const m = measure.current;
         const wrap = (name: string) => wrapName(name, m);
-        const free = freeViewport(sizeOf(el), viewport);
         const first = reported.current !== identity;
         let drawing: Drawing;
+        let free: Viewport;
         let laidOut: NetworkGeometry | null = null;
         if (view.kind === 'overview') {
           const geometry = await networkLayouter.layout(view.network);
           laidOut = geometry;
           if (cancelled) return;
+          // after the wait: the panel's sheet may have closed or opened meanwhile
+          free = freeViewport(sizeOf(el), viewport);
           drawing = overviewDrawing(view.network, geometry, unconnected, wrap);
           if (!drawnOverviewFits(geometry, free)) {
             // not drawn: the page shows „Das Netz ist zu groß …“ instead
@@ -203,6 +205,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
             return;
           }
         } else {
+          free = freeViewport(sizeOf(el), viewport);
           const chosen = chooseFocusLayout(view.network, view.process, viewport, free);
           if (chosen === null) throw new Error('Den Prozess gibt es im Umfeld nicht.');
           drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);

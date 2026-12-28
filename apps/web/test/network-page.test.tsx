@@ -1671,6 +1671,19 @@ describe('the map’s states (M5 §4.9)', () => {
     expect(screen.queryByTestId('network-canvas')).toBeNull();
   }, 30_000);
 
+  it('tries a too wide overview again when its area had grown before the page looked at it', async () => {
+    // the sheet closed between the canvas' report and the first look: nothing grows after that
+    const size = { width: 1400, height: 800 };
+    const sized = drivenResizes(size);
+    net.outcome = 'too-wide';
+    setup('/projects/demo/network');
+    expect(await screen.findByTestId('network-too-big', {}, SLOW)).toBeTruthy();
+    net.outcome = 'fits';
+    sized(screen.getByTestId('network-area'))();
+    expect((await canvas()).dataset['view']).toBe('overview');
+    await waitFor(() => expect(screen.queryByTestId('network-too-big')).toBeNull());
+  }, 30_000);
+
   it('keeps a process’s focus view while a widened window is still too narrow for the overview', async () => {
     // the event-253 overview (2,264 × 911 px) fits at 0.3 only from a canvas about 760 px wide
     const size = { width: 520, height: 800 };
