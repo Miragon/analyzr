@@ -785,11 +785,15 @@ selection.
   - A step selects the processes with an accepted, proposed or held placement on it or on one of
     its sub-steps. The drawing dims the rest without moving a node; „Liste“ keeps only the
     connections that touch them. A process whose placement there is a proposal reads
-    „vorgeschlagen“, a held one „vorgemerkt“; a process on several steps is selected under each.
+    „vorgeschlagen“, a held one „vorgemerkt“; a process on several steps is selected under each. The
+    step's line says how many of its processes have no connection („1 ohne Verbindung“), as those
+    are on the drawing only with „Prozesse ohne Verbindung zeigen“.
   - A step dims, „Status“ and „Art“ hide, and each says its own: the step's line counts its
     processes, the panel's counts follow the filters. While something is selected the drawing shows
     that and no step, also when the filters hide the selected line; the panel says where the
-    selection lies on the step and that the step shows again once nothing is selected.
+    selection lies on the step and that the drawing does not show the step. Where the window cannot
+    show the overview (§4.9) the drawing never shows a step, and „Schritt“ says only that „Liste“
+    keeps its connections.
   - It writes `?step=<elementId>`.
   - Without a chain `main` (the GET answers 404) „Schritt“ is hidden and `?step=` is dropped.
 
@@ -803,6 +807,8 @@ selection.
     `ResultViewSearch` keeps it (`apps/web/src/lib/relation-filters.ts`), within the 60 controls of
     UX-SIMPLIFICATION.md §7 "UX9". Only „Schritt“'s open picker is over them beside a full page, by
     its options, one radio group (§9 "S6 as delivered" D18).
+  - Without a row it names what leaves none: „Keine Verbindung passt zur Suche, zum Schritt und zu
+    den Filtern.“, the filters only where they took a row the search and the step leave.
 - Then „Prozesse ohne Verbindung“.
 - The list is the accessible equivalent of the drawing: the canvas has the `aria-label`
   „Prozessnetz als Zeichnung; die Liste zeigt dasselbe“. It is also the fallback when the layout
@@ -3311,7 +3317,7 @@ changed, and the integrate plugin stays at S3's 0.1.14.
     the selected edge's line was hidden, as the drawing then marks no edge, while the panel said the
     drawing showed the connection „statt des Schritts“. Now the step waits until nothing is
     selected, whatever the filters hide or the drawing leaves out, and the notes of D14 read the
-    same in every view: „… Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.“ It
+    same in every view: „… Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.“ It
     stands below „In der Zeichnung blenden die Filter diese Verbindung aus.“, and both hold. The
     overview's line and the legend say „…, solange nichts gewählt ist“ instead of „… kein Prozess
     …“, as an edge counts too.
@@ -3362,6 +3368,40 @@ changed, and the integrate plugin stays at S3's 0.1.14.
     again. From the click on a step to the restyled drawing a median of 13 ms, to the next frame 22
     ms. The implementing agent looked at the pictures at 1440, 1280 and 390 px. Not checked: a real
     phone or screen reader, other browsers. The stack, its volumes and its image were removed.
+- **The independent check of S6 on the map** (2026-12-28): no blocker, one finding to fix and five
+  minor ones, each reproduced and fixed, each with a test that fails without its fix.
+  - The notes read „Die Zeichnung zeigt den Schritt erst wieder, wenn nichts gewählt ist.“, which a
+    phone or a window below about 1,230 px never does: no overview is drawn there. They say now what
+    holds everywhere, „Solange etwas gewählt ist, zeigt die Zeichnung den Schritt nicht.“, and
+    nothing of a drawing beside the card „Das Netz ist zu groß für die Gesamtansicht. …“, where a
+    connection chosen in „Liste“ can stand. Beside that card „Schritt“ said „Blass ist, …“; it says
+    „„Liste“ zeigt nur ihre Verbindungen.“ now.
+  - An empty „Liste“ under a search blamed the search and the step where „Status“ or „Art“ had taken
+    the rows, and without a search it blamed the filters where the step has no connection at all. It
+    names now what has a part in it (§4.6), also without a step.
+  - A sub-step under a long name was cut away: the button cut the path at its end, and the open list
+    could end above the step's own name. The button now cuts the steps above and has the path as its
+    tooltip; the list opens 37 px, one line, above the chosen step.
+  - Six of the twelve top-level steps showed without scrolling, and the box ended flush below the
+    seventh option, so it did not look as if it went on. The box takes 54 % of the window's height
+    now: all twelve at 1440 × 900, eleven options and a half at 1280 × 800. In a phone's sheet it
+    shows six and a half, with „Schritt zeigen“ in sight below.
+  - A step's process without a connection was counted and not drawn, without a word: „…, 1 ohne
+    Verbindung“ (§4.5).
+  - A chunk of the panel that does not load („Schritt“, the answers of S5) gave the browser's
+    English error with the file's address. `loadOnce` says „Dieser Teil der Seite konnte nicht
+    geladen werden. Prüf deine Verbindung und lade die Seite neu.“ Still English: without the page's
+    or the canvas' chunk the router shows „Something went wrong!“.
+  - Not S6's, left as it is: Esc does nothing after a click on „2×“ or after the way back from a
+    model; `a4a91a5` does the same.
+  - Numbers: the map-only code 32,100 B of 32,768 (the page 14,778, the canvas 10,423, the chunk
+    both share 6,061, the glyphs 838); „Schritt“ 3,060 B of 3,072, so what it gains next needs room
+    made first or another ceiling from the owner; the legend's body 1,301, the answers 2,963, the
+    entry 243,363. The web suite 963 tests in 58 files. The controls of `ui-load` as before.
+  - Playwright with Chromium's sandbox on a stack of its own, 87 passed: `network-harness` 5,
+    `network.spec` 41 (three new, five extended; on the stack built before the fixes each of the
+    eight failed), `ui-load` 36, `smoke` 5. The implementing agent looked at the pictures at 1440,
+    1280, 1100 and 390 px. The `value-chain` specs and `demo.spec` were not run again.
 
 ## 10. Out of scope
 
