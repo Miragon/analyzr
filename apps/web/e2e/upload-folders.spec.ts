@@ -109,7 +109,7 @@ test('folders dropped side by side keep their names, said before the import', as
     'Mit Ordnernamen (lager-sued, vertrieb)',
   );
   await expect(named(page)).toBeChecked();
-  await expect(page.getByTestId('folders-missed')).toHaveText('');
+  await expect(page.getByTestId('folders-notes')).toHaveText('');
   await expect(page.getByTestId('import-skipped')).toHaveText(
     '1 Datei übersprungen: Lager Süd/Packliste.pdf (kein BPMN)',
   );
@@ -128,8 +128,8 @@ test('folders dropped side by side keep their names, said before the import', as
   await drop(page, 'Vertrieb');
   await expect(headline(page)).toHaveText('Vorschau: 2 Modelle neu');
   await expect(bare(page)).toBeChecked();
-  await expect(page.getByTestId('folders-missed')).toHaveText(
-    '2 Modelle gibt es schon mit Ordnernamen, z. B. „vertrieb/angebote/angebot“. Ohne Ordnernamen werden daraus neue Modelle statt neuer Revisionen.',
+  await expect(page.getByTestId('folders-notes')).toHaveText(
+    '2 Modelle gibt es schon mit Ordnernamen, z. B. „vertrieb/angebote/angebot“. Ohne Ordnernamen entstehen daneben neue Modelle, keine neuen Revisionen.',
   );
   await named(page).click();
   await expect(headline(page)).toHaveText('Vorschau: 1 neue Revision · 1 unverändert');
@@ -156,7 +156,7 @@ test('models uploaded without the names before: a warning, and the choice revise
     'Vorschau: 3 Modelle neu · 1 neue Revision · 1 übersprungen',
   );
   // „angebote/angebot“ was that model's key: a folder below the dropped one kept its name
-  await expect(page.getByTestId('folders-missed')).toHaveText('');
+  await expect(page.getByTestId('folders-notes')).toHaveText('');
   await page.getByTestId('preview-cancel').click();
   await expect(page.getByTestId('upload-folders')).toHaveCount(0);
 
@@ -166,15 +166,15 @@ test('models uploaded without the names before: a warning, and the choice revise
   });
   await drop(page, 'Vertrieb', 'Einkauf');
   await expect(headline(page)).toHaveText('Vorschau: 2 Modelle neu');
-  await expect(page.getByTestId('folders-missed')).toHaveText(
-    '2 Modelle gibt es schon ohne Ordnernamen, z. B. „angebote/angebot“. Mit Ordnernamen werden daraus neue Modelle statt neuer Revisionen.',
+  await expect(page.getByTestId('folders-notes')).toHaveText(
+    '2 Modelle gibt es schon ohne Ordnernamen, z. B. „angebote/angebot“. Mit Ordnernamen entstehen daneben neue Modelle, keine neuen Revisionen.',
   );
   // with the keyboard: the focus stays on the choice while the preview runs anew
   await named(page).focus();
   await page.keyboard.press('ArrowDown');
   await expect(headline(page)).toHaveText('Vorschau: 2 neue Revisionen');
   await expect(bare(page)).toBeFocused();
-  await expect(page.getByTestId('folders-missed')).toHaveText('');
+  await expect(page.getByTestId('folders-notes')).toHaveText('');
   await page.getByTestId('preview-import').click();
   await expect(headline(page)).toHaveText('2 Modelle importiert');
   expect(await heads(again)).toEqual({ 'angebote/angebot': 2, auftrag: 2 });
@@ -186,6 +186,11 @@ test('without the names, two files only their folders tell apart are both refuse
 }) => {
   const project = await open(page, 'gleich', { 'Auftrag.bpmn': bpmn('Auftrag') });
   await drop(page, 'Vertrieb', 'Lager Süd');
+  await expect(headline(page)).toHaveText('Vorschau: 3 Modelle neu · 1 übersprungen');
+  // neither way reaches the project's „auftrag“, so the choice says how
+  const clash =
+    '„auftrag“ gibt es schon, kommt hier aber aus mehreren Ordnern. Für eine neue Revision leg den passenden Ordner allein ab.';
+  await expect(page.getByTestId('folders-notes')).toHaveText(clash);
   await bare(page).click();
   await expect(headline(page)).toHaveText('Vorschau: 1 Modell neu · 2 Fehler · 1 übersprungen');
   // in the order of the drop, each naming the other
@@ -193,9 +198,53 @@ test('without the names, two files only their folders tell apart are both refuse
     'Eine andere Datei dieses Imports bekommt denselben Kurznamen: Lager Süd/Auftrag.bpmn.',
     'Eine andere Datei dieses Imports bekommt denselben Kurznamen: Vertrieb/Auftrag.bpmn.',
   ]);
+  await expect(page.getByTestId('folders-notes')).toHaveText(clash);
   await page.getByTestId('preview-import').click();
   await expect(headline(page)).toHaveText('1 Modell importiert · 2 Fehler · 1 übersprungen');
   expect(await heads(project)).toEqual({ 'angebote/angebot': 1, auftrag: 1 });
+
+  // … and it holds: the folder alone revises it, both ways said
+  await page.reload();
+  await drop(page, 'Vertrieb');
+  await expect(headline(page)).toHaveText('Vorschau: 1 neue Revision · 1 unverändert');
+  await expect(page.getByTestId('folders-notes')).toHaveText(
+    '2 Modelle gibt es schon, z. B. „angebote/angebot“: Ohne Ordnernamen gehören die Dateien zu diesen Modellen, mit Ordnernamen zu eigenen.',
+  );
+  await page.getByTestId('preview-import').click();
+  await expect(headline(page)).toHaveText('1 Modell importiert · 1 unverändert');
+  expect(await heads(project)).toEqual({ 'angebote/angebot': 1, auftrag: 2 });
+});
+
+test('„Importieren“ comes with the choice of the names, or not at all', async ({ page }) => {
+  await open(page, 'langsam', { 'Angebote/Angebot.bpmn': bpmn('Angebot') });
+  // the choice is a chunk of its own: slow on a weak line, gone on a page older than an update
+  const chunk = /\/assets\/upload-folder-names-[^/]+\.js$/;
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  let gone = false;
+  await page.route(chunk, async (route) => {
+    if (gone) return route.fulfill({ status: 404, body: '' });
+    await held;
+    return route.continue();
+  });
+  const previewed = page.waitForResponse((r) => r.url().includes('/imports?dryRun=true'));
+  await drop(page, 'Vertrieb', 'Lager Süd');
+  await (await previewed).finished();
+  await expect(headline(page)).toHaveText('Vorschau … 3 von 3 Dateien');
+  await expect(page.getByTestId('preview-import')).toHaveCount(0);
+  arrive();
+  await expect(page.getByTestId('preview-import')).toBeVisible();
+  await expect(page.getByTestId('folders-notes')).toContainText(
+    '„angebote/angebot“ gibt es schon ohne Ordnernamen.',
+  );
+
+  gone = true;
+  await page.reload();
+  await drop(page, 'Vertrieb', 'Lager Süd');
+  await expect(headline(page)).toHaveText('Vorschau: 3 Modelle neu · 1 übersprungen');
+  await expect(page.getByTestId('folders-unloaded')).toBeVisible();
+  await expect(page.getByTestId('preview-import')).toHaveCount(0);
+  await expect(page.getByTestId('preview-cancel')).toHaveText('Schließen');
 });
 
 test('bundles side by side are refused, and a phone shows the choice without scrolling', async ({
@@ -219,7 +268,7 @@ test('bundles side by side are refused, and a phone shows the choice without scr
     await expect(bare(phone)).toBeChecked();
     await named(phone).click();
     await expect(headline(phone)).toHaveText('Vorschau: 2 Modelle neu');
-    await expect(phone.getByTestId('folders-missed')).toContainText('„auftrag“ gibt es schon');
+    await expect(phone.getByTestId('folders-notes')).toContainText('„auftrag“ gibt es schon');
     const { scroll, width } = await phone.evaluate(() => ({
       scroll: document.documentElement.scrollWidth,
       width: document.documentElement.clientWidth,
