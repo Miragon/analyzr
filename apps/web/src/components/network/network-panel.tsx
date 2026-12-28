@@ -1,4 +1,4 @@
-import type { NetworkEdge, NetworkEdgeType, NetworkNode, NetworkMember } from '@analyzr/client';
+import type { NetworkEdge, NetworkNode, NetworkMember } from '@analyzr/client';
 import { compareNames } from '@analyzr/contracts/network-layout';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
@@ -22,7 +22,6 @@ import { Kbd } from '@/components/ui/kbd';
 import {
   ENDPOINT_STATES,
   FINDING_KINDS,
-  RELATION_STATUSES,
   TIERS,
   TIER_FIELD_LABEL,
   formatConfidence,
@@ -52,7 +51,8 @@ import { relationQuery } from '@/lib/queries';
 import { backOnEscape } from '@/lib/use-shortcuts';
 
 import { EDGE_TYPE_ICONS } from './edge-icons';
-import { LINE_DASH, THIN_TYPES, edgeGlyphs, pathOf, type Glyph } from './edge-style';
+import { loadOnce } from './load-once';
+import type * as LegendModule from './network-legend';
 
 const LINK = 'text-link underline-offset-4 hover:underline';
 
@@ -126,6 +126,7 @@ export function NetworkSearchBox({
   onPick,
   pastMax,
   list,
+  step,
   folded,
   testId = 'network-search',
 }: {
@@ -135,9 +136,13 @@ export function NetworkSearchBox({
   shared: ReadonlySet<string>;
   onPick: (ref: string) => void;
   pastMax: boolean;
-  /** Beside „Liste“, which shows the hits' connections. */
+  /** Beside „Liste“, which shows the hits' connections, under a chosen `step` (S6) those on it. */
   list: boolean;
-  /** No hits listed: a phone's expanded sheet covers „Liste“ then. */
+  step: boolean;
+  /**
+   * No hits listed: a phone's expanded sheet covers „Liste“ then, or „Schritt“'s open picker needs
+   * the room.
+   */
   folded: boolean;
   testId?: string;
 }) {
@@ -189,7 +194,7 @@ export function NetworkSearchBox({
         {searching && hits.length > 0 ? (
           <span data-testid="network-hit-count">
             {`${formatCount(hits.length)} Treffer`}
-            {list ? '; die Liste zeigt ihre Verbindungen' : ''}
+            {list ? `; die Liste zeigt ihre Verbindungen${step ? ' auf dem Schritt' : ''}` : ''}
           </span>
         ) : null}
         {pastMax ? (
@@ -220,60 +225,19 @@ export function NetworkSearchBox({
 
 // ---------------------------------------------------------------- legend
 
-const LINE_ENDS: { type: NetworkEdgeType; text: string }[] = [
-  { type: 'call', text: 'gefüllter Pfeil' },
-  { type: 'message', text: 'offener Pfeil ab einem kleinen Kreis' },
-  { type: 'signal', text: 'hohler Pfeil' },
-  { type: 'trigger', text: 'Punkt' },
-  { type: 'manual', text: 'Querstrich' },
-  { type: 'flow', text: 'dünner offener Pfeil' },
-];
-const LINE_STYLES = [
-  { label: RELATION_STATUSES.accepted.label, text: 'durchgezogen', dash: LINE_DASH.accepted },
-  { label: RELATION_STATUSES.proposed.label, text: 'gestrichelt', dash: LINE_DASH.proposed },
-  { label: RELATION_STATUSES.held.label, text: 'gepunktet', dash: LINE_DASH.held },
-];
+/** The legend's body, a chunk of its own loaded on the first „Legende“ (`loadOnce`, S6). */
+const { useModule: useLegend } = loadOnce(
+  (): Promise<typeof LegendModule> => import('./network-legend'),
+);
 
-/** A glyph of the canvas (`edge-style.ts`) in the text's colour, the hollow one on the paper. */
-function GlyphShape({ glyph }: { glyph: Glyph }) {
-  const fill =
-    glyph.paint === 'solid' ? 'currentColor' : glyph.paint === 'stroke' ? 'none' : undefined;
-  const className = glyph.paint === 'hollow' ? 'fill-background' : undefined;
-  return glyph.shape === 'circle' ? (
-    <circle cx={glyph.cx} cy={glyph.cy} r={glyph.r} fill={fill} className={className} />
-  ) : (
-    <path d={glyph.d} fill={fill} className={className} />
-  );
-}
-
-/** The line end of `type` as the canvas draws it, on a short line. */
-function LineEndSwatch({ type }: { type: NetworkEdgeType }) {
-  const glyphs = edgeGlyphs(type, [
-    { x: 2, y: 7 },
-    { x: 34, y: 7 },
-  ]);
-  if (glyphs === null) return null;
-  return (
-    <svg
-      width="36"
-      height="14"
-      aria-hidden
-      className="shrink-0 text-muted-foreground"
-      stroke="currentColor"
-      strokeWidth={THIN_TYPES.has(type) ? 1 : 1.5}
-      strokeLinejoin="round"
-    >
-      <path d={pathOf(glyphs.line)} fill="none" />
-      {glyphs.start ? <GlyphShape glyph={glyphs.start} /> : null}
-      <GlyphShape glyph={glyphs.end} />
-    </svg>
-  );
-}
-
-/** „Legende“ (M5 §4.3), collapsible inside the panel: line ends, line styles, the overlays. */
+/**
+ * „Legende“ (M5 §4.3), collapsible inside the panel: line ends, line styles, the overlays. Its
+ * body loads when it is first opened (S6: room for „Schritt“ within the map-only budget).
+ */
 export function NetworkLegend() {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const { module: legend, error } = useLegend(open);
   return (
     <section className="flex flex-col gap-1.5">
       <button
@@ -288,44 +252,11 @@ export function NetworkLegend() {
         <ChevronDownIcon className={open ? 'size-3.5 rotate-180' : 'size-3.5'} aria-hidden />
       </button>
       <div id={id} hidden={!open} className="flex flex-col gap-2 text-xs">
-        <ul className="flex flex-col gap-1">
-          {LINE_ENDS.map(({ type, text }) => (
-            <li key={type} className="flex items-center gap-1.5">
-              <LineEndSwatch type={type} />
-              <span className="font-medium">{edgeTypeLabel(type)}</span>
-              <span className="text-muted-foreground">{text}</span>
-            </li>
-          ))}
-        </ul>
-        <ul className="flex flex-col gap-1">
-          {LINE_STYLES.map(({ label, text, dash }) => (
-            <li key={label} className="flex items-center gap-1.5">
-              <svg width="28" height="8" aria-hidden className="text-muted-foreground">
-                <line
-                  x1="0"
-                  y1="4"
-                  x2="28"
-                  y2="4"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeDasharray={dash ?? undefined}
-                />
-              </svg>
-              <span className="font-medium">{label}</span>
-              <span className="text-muted-foreground">{text}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="text-muted-foreground">
-          „2×“: mehrere Relationen auf einer Linie. „2 offen“ oder eine Zahl rechts im Kasten:
-          offene Enden eines Prozesses. Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein
-          Treffer der Suche; eine blaue Linie: eine Verbindung, deren Nachricht oder Signal die
-          Suche findet. Abgelehnte Relationen zeigt nur die Liste. Bei „Was betrifft eine Änderung?“
-          und „Wovon hängt der Prozess ab?“ steht rechts im Kasten statt der offenen Enden der
-          Abstand, in einem blauen Feld; blau umrandet, was gilt, blau hinterlegt, was nur über
-          offene Relationen erreicht wird; dunkle Linien: worüber. Ein gefundener Weg: ebenso
-          umrandet oder hinterlegt, dunkle Linien, „Ziel“ im Kasten des Ziels.
-        </p>
+        {legend ? (
+          <legend.LegendBody />
+        ) : error ? (
+          <p className="text-muted-foreground">Die Legende konnte nicht geladen werden.</p>
+        ) : null}
       </div>
     </section>
   );
@@ -335,22 +266,28 @@ export function NetworkLegend() {
 
 /**
  * Processes with open ends listed before „und n weitere“: beside the drawing ten; beside „Liste“
- * three, so a full page of 40 rows stays within the 60 controls of UX9 (M5 §4.6) with the
- * shell, the search, the work link, the top 5 and „Prozesse ohne Verbindung“.
+ * three, so a full page of 40 rows stays within the 60 controls of UX9 (M5 §4.6) with the shell,
+ * the search, the work link, the top 5 and „Prozesse ohne Verbindung“; two where „Schritt“ (S6)
+ * takes a control too.
  */
-const OPEN_ENDS_SHOWN = { net: 10, list: 3 } as const;
+const OPEN_ENDS_SHOWN = { net: 10, list: 3, step: 2 } as const;
 
 /**
- * The panel's overview (M5 §4.3): the search, the counts as text, the work
+ * The panel's overview (M5 §4.3): the search, „Schritt“ (S6), the counts as text, the work
  * link for reviewers, „Am stärksten verbunden“, „Offene Enden“, „Ohne
  * Verbindung im Netz: n“ and the legend. Beside „Liste“ the legend is left out (it explains the
  * drawing's line ends, dashes and overlays, which „Liste“ names in words), and so is „Ohne
  * Verbindung im Netz: n“, which „Liste“ shows as its own section; while the search has hits there,
- * they take the place of „Am stärksten verbunden“. The counts follow „Status“ and „Art“.
+ * they take the place of „Am stärksten verbunden“, and while a step is chosen or its picker is
+ * open, „Am stärksten verbunden“ and „Offene Enden“ fold there too, so the step's processes or its
+ * options take their place within UX9's 60 controls (as S5's D10 folds the process view's lists).
+ * The counts follow „Status“ and „Art“.
  */
 export function NetworkOverview({
   project,
   search,
+  step,
+  stepChosen,
   counts,
   shown,
   nodes,
@@ -363,8 +300,15 @@ export function NetworkOverview({
   onSelect,
 }: {
   project: string;
-  /** The search box, or `null` where it sits on top of the page (a phone's list). */
-  search: ReactNode;
+  /**
+   * The search box, or `null` where it sits on top of the page (a phone's list); `folded` lists no
+   * hits.
+   */
+  search: ((folded: boolean) => ReactNode) | null;
+  /** „Schritt“ with its picker (S6); `null` without a chain `main` or before it is loaded. */
+  step: ((picking: Picking) => ReactNode) | null;
+  /** A step is chosen: beside „Liste“ its processes take the place of the top 5 and open ends. */
+  stepChosen: boolean;
   /** „32 Prozesse, 11 von 56 Verbindungen“ (`networkCounts`). */
   counts: string;
   /** What the filters show: each process's relations there. */
@@ -382,12 +326,19 @@ export function NetworkOverview({
   hits: boolean;
   onSelect: (ref: string) => void;
 }) {
-  const top = list && hits ? [] : mostConnected(nodes, shown);
-  const open = openEndNodes(nodes);
-  const openShown = list ? OPEN_ENDS_SHOWN.list : OPEN_ENDS_SHOWN.net;
+  const [picking, setPicking] = useState(false);
+  const fold = list && (picking || stepChosen);
+  const top = fold || (list && hits) ? [] : mostConnected(nodes, shown);
+  const open = fold ? [] : openEndNodes(nodes);
+  const openShown = list
+    ? step
+      ? OPEN_ENDS_SHOWN.step
+      : OPEN_ENDS_SHOWN.list
+    : OPEN_ENDS_SHOWN.net;
   return (
     <div className="flex flex-col gap-4" data-testid="network-overview">
-      {search}
+      {search?.(list && picking)}
+      {step?.({ open: picking, onOpen: setPicking })}
       <p
         className="text-sm outline-none"
         tabIndex={-1}
@@ -610,9 +561,12 @@ export function NetworkProcess({
   onBack,
   map,
   actions,
+  note,
 }: {
   project: string;
   node: NetworkNode;
+  /** Below the phase: where the process lies on the chosen step (S6), if one is chosen. */
+  note?: ReactNode;
   /** „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ (M5 §4.8). */
   actions?: (picking: Picking) => ReactNode;
   /** The map's state but `process`, for the way back from the screens the links open. */
@@ -664,6 +618,7 @@ export function NetworkProcess({
         <span className="flex items-center gap-1.5 text-sm">
           Phase: <StageBadge stage={node.model.stage} />
         </span>
+        {note}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" asChild>
@@ -851,6 +806,7 @@ export function NetworkEdgeView({
   onSelect,
   process,
   map,
+  note,
 }: {
   project: string;
   edge: NetworkEdge;
@@ -867,6 +823,8 @@ export function NetworkEdgeView({
   process: string | undefined;
   /** The map's state but `process`, for the way back from the screens the links open. */
   map: MapState | undefined;
+  /** Under the summary: where the edge's ends lie on the chosen step (S6), if one is chosen. */
+  note?: ReactNode;
 }) {
   const from = nodeOf(edge.from);
   const back = linkOrigin(process ?? edge.from, map);
@@ -912,6 +870,7 @@ export function NetworkEdgeView({
           {hidden}
         </p>
       ) : null}
+      {note}
       {edge.type === 'flow' ? (
         <div className="flex flex-col gap-2 text-sm">
           <p>Ein Nachrichtenfluss im selben Modell, ohne Relation und ohne Status.</p>
