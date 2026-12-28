@@ -489,12 +489,13 @@ describe('the question', () => {
   it('drops a first look that answers after the confirmation, which showed a newer chain', async () => {
     const s = heldLook();
     await sure(s);
-    s.state.detail = rev(chain, 4);
+    s.state.detail = rev(chain, 5);
     await s.user.click(confirm());
-    await waitFor(() => expect(text(dialog())).toContain('(Revision 4)'));
+    await waitFor(() => expect(text(dialog())).toContain('(Revision 5)'));
     await s.user.click(screen.getByRole('checkbox'));
-    await s.answer(json(chain));
-    expect(text(dialog())).toContain('(Revision 4)');
+    // older than what is shown, though newer than what the page had
+    await s.answer(json(rev(chain, 4)));
+    expect(text(dialog())).toContain('(Revision 5)');
     expect(screen.getByRole('checkbox').getAttribute('aria-checked')).toBe('true');
   }, 30_000);
 
