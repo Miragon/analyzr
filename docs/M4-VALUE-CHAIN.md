@@ -524,10 +524,14 @@ mode. The web offers it to owners only, as the owner was told; the route takes a
 - **The question** names the chain, its revision, its steps and its placements by status (open ones
   as at the tab's badge), an agent holding the placement task, whose claim the deletion cancels, and
   what stays (models, relations, rules, the process network, the other open questions). It says that
-  there is no way back but the drawing's file, offers that file, and that the decisions of now
-  stand under „Auf entfernten Schritten“ of a chain made anew (§2: a revived chain has new
-  generations, also for the same drawing). It opens on „Abbrechen“ and needs a box ticked; an empty
-  chain, the one saved by mistake, needs none and offers no file.
+  there is no way back but the drawing's file, which it offers, and what a chain made anew brings
+  back: every old decision, in force no more (§2: a revived chain has new generations, `@outside`'s
+  too, also for the same drawing). The panel lists them under „Auf entfernten Schritten“ and
+  „Außerhalb der Kette“; the accepted ones are open again, only to reject or to correct. A file
+  downloaded before the chain changed is named as the older revision. The question opens on
+  „Abbrechen“ and needs a box ticked; only a chain that never held anything, the one saved by
+  mistake (r1, nothing drawn or placed), needs none and offers no file. One emptied by a later
+  revision needs the box and names its earlier revisions, for which the web has no file.
 - **Nothing is deleted by accident.** The route takes no `If-Match`, so the web reads the chain when
   the question opens and again right before the deletion: any difference in what the question named
   deletes nothing, shows the new state and unticks the box. What is left is the time of one request:
@@ -535,11 +539,13 @@ mode. The web offers it to owners only, as the owner was told; the route takes a
   the chain is made anew (`analyzr value-chain pull --rev`). An `If-Match` on the route would close
   it; it changes `analyzr.mjs`, which bundles the contracts' routes, so it belongs in a plugin
   release.
-- **Every outcome says what became of the chain:** gone already (404, before or at the deletion)
-  counts as deleted; a refusal and a failure leave the question open with the reason; an answer
-  lost on the way is looked up; when that fails too, „Unklar, ob die Wertschöpfungskette gelöscht
-  ist“. The requests go past React Query, which would keep a deletion started offline and send it
-  once the network is back.
+- **Every outcome says what is known of the chain:** gone already (404, before or at the deletion)
+  counts as deleted, unless the project is a 404 too, which is no word on the chain; a refusal and a
+  failure leave the question open with the reason. An answer lost on the way, or a gateway's (502,
+  503, 504), is looked up: a chain still there is „noch nicht gelöscht“, since the server may still
+  be at it; when the look fails too, „Unklar, ob die Wertschöpfungskette gelöscht ist“. A chain
+  found gone after either was deleted by this user, not by someone else. The requests go past React
+  Query, which would keep a deletion started offline and send it once the network is back.
 - **Afterwards** the session forgets the chain (`forgetChain`), „Übersicht“ replaces its page in the
   history, the tab and the map's „Schritt“ are gone and „Einstellungen › Wertschöpfungskette
   anlegen“ is there again.

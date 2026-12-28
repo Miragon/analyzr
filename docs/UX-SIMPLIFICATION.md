@@ -2475,6 +2475,35 @@ The UI load guard was not run: no screen gains static text, and the label appear
 is held back. The Playwright run on the final tree: 114 passed and 21 skipped, the UI load numbers
 as before. Not verified: a real phone, a screen reader.
 
+**Deleting the chain as delivered** (owner decision 57 (4), 2026-12-28, on the branch
+`dominikhorn93/chain-delete`; M4 §4 "Deleting the chain", DEVELOPMENT.md "Web UI"). A chain saved by
+mistake kept its tab for everyone, and only REST took it away.
+
+- **Where:** last in the chain page's header, „Mehr › Wertschöpfungskette löschen…“, on a phone the
+  icon „Mehr“ beside „Exportieren“; owners only, not while editing.
+- **The question** „Wertschöpfungskette löschen?“ in three parts: „Verloren gehen“ („die Zeichnung
+  mit 34 Schritten“, from the second revision on „…, auch in ihren früheren Revisionen“, „29
+  Platzierungen: 18 angenommen, 8 offen, 1 vorgemerkt, 2 abgelehnt“, „die Fragen zur Kette unter
+  „Offene Fragen“ und der Filter „Schritt“ im Prozessnetz“), „Es bleiben“, „Rückgängig machen kannst
+  du es nicht“ with „Datei (.vc.json) herunterladen“ and what a new chain brings back („Was schon
+  entschieden ist, steht auch in einer neuen Kette, gilt dort aber nicht mehr: Die 18 angenommenen
+  Platzierungen sind wieder offen, und du kannst sie nur ablehnen oder korrigieren.“). The box
+  repeats the size („Ja, die Kette mit 34 Schritten und 29 Platzierungen löschen“), then „Endgültig
+  löschen“. Only what there is gets a line; a chain that never held anything gets „Sie ist leer:
+  Außer ihr selbst geht nichts verloren.“ and no box, one emptied later the box but no file.
+- **When it does not go through** the question stays: „Die Kette hat sich gerade geändert – Gelöscht
+  ist nichts. …“ with the new numbers, a file downloaded before named as „der alte Stand (Revision
+  1)“; „Wertschöpfungskette nicht gelöscht“ with the reason; „Wertschöpfungskette noch nicht
+  gelöscht“ or „Unklar, ob die Wertschöpfungskette gelöscht ist“ when the server did not answer. The
+  keyboard goes on from that message.
+- **After it** „Übersicht“ with the message „Wertschöpfungskette gelöscht – Eine neue legst du unter
+  „Einstellungen › Wertschöpfungskette anlegen“ an.“
+
+Measured with the UI load guard: the chain page's header 5 controls besides the chip (4 before; its
+budget raised from 4 to 5 for it), the panel unchanged (20 controls, 75 words). The bundle on that
+branch, gzip: the entry 243,464 B (243,398 before) of 245,760, the chain-only code 33,427 of 40,960;
+the question itself is in the chain page's chunk. Not verified: a real phone, a screen reader.
+
 **The process network as a tab as delivered** (owner decision 56, 2026-12-28, on the branch
 `dominikhorn93/network-tab`; M5 §9 "The map as a tab as delivered", DEVELOPMENT.md "Web UI"). The
 owner: „es gibt nicht immer ein Wertschöpfungskettendiagramm“, and the standard is processes, from
@@ -2513,29 +2542,6 @@ right before (the tab takes the place of M5 S4's button; 44 and 379 before that)
 S4), „Als Nächstes“ there 16 words and 3 controls (22 and 4 before); the last tab of five lies
 inside the row on a phone. No budget changed. Not verified: a real phone, a screen reader. Not done:
 the pictures in `docs/screenshots` that show the tab row are not retaken and still show the old one.
-
-**Deleting the chain as delivered** (owner decision 57 (4), 2026-12-28, on the branch
-`dominikhorn93/chain-delete`; M4 §4 "Deleting the chain", DEVELOPMENT.md "Web UI"). A chain saved by
-mistake kept its tab for everyone, and only REST took it away.
-
-- **Where:** last in the chain page's header, „Mehr › Wertschöpfungskette löschen…“, on a phone the
-  icon „Mehr“ beside „Exportieren“; owners only, not while editing.
-- **The question** „Wertschöpfungskette löschen?“ in three parts: „Verloren gehen“ („die Zeichnung
-  mit 34 Schritten“, „29 Platzierungen: 18 angenommen, 8 offen, 1 vorgemerkt, 2 abgelehnt“, „die
-  Fragen zur Kette unter „Offene Fragen“ und der Filter „Schritt“ im Prozessnetz“), „Es bleiben“,
-  „Rückgängig machen kannst du es nicht“ with „Datei (.vc.json) herunterladen“. The box repeats the
-  size („Ja, die Kette mit 34 Schritten und 29 Platzierungen löschen“), then „Endgültig löschen“.
-  Only what there is gets a line; an empty chain gets „Sie ist leer: Außer ihr selbst geht nichts
-  verloren.“ and no box.
-- **When it does not go through** the question stays: „Die Kette hat sich gerade geändert – Gelöscht
-  ist nichts. …“ with the new numbers, „Wertschöpfungskette nicht gelöscht“ with the reason, or
-  „Unklar, ob die Wertschöpfungskette gelöscht ist“; the keyboard goes on from that message.
-- **After it** „Übersicht“ with the message „Wertschöpfungskette gelöscht – Eine neue legst du unter
-  „Einstellungen › Wertschöpfungskette anlegen“ an.“
-
-Measured with the UI load guard: the chain page's header 5 controls besides the chip (4 before; its
-budget raised from 4 to 5 for it), the panel unchanged (20 controls, 75 words). Not verified: a real
-phone, a screen reader.
 
 ## 8. Keep as is
 

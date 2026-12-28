@@ -4511,7 +4511,9 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   „Mehr“ shows for `isOwner` in view mode, not for editors, whom the server would let, nor on the
   demo. `deletionFacts` is what the question names; `deleteSeenChain` reads the chain again and
   sends `DELETE` only while the facts still hold, else `changed`; `gone` for a chain that is not
-  there. A lost answer or a 5xx is looked up, `DeletionUnclearError` when that fails too.
+  there while its project is (`lookAtChain`). A lost answer or a 5xx is looked up;
+  `DeletionUnclearError` when that fails too, or when the chain is still there and no answer of
+  analyzr's own said why (`chainThere`).
   `forgetChain` cancels the project's running reads, drops the chain's queries and the counts it is
   part of, and sets the chain to the known `null`. No `useMutation`: React Query pauses one while
   the browser is offline and would delete minutes later.
@@ -6323,16 +6325,20 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   chain, also in the map's „Legende“, no „Platzierungen“ for a new rule, the map by its tab and
   back, nothing of the shell moving on a refetch, the chain imported through the menu and deleted
   again, the empty map, the tab row on phones of 360 to 430 px; 6 tests).
-- "Deleting the chain" (owner decision 57 (4)): web `test/chain-delete.test.tsx` (28 tests: the
-  numbers and their words; „Mehr“ for owners, not for editors, viewers, the demo, edit mode or a
-  project without a chain; the question's focus, box, Escape and file; the numbers read anew as it
-  opens; a chain changed or gone meanwhile, a refusal, a failure, a lost answer with the chain still
-  there, gone or not to be asked, offline and back online, a double click, the page left while it
-  runs; no tab, no cache and no late answer bringing the chain back). Playwright
+- "Deleting the chain" (owner decision 57 (4)): web `test/chain-delete.test.tsx` (45 tests: the
+  numbers and their words, also outside the chain; „Mehr“ for owners, not for editors, viewers, the
+  demo, edit mode or a project without a chain; the question's focus, box, Escape and file, an older
+  one named as such; an empty chain, an emptied one, one with org units only; the question's first
+  look finding the chain changed under a ticked box, gone or not at all, or answering after the
+  confirmation; another project's chain; a chain changed or gone meanwhile, a refusal, a failure, a
+  lost answer or a gateway's with the chain still there, gone, gone later or not to be asked, a
+  project out of reach, offline and back online, a double click, the page left while it runs; no
+  tab, no cache and no late answer bringing the chain back). Playwright
   `e2e/value-chain-delete.spec.ts` (4 tests: the question's numbers against the server's and its
-  file against the stored bytes; saved by someone else meanwhile and offline; deleted, with the
-  tabs, the map's „Schritt“, „Zurück“ and an old `?step=` link, then made again from the file with
-  the old decision under „Auf entfernten Schritten“; the question on a phone).
+  file against the stored bytes; saved by someone else meanwhile, with the older file, and offline;
+  deleted, with the tabs, the map's „Schritt“, „Zurück“ and an old `?step=` link, then made again
+  from the file with the old decisions open again, on a removed step and outside the chain, only to
+  reject or to correct; the question on a phone).
 - `apps/web/e2e/value-chain.spec.ts` (Playwright, M4 S3, a running server as for review): creates
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing
