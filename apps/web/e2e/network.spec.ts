@@ -2572,7 +2572,7 @@ test('„Weg suchen“ from „Order handling“ to „Rechnungsstellung“: the
   await expect(page.getByLabel('Nach …')).toBeFocused();
   await page.getByLabel('Nach …').fill('rechnungsst');
   const target = page.locator(
-    `[data-testid=network-path-target][data-value="${billing.ref.replace(/"/g, '\\"')}"]`,
+    `[data-testid=network-path-target][data-value=${JSON.stringify(billing.ref)}]`,
   );
   await expect(page.getByTestId('network-path-target')).toHaveCount(1);
   // a choice asks nothing yet; „Wege zeigen“ does (adversarial review)
