@@ -1984,6 +1984,139 @@ describe('the drawing under filters, selection and search (§4.4, §4.5)', () =>
     expect([plain.marks.size, plain.ways.size, plain.analysed]).toEqual([0, 0, false]);
   });
 
+  it('a step without a selection: its processes and the edges touching them stay lit (S6)', () => {
+    const shown = { ...base, filters: filters(['accepted', 'proposed', 'held']) };
+    const state = drawingState(drawing, network, {
+      ...shown,
+      step: new Set(['c#P', 'e#P', 'gone#P']),
+    });
+    // c with the signal from b and the flow to d; the strip's e; a ref the drawing lacks is left
+    // out
+    expect(state.around).toEqual(
+      new Set([idOf('c#P'), idOf('e#P'), edgeId('signal|b#P|c#P'), edgeId('flow|c#P|d#P')]),
+    );
+    // the rest dims, as a selection dims it: b and d too, though an edge to c is lit
+    expect(state.dimmed).toEqual(
+      new Set([
+        idOf('a#P'),
+        idOf('b#P'),
+        idOf('d#P'),
+        edgeId('call|a#P|b#P'),
+        edgeId('message|b#P|a#P'),
+      ]),
+    );
+    // no node moves, nothing selected, no analysis; the step labels nothing below 0.3 (decision
+    // 48)
+    expect(state.selected).toBeNull();
+    expect([state.marks.size, state.ways.size, state.analysed]).toEqual([0, 0, false]);
+    expect(state.labelled).toEqual(new Set());
+    // „Schritt einpassen“ fits the step's processes
+    const box = boxAround(drawing, state.around)!;
+    expect(box.x + box.width).toBeGreaterThanOrEqual(612 + 220);
+    // a search hit off the step stays lit, its ring on a box that is not pale (S6's UX review:
+    // dimmed, the ring kept 1.3:1 against the paper), and so does an edge found by its message;
+    // labels as before; „Schritt einpassen“ still fits the step alone (S6's final check)
+    const searched = drawingState(drawing, network, {
+      ...shown,
+      hits: new Set(['a#P', 'message|b#P|a#P']),
+      step: new Set(['c#P', 'e#P', 'gone#P']),
+    });
+    expect(searched.hits).toEqual(new Set([idOf('a#P'), edgeId('message|b#P|a#P')]));
+    expect(searched.around).toEqual(state.around);
+    expect(boxAround(drawing, searched.around)).toEqual(box);
+    expect(searched.dimmed).toEqual(new Set([idOf('b#P'), idOf('d#P'), edgeId('call|a#P|b#P')]));
+    expect(searched.labelled).toEqual(new Set([idOf('a#P')]));
+    // under a selection a hit outside its neighbourhood still dims (S4), the step gives way
+    const selected = { ...shown, selection: { kind: 'process', ref: 'd#P' } as const };
+    expect(
+      drawingState(drawing, network, {
+        ...selected,
+        hits: new Set(['a#P']),
+        step: new Set(['c#P']),
+      }).dimmed,
+    ).toEqual(drawingState(drawing, network, { ...selected, hits: new Set(['a#P']) }).dimmed);
+    // the filters still hide: the signal is hidden, so neither lit nor dimmed
+    const hiding = drawingState(drawing, network, { ...base, step: new Set(['c#P']) });
+    expect(hiding.hidden.has(edgeId('signal|b#P|c#P'))).toBe(true);
+    expect(hiding.around).toEqual(new Set([idOf('c#P'), edgeId('flow|c#P|d#P')]));
+    expect(hiding.dimmed.has(edgeId('signal|b#P|c#P'))).toBe(false);
+    // „2×“ counts what the filters leave, the same with a step or without
+    expect(hiding.counts).toEqual(drawingState(drawing, network, base).counts);
+    expect(hiding.lacking).toBe(0);
+    // a step with no process on the map dims every process; „Alle Schritte“ is S4's state
+    const none = drawingState(drawing, network, { ...base, step: new Set() });
+    expect(drawing.nodes.every((n) => none.dimmed.has(n.id))).toBe(true);
+    expect(drawingState(drawing, network, { ...base, step: null })).toEqual(
+      drawingState(drawing, network, base),
+    );
+  });
+
+  it('a selection, the focus view or an analysis dims by its own rule, not the step’s (S6)', () => {
+    const step = new Set(['c#P']);
+    const process = { ...base, selection: { kind: 'process', ref: 'a#P' } as const };
+    expect(drawingState(drawing, network, { ...process, step })).toEqual(
+      drawingState(drawing, network, process),
+    );
+    const edge = { ...base, selection: { kind: 'edge', key: 'flow|c#P|d#P' } as const };
+    expect(drawingState(drawing, network, { ...edge, step })).toEqual(
+      drawingState(drawing, network, edge),
+    );
+    // an edge the filters hide is selected all the same: no step in its place, as the panel says
+    const lost = { ...base, selection: { kind: 'edge', key: 'signal|b#P|c#P' } as const };
+    expect(drawingState(drawing, network, lost).lacking).toBe(1);
+    expect(drawingState(drawing, network, { ...lost, step })).toEqual(
+      drawingState(drawing, network, lost),
+    );
+    const analysis = {
+      kind: 'paths' as const,
+      nodes: new Map<string, NetworkMark>([['b#P', { distance: 1, look: 'holds', target: true }]]),
+      edges: new Set(['call|a#P|b#P']),
+    };
+    const analysed = { ...process, analysis };
+    expect(drawingState(drawing, network, { ...analysed, step })).toEqual(
+      drawingState(drawing, network, analysed),
+    );
+    // the focus view always has its process selected
+    const chosen = chooseFocusLayout(network, 'b#P', 'desktop', { width: 1018, height: 668 })!;
+    const focus = focusDrawing(network, chosen.layout, chosen.rule, wrap);
+    const inFocus = { ...base, selection: { kind: 'process', ref: 'b#P' } as const };
+    expect(drawingState(focus, network, { ...inFocus, step })).toEqual(
+      drawingState(focus, network, inFocus),
+    );
+  });
+
+  it('a step adds no overlay: dimmed boxes lose theirs, lit ones keep theirs (S6, decision 48)', () => {
+    const added: { id: string; className: string; text: string }[] = [];
+    const overlays = {
+      add: (element: { id: string }, _type: string, o: { html: HTMLElement }) => {
+        added.push({ id: element.id, className: o.html.className, text: o.html.textContent });
+      },
+      remove: vi.fn(),
+    };
+    const elementOf = (id: string) => ({ id }) as never;
+    const shown = { ...base, filters: filters(['accepted', 'proposed', 'held']) };
+    applyOverlays(
+      overlays as never,
+      drawing,
+      drawingState(drawing, network, { ...shown, step: new Set(['b#P']) }),
+      elementOf,
+    );
+    const lit = [...added];
+    added.length = 0;
+    applyOverlays(overlays as never, drawing, drawingState(drawing, network, shown), elementOf);
+    // b keeps „2 offen“, the signal from b its „2×“: what S4 shows, nothing more
+    expect(lit).toEqual(added.filter((a) => a.className !== 'analyzr-net-far-label'));
+    expect(lit.map((a) => a.text)).toEqual(['2 offen', '2×']);
+    added.length = 0;
+    applyOverlays(
+      overlays as never,
+      drawing,
+      drawingState(drawing, network, { ...shown, step: new Set(['a#P']) }),
+      elementOf,
+    );
+    expect(added).toEqual([]);
+  });
+
   it('fits the selection around what it keeps lit', () => {
     const state = drawingState(drawing, network, {
       ...base,

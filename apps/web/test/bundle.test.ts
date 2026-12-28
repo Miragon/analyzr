@@ -56,7 +56,12 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    and paths answers (S5, `network-analysis-answers.tsx` with `lib/network-analysis.ts`) are a
  *    dynamic import of their own, which the page starts once a process is selected: outside
  *    what opening the map loads and outside the 32 KB, without zod and diagram-js, within 4 KB
- *    gzip of their own (the owner's decision 50 (4)).
+ *    gzip of their own (the owner's decision 50 (4)). So are, since S6, the step filter
+ *    „Schritt“ (`network-steps.tsx` with `lib/network-steps.ts`), which the page starts once the
+ *    chain `main` is there, within 3 KB gzip, and the body of the panel's „Legende“
+ *    (`network-legend.tsx`), which loads when „Legende“ is first opened, within 2 KB (the
+ *    owner's decision 51 (2)). What any of the three shares with the page or the canvas counts
+ *    as the map's.
  */
 
 const WEB = resolve(import.meta.dirname, '..');
@@ -79,7 +84,8 @@ const BUDGET = 40 * 1024;
 /**
  * The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's: 30 KB until
  * 2026-12-27, 32 KB since (decision 55, M5 §9 "The look at the map"), which took it from 30,328 B
- * to 31,216 B, 31,454 B with the independent check's fixes and 31,556 B with the recheck's.
+ * to 31,216 B, 31,454 B with the independent check's fixes and 31,556 B with the recheck's; 31,895 B
+ * with S6 on top (2026-12-28).
  */
 const NETWORK_BUDGET = 32 * 1024;
 /**
@@ -87,6 +93,14 @@ const NETWORK_BUDGET = 32 * 1024;
  * 2.9 KB gzip at S5; the owner set its ceiling (decision 50 (4), „Eigene Grenze 4 KB“).
  */
 const NETWORK_ANSWERS_CEILING = 4 * 1024;
+/**
+ * The map's step filter „Schritt“ (M5 S6), a chunk of its own that loads once the chain is there:
+ * 2.6 KB gzip at S6, 2.8 KB since its picker lists every top-level step (2026-12-28); the owner set
+ * its ceiling (decision 51 (2), „3 KB und 2 KB“).
+ */
+const NETWORK_STEPS_CEILING = 3 * 1024;
+/** The body of the map's „Legende“ (M5 S6), 1.3 KB gzip at S6; the same decision's ceiling. */
+const NETWORK_LEGEND_CEILING = 2 * 1024;
 /** The ELK worker (`elk-worker.min.js`, 478,327 B gzip at elkjs 0.12.2, M5 §5). */
 const ELK_WORKER_CEILING = 480 * 1024;
 /**
@@ -200,7 +214,8 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * `lib/limits.ts`, and `PickerList`'s `shown`; the panel's questions and answers load with the
  * map's lazy chunks only. 237.5 KB (243,193 B) once S3 to S5 were on `main` (2026-12-27), whose own
  * entry the npm updates of that day (radix-ui 1.9.1, lucide-react 1.94.0) took from 233.1 to
- * 235.3 KB (240,932 B): 2.5 KB are left.
+ * 235.3 KB (240,932 B): 2.5 KB are left. 237.7 KB (243,366 B) after M5 S6 (2026-12-28; 243,225 B
+ * before it): its two parameters in the URL rules and the crumb back to the step view.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -385,6 +400,18 @@ const isNetworkCanvasEntry = (c: ChunkInfo) =>
 const isNetworkAnswersEntry = (c: ChunkInfo) =>
   c.isDynamicEntry &&
   (c.facadeModuleId ?? '').endsWith(`network${sep}network-analysis-answers.tsx`);
+/**
+ * The step filter „Schritt“ (M5 S6): a chunk of its own, loaded once the chain `main` is there,
+ * so opening the map on a project without one does not load it.
+ */
+const isNetworkStepsEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`network${sep}network-steps.tsx`);
+/**
+ * The body of the panel's „Legende“ (M5 S6): a chunk of its own, loaded when „Legende“ is first
+ * opened (room for „Schritt“ within the map's 30 KB); it shares the canvas' glyphs.
+ */
+const isNetworkLegendEntry = (c: ChunkInfo) =>
+  c.isDynamicEntry && (c.facadeModuleId ?? '').endsWith(`network${sep}network-legend.tsx`);
 /** The map's page, its components (the canvas among them) and its lib (M5 S4). */
 const isNetworkModule = (id: string) =>
   [
@@ -392,6 +419,7 @@ const isNetworkModule = (id: string) =>
     join(WEB, 'src/components/network') + sep,
     join(WEB, 'src/lib/network.ts'),
     join(WEB, 'src/lib/network-analysis.ts'),
+    join(WEB, 'src/lib/network-steps.ts'),
     join(WEB, '../../packages/contracts/src/network-layout.ts'),
   ].some((path) => id === path || id.startsWith(path)) || versionsOf([id], 'elkjs').size > 0;
 
@@ -630,7 +658,7 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     );
   });
 
-  it(`keeps the map-only code within ${NETWORK_BUDGET / 1024} KB gzip and free of zod (M5 S4), the answers within ${NETWORK_ANSWERS_CEILING / 1024} KB (S5)`, async () => {
+  it(`keeps the map-only code within ${NETWORK_BUDGET / 1024} KB gzip and free of zod (M5 S4), its lazy chunks within ${NETWORK_ANSWERS_CEILING / 1024} KB (answers, S5), ${NETWORK_STEPS_CEILING / 1024} KB („Schritt“, S6) and ${NETWORK_LEGEND_CEILING / 1024} KB (legend, S6)`, async () => {
     const renderer = realpathSync(join(WEB, 'node_modules/@miragon/value-chain-renderer'));
     const shared = closure(dirname(dirname(renderer)), 'diagram-js');
     const inShared = (id: string) => [...shared].some((dir) => id.startsWith(dir + sep));
@@ -647,13 +675,19 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const page = chunks.find(isNetworkPageEntry);
     const canvas = chunks.find(isNetworkCanvasEntry);
     const answers = chunks.find(isNetworkAnswersEntry);
+    const steps = chunks.find(isNetworkStepsEntry);
+    const legend = chunks.find(isNetworkLegendEntry);
     expect(page).toBeDefined();
     expect(canvas).toBeDefined();
     expect(answers).toBeDefined();
-    // the answers are the map's too: what they share with the page counts as the map's
+    expect(steps).toBeDefined();
+    expect(legend).toBeDefined();
+    // the map's lazy chunks are the map's too: what they share with the page or the canvas (the
+    // legend the canvas' glyphs) counts as the map's, not as another entry's
+    const lazy = [answers, steps, legend];
     const others = new Set<string>();
     for (const c of chunks)
-      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas && c !== answers)
+      if ((c.isEntry || c.isDynamicEntry) && c !== page && c !== canvas && !lazy.includes(c))
         for (const name of reachable(chunks, c.fileName)) others.add(name);
     const djs = new Set(
       chunks
@@ -680,31 +714,45 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     expect(mapDjs.length).toBeGreaterThan(0);
     for (const name of mapDjs) expect(chainDjs).toContain(name);
 
-    // The impact and paths answers (S5) load once a process is selected, beyond what opening the
-    // map loads: never with the page or the canvas, never with zod or diagram-js.
+    // The impact and paths answers (S5) load once a process is selected, „Schritt“ (S6) once the
+    // chain is there and the legend's body (S6) when „Legende“ is first opened, each beyond what
+    // opening the map loads: never with the page or the canvas, never with zod or diagram-js.
     const mapLoads = new Set(only.map((c) => c.fileName));
-    expect(mapLoads.has(answers?.fileName ?? '')).toBe(false);
-    const answersOnly = [...reachable(chunks, answers?.fileName ?? '')]
-      .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
-      .map((name) => chunks.find((c) => c.fileName === name))
-      .filter((c): c is ChunkInfo => c !== undefined);
-    const answerIds = answersOnly.flatMap((c) => c.moduleIds);
-    expect(answerIds.map((id) => relative(WEB, id))).toContain(
-      join('src', 'lib', 'network-analysis.ts'),
-    );
-    expect(answerIds.filter(inShared)).toEqual([]);
-    expect(answerIds.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+    const lazyOnly = (entry: ChunkInfo | undefined, own: string) => {
+      expect(mapLoads.has(entry?.fileName ?? '')).toBe(false);
+      // diagram-js' shared chunk is left out of what is counted below: the chunk must not reach it
+      const reached = [...reachable(chunks, entry?.fileName ?? '')];
+      expect(reached.filter((name) => djs.has(name))).toEqual([]);
+      const loaded = reached
+        .filter((name) => !mapLoads.has(name) && !others.has(name) && !djs.has(name))
+        .map((name) => chunks.find((c) => c.fileName === name))
+        .filter((c): c is ChunkInfo => c !== undefined);
+      const ids = loaded.flatMap((c) => c.moduleIds);
+      expect(ids.map((id) => relative(WEB, id))).toContain(own);
+      expect(ids.filter(inShared)).toEqual([]);
+      expect(ids.filter((id) => versionsOf([id], 'zod').size > 0)).toEqual([]);
+      return loaded;
+    };
+    const answersOnly = lazyOnly(answers, join('src', 'lib', 'network-analysis.ts'));
+    const stepsOnly = lazyOnly(steps, join('src', 'lib', 'network-steps.ts'));
+    const legendOnly = lazyOnly(legend, join('src', 'components', 'network', 'network-legend.tsx'));
 
     const sizes = only.map((c) => ({ chunk: c.fileName, gzip: gzipSync(c.code).length }));
     const total = sizes.reduce((sum, s) => sum + s.gzip, 0);
     const kb = (n: number) => `${(n / 1024).toFixed(1)} KB`;
     const answersGzip = answersOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
+    const stepsGzip = stepsOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
+    const legendGzip = legendOnly.reduce((sum, c) => sum + gzipSync(c.code).length, 0);
     console.log(
       [
         `map-only code: ${kb(total)} gzip (budget ${kb(NETWORK_BUDGET)})`,
         ...sizes.map((s) => `  ${s.chunk}: ${kb(s.gzip)}`),
         `impact and paths answers, loaded once a process is selected: ${kb(answersGzip)} gzip (ceiling ${kb(NETWORK_ANSWERS_CEILING)})`,
         ...answersOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
+        `„Schritt“, loaded once the chain is there: ${kb(stepsGzip)} gzip (ceiling ${kb(NETWORK_STEPS_CEILING)})`,
+        ...stepsOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
+        `the legend's body, loaded when „Legende“ is first opened: ${kb(legendGzip)} gzip (ceiling ${kb(NETWORK_LEGEND_CEILING)})`,
+        ...legendOnly.map((c) => `  ${c.fileName}: ${kb(gzipSync(c.code).length)}`),
         `shared diagram-js chunk(s) the map loads: ${mapDjs
           .map((name) => kb(gzipSync(chunks.find((c) => c.fileName === name)?.code ?? '').length))
           .join(', ')}`,
@@ -713,5 +761,9 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     expect(total).toBeLessThanOrEqual(NETWORK_BUDGET);
     expect(answersOnly.length).toBeGreaterThan(0);
     expect(answersGzip).toBeLessThanOrEqual(NETWORK_ANSWERS_CEILING);
+    expect(stepsOnly.length).toBeGreaterThan(0);
+    expect(stepsGzip).toBeLessThanOrEqual(NETWORK_STEPS_CEILING);
+    expect(legendOnly.length).toBeGreaterThan(0);
+    expect(legendGzip).toBeLessThanOrEqual(NETWORK_LEGEND_CEILING);
   });
 });
