@@ -159,7 +159,7 @@ network (the accepted calls and key-tier proposals of `runRules`; gated); on
 nordwind-handel also the committed event-253 fixture of `packages/relations`
 (gated, compared with the prototype's edge length); and, but on the holdout,
 every candidate pair as a stress variant (reported, `too large` past 20 s). Then
-synthetic landscapes at the overview cap's 56 edges (seeds 1 to 8 among 24, 36
+synthetic landscapes at the overview cap's 60 edges (seeds 1 to 16 among 24, 36
 and 48 processes; the console prints how many they lay out). Checks: G1 the
 layout's CPU time (fastest of up to three tries, budget 1,000 ms), G2 no
 overlapping boxes, G3 every edge on its two boxes (3 px), G4 no edge through a

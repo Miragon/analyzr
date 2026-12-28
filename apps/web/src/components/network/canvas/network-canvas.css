@@ -1,0 +1,330 @@
+/*
+ * The process network's drawing (M5 §4.4, §5), scoped under `.analyzr-net` and loaded with the
+ * lazy canvas chunk only (the bundle guard finds no `.analyzr-net` rule in the main CSS). Colours
+ * only from the Miragon tokens; selection and search hits in blau, and never by colour alone
+ * (the selection is thicker, a hit gets an outline, the panel names both); success and warning
+ * are never a text colour (`test/theme.test.ts`). The renderer (`renderer.ts`) sets classes and
+ * data attributes, the line's dashes and the names' font; everything painted is here.
+ */
+
+.analyzr-net .djs-container {
+  font-family: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  /* a drag pans and selects no text, which the browser would drag in place of the next pan */
+  user-select: none;
+}
+/* diagram-js' outline and its colours stay off: the map marks the selection itself. */
+.analyzr-net .djs-outline {
+  display: none;
+}
+.analyzr-net .djs-element > .djs-hit-all,
+.analyzr-net .djs-element > .djs-hit-stroke,
+.analyzr-net .djs-element > .djs-hit-click-stroke {
+  cursor: pointer;
+}
+
+/* A process. */
+.analyzr-net .analyzr-net-box {
+  fill: var(--cd-weiss);
+  stroke: var(--cd-kontur);
+  stroke-width: 1px;
+}
+.analyzr-net .djs-element.hover .analyzr-net-box {
+  stroke: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.selected .analyzr-net-box {
+  stroke: var(--cd-blau);
+  /* at least 2 px on screen (`--analyzr-net-zoom`): „kräftig“ at the overview's fits too (S5 D2) */
+  stroke-width: max(3px, calc(2px / var(--analyzr-net-zoom, 1)));
+}
+.analyzr-net .analyzr-net-name,
+.analyzr-net .analyzr-net-line-name {
+  fill: var(--cd-schwarz);
+}
+/* A search hit: an outline around the box. */
+.analyzr-net .analyzr-net-ring {
+  fill: none;
+  stroke: var(--cd-blau);
+  stroke-width: 2px;
+  stroke-dasharray: 5 3;
+  visibility: hidden;
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-ring {
+  visibility: visible;
+}
+
+/* A text row: a focus group's header, „und n weitere“, the strip's header. */
+.analyzr-net .analyzr-net-caption {
+  fill: var(--cd-text-leise);
+}
+.analyzr-net .analyzr-net-caption[data-tone='header'] {
+  fill: var(--cd-schwarz);
+}
+
+/*
+ * An edge: the line's dashes tell the status, its end the type. A line is at least 1 px wide on
+ * screen at every zoom (`--analyzr-net-zoom`; 1.5 px of the drawing were 0.59 px at the overview's
+ * fit), a hit, a line of an analysis and the selected one wider still by `--analyzr-net-wide` (on
+ * the element). The dashes follow the plain line's width, so they stay the legend's (`LINE_DASH`:
+ * 6 4 and 1.5 3 at 1.5 px): dotted, the gap grows with the line, whose round ends would close it.
+ */
+.analyzr-net .analyzr-net-line,
+.analyzr-net .analyzr-net-glyph {
+  --analyzr-net-plain: max(1.5px, calc(1px / var(--analyzr-net-zoom, 1)));
+}
+.analyzr-net .analyzr-net-line {
+  fill: none;
+  stroke: var(--cd-text-leise);
+  stroke-width: var(--analyzr-net-wide, var(--analyzr-net-plain));
+}
+.analyzr-net .analyzr-net-line[data-status='proposed'] {
+  stroke-dasharray: calc(4 * var(--analyzr-net-plain)) calc(8 / 3 * var(--analyzr-net-plain));
+}
+.analyzr-net .analyzr-net-line[data-status='held'] {
+  stroke-linecap: round;
+  stroke-dasharray: var(--analyzr-net-plain)
+    calc(var(--analyzr-net-plain) + var(--analyzr-net-wide, var(--analyzr-net-plain)));
+}
+.analyzr-net .analyzr-net-line[data-thin='true'] {
+  stroke-width: var(--analyzr-net-wide, max(1px, calc(1px / var(--analyzr-net-zoom, 1))));
+}
+.analyzr-net .analyzr-net-glyph {
+  stroke: var(--cd-text-leise);
+  stroke-width: var(--analyzr-net-plain);
+  stroke-linejoin: round;
+}
+.analyzr-net .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-text-leise);
+}
+.analyzr-net .analyzr-net-glyph[data-paint='hollow'] {
+  fill: var(--cd-weiss);
+}
+.analyzr-net .analyzr-net-glyph[data-paint='stroke'] {
+  fill: none;
+}
+.analyzr-net .djs-element.hover .analyzr-net-line,
+.analyzr-net .djs-element.hover .analyzr-net-glyph {
+  stroke: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.selected .analyzr-net-line {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.selected .analyzr-net-glyph {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.selected .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-blau);
+}
+/* An edge the search found by a message or signal name: blue, thinner than the selection. */
+.analyzr-net .djs-element.analyzr-net-hit {
+  --analyzr-net-wide: max(2px, calc(1.5px / var(--analyzr-net-zoom, 1)));
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-line {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-glyph {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.analyzr-net-hit .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-blau);
+}
+
+/*
+ * The filters hide an edge, its hit area included; the selection dims all but its neighbours.
+ * `!important`: diagram-js writes `display: block` on every element it draws, inline.
+ */
+.analyzr-net .djs-element.analyzr-net-hidden {
+  display: none !important;
+}
+.analyzr-net .djs-element.analyzr-net-dim {
+  opacity: 0.25;
+}
+
+/*
+ * The boxes' names and the text rows follow the zoom in the renderer (decisions 47 and 48, its
+ * `display` and `font-size`): names on two lines from 0.85, on one line of 11 px on screen from
+ * 0.3, none below; below 0.3 the hits, the selection and its neighbours keep a label.
+ */
+
+/*
+ * The overlays: „2 offen“, „2×“, the count tag and the labels kept below zoom 0.3 (11 px at every
+ * zoom). Their font, line, padding and border are `overlaySize`'s (`labels.ts`), which places
+ * „2×“ from 0.3. Top-aligned in diagram-js' overlay box: on its baseline an overlay sat about
+ * 4 px below its anchor, which the transforms below do not reckon with. diagram-js' box around
+ * each (`.djs-overlay`) stays at the anchor, untransformed, beside a tag or a badge over the
+ * edges leaving the box: it lets clicks and hovers through, as the overlays do but for „2×“, which
+ * takes the click and selects its own edge (`overlays.ts`).
+ */
+.analyzr-net .djs-overlay-analyzr-net {
+  pointer-events: none;
+}
+.analyzr-net .analyzr-net-badge,
+.analyzr-net .analyzr-net-count,
+.analyzr-net .analyzr-net-far-label {
+  display: inline-block;
+  vertical-align: top;
+  padding: 0 6px;
+  border: 1px solid var(--cd-kontur);
+  border-radius: var(--cd-radius-sm);
+  background: var(--cd-weiss);
+  color: var(--cd-schwarz);
+  font:
+    600 11px/16px 'Geist Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+  box-shadow: var(--cd-shadow-1);
+  pointer-events: none;
+}
+/*
+ * From 0.85 centred on the box's top border (below 0.3 none is set): clear of the box above in a
+ * focus view, whose boxes stand 12 px of the drawing apart, and of the box's own two lines.
+ */
+.analyzr-net .analyzr-net-badge {
+  position: relative;
+  z-index: 1;
+  transform: translate(-100%, -50%);
+}
+/* „2×“ on its point or 2 px (`OVERLAY_GAP`) beside it, by its side (`countRect`). */
+.analyzr-net .analyzr-net-count {
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+}
+.analyzr-net .analyzr-net-count:hover {
+  border-color: var(--cd-schwarz);
+}
+.analyzr-net .analyzr-net-count[data-side='above'] {
+  transform: translate(-50%, calc(-100% - 2px));
+}
+.analyzr-net .analyzr-net-count[data-side='below'] {
+  transform: translate(-50%, 2px);
+}
+.analyzr-net .analyzr-net-count[data-side='left'] {
+  transform: translate(calc(-100% - 2px), -50%);
+}
+.analyzr-net .analyzr-net-count[data-side='right'] {
+  transform: translate(2px, -50%);
+}
+.analyzr-net .analyzr-net-far-label {
+  display: none;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+  transform: translate(-50%, -50%);
+}
+.analyzr-net[data-names='far'] .analyzr-net-far-label {
+  display: inline-block;
+}
+
+/*
+ * The count tag from 0.3 to 0.85 (decision 48, „Zahl im Kasten“): the open ends' number inside
+ * its process's box, the badge's border, radius, colours and font on a line of 11 px
+ * (`TAG_LINE_HEIGHT`), 3 px padding, at least as wide as tall (13 px, `TAG_HEIGHT`); anchored at
+ * the middle of the box's right border (`tagAnchor`) and moved left by its width and the 3 px of
+ * `TAG_INSET`. No shadow: it sits in the box, not above the drawing. Clicks go to the box.
+ */
+.analyzr-net .analyzr-net-tag {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  min-width: 13px;
+  padding: 0 3px;
+  border: 1px solid var(--cd-kontur);
+  border-radius: var(--cd-radius-sm);
+  background: var(--cd-weiss);
+  color: var(--cd-schwarz);
+  font:
+    600 11px/11px 'Geist Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(calc(-100% - 3px), -50%);
+}
+/* „ offen“ after the tag's number, for screen readers only: the tag reads „2 offen“. */
+.analyzr-net .analyzr-net-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/*
+ * The selected process's impact or paths (M5 §4.8), the rest dimmed as by the selection. A
+ * process reached over „gilt“ (on a path: one that needs no open relation): a solid blau outline
+ * on its border, thinner than the selection's. One reached only over open relations: its box
+ * tinted (`info-soft`), never a dashed ring as a search hit has. Below a zoom the outlines keep a
+ * width on screen (`--analyzr-net-zoom`, set by the renderer): the selection 3 px of the drawing
+ * or 2 px on screen, a reached box 2 px or 1 px, whichever is more, so the start and the boxes it
+ * reaches tell apart at the overview's fits too, and the hit's ring 5 px outside stays clear. The
+ * analysis's tag (a distance, „Ziel“) sits where the count tag sits, its size and font
+ * (`TAG_HEIGHT`, `TAG_INSET`), round: filled blau with weiss for „gilt“, framed blau otherwise.
+ * An edge the analysis goes over: a darker, thicker line than the others, the search hit's blue
+ * where it is one.
+ */
+.analyzr-net .djs-element.analyzr-net-holds .analyzr-net-box {
+  stroke: var(--cd-blau);
+  stroke-width: max(2px, calc(1px / var(--analyzr-net-zoom, 1)));
+}
+.analyzr-net .djs-element.analyzr-net-open .analyzr-net-box {
+  fill: var(--cd-info-soft);
+  stroke: var(--cd-blau);
+}
+.analyzr-net .analyzr-net-mark {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  min-width: 13px;
+  padding: 0 3px;
+  border: 1px solid var(--cd-blau);
+  border-radius: 7px;
+  background: var(--cd-weiss);
+  color: var(--cd-blau-link);
+  font:
+    600 11px/11px 'Geist Variable',
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(calc(-100% - 3px), -50%);
+}
+.analyzr-net .analyzr-net-mark[data-look='holds'] {
+  background: var(--cd-blau);
+  color: var(--cd-weiss);
+}
+.analyzr-net .djs-element.analyzr-net-way {
+  --analyzr-net-wide: max(2.5px, calc(1.75px / var(--analyzr-net-zoom, 1)));
+}
+.analyzr-net .djs-element.analyzr-net-way .analyzr-net-line {
+  stroke: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.analyzr-net-way .analyzr-net-glyph {
+  stroke: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.analyzr-net-way .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-schwarz);
+}
+.analyzr-net .djs-element.analyzr-net-way.analyzr-net-hit .analyzr-net-line {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.analyzr-net-way.analyzr-net-hit .analyzr-net-glyph {
+  stroke: var(--cd-blau);
+}
+.analyzr-net .djs-element.analyzr-net-way.analyzr-net-hit .analyzr-net-glyph[data-paint='solid'] {
+  fill: var(--cd-blau);
+}
+/* Last, so the selected line is the widest also where the search found it. */
+.analyzr-net .djs-element.selected {
+  --analyzr-net-wide: max(3px, calc(2px / var(--analyzr-net-zoom, 1)));
+}

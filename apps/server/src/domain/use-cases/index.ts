@@ -12,6 +12,7 @@ import type { UseCaseDeps } from './deps.ts';
 import { identityUseCases } from './identity.ts';
 import { landscapeUseCases } from './landscape.ts';
 import { modelUseCases } from './models.ts';
+import { networkUseCases } from './network.ts';
 import { openQuestionUseCases } from './open-questions.ts';
 import { placementUseCases } from './placements.ts';
 import { projectUseCases } from './projects.ts';
@@ -42,6 +43,7 @@ export function createUseCases(deps: UseCaseDeps) {
     ...projectUseCases(deps),
     ...modelUseCases(deps, ingestDeps),
     ...landscapeUseCases(deps),
+    ...networkUseCases(deps),
     ...agentTokenUseCases(deps),
     ...analysisUseCases(deps),
     ...reviewUseCases(deps),

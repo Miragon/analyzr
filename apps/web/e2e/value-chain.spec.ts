@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
+import { probeBpmnColours, type Probe } from './bpmn-colours';
 import { DEMO_SKIP, probeServer } from './server-mode';
 
 /**
@@ -1013,10 +1014,6 @@ test('an agent cannot decide; its reviewUrl opens the chain page with the card a
 
 // ---------------------------------------------------------------- CSS check
 
-interface Probe {
-  [key: string]: string;
-}
-
 /** Computed styles of the bpmn-js review screen that diagram-js.css and bpmn-js.css decide. */
 async function probeReview(page: Page): Promise<Probe> {
   return page.evaluate(() => {
@@ -1118,75 +1115,6 @@ const DRILL = `<?xml version="1.0" encoding="UTF-8"?>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
-
-/**
- * bpmn-io's tokens and the bpmn-js variables built on them that renderer 0.11.1's global CD theme
- * would change (M4 §5, owner decision 2026-12-07: kept to the chain page), read where bpmn-js
- * reads them: on its container (`.bjs-container`) and on the canvas (`.djs-container`).
- */
-const BPMN_TOKENS = [
-  '--bio-primary',
-  '--bio-focus',
-  '--bio-canvas-accent',
-  '--bio-border',
-  '--bio-surface',
-  '--bio-surface-subtle',
-  '--bio-text-on-primary',
-  '--bio-radius-md',
-  '--bio-radius-lg',
-  '--accent-color',
-  '--breadcrumbs-item-color',
-  '--breadcrumbs-background-color',
-  '--breadcrumbs-border-color',
-  '--breadcrumbs-focus-outline-color',
-  '--drilldown-background-color',
-  '--drilldown-fill-color',
-  '--drilldown-focus-outline-color',
-  '--canvas-fill-color',
-  '--element-selected-outline-stroke-color',
-  '--popup-font-family',
-];
-
-/**
- * The computed colours of a bpmn-js canvas under `scope`: the selection outline, the drill-down
- * button, the breadcrumbs (background, border, link) and the tokens behind them, focus included.
- */
-async function probeBpmnColours(scope: Locator): Promise<Probe> {
-  return scope.evaluate((root, tokens) => {
-    const out: Record<string, string> = {};
-    const style = (selector: string, props: string[]) => {
-      const el = root.querySelector(selector);
-      if (!el) {
-        out['missing'] = selector;
-        return;
-      }
-      const css = getComputedStyle(el);
-      for (const p of props) out[`${selector} ${p}`] = css.getPropertyValue(p).trim();
-    };
-    // The NavigatedViewer draws no outline (bpmn-js' outline module comes with the Modeler): a
-    // probe rect in the selected element reads what `.djs-element.selected .djs-outline` paints.
-    const selected = root.querySelector('.djs-element.selected');
-    if (selected) {
-      const probe = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-      probe.setAttribute('class', 'djs-outline');
-      selected.append(probe);
-      out['selection outline stroke'] = getComputedStyle(probe).stroke;
-      probe.remove();
-    } else out['missing'] = '.djs-element.selected';
-    style('.bjs-breadcrumbs', [
-      'background-color',
-      'border-top-color',
-      'border-top-left-radius',
-      'font-family',
-    ]);
-    style('.bjs-container', tokens);
-    style('.djs-container', tokens);
-    if (root.querySelector('.bjs-drilldown'))
-      style('.bjs-drilldown', ['background-color', 'fill', 'border-top-left-radius']);
-    if (root.querySelector('.bjs-breadcrumbs-shown')) style('.bjs-crumb', ['color']);
-    return out;
-  }, BPMN_TOKENS);
-}
 
 /** Selects the first endpoint on the review screen's first pane and probes that pane. */
 async function reviewColours(page: Page): Promise<Probe> {
@@ -1311,6 +1239,71 @@ test('CSS check: the bpmn-js review screen and model view are unchanged after th
   expect(await modelColours(page)).toEqual(modelBefore);
 });
 
+/**
+ * How far a shot of the chain canvas is from another: the pixels that differ and the largest
+ * difference of a colour channel (0 to 255), decoded by the page's browser (no PNG library).
+ */
+async function shotDelta(
+  page: Page,
+  a: Buffer,
+  b: Buffer,
+): Promise<{ pixels: number; most: number }> {
+  return page.evaluate(
+    async ([one, two]) => {
+      const decode = async (base64: string) => {
+        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+          colorSpaceConversion: 'none',
+          premultiplyAlpha: 'none',
+        });
+        const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+        context.drawImage(bitmap, 0, 0);
+        return context.getImageData(0, 0, bitmap.width, bitmap.height);
+      };
+      const [p, q] = await Promise.all([decode(one), decode(two)]);
+      if (p.width !== q.width || p.height !== q.height)
+        return { pixels: p.width * p.height, most: 255 };
+      let pixels = 0;
+      let most = 0;
+      for (let i = 0; i < p.data.length; i += 4) {
+        let d = 0;
+        for (let c = 0; c < 3; c += 1) d = Math.max(d, Math.abs(p.data[i + c]! - q.data[i + c]!));
+        if (d > 0) pixels += 1;
+        most = Math.max(most, d);
+      }
+      return { pixels, most };
+    },
+    [a.toString('base64'), b.toString('base64')] as const,
+  );
+}
+
+/**
+ * What two shots of the same chain canvas may differ by, per colour channel: Chromium does not
+ * composite the floating cards (rounded, `backdrop-blur-sm`, over the paper's dots) bit for bit
+ * alike in two page instances. In 3 of 7 runs the shots differed in 62 pixels at the header's
+ * corners by 1 or 2 levels, nothing else, which the byte comparison failed on; a style the review
+ * screen leaves behind differs by far more (a letter-spacing of 0.4 px on the labels: 184).
+ * Turning the blur off for the shots does not help: the layers then change, and one run differed
+ * by up to 56 levels in labels no card covers.
+ */
+const RASTER_NOISE = 8;
+
+/**
+ * The chain canvas's screenshot once two shots in a row agree, as `paneShots` takes the review
+ * panes: a first shot right after the import can catch the canvas mid-render, and the way back
+ * then never matches it, though nothing differs once both have settled.
+ */
+async function settledCanvasShot(page: Page): Promise<Buffer> {
+  const take = () => canvas(page).screenshot({ animations: 'disabled' });
+  let last = await take();
+  for (let i = 0; i < 10; i += 1) {
+    const next = await take();
+    if (next.equals(last)) return next;
+    last = next;
+  }
+  return last;
+}
+
 test('CSS check: the chain page is unchanged after the review screen', async ({ page }) => {
   test.setTimeout(120_000);
   const landscape = (await (await owner.get(`/api/v1/projects/${PROJECT}/landscape`)).json()) as {
@@ -1323,7 +1316,7 @@ test('CSS check: the chain page is unchanged after the review screen', async ({ 
   await page.mouse.move(0, 0);
   const before = await probeChain(page);
   expect(Object.keys(before)).not.toContain('missing');
-  const shotBefore = await canvas(page).screenshot({ animations: 'disabled' });
+  const shotBefore = await settledCanvasShot(page);
 
   await spaNavigate(page, `/projects/${PROJECT}/review/${relation!.id}`);
   await reviewReady(page);
@@ -1331,16 +1324,29 @@ test('CSS check: the chain page is unchanged after the review screen', async ({ 
   await expect(canvas(page)).toHaveAttribute('data-imported', 'true');
   await page.mouse.move(0, 0);
   expect(await probeChain(page)).toEqual(before);
-  // Until the canvas has settled after the way back (on a loaded machine a first shot can catch it
-  // mid-render); a style the review screen left behind keeps it different. Compared as a boolean:
-  // a byte-by-byte diff of two PNGs takes minutes to print.
+  // Until the canvas has settled after the way back, against the settled shot before (on a loaded
+  // machine a first shot can catch it mid-render); a style the review screen left behind keeps it
+  // different by more than RASTER_NOISE. Compared as numbers: a byte-by-byte diff of two PNGs
+  // takes minutes to print.
+  let delta = { pixels: 0, most: 0 };
   await expect
     .poll(
-      async () => (await canvas(page).screenshot({ animations: 'disabled' })).equals(shotBefore),
+      async () => {
+        delta = await shotDelta(
+          page,
+          await canvas(page).screenshot({ animations: 'disabled' }),
+          shotBefore,
+        );
+        return delta.most;
+      },
       {
         message: 'the chain canvas looks as before the review screen',
         timeout: 15_000,
       },
     )
-    .toBe(true);
+    .toBeLessThanOrEqual(RASTER_NOISE);
+  console.log(
+    `the chain canvas after the review screen: ${delta.pixels} pixels differ, by at most ` +
+      `${delta.most} levels`,
+  );
 });

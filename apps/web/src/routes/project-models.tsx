@@ -1,7 +1,7 @@
-import type { ModelStage } from '@analyzr/client';
+import type { LandscapeModel, ModelStage } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute } from '@tanstack/react-router';
-import { PlugIcon, SearchIcon, SearchXIcon, UploadIcon } from 'lucide-react';
+import { NetworkIcon, PlugIcon, SearchIcon, SearchXIcon, UploadIcon } from 'lucide-react';
 import { useMemo } from 'react';
 
 import { RetryAgent } from '@/components/agent-start';
@@ -39,8 +39,40 @@ import { projectRoute } from './project';
 
 interface ModelsSearch {
   stage?: ModelStage;
-  /** „Modell suchen …“: words of the model's name or key. */
+  /**
+   * „Modell oder Prozess suchen …“: words of the model's name or key, or of a process or pool
+   * name (M5 §4.2).
+   */
   q?: string;
+}
+
+/** Process hits listed before „und n weitere“ (M5 §4.2). */
+const PROCESS_HITS = 10;
+
+interface ProcessHit {
+  ref: string;
+  name: string;
+  /** The pool's name where it differs from the process's. */
+  pool: string | null;
+}
+
+/**
+ * The processes of the landscape whose process or pool name has every word of `q`, folded as
+ * `matchesName` does, by name in German order (the models' order here), ties by ref.
+ */
+function processHits(models: readonly LandscapeModel[], q: string): ProcessHit[] {
+  const out: ProcessHit[] = [];
+  for (const m of models) {
+    for (const p of m.processes) {
+      const name = p.name ?? p.participantName;
+      if (!name || !matchesName(`${p.name ?? ''} ${p.participantName ?? ''}`, q)) continue;
+      const pool = p.participantName && p.participantName !== name ? p.participantName : null;
+      out.push({ ref: p.ref, name, pool });
+    }
+  }
+  return out.sort(
+    (a, b) => a.name.localeCompare(b.name, 'de') || (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0),
+  );
 }
 
 export const projectModelsRoute = createRoute({
@@ -65,8 +97,9 @@ const holderName = (claimedBy: string | null) => (claimedBy ?? 'Agent').replace(
 /**
  * „Übersicht“, the project's landing (UX-SIMPLIFICATION.md §2.3, §3.2):
  * „Als Nächstes“ with the export hub at its right, then the models table with
- * „Modell suchen …“ (`?q=`) and the phase chips (`?stage=`). An empty project
- * keeps its one primary action.
+ * „Modell oder Prozess suchen …“ (`?q=`; process hits with „Im Prozessnetz
+ * zeigen“, M5 §4.2), the phase chips (`?stage=`) and „Prozessnetz“. An empty
+ * project keeps its one primary action.
  */
 function OverviewTab() {
   const { project } = projectModelsRoute.useParams();
@@ -99,6 +132,10 @@ function OverviewTab() {
   }, [amendments.data]);
 
   const relations = useMemo(() => landscape.data?.relations ?? [], [landscape.data]);
+  const processes = useMemo(
+    () => (q ? processHits(landscape.data?.models ?? [], q) : []),
+    [landscape.data, q],
+  );
 
   const step = useMemo(() => {
     const queue = reviewQueue(relations, list);
@@ -189,8 +226,8 @@ function OverviewTab() {
               type="search"
               value={q ?? ''}
               onChange={(e) => setSearch({ q: e.target.value })}
-              placeholder="Modell suchen …"
-              aria-label="Modell suchen"
+              placeholder="Modell oder Prozess suchen …"
+              aria-label="Modell oder Prozess suchen"
               className="pl-8"
               data-testid="model-search"
             />
@@ -201,7 +238,55 @@ function OverviewTab() {
             selected={stage}
             onSelect={(s) => setSearch({ stage: s })}
           />
+          <Button variant="outline" size="sm" className="self-start sm:ml-auto" asChild>
+            <Link to="/projects/$project/network" params={{ project }} data-testid="open-network">
+              <NetworkIcon data-icon="inline-start" />
+              Prozessnetz
+            </Link>
+          </Button>
         </div>
+        {processes.length > 0 ? (
+          <section
+            aria-labelledby="process-hits-title"
+            className="flex flex-col gap-1.5 rounded-xl border bg-card p-3"
+            data-testid="process-hits"
+          >
+            <h2 id="process-hits-title" className="text-sm font-medium">
+              Prozesse
+            </h2>
+            <ul className="flex flex-col gap-1 text-sm">
+              {processes.slice(0, PROCESS_HITS).map((p) => (
+                <li
+                  key={p.ref}
+                  className="flex flex-wrap items-center justify-between gap-x-3"
+                  data-testid="process-hit"
+                >
+                  <span className="min-w-0 break-words">
+                    {p.pool ? `${p.name} · Pool „${p.pool}“` : p.name}
+                  </span>
+                  <Link
+                    to="/projects/$project/network"
+                    params={{ project }}
+                    search={{ process: p.ref }}
+                    className="shrink-0 text-link underline-offset-4 hover:underline"
+                  >
+                    Im Prozessnetz zeigen
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            {processes.length > PROCESS_HITS ? (
+              <Link
+                to="/projects/$project/network"
+                params={{ project }}
+                search={{ q }}
+                className="self-start text-xs text-link underline-offset-4 hover:underline"
+              >
+                {`und ${processes.length - PROCESS_HITS} weitere im Prozessnetz`}
+              </Link>
+            ) : null}
+          </section>
+        ) : null}
         {stage && stageProposals > 0 ? (
           <Link
             to="/projects/$project/review"
@@ -215,13 +300,15 @@ function OverviewTab() {
               : `${stageProposals} Vorschläge dieser Modelle prüfen`}
           </Link>
         ) : null}
-        {visible.length === 0 ? (
+        {visible.length === 0 && processes.length > 0 ? null : visible.length === 0 ? (
           <Empty className="border bg-card py-8">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <SearchXIcon />
               </EmptyMedia>
-              <EmptyTitle className="text-base font-semibold">Kein Modell passt</EmptyTitle>
+              <EmptyTitle className="text-base font-semibold">
+                Kein Modell und kein Prozess passt
+              </EmptyTitle>
             </EmptyHeader>
             <EmptyContent>
               <Button

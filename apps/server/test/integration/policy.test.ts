@@ -94,6 +94,11 @@ const readPaths = () => [
   `/api/v1/projects/p/relations/${ids.relation}`,
   '/api/v1/projects/p/findings',
   '/api/v1/projects/p/landscape',
+  // M5 S3: the process network, its impact and its paths
+  '/api/v1/projects/p/network',
+  '/api/v1/projects/p/network?focus=a%2Fcaller%23Process_A',
+  '/api/v1/projects/p/network/impact?process=a%2Fcaller%23Process_A',
+  '/api/v1/projects/p/network/paths?from=a%2Fcaller%23Process_A&to=b%2Fcallee%23Process_B',
 ];
 
 describe('read (analyzr:read, viewer)', () => {

@@ -6,6 +6,7 @@ import type {
   ModelAmendment,
 } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
   ArrowRightIcon,
   ChevronDownIcon,
@@ -13,6 +14,7 @@ import {
   FileClockIcon,
   FileDownIcon,
   HistoryIcon,
+  NetworkIcon,
   PenLineIcon,
   Undo2Icon,
 } from 'lucide-react';
@@ -54,6 +56,7 @@ import {
 import { errorMessage } from '@/lib/api';
 import { ENGINE_LABELS } from '@/lib/engine';
 import { formatDateTime } from '@/lib/labels';
+import type { NetworkTarget } from '@/lib/network-search';
 import { systemLabel, toolLinkOf } from '@/lib/provenance';
 import { useProjectPermissions } from '@/lib/permissions';
 import type { RefResolver } from '@/lib/refs';
@@ -457,9 +460,12 @@ export function ModelAmendBadge({
 export function ModelMore({
   project,
   model,
+  network,
 }: {
   project: string;
   model: Pick<Model, 'id' | 'key' | 'headRevisionId' | 'headRev' | 'engine' | 'identity'>;
+  /** „Im Prozessnetz zeigen“ (M5 §4.2); `null` for a model without a process. */
+  network: NetworkTarget | null;
 }) {
   const revisions = useQuery(modelRevisionsQuery(project, model.id));
   const head = revisions.data?.find((r) => r.id === model.headRevisionId);
@@ -480,6 +486,19 @@ export function ModelMore({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {network ? (
+            <DropdownMenuItem asChild>
+              <Link
+                to="/projects/$project/network"
+                params={{ project }}
+                search={network}
+                data-testid="menu-network"
+              >
+                <NetworkIcon />
+                Im Prozessnetz zeigen
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={() => setDialog('provenance')} data-testid="menu-provenance">
             <FileClockIcon />
             Herkunft …

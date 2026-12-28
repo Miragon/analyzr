@@ -143,11 +143,15 @@ const ORDER_XML = `<?xml version="1.0" encoding="UTF-8"?>
   </bpmndi:BPMNDiagram>
 </bpmn:definitions>`;
 
-function setup(path: string, served: () => readonly unknown[] = () => questions) {
+function setup(
+  path: string,
+  served: () => readonly unknown[] = () => questions,
+  landscapeModels: Landscape['models'] = [],
+) {
   const landscape: Landscape = {
     projectId: 'prj_01DEMO',
     seq: 9,
-    models: [],
+    models: landscapeModels,
     relations: [call, message],
     findings: [],
   };
@@ -201,6 +205,74 @@ describe('the model view (UX3)', () => {
     // today's „← Relationen“ and „Modelle“ went: the crumb is the one way back
     expect(within(header).queryByRole('link', { name: /Relationen/ })).toBeNull();
     expect(await within(header).findByTestId('model-more', {}, { timeout: 10_000 })).toBeTruthy();
+  }, 30_000);
+
+  it('leads back to „Prozessnetz“ from the map, and „Mehr“ shows the model there (M5 §4.2)', async () => {
+    const { router, user } = setup(
+      `/projects/demo/models/a/order?element=Process_Order&from=network&process=${encodeURIComponent('a/order#Process_Order')}&map=${encodeURIComponent(JSON.stringify({ view: 'list', q: 'order' }))}`,
+    );
+    const header = await screen.findByTestId('model-header');
+    const back = within(header).getByTestId('canvas-back');
+    expect(back.textContent).toBe('Prozessnetz');
+    const url = new URL(back.getAttribute('href')!, 'http://localhost');
+    expect(url.pathname).toBe('/projects/demo/network');
+    expect(url.searchParams.get('process')).toBe('a/order#Process_Order');
+    // the rest of the map's state comes back too
+    expect(url.searchParams.get('view')).toBe('list');
+    expect(url.searchParams.get('q')).toBe('order');
+    await user.click(await within(header).findByTestId('model-more', {}, { timeout: 10_000 }));
+    const item = await screen.findByRole('menuitem', { name: 'Im Prozessnetz zeigen' });
+    expect(
+      new URL(item.getAttribute('href')!, 'http://localhost').searchParams.get('process'),
+    ).toBe('a/order#Process_Order');
+    await user.keyboard('{Escape}');
+    // a click on the canvas keeps the way back
+    await user.click(within(screen.getByTestId('panel-element')).getByTestId('panel-show-all'));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({
+        from: 'network',
+        process: 'a/order#Process_Order',
+        map: { view: 'list', q: 'order' },
+      }),
+    );
+  }, 30_000);
+
+  it.each([
+    // JSON to the router: a number, a boolean, a list
+    ['from=network&process=2019', { from: 'network' }],
+    ['from=network&process=true&map=7&relation=1', { from: 'network' }],
+    [`element=2019&process=${encodeURIComponent('["a"]')}&bogus=1`, {}],
+  ])(
+    'a hand-edited link: ?%s shows the model without what it cannot read',
+    async (query, kept) => {
+      const { router } = setup(`/projects/demo/models/a/order?${query}`);
+      const header = await screen.findByTestId('model-header');
+      expect(within(header).getByTestId('canvas-title').textContent).toBe('Auftrag');
+      expect(within(header).getByTestId('canvas-back').textContent).toBe(
+        'from' in kept ? 'Prozessnetz' : 'Übersicht',
+      );
+      expect(router.state.location.search).toEqual(kept);
+    },
+    30_000,
+  );
+
+  it('offers „Im Prozessnetz zeigen“ for the model’s one process, and none without a process', async () => {
+    const { user } = setup('/projects/demo/models/a/order', () => questions, [
+      {
+        id: models[0]!.id,
+        key: 'a/order',
+        name: 'Auftrag',
+        stage: 'waiting_for_review',
+        processes: [proc('a/order', 'Process_Order', 'Auftrag')],
+      },
+    ]);
+    const header = await screen.findByTestId('model-header');
+    expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
+    await user.click(await within(header).findByTestId('model-more', {}, { timeout: 10_000 }));
+    const item = await screen.findByRole('menuitem', { name: 'Im Prozessnetz zeigen' });
+    expect(
+      new URL(item.getAttribute('href')!, 'http://localhost').searchParams.get('process'),
+    ).toBe('a/order#Process_Order');
   }, 30_000);
 
   it('opens on „Fragen“ and counts both tabs; a selected element filters both', async () => {

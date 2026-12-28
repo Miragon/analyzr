@@ -91,14 +91,16 @@ export const NETWORK_ELK_OPTIONS: Readonly<Record<string, string>> = {
  * process to focus on; the focus view and the list need no ELK. Counted on the overview's ELK
  * input ({@link overviewGraph}): the processes with a live edge and the live edges. Derived from
  * G5 and G1 on the synthetic landscapes of `eval:network` (M5 §11 "Overview cap"): the fit
- * follows the edges, and at 56 edges the median fit stays at 0.3 or more for 12 to 80 processes
- * (at 60 edges 24 processes are at 0.302, at 64 edges 40 processes below 0.3); 48 processes,
- * half again the largest corpus landscape, keep the overview's boxes few. G1 stays far below its
- * budget at that size (at most 100 ms). The event-253 fixture sits exactly at the edge bound (32
- * processes, 56 edges); M5 §13 Q9 asks about the headroom. Single random landscapes within the cap
- * can still fit below 0.3, so the map also checks the drawing itself ({@link overviewFits}).
+ * follows the edges, and at 60 edges the median fit of 16 seeds stays at 0.3 or more for 12 to
+ * 80 processes (lowest 0.302 at 24 processes; at 64 edges 36 and 40 processes fall below 0.3); 48
+ * processes, half again the largest corpus landscape, keep the overview's boxes few. G1 stays far
+ * below its budget at that size (each seed's fastest layout under 0.2 s). S2 set 56 edges; the
+ * owner raised it to 60 (decision 46 (2), M5 §13 Q9: „Kappe auf 60 Kanten, Lesbarkeit
+ * entscheidet“), so the event-253 fixture (32 processes, 56 edges) has four edges of headroom.
+ * Single random landscapes within the cap can still fit below 0.3, so the map also checks the
+ * drawing itself ({@link overviewFits}): readability decides, the cap keeps the layout cheap.
  */
-export const NETWORK_OVERVIEW_CAP = { processes: 48, edges: 56 } as const;
+export const NETWORK_OVERVIEW_CAP = { processes: 48, edges: 60 } as const;
 
 /**
  * The browser's layout budget (M5 §4.9), wall time: past it the page calls elk-api's

@@ -90,7 +90,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` with the eight read tools, the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
 | `packages/procedures`: the procedures `analyzr-relations@0.2.1` (`relations.md`, status `released`, M3; judge each pair once; since 0.2.1 the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a derived caller's proposed call) and `analyzr-placements@0.1.0` (`placements.md`, `released`, `kind: placement`, M4 S5), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations and no-links), tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
 | `plugins/analyzr`: Claude Code plugin `analyzr` (0.3.1 with `analyzr-relations@0.2.1`, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0, the installed Claude Code for 0.3.1); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
-| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.13; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09); 0.1.12 for F2 and F3 of the dry run of 2026-12-07: interview-facts' hand-over says `unset ANALYZR_TOKEN`, a process's source names its model in the converter skeleton and every spec example, texts only, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12); 0.1.13 for owner decisions 42 (8) and 55: newer versions of the packages the scripts bundle and of the rolldown that writes them ("Dependencies" under [Conventions](#conventions)), and what the live session of 2026-12-27 found: the guard setup and the read lock working together in Claude Code's sandbox, only the scripts that must leave it exempted and those bounded, `guard` creating the locked folders, the lost XML comments counted, shorter ways through the skills, drawings that show no flow that does not exist (`analyzr-spec` 0.1.1) ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "The live session and plugin 0.1.13")) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 1,091 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 10 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines; since 0.1.13 the settings the skills write, the side of the sandbox each of their commands runs on, and where an exempted script may write), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; the three skills of 0.1.12 run in Claude Code 2.1.358 on Linux with `--plugin-dir` on 2026-12-27, by the implementing agent on the owner's delegation (decision 55); not tried: the texts of 0.1.13 in a session, macOS, an installed plugin, Codex, and the start prompts in Claude Desktop (check 17 of [HANDOFF.md](HANDOFF.md) §8, open) |
+| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.14; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09); 0.1.12 for F2 and F3 of the dry run of 2026-12-07: interview-facts' hand-over says `unset ANALYZR_TOKEN`, a process's source names its model in the converter skeleton and every spec example, texts only, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12); 0.1.13 for owner decisions 42 (8) and 55: newer versions of the packages the scripts bundle and of the rolldown that writes them ("Dependencies" under [Conventions](#conventions)), and what the live session of 2026-12-27 found: the guard setup and the read lock working together in Claude Code's sandbox, only the scripts that must leave it exempted and those bounded, `guard` creating the locked folders, the lost XML comments counted, shorter ways through the skills, drawings that show no flow that does not exist (`analyzr-spec` 0.1.1) ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "The live session and plugin 0.1.13"); 0.1.14 for M5 S3 to S5: the bundled `analyzr.mjs` with the contracts of the process network's three reads, nothing else, [Process network over REST](#process-network-over-rest-m5-s3)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 1,091 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 10 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines; since 0.1.13 the settings the skills write, the side of the sandbox each of their commands runs on, and where an exempted script may write), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; the three skills of 0.1.12, and twice those of 0.1.13 before its last texts, run in Claude Code 2.1.358 on Linux with `--plugin-dir` on 2026-12-27, by the implementing agent on the owner's delegation (decision 55); not tried: macOS, an installed plugin, Codex, and the start prompts in Claude Desktop (check 17 of [HANDOFF.md](HANDOFF.md) §8, open) |
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
@@ -110,6 +110,9 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:placements` (M4 S4): the golden value chains against the process facts (validator, coverage, every key-tier rule proposal a must or may), the rule tier and `baseline-prefix/1` with and without votes scored; the holdout as gate status and headline ranges only ([below](#value-chain-and-placements-m4)) | working; passes on `nordwind-handel` (dev) and `stadtwerke-auental` (holdout); report in `eval/reports/placements.md` |
 | `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
+| Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST, read by the web's map (M5 S4, S5); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; its contracts in the integrate plugin 0.1.14; no MCP tool before S7 |
+| The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decisions 47 and 48, one line of 11 px from 0.3 up to 0.85 with the open ends as a tag of their number inside the box and „2×“ on or 2 px beside its line, two lines and „2 offen“ from 0.85, no name or open ends below 0.3, the text rows at 11 px where they fit their row, overlays that let clicks through but for „2×“, no drawing below 0.3 but a focus view whose fit needs less, lines at least 1 px wide on screen, owner decision 55; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | working ([below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), the real diagram-js on a stubbed SVG geometry (`network-diagram.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (at S4: entry 235.0 KB; map-only code 25.1 KB, now 30.8 of 32 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10, now 30), `ui-load` (32, the map's own budget), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
+| Impact and paths on the map (M5 S5, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.8 and §9 "S5 as delivered", owner decision 49): in the process view „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ with its „Nach …“ picker; the answers of S3's `GET …/network/impact` and `…/network/paths` as the server gives them, in their order (reasons, „gilt“ or „nur über offene Relationen“, „Tiefe: bis 3“, „und n weitere“, the reply rule's count, „Hier endet das Wissen …“, the hints of „Kein Weg“), „Nur über geltende Relationen“, in a chunk of their own that the process view starts loading; the analysis in the URL (`impact`, `depth`, `to`, `maxHops`, `include=accepted`, with `process` only, one at a time); the marks on the canvas (the distance or „Ziel“ as a tag in the count tag's place from zoom 0.3, no count tag while an analysis is shown, a solid outline for „gilt“, a tint for open ones, the ways in schwarz, the rest dimmed) within decisions 47 and 48; beside „Liste“ five neighbours, eight rows and three options, the neighbours folded while the picker is open (D10); the review round's fixes (M5 §9 "S5 as delivered"); then the look at the map with its fixes to S4 and S5 (M5 §9 "The look at the map", owner decision 55) | working ([below](#impact-and-paths-on-the-map-m5-s5)); jsdom tests (`network-page.test.tsx`, `network-canvas-lib.test.ts`, `network-analysis-lib.test.ts`; the web suite 904 tests), the bundle guard (map-only code 30.8 of 32 KB, the answers 2.9 KB, the entry 237.5 of 240 KB with `main`'s npm updates of 2026-12-27); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5`: `network-harness` (5), `network.spec` (30), `ui-load` (34), `smoke` (5), `value-chain.spec` (16) and, in the independent check, `demo.spec` on a demo stack of its own (10) |
 | `eval:live` (M3; placement tasks since M4 S5): records a live run from its project's stored submissions in `eval/recordings`, scores it and checks the live gates ([below](#live-runs-evallive-and-the-live-gate-m3)) | working; unit tests with fixtures, the server test that rebuilds the simulation agent's recordings from the stored submissions byte for byte (input aside), a smoke test against a seeded server; three LLM dev runs recorded into a scratch directory (not committed); no live run of the owner recorded yet |
 | `docker/compose.yaml`, `docker/Dockerfile` | working; `up -d --build --wait` starts PostgreSQL and analyzr (migrations at start, owner key in the `analyzr-state` volume); CI builds it, seeds it and runs the live check against it; an M1 stack upgrades in place (migrations 0002/0003 on its data, the engine backfill equal to `@analyzr/bpmn-facts` on all 57 corpus models) |
 | Value chain packages (M4 S0, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §5, §9): `@miragon/value-chain-schema-model` 0.9.0 in `apps/server`, `apps/web` and `eval/tools`, `@miragon/value-chain-renderer` 0.13.0 in `apps/web` (both 0.3.0 until 2026-12-06, then renderer 0.11.1 and schema-model 0.7.3 until 2026-12-22); `eval/value-chains/validate-value-chains.mjs` on the npm schema-model | consumed; the server canonicalizes and validates every saved chain with schema-model (S2), the web's lazy chain chunk renders and edits it with the renderer (S3); the server's Node round trip of both golden chains, the validator in `pnpm test` (both modes), the dependency specifier guard; the bundle guard (`apps/web/test/bundle.test.ts`) and the Playwright import check (`e2e/value-chain-import.spec.ts`) since S3 |
@@ -820,11 +823,13 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm --filter @analyzr/web e2e value-chain.spec` | Playwright value chain flow (M4 S3) against a running analyzr: its own projects `vc-<time>` (nordwind-handel with its golden chain), `vc-empty-<time>` and `vc-sketch-<time>`, an agent token, placements over REST, then the page in the browser incl. the CSS check |
 | `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e ui-load` | the UI load guard (UX-SIMPLIFICATION.md §7) against an agent-owned stack: `nordwind-handel` seeded with its chain and worked by the simulation agent, `signavio-beispiel` from the CLI's bundle import and an empty project (made here when the stack lacks them; an existing one is used as it is, so on a stack seeded with `analyzr seed`, whose `nordwind-handel` has neither the chain nor the agent's work, set `ANALYZR_UI_LOAD_NORDWIND=<another key>` and the guard makes that project; `ANALYZR_UI_LOAD_SIGNAVIO`, `…_EMPTY` and `…_HOLDS` name the others), at 1440x900 and 390x844; the slices' load budgets, tasks, consistency of every count, no ids in visible text; `ANALYZR_UI_LOAD_REPORT=<file>` writes every screen's measurements |
 | `pnpm --filter @analyzr/web e2e value-chain-import` | the renderer's import check in Chromium on a Vite-served harness page (no analyzr server): the golden dev chain and synthetic chains import without warnings with the layouter's waypoints, analyzr's ids never repeat; `ANALYZR_E2E_VC_EXTRA=<path>` checks another chain (counts only) |
+| `pnpm --filter @analyzr/web e2e network-harness` | M5 S4: the map's canvas in Chromium on a Vite-served harness page (no analyzr server): the event-253 fixture's overview and its 32 focus views at 1440 × 900 and 400 × 860, the DOM's boxes and lines equal to the layout module's, G2 to G4 on the DOM; prints the layout times and the fit on the map's canvas ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
+| `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e network.spec` | M5 S4: the process network map against an agent-owned stack with `nordwind-handel` at event 253, read only; prints the time from the request to the drawn overview; from M5 S5 the impact and paths too, with the time from the request to the panel; `ANALYZR_SCREENSHOTS_DIR` saves `m5-*.png` and `m5-s5-*.png` ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
 | `pnpm --filter @analyzr/web e2e spec-render-import` | M6 S3c step 1: what `analyzr-spec` renders, imported into bpmn-js's `NavigatedViewer` in Chromium on a Vite-served harness page (no analyzr server): every golden of `tools/integrate/test/fixtures/spec/` and 50 seeded random renders without a warning or an error, every drawable element drawn (counts only; no option for other folders) |
 | `ANALYZR_SCREENSHOTS_DIR=$PWD/docs/screenshots pnpm --filter @analyzr/web e2e screenshots` | retakes the M1 screenshots from a running, seeded analyzr; with `… e2e review` the `m2-*.png`, with `… e2e value-chain.spec` the `m4-01` … `m4-08`, with `… e2e value-chain-draft value-chain-agent` the `m4-12` … `m4-14` |
 | `docker compose -p analyzr-demo -f docker/compose.demo.yaml up -d --build --wait` | the read-only demo image with its seed on http://127.0.0.1:7480 ([Demo deployment](#demo-deployment-flyio)) |
 | `pnpm --filter @analyzr/demo check --url <demo> [--wait <s>] [--json]` | checks a running demo from outside: health, both landscapes as a viewer with agent proposals, questions, no-links and placements, every write route 403 `demo-readonly`, MCP 404, credentials 401; exit 1 on a failure. Writes nothing to a server that is not a read-only demo (only `GET /health`, then the failure „not a read-only demo“) |
-| `ANALYZR_E2E_URL=http://127.0.0.1:7480 pnpm --filter @analyzr/web e2e demo` | Playwright walk through the demo's read views; fails on any write request, API error or write action shown (skips on a non-demo server) |
+| `ANALYZR_E2E_URL=http://127.0.0.1:7480 pnpm --filter @analyzr/web e2e demo` | Playwright walk through the demo's read views, the process network map on `nordwind-handel` included; fails on any write request, API error or write action shown (skips on a non-demo server); `ANALYZR_E2E_DEMO_PROJECTS=<key,…>` names the landscapes of a demo that does not hold both |
 | `pnpm --filter @analyzr/client generate` | regenerates `packages/client` after a contracts change |
 | `pnpm --filter @analyzr/procedures generate` | writes one skill per released pipeline procedure (`plugins/analyzr/skills/relations/SKILL.md` from `relations.md`, `plugins/analyzr/skills/placements/SKILL.md` from `placements.md`) and `PLUGIN_VERSION` into `plugins/analyzr/.claude-plugin/plugin.json`; run it after every change of a procedure or a wrapper and commit the result ([Conventions](#conventions)) |
 | `pnpm --filter @analyzr/integrate generate` | bundles `tools/integrate/src/cli/{inspect,normalize-bpmn,analyzr-read,analyzr-spec,analyzr-convert,analyzr-interview,transcript-prep}.ts` (`analyzr-interview` since M6 S6 step 2, `transcript-prep` since step 4) and, since M6 S3c step 4, `apps/cli/src/plugin-main.ts` with rolldown into the self-contained `plugins/analyzr-integrate/scripts/{inspect,normalize-bpmn,analyzr-read,analyzr-spec,analyzr-convert,analyzr-interview,transcript-prep,analyzr}.mjs`, writes the plugin's `THIRD-PARTY-NOTICES.md` and, since M6 S6 step 1, renders the plugin's `skills/*/SKILL.md` and the Claude Desktop start prompts `examples/agents/claude-desktop/start-prompt-{integrate-landscape,interview-guide,interview-facts}.de.md` from `tools/integrate/skills/`; run it after every change of `tools/integrate/src`, of `tools/integrate/skills`, of `apps/cli`, `packages/client` or `packages/contracts`, of the root `package.json`'s version or of a bundled dependency, and commit the result (the drift test fails until they match), and move the plugin version ([below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)); before plugin 0.1.4 `analyzr-spec` and `analyzr-convert` ran from source only (`node tools/integrate/src/cli/analyzr-spec.ts`, `node tools/integrate/src/cli/analyzr-convert.ts`, as the tests still run them) |
@@ -1892,6 +1897,105 @@ fällig“ and „Agent unsicher (n)“ with „Platzieren“; when the task fai
 without a queued or claimed task, reviewers get „Erneut einplanen“ or „Aufgabe einplanen“
 (`POST …/analyses/requeue {valueChain: true}`), viewers the hint alone.
 
+### Process network over REST (M5 S3)
+
+M5 S3 ([M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §2.7, §2.8, §3.5 and §9 "S3 as delivered").
+Three reads over S1's pure core (`packages/relations/src/network/`, [Conventions](#conventions)
+"Process network"). Contracts: `packages/contracts/src/api/network.ts`, OpenAPI tag `network`,
+where the wire bounds are defined once (the core re-exports them); store:
+`FactRepo.headTopology` in `src/db/store.ts`; use cases: `src/domain/use-cases/network.ts`;
+HTTP: `src/http/routes/network.ts`.
+
+| REST (`/api/v1/projects/{p}`) | Permission | |
+|---|---|---|
+| `GET /network[?focus=<ref>]` | read | `ProcessNetwork`: a node per `bpmn:process` of a live model, an edge per `(type, from, to)` and in-model flow, `seq` and `graphKey`; with `focus` the process, its direct neighbours and its edges |
+| `GET /network/impact?process=<ref>` | read | `NetworkImpact`; `direction=dependents\|dependencies` (default `dependents`), `depth` 1 to 10 (default 3), `include=open\|accepted` (default `open`) |
+| `GET /network/paths?from=<ref>&to=<ref>` | read | `NetworkPaths`; `maxHops` 1 to 10 (default 6), `include` |
+
+- All three answer `READ_PROBLEMS`: 404 `not-found` for a foreign project and for a ref that is
+  no process of a live model (paths name the unknown end), 422 for a malformed query. An agent
+  token with `analyzr:read` reads them; the read-only demo passes them.
+- Past a read bound (`MAX_NETWORK_MODELS` 5,000 live models, `MAX_NETWORK_RELATIONS` 50,000
+  non-obsolete relations) every route answers `NetworkReadTooLarge {projectId, seq, tooLarge
+  {models, relations}}` and reads neither facts nor findings. Past an overview bound
+  (`MAX_NETWORK_PROCESSES` 2,000, `MAX_NETWORK_EDGES` 1,000) the overview lists the first nodes
+  without edges, with all four totals in `tooLarge`; focus, impact and paths still walk every
+  edge.
+- One `store.read` snapshot: the policy check and the project row, then on a memo miss the
+  models and relations one row past their bounds, the findings (`visibleFindings` without
+  `claim-bound`) and `headTopology`. The projection (`networkOverview`: the overview and the
+  graph from one resolution) runs after the snapshot. One cold read is in flight per project and
+  `seq`: requests that find no usable entry wait for it, and a failed read fails them all and
+  keeps nothing. Nothing waits for a candidate pass, parses BPMN or counts towards
+  `CALLER_LIMITED_ROUTES`: no 429 or 503.
+- `headTopology(projectId, ends)` reads the head facts at the given refs and at the live heads'
+  message flows' ends, the pools, and for a flow's end without a fact the process its contents
+  name (§2.3's fourth step, which expands only the facts whose attributes name such an end). Its
+  rows grow with the relations, flows and findings' refs, not with a model's elements (a test
+  adds 50,000, a lane listing them, a flow to a black-box pool and 3,200 finding refs). Each
+  lookup is fenced with `offset 0`: the model by `(project_id, key)`, the fact by its key
+  `(revision_id, kind, element_id)`. The planner estimates one row for the wanted refs and,
+  with no or stale statistics, for the project's models; unfenced, it joined every head fact of
+  the project (1,060 against 60 ms on the 496-model stress landscape) or looped over the wanted
+  refs once per model (minutes at the read bounds). A black-box pool has no fact, so a flow to
+  one still makes the fourth step read its model's facts (about 30 ms with 50,000 tasks).
+  PostgreSQL's JIT is off for these reads (`set_config('jit', 'off', true)`, set back after
+  them): the fences make the planner overestimate their cost past the JIT thresholds, and LLVM
+  then compiled for about 0.3 s on reads that run in 30 ms (M5 §9 "S3 as delivered", D18).
+- **ETag** `"s<seq>-n<NETWORK_VERSION>"` with `Cache-Control: no-cache`; `If-None-Match` gets
+  a 304 after `getProject` alone (the policy check and the project row, as the landscape's 304).
+  `If-None-Match: *` matches only an answer (RFC 9110 §13.1.2): its 304 comes after the use
+  case, so an unknown process still gets its 404.
+  Bump `NETWORK_VERSION` with every change that answers the same stored state differently:
+  `test/unit/network.test.ts` pins a SHA-256 of all the event-253 fixture's answers per version,
+  so add the new version's hash beside it.
+- **`NetworkMemo`**, per server process: the project's entry for `${lastSeq} ${NETWORK_VERSION}`,
+  least recently used first out, at most `NETWORK_MEMO_PROJECTS` 64 projects and
+  `NETWORK_MEMO_BYTES` 64 MiB, no entry above `NETWORK_MEMO_ENTRY_BYTES` 8 MiB. An entry holds
+  the overview, the label-free graph and the snapshot (`?focus=` needs its labels). Its bytes
+  are the overview's and the snapshot's JSON lengths plus `graphBytes`, the graph's parts at
+  V8's sizes rounded up with twelve adjacencies; within 6 % of the heap measured. An
+  entry past 8 MiB is kept without the snapshot, or not at all past it without; a request that
+  read an older `seq` keeps nothing. An entry without its snapshot answers the overview, impact
+  and paths; `?focus=` reads the snapshot again and projects only the focus.
+- **`graphKey`**: SHA-256 of `networkLayoutInput` (the live node refs, the live edge keys,
+  `NETWORK_LAYOUT_VERSION`), computed in the use case; a claim, a decision that keeps an edge
+  live or a placement moves `seq` but not `graphKey`.
+- **Measured** (2026-12-21, dev VM, Testcontainers PostgreSQL 17.11; medians of 7):
+
+  | | event-253 fixture | 496-model stress landscape |
+  |---|---|---|
+  | models, relations | 31, 57 | 496, 912 |
+  | nodes, edges | 32, 56 | 512, 896 |
+  | overview (characters) | 46,489 | 757,137 |
+  | first read on a fresh server | 21.7 ms | 124.7 ms |
+  | memo hit | 1.8 ms | 9.0 ms |
+  | focus on `vertrieb/order-handling` (stress: in `c01/`) | 9,351 characters, 2.0 ms | 9,573 characters, 5.8 ms |
+  | its impact at depth 10 | 2,723 characters, 1.5 ms | 2,804 characters, 1.8 ms |
+  | a path search | 287 characters, 2.0 ms | 296 characters, 2.3 ms |
+  | projection (CPU) | 1.1 ms | 17.4 ms (13 to 32) |
+  | memo entry (counted) | 155,893 bytes | 2,520,908 bytes |
+  | of it snapshot, graph | 52,510, 56,894 | 860,199, 903,572 |
+
+  On the stress landscape (16 renamed copies of `nordwind-handel`) the snapshot reads
+  `models.list` in 25 to 27 ms, the relations in 9 to 10 ms, the findings in 2 ms and
+  `headTopology` in 58 to 64 ms; `GET …/landscape` takes 297 to 322 ms there, warm. 64 MiB
+  keep about 26 such projects. The overview's worst case at the caps (2,000 processes, 1,000
+  edges, 2,000 members, 456-character refs, 200-character names, labels and keys) is 7,944,761
+  characters, pinned below 8 MiB (19.36 MiB at the proposed 5,000 edges); with its graph the
+  entry still counts 13,816,345 bytes, so the memo keeps none and such a project is projected
+  per request. The projection's CPU is pinned linear with the overview's bounds lifted, so that
+  both runs project every edge (250 against 4,000 models, `growth: 16`, 13 and 138 ms), and
+  within 5 s at the read bounds (479 ms).
+- **At the read bounds** (5,000 models, 50,000 relations on as many edges; the test's project,
+  three rounds): no entry fits the memo, so every request reads and projects. The overview takes
+  3.39 to 3.46 s, the focus 3.93 to 4.07 s, an impact 3.47 to 3.68 s, a path search 3.49 to
+  3.58 s; four overviews at once 3.65 s with one read. Of the snapshot `headTopology` takes 2.37
+  to 2.42 s (100,000 wanted refs), `models.list` 240 to 256 ms, the relations 316 to 326 ms.
+  The read bounds stay (M5 §13 Q10, decision 55).
+- The integrate plugin's `analyzr.mjs` bundles the new contracts (§8 item 3 of the map), so the
+  plugin moved to 0.1.14, after 0.1.13 with the bundled dependency bumps (owner decision 42 (8)).
+
 ### Auto-accept rules (owner decision 19)
 
 The owner's wish "bis zu x % Confidence darf der Agent die Verknüpfungen selbst machen", scope
@@ -2240,10 +2344,10 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.13, owner decisions 42 (8) and 55) and
-moves with every change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins
-a sha256 over the plugin's files per version, and the failing test prints the new hash. Its skills
-are unversioned (no `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
+version lives in its own `.claude-plugin/plugin.json` (0.1.14, M5 S3 to S5) and moves with every
+change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a sha256 over
+the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned
+(no `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
 `packages/procedures/test/plugin.test.ts`. Install it with `claude plugin install
 analyzr-integrate@analyzr` or `--plugin-dir plugins/analyzr-integrate`
 ([examples/agents/claude-code/README.md](../examples/agents/claude-code/README.md)); live runs never
@@ -3984,6 +4088,9 @@ run; no budget constant changed.
 | „Relationen › Zu prüfen“ (UX5) | 48 rows: 10 controls besides them, 1 per row, 496 words (about 446 at the audit's 42 rows), first row at 297 px, no name cut | 390 px wide (the rows as cards) | 64, 828, 48, first row at 440 px (429 px wide at 390) | first row ≤ 360 px; ≤ 12 controls besides the rows, 1 per row; 450 words at 42 rows; 390 px at 390 |
 | „Wertschöpfungskette“ (UX6) | 24, 195, „Platzierungen prüfen (29)“ at 63 px; the panel 20 controls, 75 words; the header 4 controls besides the chip; the card 6; „nichts angenommen“ on 4 steps; the selected step's stroke 4 px | the sheet collapsed to „29 offen“, the project link on top (`elementFromPoint`), the canvas above the sheet over more than 55 % of the screen, 390 px wide | 60, 482, first open placement at 1,153 px; the panel 84, 319 (the audit); the header 8; the card 8; 12 labels | the panel ≤ 40 controls, ≤ 150 words, the primary in view; header 4; card 6; 4 labels |
 | „Relationen › Alle“ (UX9) | 56 controls (≤ 60), 1 per row, 40 rows a page, no ids or ref tooltips | – | 194 controls (the audit, 58 rows, 3 per row) | ≤ 60 controls |
+| „Prozessnetz“, `nordwind-handel` at event 253 (M5 S4, after its review round) | the overview 28 controls, 86 words; a process 25, 97, 1 badge; an edge 15, 56, 1; „Liste“ 40 rows of 1 control and „Weitere 16 anzeigen“: 59 controls, 501 words; no ids, no ref in a tooltip | „Liste“ 49, 496; a process's focus view 10, 92 (its sheet expanded 22, 90); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
+| „Prozessnetz“ with impact and paths, `nordwind-handel` at event 253 (M5 S5) | beside the drawing the fullest impact („Kreditprüfung“, 18 rows) 33 controls, the dependents of „Order handling“ 18, its dependencies 32, „Weg suchen“ open 50 (the neighbours no longer fold there), a path 15, ten paths 15; beside „Liste“ with a full page the process view 59, „Weg suchen“ 59, the fullest impact 59 (63, 84 and 69 before D10), ten paths 51; no ids | the focus view's sheet with the dependencies 30, „Weg suchen“ 47, a path 10 (the sheet expanded 13; the floating „Ganzes Netz“ stays beside an analysis); „Liste“ with the fullest impact 49 (the sheet expanded 59, 69 before D10); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
+| „Prozessnetz“ after the look at the map, `nordwind-handel` at event 253 (M5 §9, owner decision 55) | a process 28 controls, an edge 17 (both names lead to their process), „Liste“ 59, with a search and its five hits 59 | „Liste“ 49, with a search 54, the sheet expanded 58 (the hits fold); a process's focus view 10, its sheet expanded 25; no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
 | „Annahmeregeln“ (UX9) | a rule row 3 controls („Aktiv“, „Bearbeiten“, „Mehr“), the dialog four criteria and the prefilled name (a rule for derived calls: „Art“, „Herkunft“, „Konverter“ for „Konvertiert“, and the name); the page 13 controls, 82 words with one rule since M6 S2c-3 (78 at UX9, 80 in S2c-1's and S2c-2's runs) | – | a row 6, the dialog 10 | row 3; dialog 4 + name |
 | Projects list (UX9) | 24 controls, 179 words; „Offen für dich“ equals the sum of the project's three badges | „Zuletzt geändert“ as a line under the key | „Angelegt“, no open work | – |
 | Model view `vertrieb/order-handling` (UX3) | 18, 196, 3 badges; the panel 10 controls, 75 words, the first question ends inside it | `finanzen/gutschrift`: the name in the top bar, the sheet collapsed, the canvas 86 % of the screen | 35, 555; the panel 37, 515, the first question 1,275 px down | the panel ≤ 25 controls, ≤ 300 words, the first question without scrolling; ≤ 3 chips and „Mehr“; ≥ 55 % canvas at 390 |
@@ -4452,6 +4559,199 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   screen and model view look the same after the chain page (computed styles, screenshots and
   bpmn-js' colours: selection outline, drill-down button, breadcrumbs, focus) and the chain page
   the same after the review screen.
+
+#### Process network map in the web UI (M5 S4)
+
+M5 S4 ([M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4, §5, §9 "S4 as delivered") on S3's
+`GET /projects/{p}/network` ([Process network over REST](#process-network-over-rest-m5-s3)):
+`/projects/$project/network`, „Prozessnetz“, reached from „Übersicht“ (its search's process hits
+and the button „Prozessnetz“), from the model view's „Mehr“ and from the review screen („Im
+Prozessnetz zeigen“).
+
+- **The page** (`src/routes/network.tsx` with `validateSearch` only, in the entry;
+  `src/routes/network-page.tsx`, a lazy route chunk): all state lives in the URL (`view`, `process`,
+  `edge`, `q`, `types`, `status`, `focus`, `shown`, `unconnected`; `src/lib/network-search.ts`).
+  The router lays what `validateSearch` returns over the raw search, so the route returns what it
+  cannot read as `undefined` (`onlyParsed`, `src/lib/read-search.ts`; the model view and the review
+  screen too): left out, it would reach the page raw.
+  Header, panel and list are in `src/components/network/` (`network-header.tsx`: „Status“, „Art“,
+  the toggle group „Netz | Liste“, „Mehr“; `network-panel.tsx`: the search with up to eight hits,
+  five beside „Liste“ in place of „Am stärksten verbunden“, and what a hit matched but its title;
+  the overview with counts of what the filters show, „32 Prozesse, 11 von 56 Verbindungen“, the work
+  link (the project's review items, as the badge „Relationen“ counts them), „Am stärksten
+  verbunden“, processes with open ends (10 beside the drawing, 3 above „Liste“, the rest as text,
+  linked to „Offene Fragen“ beside the drawing) and, beside the drawing only, „Legende“; a process
+  with the edges the filters show; an edge whose two names lead to their processes, with its
+  relations and the agent's questions; „Zur Übersicht“ or `Esc` back; `network-list.tsx`: 40 rows a
+  page with `?shown=`, stacked rows on a phone, then the disclosure „Prozesse ohne Verbindung (n)“
+  with the first 20); the pure rules in `src/lib/network.ts` (the search and its order,
+  `searchNetwork` and `sortNodes`; filters, the drawn status, counts of what is shown,
+  `networkCounts`; the list's rows; `nodeName`, which adds the „Kurzname“ to a name two processes
+  share). The data comes through the generated client with `If-None-Match` from the cached answer,
+  which a 304 keeps; a failed focus request shows „Umfeld konnte nicht geladen werden“. Every link
+  out of the map carries `from=network&process=<ref>&map=<the map's state>` (`mapStateOf`,
+  `backToMap`), so the model view's crumb and the review screen's way back read „Prozessnetz“ and
+  restore the map as it was, that process selected; a decision on the review screen stays on the
+  relation. The page decides what is drawn: the overview only within `NETWORK_OVERVIEW_CAP` (48
+  processes, 60 edges), without `tooLarge` and while the canvas reports that it fits at 0.3 or more,
+  decided again on a resize from the cached layout (a „too wide“ answer is dropped only when
+  `overviewFits` says the cached layout fits the grown free canvas, so a focus view does not flash);
+  else the card „Das Netz ist zu groß für die Gesamtansicht. …“ and, for a chosen process, its focus
+  view (`?focus=`, no ELK). „Ganzes Netz“ that meets an overview too wide for the viewport keeps the
+  focus view and says so in a toast. A phone (below 1024 px) opens in „Liste“ with the search on
+  top; a process chosen there opens its focus view with the sheet collapsed. When a panel view
+  replaces another, the focus moves on the way back to the row of the view left, else to the new
+  heading. Nothing on the map writes, for every role.
+- **The canvas boundary.** The page knows the canvas only by the types of
+  `src/components/network/network-canvas-types.ts` (props: the view, filters, selection, hits, the
+  strip, the viewport kind, the label; the events `onSelect`, `onLaidOut` with `fits`,
+  `onLayoutFailed`; the handle `fit`, `fitSelection`, `zoomIn`, `zoomOut`, `terminateWorker`) and
+  loads `src/components/network/canvas/network-canvas.tsx` with `React.lazy`; what the page and
+  the canvas both need of the free canvas (`CANVAS_CHROME`, `freeViewport`, `fitArea`) lives in
+  `src/components/network/free-canvas.ts`. ESLint refuses a static import from
+  `components/network/canvas/` anywhere else in `src` but of types (`NETWORK_CANVAS_MESSAGE`).
+  Only `components/network/canvas/` imports diagram-js and elkjs (ESLint): `diagram.ts` (a
+  diagram-js `Diagram` with overlays, selection, move and zoom, no touch module), `renderer.ts`
+  (boxes, lines and line ends; classes and data attributes only; the names by zoom,
+  `createNameZoom`, and a cut name as its box's tooltip), `drawing.ts` (pure: the overview from S2's
+  `layoutNetwork`, the focus view from `focusLayout`, the strip, each element's state, the least
+  zoom, `leastZoom`), `overlays.ts` („2 offen“, „2×“, the labels kept below zoom 0.3; from 0.3 to
+  0.85 the open ends as a tag of their number inside the box, `countTag`, and „2×“ on its line or 2
+  px beside it at a place clear of every box across that range, `countPlaces`, moved by its side in
+  the stylesheet; below 0.3 no open ends; `createOverlayZoom` sets them again when the zoom crosses
+  0.3 or 0.85), `labels.ts` (the names by zoom, decisions 47 and 48: two lines from 0.85, one line
+  of 11 px on screen from 0.3, cut with „…“ by graphemes to the room beside the tag, `lineRoom`,
+  none below 0.3; the tag's size; the text rows' size, `captionFontSize`: 11 px on screen where
+  their letters fit their row, else 12 px of the drawing from 0.45 as before, hidden below),
+  `layout.ts` (the layouter, the fit with its floor, `fitViewbox`, `chooseFocusLayout`) and
+  `elk.ts`. The overlays, and diagram-js' box around each, let clicks and hovers through to the
+  drawing, but for „2×“, whose presses and clicks go to its own edge (`triggerMouseEvent` of
+  diagram-js' interaction events), so a click selects it and a drag pans. Element ids are synthetic
+  (`node-<i>`, `edge-<i>`), so no ref becomes a DOM id. The host carries
+  `data-testid="network-canvas"`, `data-view`, `data-drawn` (this view laid out and drawn) and
+  `data-rule` (the focus view's `columns`, `stacked` or `stacked-capped`).
+- **The worker.** `elk.ts` creates `new ELK({ workerUrl })` from `elkjs/lib/elk-api` with
+  `elkjs/lib/elk-worker.min.js?url`, a same-origin asset under `script-src 'self'` (S2's spike),
+  on the first overview layout only, so a phone that only looks a process up loads no ELK. The
+  page calls `terminateWorker()` past `NETWORK_LAYOUT_BUDGET_MS` (10 s, then a danger toast and
+  „Liste“) and when the route unmounts; the next layout starts a new worker.
+- **The layout cache** lives in `elk.ts`, a module of the lazy canvas chunk, for the page session
+  (until a reload): the last 8 layouts keyed by `graphKey`, the elkjs version and
+  `NETWORK_GEOMETRY_VERSION`, so „Liste“ and back, another page and back or a 304 lay nothing
+  out again; the same layout asked twice at once runs once.
+- **Fit.** The canvas is the window less the 468 px of the panel from 1024 px (the sheet's
+  52 px handle below), and „Einpassen“ fits into it less the header and the zoom buttons
+  (`CANVAS_CHROME`) with a 16 px inset, never past scale 1; a fit of the whole overview never goes
+  below 0.3 (`fitViewbox`): with the strip it keeps its top in view and the strip runs on below.
+  „−“ and the wheel stop there too, and in a focus view at 0.3 or at its fit where that is smaller:
+  `diagram.ts` caps `canvas.zoom`, in which both end, at the least zoom the canvas component reads
+  from its size now (`leastZoom`). On `nordwind-handel` at event 253 (32 processes,
+  56 edges, 2,264 × 911 px laid out) the overview fits at 0.394 at 1440 × 900 and 0.323 at 1280 ×
+  800, so it is drawn; at 1024 × 768 (0.210) and on a phone (0.137 at 390 × 844) it is too wide and
+  the card asks for a process. It is drawn from a window of about 1,230 px. The focus views take
+  three columns at 1440 × 900 and the stacked column capped at 4 on a phone, all 32 of them.
+- **Bundle** (the bundle guard, `test/bundle.test.ts`): the entry 235.0 KB gzip (233.1 KB on S3's
+  head, +1.9 KB; 237.5 KB with S5 and `main`'s npm updates of 2026-12-27) with no network module,
+  elkjs or `network-layout` in its static closure; the map-only code 30.8 KB (31,556 B) of its own
+  32 KB budget (`NETWORK_BUDGET`: the page 14.2, the canvas 10.1, the chunk both share 6.5; 25.1 at
+  S4, 29.6 with S5, both of 30 KB; 32 since owner decision 55), no zod; diagram-js 73.3 KB in the
+  guard's measuring build, which groups it in one chunk (the shipped canvas reaches it through the
+  `zoomscroll` chunk it shares with bpmn-js and the chain, 22.1 KB); the ELK worker one asset of
+  467.1 KB gzip (bound 480 KB), named by the canvas chunk only. apps/web's elkjs pin equals
+  eval/tools', so `eval:network` gates the ELK the map ships; ESLint keeps elkjs out of every module
+  but `components/network/canvas/`.
+- **CSS.** `network-canvas.css` paints from the Miragon tokens under `.analyzr-net` and
+  `network-reset.css` sets diagram-js' own values back there; both load with the canvas chunk
+  only. diagram-js writes `display: block` inline on every element it draws, so what hides one there
+  needs `!important` (`.analyzr-net-hidden`, the filters). Every line's width and dashes are `max()`
+  of the drawing's and the screen's pixels, divided by `--analyzr-net-zoom`, which the renderer sets
+  with each zoom: at least 1 px on screen, a hit's line 1.5, an analysis's way 1.75, the selected
+  one 2. bpmn-js keeps its own look after a visit to the map (`probeBpmnColours`,
+  `e2e/bpmn-colours.ts`, in `network.spec.ts` and `value-chain.spec.ts`).
+- **Measured in the browser** (Chromium with its sandbox, on `analyzr-m5` at event 253, M5 §9 "S4 as
+  delivered" stage 3): the overview's layout 367.7 ms with a new worker each (median of 9, 360.6 to
+  383.4), 55.8 ms in a warm worker (46.3 to 77.2); from the network request to the drawn overview
+  601 ms (median of 7 loads, 578 to 628), the request itself 5 ms. Measured again after the review
+  round: 365.5 ms (350.6 to 396.5), 53.1 ms (45.5 to 79.5) and 329 ms (306 to 605); after decision
+  47: 379.3 ms (364.8 to 392.1), 51.4 ms (44.5 to 97.6) and 340 ms (319 to 629); after its
+  review: 356.2 ms (345.7 to 371.5), 50.4 ms (42.9 to 74.9) and 333 ms (306 to 630); after
+  decision 48: 361.9 ms (349.0 to 373.7), 59.3 ms (43.0 to 72.4) and 368 ms (312 to 611); after
+  its review: 371.2 ms (353.7 to 384.1), 59.0 ms (42.8 to 74.5) and 356 ms (320 to 620); after the
+  look at the map: 370.1 ms (358.9 to 392.9), 48.9 ms (41.5 to 85.0) and 385 ms (336 to 627).
+
+#### Impact and paths on the map (M5 S5)
+
+M5 S5 ([M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4.8, §9 "S5 as delivered", owner decision 49) on
+S3's `GET /projects/{p}/network/impact` and `…/network/paths`
+([Process network over REST](#process-network-over-rest-m5-s3)), web only.
+
+- **The questions.** The process view offers „Was betrifft eine Änderung?“, „Wovon hängt der
+  Prozess ab?“ and „Weg suchen“ below its neighbours and „Offene Enden“ (`AnalysisActions` in
+  `src/components/network/network-analysis.tsx`). „Weg suchen“ opens the picker „Nach …“ over
+  the other processes (20 options at once, three beside „Liste“, the search narrowing the rest)
+  and „Wege zeigen“: the arrow keys only move the choice (Radix's RadioGroup checks what they
+  reach), Enter on an option or the button asks, Esc closes the list. Beside „Liste“ the
+  neighbour lists fold while it is open; beside the drawing nothing above it moves.
+- **The URL.** `impact=dependents|dependencies` with `depth` (1 to 10, default 3), or `to=<ref>`
+  with `maxHops` (1 to 10, default 6), and `include=accepted` (`src/lib/network-search.ts`): only
+  with `process`, one analysis at a time, dropped when another process is chosen, carried out of the
+  map and back in `map=`. A link or a reload restores the analysis.
+- **The answers** (`network-analysis-answers.tsx` with `src/lib/network-analysis.ts`, a chunk
+  of their own that the process view starts loading as it mounts, through a loader without a
+  Suspense fallback, M5 §9 D12): the impact view („Ändert sich „X“, betrifft das:“ or „„X“
+  hängt ab von:“) groups the rows by distance in the answer's order, each with its reason (a
+  message by the label of its sending element, as the edge view shows it, else its one key),
+  „gilt“ or „nur über offene Relationen“ as an icon and text and „über einen allgemeinen
+  Namen“ where it applies; then „und n weitere“ past 20 rows (eight beside „Liste“, with „in der
+  Ansicht „Netz““), the reply rule's count and „Hier endet das Wissen …“. The paths view („Von
+  „A“ nach „B““) numbers each path as a chain of names with type icons, or says „Kein Weg“ with
+  the answer's hint; „Mehr Wege als gezeigt.“ where more were found than listed, „Die Suche
+  endete vorzeitig; …“ where the search ended early. Both offer „Nur über geltende Relationen“
+  and „Zurück zu „…““; Esc returns to the question's button. Where „Status“ or „Art“ take
+  connections of the answer off the drawing, both say how many: the canvas counts the lines it drew
+  and hides (`onHidden`), of a selected edge too. The data comes through the
+  generated client (`impactQuery`, `pathsQuery` in `src/lib/network.ts`, cached by ETag), and an
+  answer shows only while it repeats the question asked (`answers`).
+- **The marks** (`drawingState`, the canvas's `analysis` input): the processes the answer lists
+  get their tag in the count tag's place from zoom 0.3 (none below): an impact's distance, a
+  path's target „Ziel“; while an analysis is shown no box shows its count tag. „gilt“ gets a
+  solid blau outline of 2 px of the drawing or 1 px on screen, whichever is more (the selection's
+  border 3 px or 2 px, through `--analyzr-net-zoom`), open ones a tint, a path's processes by
+  whether a path through them needs open relations; the edges it goes over draw in schwarz at
+  2.5 px of the drawing, at least 1.75 px on screen; the rest is dimmed as the selection dims it.
+  The search hit's dashed ring, the selection and the marks stay distinct where they meet. Decisions
+  47 and 48 hold for the tag as for the count tag (M5 §9 "S5 as delivered", the marks' rule).
+- **Budgets.** Beside „Liste“ the process view lists five neighbours in all
+  (`NEIGHBOURS_SHOWN_LIST`), so with a full page of 40 rows every screen stays within UX9's 60
+  controls; the map-only code is 30.8 of 32 KB gzip, the answers' chunk 2.9 KB within a ceiling
+  of its own, 4 KB (`NETWORK_ANSWERS_CEILING`, owner decision 50 (4)).
+- **Measured** (on `analyzr-m5`, median of 7 loads): from the request to the panel's first row 15
+  to 23 ms, the request itself 4 ms. Before the review round about 310 ms: React's Suspense
+  throttle held a resolved answer until 300 ms after „Wird berechnet …“ showed (M5 §9 D12).
+
+**Playwright for the map.** No spec runs in CI. They run against an agent-owned stack (compose
+project `analyzr-m5`, seeded with `nordwind-handel` and worked by the simulation agent, M5 §6.5)
+and with Chromium's sandbox: Playwright passes `--no-sandbox` by default, so run them through a
+config of your own that extends `apps/web/playwright.config.ts` with
+`use.launchOptions.chromiumSandbox: true` for the config and every project, and check once with
+a process listing that no browser process carries `--no-sandbox`:
+
+```sh
+cd apps/web
+pnpm exec playwright test -c <your-sandbox-config.ts> network-harness   # no server needed
+ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm exec playwright test -c <your-sandbox-config.ts> \
+  network.spec ui-load value-chain.spec
+ANALYZR_E2E_URL=http://127.0.0.1:<demo port> ANALYZR_E2E_DEMO_PROJECTS=nordwind-handel \
+  pnpm exec playwright test -c <your-sandbox-config.ts> demo
+```
+
+`network-harness.spec.ts` lays the event-253 fixture out in a Vite-served harness
+(`e2e/network-harness/`) and compares the drawn DOM with the layout module; `network.spec.ts`
+prints the request-to-drawn and, from S5, the request-to-panel time and, with
+`ANALYZR_SCREENSHOTS_DIR=<dir>`, saves `m5-*.png` and `m5-s5-*.png`.
+An agent never runs `demo.spec.ts` on the demo image, which seeds the holdout too: its own demo
+stack is the product image seeded with `nordwind-handel` only, `demo-bootstrap.ts` run in it, and
+the server restarted with `ANALYZR_DEMO=readonly` on the role `analyzr_demo`.
 
 Design: `miragon-brand:modeler-tool-design`. `src/theme/cd-tokens.generated.css` is vendored
 unchanged from the skill (re-copy it to update, never edit it); `src/index.css` maps the shadcn
@@ -5304,8 +5604,8 @@ docs/M5-PROCESS-MAP.md §2, §3 and §9 "S1 as delivered").
   - synthetic landscapes of 100, 250, 400, 1,000, 1,600 and 4,000 models (433 to 17,370
     relations) take 4, 8 to 9, 13, 34 to 38, 58 to 63 and 178 to 189 ms for the projection, the
     graph, two impacts at depth 10 and a path search. The overview's bounds are lifted for them:
-    with its defaults the overview answers `tooLarge` past `MAX_NETWORK_EDGES` from 1,600 models
-    on, with no edges;
+    with its defaults the overview answers `tooLarge` past `MAX_NETWORK_EDGES` from 228 models
+    on (1,600 before M5 S3 lowered the bound from 5,000 to 1,000), with no edges;
   - the hub of 300 relations in and 300 out answers 8 impacts and 4 path searches in 4 ms, each
     within 5,000 expansions.
 - The CPU pins (`network-cost.test.ts`, decision 37):
@@ -5334,10 +5634,11 @@ delivered").
   give an edge's points relative to `edge.container` even for an edge declared at the root).
   `networkGeometry` maps the ids back to refs and keys; `fitScale` fits a drawing into a canvas
   less 16 px a side.
-- `NETWORK_OVERVIEW_CAP` is 48 processes and 56 edges: above either, the map draws no overview
-  (`aboveOverviewCap`). Within it, `overviewFits(geometry, canvas)` says whether the laid-out
-  overview fits its canvas at 0.3 or more; the map shows it only then, else the focus prompt
-  (M5 §4.9). `NETWORK_LAYOUT_BUDGET_MS` is the browser's 10 s (M5 §4.9).
+- `NETWORK_OVERVIEW_CAP` is 48 processes and 60 edges (56 until owner decision 46 (2), M5 §13
+  Q9): above either, the map draws no overview (`aboveOverviewCap`). Within it,
+  `overviewFits(geometry, canvas)` says whether the laid-out overview fits its canvas at 0.3 or
+  more; the map shows it only then, else the focus prompt (M5 §4.9). `NETWORK_LAYOUT_BUDGET_MS`
+  is the browser's 10 s (M5 §4.9).
 - `NETWORK_GEOMETRY_VERSION` (1) covers the ELK options, the node size, the input's order and the
   step to absolute geometry: the web caches a layout by `graphKey`, the elkjs version and this
   version (M5 §2.8). Change any of them only with a bump; `network-layout.test.ts` pins the
@@ -5364,7 +5665,9 @@ delivered").
 - Measured (CPU time, idle 12-core VM, elkjs 0.12.2 in a worker thread): `nordwind-handel`'s
   rule tier (29 processes laid out, 44 edges) in 34 to 52 ms, fit 0.443; the event-253 fixture
   (32, 56) in 48 to 66 ms, fit 0.436, 26,820 px of edges; random landscapes of up to 64 edges at
-  most 94 ms. G1's budget is 1,000 ms against an idle time of 70 ms.
+  most 94 ms. G1's budget is 1,000 ms against an idle time of 70 ms. With the cap at 60 edges
+  (M5 S4) the gated synthetic sizes lay out 16 seeds each (24, 36 and 48 processes: median fits
+  0.302, 0.307 and 0.363, the slowest seed 77 to 191 ms of CPU).
 - **The worker spike** (`eval/tools/spike/network-worker/`; `pnpm --filter @analyzr/eval-tools
   spike:network-worker`): `run.mjs` serves `index.html`, `page.js`, elkjs's `elk-api.js` and
   `elk-worker.min.js` on 127.0.0.1 through the server's own `securityHeaders()` (Hono from
@@ -5469,6 +5772,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
     more than the kill and the rest: vitest fails a test that outlasts its timeout even when its
     assertions held (it checks the deadline when the test returns, also after synchronous work).
     The package defaults stay as they are.
+  - A parse worker's start counts in a task's wall-clock deadline (decision 39) and took 0.4 s on an
+    idle machine, up to 3.5 s under a load of 48. A test of a tight `taskWallMs` therefore asks its
+    first task, and the first after a worker ended, again until the worker has started
+    (`onceStarted` and `warm` in `apps/server/test/unit/parse-pool.test.ts`).
   - Before such a pin lands, inject the regression it guards against locally (the quadratic
     variant, the old regex) and see it fail on its bound (an exponential one may not end at all).
 - Integration tests get one PostgreSQL 17.11 per run from Testcontainers (`test/global-setup.ts`);
@@ -5825,6 +6132,57 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   participant, lane, flow node, data store, sequence flow, data association and message flow, a
   label's or plane's entry not counted as the element (2 tests, counts only; it takes no other
   folder).
+- `apps/web/e2e/network-harness.spec.ts` (Playwright, M5 S4, no analyzr server): computes the
+  event-253 fixture's network in Node (`packages/relations/test/fixtures/nordwind-demo-253.json`
+  through `projectNetwork`, the overview and a focus answer per process), starts Vite's dev server
+  on `e2e/network-harness` (the real `NetworkCanvas` with elk-api and the worker) on a free port
+  and checks in Chromium, at 1440 × 900 and 400 × 860 (the map's canvas: the window less the
+  panel from 1024 px, less the sheet's handle below), that every drawn box equals the layout
+  module's within 0.05 px and every line its points (the ends shortened for the glyphs), that G2
+  to G4 hold on the DOM's geometry, that the overview is drawn exactly where `overviewFits` says
+  so and the focus view takes the rule `chooseFocusLayout` picks; it prints the layout times (a new
+  worker and a warm one, 9 runs) and the overview's fit at 1440, 1280, 1024 and 390 px (5 tests,
+  no console error or warning).
+- `apps/web/e2e/network.spec.ts` (Playwright, M5 S4, against a stack with `nordwind-handel` at event
+  253; `ANALYZR_E2E_NETWORK` names another key): the overview laid out by the ELK worker (one
+  worker, same origin, the pinned asset) with every box's name on one line inside the box at the fit
+  and after each „Vergrößern“ below 0.85 (the whole name or its start with „…“), every box with open
+  ends its count tag inside its own box, no tag or „2×“ over a name, each „2×“ on its line or at
+  most 2.5 px from it, no text on the canvas below 11 px on screen (within 1e-6 px, the overlays'
+  scales read through the typed object model), two lines and „n offen“ from 0.85 and only the hits'
+  labels below 0.3, no open ends there (decisions 47 and 48); the overview at 1280 × 800 the same
+  way, no overlay's box but „2×“'s catching a pointer, and a click beside a count tag selecting the
+  line there; the panel's counts, work link and top 5 equal to the REST answer; search „zahl“ (the
+  order, the counter, the outlines, Enter); a process on the canvas and in the panel, an edge with
+  its relations, „Prüfen“, the agent's questions and the links' `from=network&process=…&map=…`; the
+  review screen and the model view and back to the map as it was, „Liste“ included, „Im Prozessnetz
+  zeigen“ from both; „Liste“ with „Weitere anzeigen“ and „Art“ in the URL; the focus view at 1440 ×
+  900, its mode at its fit and, zoomed out to its floor of 0.3, its text rows' letters inside their
+  rows (Chromium's `measureText`) and on no box or line, shown wherever they showed before decision
+  48; at 390 × 844 „Liste“ first, a focus view without ELK inside the screen, zoomed out the same
+  way, its fit the floor in a small window, and „Ganzes Netz“ keeping it with a toast;
+  `probeBpmnColours` (`e2e/bpmn-colours.ts`, shared with `value-chain.spec.ts`) on the review screen
+  and in the model view unchanged after the map; the time from the request to the drawn overview (10
+  tests). From M5 S5 ten more: both questions on „Kreditprüfung“ and „Order handling“ with §3.2's
+  pins, the panel's rows equal to the REST answer in content and order, the marks and ways the
+  answer names on the drawing, every distance tag inside its box and clear of names and overlays at
+  both overview fits, after „Vergrößern“ and in the focus views, no count tag while an analysis is
+  shown, the hit's ring, the selection and the reached outline told apart by their widths on screen
+  at both fits; names of 90 letters without a break inside the panel; a path through the picker and
+  „Wege zeigen“ with its looks and „Ziel“, „Kein Weg“ with each hint the landscape allows and more
+  paths than listed; a reload restoring each analysis; the focus view at 390 × 844 with the sheet,
+  shot once it stands still; the time from the request to the panel (20 tests). From the look at the
+  map (M5 §9, owner decision 55) eight more: „Status“ and „Art“ taking their lines off the drawing
+  by the computed style and the element under a click, set by hand, loaded from the URL, after a
+  reload, „Nur Umfeld zeigen“ and „Liste“, with the panel's numbers; every line's width, dashes and
+  gaps on screen at both fits, zoomed out and in a focus view, held ones by an answer changed on its
+  way; „n offen“ clear of the box above; „2×“ selecting its own edge, and a drag from it panning;
+  the hits beside „Liste“, reachable at 390 px, and the phone's search card inside the screen; long
+  names wrapped in the edge view and „Liste“; two processes of one name told apart, and a cut name
+  as its box's tooltip (28 tests). From the recheck two more: a drag that ends over the panel or the
+  header selects no text, and the next one pans; hand-edited links open the map without what it
+  cannot read (30 tests). Every test fails on a `securitypolicyviolation`, a page error, a dialog
+  and any request but a read.
 - `apps/web/e2e/value-chain.spec.ts` (Playwright, M4 S3, a running server as for review): creates
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing
@@ -5851,7 +6209,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   REST (403 with the `reviewUrl` that opens the page with the card active), and an `@outside` card
   scrolled into view; and the CSS check in both directions (computed styles and screenshots equal;
   since 2026-12-07 also bpmn-js' colours in the review screen and in the model view of a collapsed
-  subprocess, before and after drilling in).
+  subprocess, before and after drilling in; since M5 S5's review round the chain canvas's two
+  shots within 8 levels per colour channel, as Chromium composites the floating cards' backdrop
+  blur a level or two apart in two page instances, `RASTER_NOISE`).
   Every page is checked for CSP violations. With `ANALYZR_SCREENSHOTS_DIR` it writes `m4-01` … `m4-08`.
 - `packages/bpmn-facts/test/hostile.test.ts` also appends NUL, a right-to-left override and SOH
   to every text attribute of every corpus model and requires the same facts as for the clean

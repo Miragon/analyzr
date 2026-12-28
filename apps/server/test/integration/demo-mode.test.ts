@@ -96,6 +96,14 @@ function fill(path: string): string {
   );
 }
 
+/** The queries the M5 network's routes need: two processes of `nordwind-handel`. */
+const NETWORK_QUERIES: Readonly<Record<string, string>> = {
+  getNetworkImpact: `?process=${encodeURIComponent('vertrieb/order-handling#Process_OrderHandling')}`,
+  traceNetworkPaths:
+    `?from=${encodeURIComponent('vertrieb/order-handling#Process_OrderHandling')}` +
+    `&to=${encodeURIComponent('finanzen/rechnungsstellung#Process_Rechnungsstellung')}`,
+};
+
 /** Rows that a write of any kind would change (events, assertions, tokens' last use). */
 async function fingerprint(): Promise<string> {
   const { rows } = await database.pool.query<Record<string, string>>(`
@@ -312,7 +320,9 @@ describe('read-only demo over a read-only database role', () => {
     const answers: Record<string, number> = {};
     for (const [name, route] of Object.entries(apiRoutes)) {
       if (route.method !== 'get') continue;
-      const res = await demoRequest(fill(route.path), { headers: { cookie: visitorCookie } });
+      const res = await demoRequest(`${fill(route.path)}${NETWORK_QUERIES[name] ?? ''}`, {
+        headers: { cookie: visitorCookie },
+      });
       answers[name] = res.status;
       if (beyondReading.has(name)) {
         expect(res.status, name).toBe(403);

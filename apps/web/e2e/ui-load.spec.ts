@@ -67,7 +67,10 @@ import { userPath } from './user-path';
  * follow-up step 3's „Vorschau“ of a re-import on `nordwind-handel` (the
  * cost line with the pairs judged again, a dry run only, the heads kept);
  * step 3b's size of the agents' run beside the agent row of
- * `signavio-beispiel`'s „Als Nächstes“, within UX1's budget.
+ * `signavio-beispiel`'s „Als Nächstes“, within UX1's budget; M5 S4's process
+ * network map on `nordwind-handel` (the overview, a process, an edge, „Liste“
+ * with a full page of 40 rows and, on a phone, a focus view) within 60
+ * controls each (`MAP_LOAD_BUDGET`), without ids.
  */
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -455,7 +458,7 @@ test('UX1/UX3 tasks: „Gutschrift“ found in two interactions on a phone, its 
   const { context, page } = await mobile(browser);
   try {
     await settle(page, `/projects/${NORDWIND}`, '[data-testid=model-search]');
-    await page.getByRole('searchbox', { name: 'Modell suchen' }).fill('Gutschrift'); // 1
+    await page.getByRole('searchbox', { name: 'Modell oder Prozess suchen' }).fill('Gutschrift'); // 1
     const rows = page.getByTestId('model-row');
     await expect(rows).toHaveCount(1);
     await rows.first().getByRole('link').first().click(); // 2
@@ -992,6 +995,227 @@ test('UX9: the projects list shows „Offen für dich“ as the sum of the proje
   );
   await expect(row.getByTestId('last-changed')).toHaveText(/^\d\d\.\d\d\.\d{4}$/);
   await measure(page, '–', 'Projekte', '[data-testid=project-row]');
+});
+
+// ------------------------------------------------------------------ the process network map (M5 S4)
+
+/**
+ * M5 S4's budget (M5-PROCESS-MAP.md §4.6, §6.5): every screen of the map, the shell included,
+ * within the 60 controls of UX9's result view, with „Liste“ at a full page of `RELATION_PAGE`
+ * (40) rows of one control each. The drawing counts no control: its boxes and lines are SVG.
+ */
+const MAP_LOAD_BUDGET = {
+  controls: 60,
+  perRow: 1,
+  /** `RELATION_PAGE`. */
+  rows: 40,
+} as const;
+
+/** A screen of the map: measured, within the budget, no ids and no ref in a tooltip. */
+async function mapScreen(page: Page, screen: string, first: string | null): Promise<Measure> {
+  await steady(page);
+  const m = await measure(page, NORDWIND, screen, first);
+  expect(m.controls, `${screen}: controls`).toBeLessThanOrEqual(MAP_LOAD_BUDGET.controls);
+  expect(m.scrollWidth, `${screen}: no sideways scroll`).toBeLessThanOrEqual(m.width);
+  expect(await visibleText(page), `${screen}: no ids`).not.toMatch(ID_PATTERN);
+  expect(await page.locator('[title*="#"], [aria-label*="#"]').count(), `${screen}: refs`).toBe(0);
+  return m;
+}
+
+/** „Liste“ shows a full page: 40 rows, one control each, „Weitere … anzeigen“ below. */
+async function fullListPage(page: Page): Promise<void> {
+  const rows = page.locator('[data-testid=network-row]');
+  await expect(rows).toHaveCount(MAP_LOAD_BUDGET.rows);
+  await expect(page.getByTestId('network-list-more')).toBeVisible();
+  const perRow = await rows.evaluateAll(
+    (all, selector) => Math.max(...all.map((r) => r.querySelectorAll(selector).length)),
+    CONTROLS,
+  );
+  expect(perRow, 'controls per row').toBe(MAP_LOAD_BUDGET.perRow);
+}
+
+test('M5 S4 desktop: the map, a process, an edge and „Liste“ with a full page, within 60 controls, no ids', async ({
+  page,
+}) => {
+  const map = `/projects/${NORDWIND}/network`;
+  await settle(page, map, '[data-testid=network-canvas][data-drawn=true]');
+  await mapScreen(page, 'Prozessnetz', null);
+  // the most connected process, then its first edge
+  await page.getByTestId('network-top').getByRole('button').first().click();
+  await expect(page.getByTestId('network-process')).toBeVisible();
+  await mapScreen(page, 'Netz › Prozess', null);
+  await page.getByTestId('network-outgoing').getByRole('button').first().click();
+  await expect(page.getByTestId('network-edge')).toBeVisible();
+  await mapScreen(page, 'Netz › Verbindung', '[data-testid=network-member]');
+  await settle(page, `${map}?view=list`, '[data-testid=network-row]');
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste', '[data-testid=network-row]');
+  // „e“ finds nearly every process, so a full page of connections beside the five listed hits
+  await page.getByTestId('network-search').fill('e');
+  await expect(page.getByTestId('network-hits').getByRole('button')).toHaveCount(5);
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Suche', '[data-testid=network-row]');
+});
+
+test('M5 S4 mobile: „Liste“ with a full page and a process’s focus view, within 60 controls, no ids', async ({
+  browser,
+}) => {
+  const { context, page } = await mobile(browser);
+  try {
+    await settle(page, `/projects/${NORDWIND}/network`, '[data-testid=network-row]');
+    await fullListPage(page);
+    await mapScreen(page, 'Netz › Liste', '[data-testid=network-row]');
+    await page.getByTestId('network-search-top').fill('e');
+    await expect(page.getByTestId('network-hits').getByRole('button')).toHaveCount(5);
+    await fullListPage(page);
+    await mapScreen(page, 'Netz › Liste › Suche', '[data-testid=network-row]');
+    // the sheet expanded over them: the hits fold
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+    await expect(page.getByTestId('network-hits')).toHaveCount(0);
+    await mapScreen(page, 'Netz › Liste › Suche (Blatt)', '[data-testid=network-row]');
+    await page.getByTestId('panel-handle').click();
+    await page.getByTestId('network-search-top').fill('Order handling');
+    await page.getByTestId('network-search-top').press('Enter');
+    await expect(page.locator('[data-testid=network-canvas][data-drawn=true]')).toBeVisible({
+      timeout: 30_000,
+    });
+    await mapScreen(page, 'Netz › Umfeld', null);
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+    await mapScreen(page, 'Netz › Prozess', null);
+  } finally {
+    await context.close();
+  }
+});
+
+// ------------------------------------------------------------------ impact and paths (M5 S5)
+
+const IMPACT_ROW = '[data-testid=network-impact-row]';
+const PATH_ROW = '[data-testid=network-path], [data-testid=network-no-path]';
+
+/**
+ * The process whose impact lists the most rows on `nordwind-handel`, either way, by REST: the
+ * fullest impact view (20 rows at most, then „und n weitere“, M5 §9 S5 D7).
+ */
+async function fullestImpact(): Promise<{ ref: string; name: string; direction: string }> {
+  const network = await json<{ nodes: { ref: string; name: string }[] }>(
+    `/api/v1/projects/${NORDWIND}/network`,
+  );
+  let best = { ref: '', name: '', direction: '', count: -1 };
+  for (const node of network.nodes)
+    for (const direction of ['dependents', 'dependencies']) {
+      const answer = await json<{ reachedCount: number }>(
+        `/api/v1/projects/${NORDWIND}/network/impact?process=${encodeURIComponent(node.ref)}&direction=${direction}`,
+      );
+      if (answer.reachedCount > best.count)
+        best = { ref: node.ref, name: node.name, direction, count: answer.reachedCount };
+    }
+  return best;
+}
+
+/** A process of `nordwind-handel` by its name, by REST. */
+async function processNamed(name: string): Promise<string> {
+  const network = await json<{ nodes: { ref: string; name: string }[] }>(
+    `/api/v1/projects/${NORDWIND}/network`,
+  );
+  const node = network.nodes.find((n) => n.name === name);
+  expect(node, name).toBeDefined();
+  return node!.ref;
+}
+
+test('M5 S5 desktop: impact, „Weg suchen“ and paths beside the drawing and beside „Liste“, within 60 controls, no ids', async ({
+  page,
+}) => {
+  const map = `/projects/${NORDWIND}/network`;
+  const fullest = await fullestImpact();
+  const order = await processNamed('Order handling');
+  const billing = await processNamed('Rechnungsstellung');
+  const closing = await processNamed('Monatsabschluss');
+  const dunning = await processNamed('Mahnwesen');
+  const at = (search: string) => `${map}?${search}`;
+  const of = (ref: string) => `process=${encodeURIComponent(ref)}`;
+  // beside the drawing: the fullest impact, both questions of the most connected process
+  await settle(page, at(`${of(fullest.ref)}&impact=${fullest.direction}`), IMPACT_ROW);
+  await mapScreen(page, `Netz › Wirkung (${fullest.name})`, IMPACT_ROW);
+  await settle(page, at(`${of(order)}&impact=dependents`), IMPACT_ROW);
+  await mapScreen(page, 'Netz › Betroffene', IMPACT_ROW);
+  await settle(page, at(`${of(order)}&impact=dependencies`), IMPACT_ROW);
+  await mapScreen(page, 'Netz › Abhängigkeiten', IMPACT_ROW);
+  // „Weg suchen“ with its „Nach …“ list open, then a path, then more paths than listed
+  await settle(page, at(of(order)), '[data-testid=network-paths-open]');
+  await page.getByTestId('network-paths-open').click();
+  await expect(page.getByTestId('network-path-target').first()).toBeVisible();
+  await mapScreen(page, 'Netz › Weg suchen', null);
+  await settle(page, at(`${of(order)}&to=${encodeURIComponent(billing)}`), PATH_ROW);
+  await mapScreen(page, 'Netz › Weg', PATH_ROW);
+  await settle(page, at(`${of(closing)}&to=${encodeURIComponent(dunning)}&maxHops=10`), PATH_ROW);
+  await mapScreen(page, 'Netz › Wege (10)', PATH_ROW);
+  // beside „Liste“ with a full page: the process view, its questions, the fullest impact
+  await settle(page, at(`view=list&${of(order)}`), '[data-testid=network-row]');
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Prozess', null);
+  await page.getByTestId('network-paths-open').click();
+  await expect(page.getByTestId('network-path-target').first()).toBeVisible();
+  await mapScreen(page, 'Netz › Liste › Weg suchen', null);
+  await settle(
+    page,
+    at(`view=list&${of(fullest.ref)}&impact=${fullest.direction}`),
+    '[data-testid=network-row]',
+  );
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Wirkung', IMPACT_ROW);
+  await settle(
+    page,
+    at(`view=list&${of(closing)}&to=${encodeURIComponent(dunning)}&maxHops=10`),
+    '[data-testid=network-row]',
+  );
+  await fullListPage(page);
+  await mapScreen(page, 'Netz › Liste › Wege', PATH_ROW);
+});
+
+test('M5 S5 mobile: impact, „Weg suchen“ and paths in the sheet, over the focus view and over „Liste“, within 60 controls, no ids', async ({
+  browser,
+}) => {
+  const fullest = await fullestImpact();
+  const order = await processNamed('Order handling');
+  const billing = await processNamed('Rechnungsstellung');
+  const { context, page } = await mobile(browser);
+  const map = `/projects/${NORDWIND}/network`;
+  const of = (ref: string) => `process=${encodeURIComponent(ref)}`;
+  const expand = async () => {
+    await page.getByTestId('panel-handle').click();
+    await expect(page.getByTestId('network-panel')).toHaveAttribute('data-sheet', 'expanded');
+  };
+  try {
+    // the focus view, then its process's dependencies in the sheet
+    await settle(page, `${map}?${of(order)}&focus=1`, '[data-testid=network-canvas]');
+    await expand();
+    await page.getByTestId('network-dependencies').click();
+    await expect(page.locator(IMPACT_ROW).first()).toBeVisible();
+    await mapScreen(page, 'Netz › Umfeld › Abhängigkeiten', IMPACT_ROW);
+    await page.getByTestId('network-back').first().click();
+    await page.getByTestId('network-paths-open').click();
+    await expect(page.getByTestId('network-path-target').first()).toBeVisible();
+    await mapScreen(page, 'Netz › Umfeld › Weg suchen', null);
+    await settle(page, `${map}?${of(order)}&focus=1&to=${encodeURIComponent(billing)}`, PATH_ROW);
+    await mapScreen(page, 'Netz › Umfeld › Weg', null);
+    await expand();
+    await mapScreen(page, 'Netz › Umfeld › Weg (Blatt)', PATH_ROW);
+    // „Liste“ with the fullest impact in the sheet, collapsed and expanded
+    await settle(
+      page,
+      `${map}?${of(fullest.ref)}&impact=${fullest.direction}`,
+      '[data-testid=network-row]',
+    );
+    await mapScreen(page, 'Netz › Liste › Wirkung', null);
+    if ((await page.getByTestId('network-panel').getAttribute('data-sheet')) !== 'expanded')
+      await expand();
+    await expect(page.locator(IMPACT_ROW).first()).toBeVisible();
+    await mapScreen(page, 'Netz › Liste › Wirkung (Blatt)', IMPACT_ROW);
+  } finally {
+    await context.close();
+  }
 });
 
 // ------------------------------------------------------------------ „Relationen › Zu prüfen“ (UX5)
