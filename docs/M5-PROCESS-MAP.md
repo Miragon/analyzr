@@ -3027,9 +3027,9 @@ far as they fit the budget, and they did. No server, MCP or route contract chang
   recheck's fixes, on a new stack: 99 passed, `network.spec` 30 (two new), the four `value-chain`
   specs 25 and the others as above; the new tests failed there on the code before the fixes.
 
-**S6 as delivered** (built, branch `dominikhorn93/m5-s6-step`, stacked on S5 at `e4d109b`; decision
-50 (1): S6 on its own branch on S5; since 2026-12-28 as `dominikhorn93/m5-step` on S3 to S5's branch
-after the look at the map). What follows describes S6 as first built; "After the look at the map" at
+**S6 as delivered** (built on the branch `dominikhorn93/m5-s6-step`, stacked on S5 at `e4d109b`,
+decision 50 (1); merged on 2026-12-28 from `dominikhorn93/m5-step`, on S3 to S5 after the look at
+the map). What follows describes S6 as first built; "After the look at the map" at
 its end says what changed since, the step picker first of all. Stage 1 built the web: the URL state,
 the data, „Schritt“ in the panel, the drawing's dimming, „Liste“ and the step view's link, with
 jsdom tests and the bundle guard. Mutations, each failing tests and then undone (35): the strength
@@ -3397,11 +3397,24 @@ changed, and the integrate plugin stays at S3's 0.1.14.
   - Numbers: the map-only code 32,100 B of 32,768 (the page 14,778, the canvas 10,423, the chunk
     both share 6,061, the glyphs 838); „Schritt“ 3,060 B of 3,072, so what it gains next needs room
     made first or another ceiling from the owner; the legend's body 1,301, the answers 2,963, the
-    entry 243,363. The web suite 963 tests in 58 files. The controls of `ui-load` as before.
+    entry 243,363. The web suite 963 tests in 58 files (967 on S3 to S5's final commits). The
+    controls of `ui-load` as before.
   - Playwright with Chromium's sandbox on a stack of its own, 87 passed: `network-harness` 5,
     `network.spec` 41 (three new, five extended; on the stack built before the fixes each of the
     eight failed), `ui-load` 36, `smoke` 5. The implementing agent looked at the pictures at 1440,
     1280, 1100 and 390 px. The `value-chain` specs and `demo.spec` were not run again.
+- **The check of those fixes** (2026-12-28), by an agent that had not written them: 156 page states
+  read at six window sizes, ten changes put into the code, every browser spec run (`network-harness`
+  5, `network.spec` 41, `ui-load` 36, `smoke` 5, the `value-chain` specs 25, `demo.spec` 15); no
+  blocker. Open, for later:
+  - the legend says „Mit einem „Schritt“ ist blass, was nicht auf ihm liegt …“ also beside the card
+    that stands for the drawing;
+  - on a step without processes „„Liste“ zeigt nur ihre Verbindungen“ refers to nothing;
+  - when the layout fails, the panel points to the view „Netz“, which is disabled then;
+  - once a step with sub-steps is chosen, the picker's box again ends almost flush with an option;
+  - no jsdom test holds the note beside a focus view that failed;
+  - `network-harness` failed once in four runs while an image was being built („null“ for the
+    layout's rule): it seems to read the attribute a frame before React has set it.
 
 ## 10. Out of scope
 

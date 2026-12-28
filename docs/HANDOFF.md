@@ -100,7 +100,9 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-28 (M5 S1 to S6):** `main` is `a053d59`, the squash merge of
+- **Status 2026-12-28 (M5 S1 to S6):** `main` is `65747ac`, the squash merge of
+  [#78 feat(web): the step filter „Schritt“ on the process network map (M5 S6)](https://github.com/Miragon/analyzr/pull/78)
+  (decision 55 (5)), after `a053d59`, the squash merge of
   [#76 feat(web,server,contracts): the process network map with impact and paths (M5 S3 to S5)](https://github.com/Miragon/analyzr/pull/76)
   (decision 55 (4)), after `557bbd9`, the squash merge of
   [#75 feat(integrate): plugin 0.1.13, sandbox and read lock together, the live session's fixes](https://github.com/Miragon/analyzr/pull/75)
@@ -147,9 +149,9 @@ and code are in English.
   0.1.13 first (three stops, §7). The look at the drawn map (decision 48 (4)) and
   the live session with the integrate plugin were taken by the implementing agent on the owner's
   delegation (decision 55): 0.1.13 is merged with the session's fixes, S3 to S5 with the fixes from
-  that look as plugin 0.1.14 (decision 42 (4)), and S6 comes, rebased onto them, with the pull
-  request this file's state belongs to. Two `pnpm audit` advisories in development tooling, parse5's
-  and postcss-selector-parser's, are lifted by overrides (decision 52 (3)).
+  that look as plugin 0.1.14 (decision 42 (4)), and S6, rebased onto them, after them. Two
+  `pnpm audit` advisories in development tooling, parse5's and postcss-selector-parser's, are lifted
+  by overrides (decision 52 (3)).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -201,8 +203,8 @@ and code are in English.
   `analyzr-placements@0.1.0`, only in analyzr (`docs/M3-LIVE-RUNS.md`, steps 1–6 and 6a: 3 runs per
   landscape and model incl. the holdout), a chain drafted in Claude Desktop and rated, the holdout
   import check. After the live runs the owner chooses auto-accept thresholds from the what-if (§7
-  "Auto-accept rules"). The process network map (M5, owner decision 22) is resumed (decision 41 (1))
-  and runs next to M6 (decision 24), its slices merging before M6 is done (decision 42 (4)); OKF
+  "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
+  only S7 (MCP) is left, after the live runs, and its small open points (§7); OKF
   (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
   (`docs/M6-INTEGRATION-AND-GAPS.md`, branch `feat/integration-and-gaps`): the owner's wish for
@@ -4572,9 +4574,10 @@ replaced it with
 [#72 fix(deps): bump the npm-minor-patch group across 1 directory with 18 updates](https://github.com/Miragon/analyzr/pull/72),
 and that the same day with
 [#74 fix(deps): bump the npm-minor-patch group across 1 directory with 12 updates](https://github.com/Miragon/analyzr/pull/74)
-(open; opened before 0.1.13 was merged): the six packages 0.1.13 took at #63's versions (decision 54
-(2)) and, beyond #63, typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1,
-@hono/zod-openapi 1.6.5, @vitejs/plugin-react 6.4.0 and vite 8.4.6.
+and, once 0.1.13 was merged with the six it bundles (decision 54 (2)), with
+[#77 fix(deps): bump the npm-minor-patch group across 1 directory with 6 updates](https://github.com/Miragon/analyzr/pull/77)
+(open): typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1, @hono/zod-openapi 1.6.5,
+@vitejs/plugin-react 6.4.0 and vite 8.4.6.
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters
@@ -4588,9 +4591,15 @@ selected pool, and files the server sends uncompressed.
 **S3 to S5** (2026-12-28) are one squash on `main` with plugin 0.1.14 (M5 §9 "Merge plan"), from the
 branch `dominikhorn93/m5-map`, which replaces the three slices' branches.
 
-**S6** (2026-12-28) follows as a squash of its own from `dominikhorn93/m5-step`, S6 rebased onto S3
-to S5 with its step picker (decision 55 (5)); an independent check found no blocker, and its six
-findings are fixed (M5 §9 "S6 as delivered").
+**S6** (2026-12-28) is a squash of its own on `main`, from `dominikhorn93/m5-step`, S6 rebased onto
+S3 to S5 with its step picker (decision 55 (5)); an independent check found no blocker, and its six
+findings are fixed. A second one checked the fixes: no blocker, three sentences and the picker's box
+left for later (M5 §9 "S6 as delivered").
+
+**Hand-edited links** still crash three older pages („Something went wrong!“; the app writes no such
+link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a drawn value chain with
+`?step=2019`. The map, the model view and the review screen drop what they cannot read
+(`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
 **Next:** S7 (MCP) after the live runs.
 
