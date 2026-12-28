@@ -4665,10 +4665,10 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 `?step=2019`. The map, the model view and the review screen drop what they cannot read
 (`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
-**Next:** the three pull requests of decision 57: the map's filter „Bereich“ from the models' folders
-(decision 56 (2), „Ja, als zweiter Schritt“), folder names kept on upload, „Wertschöpfungskette
-löschen“. Then S7 (MCP) after the live runs; it also rewords the frozen MCP texts that send a human
-to the "tab Wertschöpfungskette" of a project without a chain, where the way is „Einstellungen →
+**Next:** whichever of decision 57's three pull requests is not merged yet, each after the owner's
+OK: the map's filter „Bereich“, folder names kept on upload, „Wertschöpfungskette löschen“. Then S7
+(MCP) after the live runs; it also rewords the frozen MCP texts that send a human to the "tab
+Wertschöpfungskette" of a project without a chain, where the way is „Einstellungen →
 Wertschöpfungskette anlegen“ since decision 56: the description of `get_value_chain`
 (`apps/server/src/mcp/server.ts`) and the prompt `draft_value_chain`
 (`packages/procedures/prompts/draft-value-chain.md`).
