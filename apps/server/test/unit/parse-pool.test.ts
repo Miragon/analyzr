@@ -131,14 +131,20 @@ function ran(reply: ParseReply): { modelKey: string; threadId: number } {
  * The answer to `what`, asked again where it was refused at the wall-clock deadline: the deadline
  * counts the worker's start (owner decision 39), which took 0.4 s on an idle machine and up to
  * 3.5 s under a load of 48 (DEVELOPMENT.md, "Timing assertions survive a loaded machine"), and a
- * worker still starting is kept for the next task.
+ * worker still starting is kept for the next task. Not asked again where the refusal came
+ * before the deadline: that is the pool's fault, not the start's.
  */
 async function onceStarted(p: ParsePool, what: string): Promise<ReturnType<typeof ran>> {
   for (let tries = 1; ; tries++) {
+    const at = performance.now();
     try {
       return ran(await p.run(task(what)));
     } catch (err) {
-      if (!(err instanceof ParseLimitExceeded) || err.limit !== 'wall' || tries === 10) throw err;
+      const late =
+        err instanceof ParseLimitExceeded &&
+        err.limit === 'wall' &&
+        performance.now() - at >= p.options.taskWallMs - 5;
+      if (!late || tries === 10) throw err;
     }
   }
 }
@@ -398,10 +404,11 @@ describe('parse pool', { timeout: 60_000 }, () => {
     const answer = ran(await p.run(task('cpu-200'), budget));
     expect(answer.modelKey).toBe('t/cpu-200');
     // the look is asked as the answer comes: the task took no more wall time than until then,
-    // not the 1 s it waited for the look on top
+    // not the 1 s it waited for the look on top (its CPU time, whose clock advances in kernel
+    // ticks, may read a little more than that)
     expect(askedAt).toBeGreaterThan(0);
     expect(charged(budget)).toBeGreaterThanOrEqual(200);
-    expect(charged(budget)).toBeLessThanOrEqual(askedAt - runAt);
+    expect(charged(budget)).toBeLessThanOrEqual(askedAt - runAt + 10);
   });
 
   it('hands a task that comes while an answer is being charged the worker only after the charge', async () => {
