@@ -121,6 +121,8 @@ export const NETWORK_TEXTS = {
   loading: 'Netz wird angeordnet …',
   empty:
     'Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen sind, siehst du sie hier.',
+  noProcess:
+    'Noch keine Prozesse. Sobald Modelle hochgeladen sind, siehst du hier, wie sie zusammenhängen.',
   tooBig:
     'Das Netz ist zu groß für die Gesamtansicht. Such einen Prozess, dann zeigen wir sein Umfeld.',
   failed: 'Das Netz ließ sich nicht anordnen. Die Liste zeigt dieselben Verbindungen.',
@@ -284,6 +286,8 @@ export function NetworkPage() {
   const graph = useMemo(() => (net ? overviewGraph(net) : null), [net]);
   const aboveCap = graph !== null && aboveOverviewCap(graph);
   const empty = net !== null && !pastMax && graph !== null && graph.edges.length === 0;
+  /** Nothing to filter, list or explain: before the first process only the card shows, no panel. */
+  const bare = net === null || net.size.processes === 0;
   const overviewId = net ? `overview:${net.graphKey}:${viewport}` : null;
 
   const [layout, setLayout] = useState<Readonly<Record<string, LayoutState>>>({});
@@ -343,14 +347,13 @@ export function NetworkPage() {
   );
 
   // ------------------------------------------------------------ the step (S6, M5 §4.5)
-  // The chain `main` once per page, cached per project; 404: no chain, no „Schritt“.
+  // The chain `main` once per page, cached per project; `null`: no chain, no „Schritt“.
   const chainQ = useQuery(valueChainQuery(project));
-  const noChain = chainQ.error instanceof ApiError && chainQ.error.status === 404;
-  const chain = noChain ? undefined : chainQ.data;
-  const steps = useSteps(chain !== undefined);
+  const chain = chainQ.data;
+  const steps = useSteps(!!chain);
   const stepsCode = steps.module;
   /** The chain or the chunk failed: „Schritt“ says why, `?step=` stays but marks nothing. */
-  const stepsFailed = (chainQ.isError && !noChain && !chain) || steps.error !== null;
+  const stepsFailed = (chainQ.isError && chain === undefined) || steps.error !== null;
   const members = useMemo(
     () => (stepsCode && chain ? stepsCode.stepMembers(chain) : null),
     [stepsCode, chain],
@@ -361,9 +364,7 @@ export function NetworkPage() {
   const stepRefs = useMemo(() => (placed ? new Set(placed.keys()) : null), [placed]);
   // decided on a settled answer: a cached chain may lack a step added since (a refetch runs)
   const stepGone =
-    search.step !== undefined &&
-    !chainQ.isFetching &&
-    (noChain || (chain !== undefined && !chosen));
+    search.step !== undefined && !chainQ.isFetching && chain !== undefined && !chosen;
   useEffect(() => {
     if (!stepGone) return;
     toast({ tone: 'info', title: NETWORK_TEXTS.goneStep });
@@ -771,20 +772,19 @@ export function NetworkPage() {
       onChange={(list) => go({ view: list ? 'list' : wide ? undefined : 'net' })}
     />
   );
-  const chips = net === null ? [] : wide ? [statusChip, typeChip, viewSwitch] : [viewSwitch];
-  const more =
-    net === null ? null : (
-      <NetworkMore
-        link={new URL(href, window.location.origin).href}
-        compact={!wide}
-        unconnected={search.unconnected === 1}
-        onUnconnected={
-          overviewDrawable && !listMode && unconnected.length > 0
-            ? (show) => go({ unconnected: show ? 1 : undefined }, true)
-            : null
-        }
-      />
-    );
+  const chips = bare ? [] : wide ? [statusChip, typeChip, viewSwitch] : [viewSwitch];
+  const more = bare ? null : (
+    <NetworkMore
+      link={new URL(href, window.location.origin).href}
+      compact={!wide}
+      unconnected={search.unconnected === 1}
+      onUnconnected={
+        overviewDrawable && !listMode && unconnected.length > 0
+          ? (show) => go({ unconnected: show ? 1 : undefined }, true)
+          : null
+      }
+    />
+  );
 
   const tooBigCard = !listMode && tooBig && !focusWanted;
   /** Beside a drawing, there or on its way: „Schritt“ and its notes speak of it only then. */
@@ -819,7 +819,7 @@ export function NetworkPage() {
     ) : null;
 
   const panel =
-    net === null || shownNet === null ? null : (
+    bare || shownNet === null ? null : (
       <CanvasPanel
         sheet={sheet}
         label="Prozessnetz: Details"
@@ -985,8 +985,8 @@ export function NetworkPage() {
     <div className={BACKDROP} data-testid="network-page" data-view={listMode ? 'list' : 'net'}>
       <div
         ref={setArea}
-        className={cn('absolute inset-x-0 top-0 isolate', wide && net !== null && 'right-[468px]')}
-        style={{ bottom: net === null ? 0 : sheet.inset }}
+        className={cn('absolute inset-x-0 top-0 isolate', wide && !bare && 'right-[468px]')}
+        style={{ bottom: bare ? 0 : sheet.inset }}
         data-testid="network-area"
       >
         {overviewQ.isError ? (
@@ -1018,7 +1018,7 @@ export function NetworkPage() {
               </Link>
             </p>
           </StateCard>
-        ) : listMode && net !== null ? (
+        ) : listMode && !bare ? (
           <div
             className={cn('absolute inset-0 overflow-y-auto px-4 pb-6', wide ? 'pt-36' : 'pt-28')}
           >
@@ -1096,7 +1096,16 @@ export function NetworkPage() {
             ) : null}
             {empty && !focusWanted ? (
               <StateCard testId="network-empty">
-                <p>{NETWORK_TEXTS.empty}</p>
+                <p>{bare ? NETWORK_TEXTS.noProcess : NETWORK_TEXTS.empty}</p>
+                {bare && can.canWrite ? (
+                  <Link
+                    to="/projects/$project/upload"
+                    params={{ project }}
+                    className="self-start text-link hover:underline"
+                  >
+                    Modelle hochladen
+                  </Link>
+                ) : null}
               </StateCard>
             ) : null}
             {tooBigCard ? (

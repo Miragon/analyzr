@@ -81,7 +81,8 @@ function AreaLink({
 /**
  * The header of the canvas pages (UX-SIMPLIFICATION.md §3.13 item 2; built
  * in UX3 for the model view): the crumb „<Projekt> › <Bereich>“ as the one
- * way back (without an area, as on the chain page, „‹ <Projekt>“ alone), the
+ * way back (without an area, as on the chain page and the process network
+ * map, which have tabs of their own, „‹ <Projekt>“ alone), the
  * title with a small subtitle or a disclosure beside it, at most three chips
  * and the page's „Mehr“, and a line below (the model view's import loss, the
  * chain's edit toolbar). From 1024 px a floating card at the top left; below
@@ -108,7 +109,7 @@ export function CanvasHeader({
   /**
    * The area the crumb leads back to, e.g. „Übersicht“ (the project's
    * landing) or „Prozessnetz“ (opened from the map, M5 §4.2); without it the
-   * project is the way back (the chain, a project area of its own).
+   * project is the way back (the chain and the map, project areas of their own).
    */
   area?: CanvasArea;
   title: ReactNode;

@@ -423,8 +423,10 @@ describe('the process network map', () => {
 
     const header = screen.getByTestId('network-header');
     expect(within(header).getByTestId('canvas-title').textContent).toBe('Prozessnetz');
-    expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
+    // one way back, the project, as on the chain's page: the map has a tab of its own (decision 56)
+    expect(within(header).getByTestId('canvas-back').textContent).toBe('Demo');
     expect(within(header).getByTestId('canvas-back').getAttribute('href')).toBe('/projects/demo');
+    expect(within(header).queryByRole('navigation', { name: 'Brotkrumen' })).toBeNull();
     // the default („Abgelehnt“ off, Q1) reads as no filter
     expect(within(header).getByTestId('network-status-chip').textContent).toBe('Status');
     expect(within(header).getByTestId('network-type-chip').textContent).toBe('Art');
@@ -1449,7 +1451,31 @@ describe('the map’s states (M5 §4.9)', () => {
       'Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen sind, siehst du sie hier.',
     );
     expect(screen.queryByTestId('network-canvas')).toBeNull();
+    // its processes are still listed, searched and counted
+    expect((await panel()).textContent).toContain('1 Prozess');
+    expect(screen.queryByRole('link', { name: 'Modelle hochladen' })).toBeNull();
   }, 30_000);
+
+  it.each([
+    ['an owner', { role: 'owner' as const }, true],
+    ['a viewer', { role: 'viewer' as const }, false],
+  ])(
+    'tells %s before the first process, without a panel or filters',
+    async (_, who, uploads) => {
+      setup('/projects/demo/network', { ...who, network: processNetwork([], []) });
+      const card = await screen.findByTestId('network-empty', {}, SLOW);
+      expect(within(card).getByText(/^Noch/).textContent).toBe(
+        'Noch keine Prozesse. Sobald Modelle hochgeladen sind, siehst du hier, wie sie zusammenhängen.',
+      );
+      const upload = within(card).queryByRole('link', { name: 'Modelle hochladen' });
+      expect(upload?.getAttribute('href') ?? null).toBe(uploads ? '/projects/demo/upload' : null);
+      expect(screen.queryByTestId('network-panel')).toBeNull();
+      const header = within(screen.getByTestId('network-header'));
+      expect(header.getAllByRole('link').map((l) => l.textContent)).toEqual(['Demo']);
+      expect(header.queryAllByRole('button')).toEqual([]);
+    },
+    30_000,
+  );
 
   it('above the overview cap: no drawing, the focus view of a process found', async () => {
     const { nodes, edges } = chainOf(50);
@@ -1766,6 +1792,16 @@ describe('the map on a phone (M5 §4.7)', () => {
       expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview'),
     );
     expect(router.state.location.search['view']).toBe('net');
+  }, 30_000);
+
+  it('before the first process it says so instead of an empty „Liste“, without a sheet', async () => {
+    phone();
+    setup('/projects/demo/network', { network: processNetwork([], []) });
+    const card = await screen.findByTestId('network-empty', {}, SLOW);
+    expect(card.textContent).toContain('Noch keine Prozesse.');
+    expect(within(card).getByRole('link', { name: 'Modelle hochladen' })).toBeTruthy();
+    expect(screen.queryByTestId('network-list')).toBeNull();
+    expect(screen.queryByTestId('network-panel')).toBeNull();
   }, 30_000);
 
   it('lists the hits above „Liste“, folded while the sheet is expanded; the sheet says the counts', async () => {
@@ -3333,7 +3369,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     expect(within(aside).queryByTestId('network-step-error')).toBeNull();
     expect(
       within(screen.getByTestId('network-header')).getByTestId('canvas-back').textContent,
-    ).toBe('Übersicht');
+    ).toBe('Demo');
     expect((await canvas()).dataset['step']).toBeUndefined();
   }, 30_000);
 
@@ -3432,7 +3468,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     await user.click(option('s-logistik'));
     await waitFor(() => expect(router.state.location.search['step']).toBe('s-logistik'));
     expect(router.state.location.search['from']).toBeUndefined();
-    expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
+    expect(within(header).getByTestId('canvas-back').textContent).toBe('Demo');
   }, 30_000);
 
   it('„Liste“: only the connections touching the step’s processes, with their marks; paging starts over', async () => {

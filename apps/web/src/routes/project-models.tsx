@@ -1,7 +1,7 @@
 import type { LandscapeModel, ModelStage } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute } from '@tanstack/react-router';
-import { NetworkIcon, PlugIcon, SearchIcon, SearchXIcon, UploadIcon } from 'lucide-react';
+import { PlugIcon, SearchIcon, SearchXIcon, UploadIcon } from 'lucide-react';
 import { useMemo } from 'react';
 
 import { RetryAgent } from '@/components/agent-start';
@@ -98,8 +98,8 @@ const holderName = (claimedBy: string | null) => (claimedBy ?? 'Agent').replace(
  * „Übersicht“, the project's landing (UX-SIMPLIFICATION.md §2.3, §3.2):
  * „Als Nächstes“ with the export hub at its right, then the models table with
  * „Modell oder Prozess suchen …“ (`?q=`; process hits with „Im Prozessnetz
- * zeigen“, M5 §4.2), the phase chips (`?stage=`) and „Prozessnetz“. An empty
- * project keeps its one primary action.
+ * zeigen“, M5 §4.2) and the phase chips (`?stage=`). An empty project keeps
+ * its one primary action.
  */
 function OverviewTab() {
   const { project } = projectModelsRoute.useParams();
@@ -151,10 +151,7 @@ function OverviewTab() {
       openPlacements: counts.openPlacements ?? 0,
       firstPlacement: placements[0]?.id ?? null,
       ask: counts.ask ?? 0,
-      hasChain: chain !== null && chain !== undefined,
-      hasRelations: relations.length > 0,
       isOwner: can.isOwner,
-      canReview: can.canReview,
       activeToken: agentState === 'start',
       pairsToJudge,
     });
@@ -238,12 +235,6 @@ function OverviewTab() {
             selected={stage}
             onSelect={(s) => setSearch({ stage: s })}
           />
-          <Button variant="outline" size="sm" className="self-start sm:ml-auto" asChild>
-            <Link to="/projects/$project/network" params={{ project }} data-testid="open-network">
-              <NetworkIcon data-icon="inline-start" />
-              Prozessnetz
-            </Link>
-          </Button>
         </div>
         {processes.length > 0 ? (
           <section

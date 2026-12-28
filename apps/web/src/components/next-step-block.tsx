@@ -327,14 +327,5 @@ function Line({
           . Was du entscheidest, sieht der Agent bei seiner nächsten Aufgabe.
         </>
       );
-    case 'no-chain':
-      return (
-        <>
-          Noch keine Wertschöpfungskette ·{' '}
-          <Link to="/projects/$project/value-chain" params={{ project }} className={inline}>
-            Anlegen oder importieren
-          </Link>
-        </>
-      );
   }
 }

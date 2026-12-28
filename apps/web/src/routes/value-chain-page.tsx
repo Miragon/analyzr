@@ -42,7 +42,7 @@ import {
   ViolationsPanel,
 } from '@/components/value-chain/save-dialogs';
 import { StepPanel } from '@/components/value-chain/step-panel';
-import { ApiError, errorMessage } from '@/lib/api';
+import { errorMessage } from '@/lib/api';
 import { useAutoAcceptIndex } from '@/lib/auto-accept-actions';
 import { downloadText } from '@/lib/download';
 import { clearDraft, draftOffer, listDrafts, writeDraft, type DraftRef } from '@/lib/drafts';
@@ -109,8 +109,8 @@ export function ValueChainPage() {
   // Editors and owners; viewers and the read-only demo get the viewer only.
   const { canReview } = useProjectPermissions(project);
   const detailQ = useQuery(valueChainQuery(project));
-  const detail = detailQ.data;
-  const missing = detailQ.error instanceof ApiError && detailQ.error.status === 404;
+  const detail = detailQ.data ?? undefined;
+  const missing = detailQ.data === null;
   const exists = detail !== undefined;
   const contentQ = useQuery({ ...valueChainContentQuery(project), enabled: exists });
   const placementsQ = useQuery({ ...placementsQuery(project), enabled: exists });
@@ -454,6 +454,7 @@ export function ValueChainPage() {
         queryClient.fetchQuery({ ...valueChainContentQuery(project), staleTime: 0 }),
         queryClient.fetchQuery({ ...valueChainQuery(project), staleTime: 0 }),
       ]);
+      if (chain === null) throw new Error('Die Wertschöpfungskette gibt es nicht mehr.');
       updateBase({ rev: fresh.rev, text: fresh.text, chainId: chain.valueChain.id });
       loadDoc(fresh.text);
       setDirty(false);
@@ -615,8 +616,7 @@ export function ValueChainPage() {
       : null;
   const unplacedCount = unplacedQ.data?.length ?? null;
   const newest = revisionQ.data;
-  const loadError =
-    detailQ.error && !missing ? detailQ.error : (contentQ.error ?? placementsQ.error);
+  const loadError = detailQ.error ?? contentQ.error ?? placementsQ.error;
   const showCanvas = canvasDoc !== null && (exists || mode === 'edit');
   /** The phone's collapsed sheet: what the panel holds (UX6, „29 offen“). */
   const panelSummary =

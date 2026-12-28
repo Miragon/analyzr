@@ -260,7 +260,7 @@ function ReviewInbox() {
     filters.tier !== undefined || filters.model !== undefined || filters.stage !== undefined;
   const modelKeys = modelList.map((m) => m.key).sort();
   const view = search.view;
-  const hasChain = chain.data !== undefined;
+  const hasChain = chain.data != null;
   const noLinksLink =
     noLinks.data && noLinks.data.length > 0 ? (
       <Link

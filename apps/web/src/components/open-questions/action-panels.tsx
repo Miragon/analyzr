@@ -925,7 +925,7 @@ export function ChooseCopyPanel(props: PanelProps) {
   const { submit, pending, error } = useSubmit(props);
   const copies = action.choices ?? [];
   const calls = action.decides ?? [];
-  const hasChain = chain.isSuccess;
+  const hasChain = chain.data != null;
   const processIds = [...new Set(copies.map((ref) => splitRef(ref).elementId))];
 
   return (

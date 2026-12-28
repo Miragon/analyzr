@@ -262,15 +262,16 @@ export function NetworkMore({
 }
 
 /**
- * The map's header (M5 §4.3): the crumb „Übersicht“ (opened from a step view, the step's, S6),
- * the title „Prozessnetz“, the chips „Status“, „Art“ and „Netz | Liste“ (on a phone only the
- * first chip shows, so it is „Netz | Liste“ there and the filters sit above the list), and „Mehr“.
+ * The map's header (M5 §4.3): the project as the way back, as on the chain's page (owner decision
+ * 56; opened from a step view, the step, S6), the title „Prozessnetz“, the chips „Status“, „Art“
+ * and „Netz | Liste“ (on a phone only the first chip shows, so it is „Netz | Liste“ there and the
+ * filters sit above the list), and „Mehr“.
  */
 export function NetworkHeader({
   wide,
   project,
   projectName,
-  area = { label: 'Übersicht', to: '/projects/$project' },
+  area,
   chips,
   more,
 }: {
@@ -286,7 +287,7 @@ export function NetworkHeader({
       wide={wide}
       project={project}
       projectName={projectName}
-      area={area}
+      {...(area ? { area } : {})}
       title="Prozessnetz"
       chips={chips}
       more={more}

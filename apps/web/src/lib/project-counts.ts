@@ -9,7 +9,6 @@ import type {
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
-import { ApiError } from './api';
 import {
   landscapeQuery,
   modelsQuery,
@@ -27,8 +26,9 @@ import { isOpenPlacement } from './value-chain';
  * table's „Offene Punkte“ read the same numbers, so a number means the same
  * on every screen. The three badges never count the same item: „Relationen“
  * the relations waiting for a decision (`isReviewItem`), „Wertschöpfungskette“
- * the open placements (`isOpenPlacement`), „Offene Fragen“ `totals.ask`; holds
- * count only in „Offene Fragen“.
+ * (a tab only a project with a chain has) the open placements
+ * (`isOpenPlacement`), „Offene Fragen“ `totals.ask`; holds count only in
+ * „Offene Fragen“.
  */
 
 /** A model's open points, split by where to act. */
@@ -72,7 +72,7 @@ export interface ProjectWork {
 
 export interface WorkInput {
   relations: readonly Pick<Relation, 'status' | 'endpointState'>[] | undefined;
-  /** `null`: the project has no chain (404). */
+  /** `null`: the project has no chain. */
   chain: Pick<ValueChainDetail, 'placements'> | null | undefined;
   summary: OpenQuestionSummary | undefined;
   /**
@@ -185,31 +185,37 @@ export function openPointsText(points: OpenPoints): string {
     .join(' · ');
 }
 
-const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
-
 /**
  * {@link projectWork} over the project's queries (the models, the landscape,
- * the chain and the open questions' summary, all cached for the shell).
+ * the chain and the open questions' summary, all cached for the shell). Once
+ * asked, a query stays settled: a refetch after an error, which has no data
+ * to keep, does not take the numbers back.
  */
 export function useProjectCounts(project: string): ProjectWork & {
   models: readonly Model[] | undefined;
+  /** `null`: the project has none; `undefined`: not known (yet, or its request failed). */
   chain: ValueChainDetail | null | undefined;
+  /**
+   * The tab „Wertschöpfungskette“ shows (owner decision 56): with a chain, and when asking for it
+   * failed, so its page can say what is wrong; not without one, nor before the first answer.
+   */
+  chainTab: boolean;
 } {
   const models = useQuery(modelsQuery(project));
   const landscape = useQuery(landscapeQuery(project));
   const chain = useQuery(valueChainQuery(project));
   const summary = useQuery(openQuestionSummaryQuery(project));
-  const chainState = chain.data ?? (isNotFound(chain.error) ? null : undefined);
-  const settled = !landscape.isPending && !chain.isPending && !summary.isPending;
+  const settled = landscape.isFetched && chain.isFetched && summary.isFetched;
   const work = useMemo(
     () =>
       projectWork({
         relations: landscape.data?.relations,
-        chain: chainState,
+        chain: chain.data,
         summary: summary.data,
         settled,
       }),
-    [landscape.data, chainState, summary.data, settled],
+    [landscape.data, chain.data, summary.data, settled],
   );
-  return { ...work, models: models.data, chain: chainState };
+  const chainTab = chain.data === undefined ? chain.isFetched : chain.data !== null;
+  return { ...work, models: models.data, chain: chain.data, chainTab };
 }

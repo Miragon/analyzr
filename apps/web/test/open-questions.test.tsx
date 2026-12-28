@@ -2,7 +2,7 @@
  * The tab „Offene Fragen“ and the model view's „Fragen“ (M6 S4, §4.4; notes
  * and the sheet since S5c-1, §4.8 b; the actions in
  * `open-question-actions.test.tsx`; reworked in UX2b,
- * UX-SIMPLIFICATION.md §3.3): the last of the four tabs with its count, „Zu
+ * UX-SIMPLIFICATION.md §3.3): the last of the standard tabs with its count, „Zu
  * klären“ as lean cards in the server's order (a button into the diagram, the
  * question with „Warum?“ closed, human and agent texts as plain text, whom
  * to ask, no ids, no event numbers, no source label), the agents' questions
@@ -28,7 +28,13 @@ import {
   projectsQuery,
 } from '../src/lib/queries';
 import { createAppRouter } from '../src/router';
-import { model, openQuestion, openQuestionAnswer, openQuestionPage } from './support/fixtures';
+import {
+  chainDetail,
+  model,
+  openQuestion,
+  openQuestionAnswer,
+  openQuestionPage,
+} from './support/fixtures';
 import { findToast, json, stubApi, type Call } from './support/render';
 
 const BASE = '/api/v1/projects/demo/open-questions';
@@ -226,12 +232,12 @@ async function openGroup(user: ReturnType<typeof userEvent.setup>, testId: strin
 }
 
 describe('tab „Offene Fragen“', () => {
-  it('is the last of the four tabs and counts „Zu klären“ (owner decision 26)', async () => {
+  it('is the last of the four standard tabs and counts „Zu klären“ (owner decisions 26, 56)', async () => {
     const { calls } = setup('/projects/demo');
     const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
     const links = within(nav).getAllByRole('link');
     const names = links.map((l) => l.textContent.replace(/\d+.*/, '').trim());
-    expect(names).toEqual(['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen']);
+    expect(names).toEqual(['Übersicht', 'Prozessnetz', 'Relationen', 'Offene Fragen']);
     const tab = within(nav).getByRole('link', { name: /Offene Fragen/ });
     expect(tab.getAttribute('href')).toBe('/projects/demo/open-questions');
     const ask = items.filter((q) => q.state === 'open' && q.group === 'ask').length;
@@ -357,8 +363,27 @@ describe('tab „Offene Fragen“', () => {
       'Was in der Landschaft noch fehlt. Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.',
     );
     expect(screen.getByTestId('open-questions-how').hasAttribute('open')).toBe(false);
-    expect(screen.getByTestId('open-questions-how').textContent).toContain(
-      'ein Hinweis, keine Zuständigkeit',
+    // the project has no chain: its gaps and the units its steps name are not mentioned
+    // (owner decision 56)
+    const how = screen.getByTestId('open-questions-how').textContent;
+    expect(how).toContain(
+      'Oben stehen die Fragen, an denen die meisten offenen Entscheidungen hängen. ' +
+        '„Ansprechpartner“ nennt Lanes: ein Hinweis, keine Zuständigkeit.',
+    );
+    expect(how).not.toContain('Wertschöpfungskette');
+  });
+
+  it('explains the chain’s gaps and organisational units where there is a chain', async () => {
+    setup('/projects/demo/open-questions', {
+      routes: { 'GET /api/v1/projects/demo/value-chains/main': () => json(chainDetail()) },
+    });
+    const how = await screen.findByTestId('open-questions-how');
+    await waitFor(() =>
+      expect(how.textContent).toContain(
+        'Oben stehen die Fragen, an denen die meisten offenen Entscheidungen hängen, danach die ' +
+          'Lücken der Wertschöpfungskette. „Ansprechpartner“ nennt Organisationseinheiten und ' +
+          'Lanes: ein Hinweis, keine Zuständigkeit.',
+      ),
     );
   });
 

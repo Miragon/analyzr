@@ -47,9 +47,7 @@ export type NextLine =
    * The review offered while the agent rows lead; not when every open review
    * item is such a call (the `calls` line offers those).
    */
-  | { kind: 'review-too'; count: number; relationId: string }
-  /** Relations exist, the chain does not. */
-  | { kind: 'no-chain' };
+  | { kind: 'review-too'; count: number; relationId: string };
 
 export interface NextStepInput {
   /** Keys of the models in `waiting_for_agent`. */
@@ -73,10 +71,7 @@ export interface NextStepInput {
   /** The placement queue's first item. */
   firstPlacement: string | null;
   ask: number;
-  hasChain: boolean;
-  hasRelations: boolean;
   isOwner: boolean;
-  canReview: boolean;
   /** The project has an active agent token (owners only; else ignored). */
   activeToken: boolean;
   /**
@@ -142,7 +137,6 @@ export function nextStep(input: NextStepInput): NextStep {
   if (agentRow && input.reviewItems > input.derivedCalls && input.firstRelation !== null) {
     lines.push({ kind: 'review-too', count: input.reviewItems, relationId: input.firstRelation });
   }
-  if (input.hasRelations && !input.hasChain && input.canReview) lines.push({ kind: 'no-chain' });
 
   return { primary, lines: lines.slice(0, MAX_LINES) };
 }

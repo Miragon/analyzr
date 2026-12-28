@@ -1547,7 +1547,7 @@ describe('the request limits of owner decision 39 in the amend form', () => {
           },
           429,
         ),
-        'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+        'Gerade laufen schon so viele Anfragen von dir, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
       ],
       [
         json(

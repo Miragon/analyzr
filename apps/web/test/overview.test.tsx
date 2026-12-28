@@ -65,10 +65,7 @@ const base: NextStepInput = {
   openPlacements: 0,
   firstPlacement: null,
   ask: 0,
-  hasChain: true,
-  hasRelations: true,
   isOwner: true,
-  canReview: true,
   activeToken: true,
 };
 
@@ -163,10 +160,9 @@ describe('„Als Nächstes“: the priority rules (first match wins)', () => {
       reviewItems: 1,
       derivedCalls: 1,
       firstRelation: 'rel_1',
-      hasChain: false,
     });
     expect(step.primary).toEqual({ kind: 'connect-agent', pairs: 0 });
-    expect(step.lines).toEqual([{ kind: 'calls', count: 1, first: true }, { kind: 'no-chain' }]);
+    expect(step.lines).toEqual([{ kind: 'calls', count: 1, first: true }]);
   });
 
   it('puts the calls line first under „Vorschläge prüfen“, within the two lines', () => {
@@ -208,9 +204,7 @@ describe('„Als Nächstes“: the priority rules (first match wins)', () => {
     });
   });
 
-  it('names a missing chain once relations exist, for reviewers only, at most two lines', () => {
-    expect(nextStep({ ...base, hasChain: false }).lines).toEqual([{ kind: 'no-chain' }]);
-    expect(nextStep({ ...base, hasChain: false, canReview: false }).lines).toEqual([]);
+  it('shows at most two lines', () => {
     const crowded = nextStep({
       ...base,
       waiting: ['w'],
@@ -218,7 +212,6 @@ describe('„Als Nächstes“: the priority rules (first match wins)', () => {
       expired: ['e'],
       reviewItems: 1,
       firstRelation: 'rel_1',
-      hasChain: false,
     });
     expect(crowded.lines.map((l) => l.kind)).toEqual(['failed', 'expired']);
   });
@@ -388,15 +381,15 @@ describe('„Übersicht“', () => {
     });
     const block = await screen.findByTestId('next-step');
     const start = await within(block).findByRole('button', { name: 'Agent starten' });
-    // Without a chain, the second line names it (relations exist).
+    // The project has no chain, and nothing here says so (owner decision 56).
     expect(
       within(block)
         .getAllByTestId('next-step-line')
         .map((l) => l.textContent),
     ).toEqual([
       'Oder jetzt schon: Vorschläge prüfen (1). Was du entscheidest, sieht der Agent bei seiner nächsten Aufgabe.',
-      'Noch keine Wertschöpfungskette · Anlegen oder importieren',
     ]);
+    expect(document.body.textContent).not.toContain('Wertschöpfungskette');
     const budget = measure(block);
     expect(budget.words).toBeLessThanOrEqual(40);
     expect(budget.controls).toBeLessThanOrEqual(5);
@@ -540,7 +533,6 @@ describe('„Übersicht“', () => {
     expect(primary.getAttribute('href')).toBe('/projects/demo/review/rel_01HIGH');
     expect(screen.getAllByTestId('next-step-line').map((l) => l.textContent)).toEqual([
       'Agent arbeitet – 1 Modell offen',
-      'Noch keine Wertschöpfungskette · Anlegen oder importieren',
     ]);
     // The holder and the reservation in the phase cell.
     const row = screen.getAllByTestId('model-row').find((r) => r.dataset['modelKey'] === 'a/work');
@@ -612,10 +604,7 @@ describe('„Übersicht“', () => {
       within(block)
         .getAllByTestId('next-step-line')
         .map((l) => [l.dataset['kind'], l.textContent]),
-    ).toEqual([
-      ['calls', '1 eindeutigen Aufruf zuerst bestätigen · Gesammelt annehmen'],
-      ['no-chain', 'Noch keine Wertschöpfungskette · Anlegen oder importieren'],
-    ]);
+    ).toEqual([['calls', '1 eindeutigen Aufruf zuerst bestätigen · Gesammelt annehmen']]);
     const budget = measure(block);
     expect(budget.words).toBeLessThanOrEqual(40);
     expect(budget.controls).toBeLessThanOrEqual(5);
@@ -789,7 +778,7 @@ describe('„Übersicht“', () => {
     );
   });
 
-  it('finds processes and pools too, each with „Im Prozessnetz zeigen“; „Prozessnetz“ opens the map', async () => {
+  it('finds processes and pools too, each with „Im Prozessnetz zeigen“; the map is a tab, no button', async () => {
     const kredit = model({ key: 'finanzen/kredit', name: 'Kredit' });
     const process = (ref: `${string}#${string}`, name: string | null, pool: string | null) => ({
       ref,
@@ -818,10 +807,11 @@ describe('„Übersicht“', () => {
         },
       ],
     });
-    const map = await screen.findByTestId('open-network');
-    expect(map.textContent).toBe('Prozessnetz');
+    const box = await screen.findByRole('searchbox', { name: 'Modell oder Prozess suchen' });
+    // owner decision 56: the way to the map is its tab, once on the page
+    const map = screen.getByRole('link', { name: 'Prozessnetz' });
+    expect(map.closest('nav')?.getAttribute('aria-label')).toBe('Projektbereiche');
     expect(map.getAttribute('href')).toBe('/projects/demo/network');
-    const box = screen.getByRole('searchbox', { name: 'Modell oder Prozess suchen' });
     expect(box.getAttribute('placeholder')).toBe('Modell oder Prozess suchen …');
     expect(screen.queryByTestId('process-hits')).toBeNull();
     // a pool's name, umlauts folded
@@ -859,13 +849,6 @@ describe('„Übersicht“', () => {
     await user.clear(box);
     await user.type(box, 'zzz');
     expect(await screen.findByText('Kein Modell und kein Prozess passt')).toBeTruthy();
-    // the four tabs stay, and the map has none
-    const nav = screen.getByRole('navigation', { name: 'Projektbereiche' });
-    expect(
-      within(nav)
-        .getAllByRole('link')
-        .map((l) => l.textContent.replace(/\d+.*/, '').trim()),
-    ).toEqual(['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen']);
     expect(router.state.location.search).toEqual({ q: 'zzz' });
   });
 

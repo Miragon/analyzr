@@ -260,29 +260,28 @@ describe('project tabs and write pages', () => {
       .getAllByRole('link')
       .map((l) => l.textContent.replace(/\d+.*/, '').trim());
 
-  it('shows a viewer the four object tabs and no upload or settings entry', async () => {
-    setup('/projects/demo', { health: DEMO_HEALTH, role: 'viewer' });
+  it('shows a viewer the object tabs and no upload or settings entry', async () => {
+    setup('/projects/demo', { health: DEMO_HEALTH, role: 'viewer', chain: chainDetail() });
     const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
-    // Owner decision 26: four object tabs, every role reads them.
+    // Owner decisions 26 and 56: every role reads them, the chain's where there is one.
     expect(tabNames(nav)).toEqual([
       'Übersicht',
+      'Prozessnetz',
       'Relationen',
-      'Wertschöpfungskette',
       'Offene Fragen',
+      'Wertschöpfungskette',
     ]);
     expect(screen.queryByRole('link', { name: 'Hochladen' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Einstellungen' })).toBeNull();
   });
 
   it('shows an owner „Hochladen“ and the menu „Einstellungen“ outside the demo', async () => {
-    const { user } = setup('/projects/demo', { health: LOCAL_HEALTH, role: 'owner' });
-    const nav = await screen.findByRole('navigation', { name: 'Projektbereiche' });
-    expect(tabNames(nav)).toEqual([
-      'Übersicht',
-      'Relationen',
-      'Wertschöpfungskette',
-      'Offene Fragen',
-    ]);
+    const { user } = setup('/projects/demo', {
+      health: LOCAL_HEALTH,
+      role: 'owner',
+      chain: chainDetail(),
+    });
+    await screen.findByRole('navigation', { name: 'Projektbereiche' });
     expect(screen.getByRole('link', { name: 'Hochladen' }).getAttribute('href')).toBe(
       '/projects/demo/upload',
     );
@@ -304,8 +303,8 @@ describe('project tabs and write pages', () => {
     expect(document.activeElement).toBe(gear);
   });
 
-  it('shows an editor „Hochladen“, but no menu „Einstellungen“', async () => {
-    setup('/projects/demo', { health: LOCAL_HEALTH, role: 'editor' });
+  it('shows an editor „Hochladen“, but no menu „Einstellungen“ where the chain exists', async () => {
+    setup('/projects/demo', { health: LOCAL_HEALTH, role: 'editor', chain: chainDetail() });
     await screen.findByRole('navigation', { name: 'Projektbereiche' });
     expect(screen.getByRole('link', { name: 'Hochladen' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Einstellungen' })).toBeNull();
