@@ -85,7 +85,9 @@ const BUDGET = 40 * 1024;
  * The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's: 30 KB until
  * 2026-12-27, 32 KB since (decision 55, M5 §9 "The look at the map"), which took it from 30,328 B
  * to 31,216 B, 31,454 B with the independent check's fixes and 31,556 B with the recheck's; 31,895 B
- * with S6 on top (2026-12-28), 32,100 B with its check's fixes.
+ * with S6 on top (2026-12-28), 32,100 B with its check's fixes; 32,142 B with the map's state
+ * before the first process and the card of a window too small (decision 56) and
+ * Vite 8.4.6.
  */
 const NETWORK_BUDGET = 32 * 1024;
 /**
@@ -96,7 +98,8 @@ const NETWORK_ANSWERS_CEILING = 4 * 1024;
 /**
  * The map's step filter „Schritt“ (M5 S6), a chunk of its own that loads once the chain is there:
  * 2.6 KB gzip at S6, 2.8 KB since its picker lists every top-level step (2026-12-28), 3,060 B with
- * its check's fixes; the owner set its ceiling (decision 51 (2), „3 KB und 2 KB“).
+ * its check's fixes, 3,044 B since decision 56 and Vite 8.4.6; the owner set its ceiling (decision 51 (2), „3 KB und
+ * 2 KB“).
  */
 const NETWORK_STEPS_CEILING = 3 * 1024;
 /** The body of the map's „Legende“ (M5 S6), 1.3 KB gzip at S6; the same decision's ceiling. */
@@ -215,7 +218,9 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * map's lazy chunks only. 237.5 KB (243,193 B) once S3 to S5 were on `main` (2026-12-27), whose own
  * entry the npm updates of that day (radix-ui 1.9.1, lucide-react 1.94.0) took from 233.1 to
  * 235.3 KB (240,932 B): 2.5 KB are left. 237.7 KB (243,366 B) after M5 S6 (2026-12-28; 243,225 B
- * before it): its two parameters in the URL rules and the crumb back to the step view.
+ * before it): its two parameters in the URL rules and the crumb back to the step view. 237.7 KB
+ * (243,398 B) with Vite 8.4.6, the tab „Prozessnetz“ and the chain's tab only where there is a chain (decision
+ * 56): the tab row's rules and signs came in, the line and the toolbar button they replace went.
  */
 const ENTRY_CEILING = 240 * 1024;
 

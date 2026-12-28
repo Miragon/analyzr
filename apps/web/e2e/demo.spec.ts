@@ -90,7 +90,8 @@ const WRITE_ACTIONS = [
   /^Notiz$/,
   // UX2b: a hold's answer in the note dialog
   /^Antwort speichern$/,
-  /^Anlegen oder importieren$/,
+  // owner decision 56: the menu's entry of a project without a chain
+  /^Wertschöpfungskette anlegen$/,
   // M6 S5c-2: model amendments
   /^Eintragen …$/,
   /^Ändern …$/,
@@ -234,11 +235,13 @@ for (const project of PROJECTS) {
   test(`${project}: „Übersicht“, relations, findings and the model view read`, async ({ page }) => {
     await page.goto(`/projects/${project}`);
     await expect(page.getByTestId('model-row').first()).toBeVisible();
-    // Owner decision 26: four object tabs, no „Hochladen“, no „Einstellungen“ for a reader.
+    // Owner decisions 26 and 56: the object tabs, the chain's last (every demo project has one),
+    // no „Hochladen“, no „Einstellungen“ for a reader.
     const nav = page.getByRole('navigation', { name: 'Projektbereiche' });
+    await expect(nav.getByRole('link', { name: /^Wertschöpfungskette/ })).toBeVisible();
     expect(
       (await nav.getByRole('link').allTextContents()).map((t) => t.replace(/\d+.*/, '').trim()),
-    ).toEqual(['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen']);
+    ).toEqual(['Übersicht', 'Prozessnetz', 'Relationen', 'Offene Fragen', 'Wertschöpfungskette']);
     // „Als Nächstes“ reads, with nothing to click that writes (only „Exportieren“, a read).
     const next = page.getByTestId('next-step');
     await expect(next).toContainText('Als Nächstes');

@@ -98,9 +98,10 @@ the command or screen and the slice that adds it ("today" means it exists now):
 5. **Relations.** Create an agent token and run `/analyzr:relations <project>` or
    `examples/agents/claude-code/run-headless.sh` (today); the next-step block after `analyzr
    import` names it (S1).
-6. **Value chain.** The customer's process map as a `.vc.json` from the skill (pushed with
-   `analyzr value-chain push` or imported on the chain page), a draft from `draft_value_chain`
-   (size limit: §6), or the chain editor (today).
+6. **Value chain** (optional; not every customer has one, HANDOFF decision 56; the way to it in the
+   web is „Einstellungen › Wertschöpfungskette anlegen“). The customer's process map as a `.vc.json`
+   from the skill (pushed with `analyzr value-chain push` or imported on the chain page), a draft
+   from `draft_value_chain` (size limit: §6), or the chain editor (today).
 7. **Placements.** `/analyzr:placements <project>` (today).
 8. **Review** in the web (today); export the questions to clarify for the customer („Für den
    Kunden exportieren …“ in „Offene Fragen“; the agents' questions only with „Auch Fragen der
@@ -1279,7 +1280,8 @@ without a warning, and ships with S2, which stores the warnings.
   Fragen“ in the model view; buttons „Als Markdown exportieren“ and „Als CSV exportieren“. Agent
   and human texts render with the existing `PlainText` component. The page is a lazy route chunk
   (entry ceiling, decision 21). **Since UX2b** ([UX-SIMPLIFICATION.md](UX-SIMPLIFICATION.md)
-  §3.3, §7 "UX2b as delivered"): the last of the four project tabs (owner decision 26), its badge
+  §3.3, §7 "UX2b as delivered"): the last of the four project tabs (owner decision 26; since
+  decision 56 only „Wertschöpfungskette“ comes after it, where there is a chain), its badge
   and count line „21 zu klären“ (`group=ask`, `state=open`); the cards show only „Zu klären“ (the
   agents' questions sit on their proposals and show here only under „Art“ „Frage eines
   Agenten“, the chain's `proposal` items never), then the closed groups „Zur Information“ and

@@ -8,7 +8,8 @@ import { DEMO_SKIP, probeServer } from './server-mode';
 
 /**
  * The value chain page (M4 S3) against a running server with the built UI:
- * the empty state and a chain created in the browser, the golden dev chain
+ * the empty state, reached through „Einstellungen“, and a chain created in the
+ * browser, the golden dev chain
  * pushed over REST with its badges and findings, placements proposed by an
  * agent over REST and reviewed in the panel (A, R, H, C, the HTML rationale
  * as text), a rename with the dry-run dialog and the bulk re-confirm, a save
@@ -293,7 +294,11 @@ test.afterAll(async () => {
 
 test('empty state, then a chain created in the browser and saved as r1', async ({ page }) => {
   test.setTimeout(90_000);
-  await page.goto(`/projects/${EMPTY}/value-chain`);
+  // the way there without a chain (owner decision 56; `without-chain.spec.ts` has the rest)
+  await page.goto(`/projects/${EMPTY}`);
+  await page.getByRole('button', { name: 'Einstellungen' }).click();
+  await page.getByRole('menuitem', { name: 'Wertschöpfungskette anlegen' }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${EMPTY}/value-chain$`));
   const empty = page.getByTestId('empty-chain');
   await expect(empty).toContainText('Noch keine Wertschöpfungskette');
   // UX6: drawing and importing first, the CLI behind „Per CLI hochladen“

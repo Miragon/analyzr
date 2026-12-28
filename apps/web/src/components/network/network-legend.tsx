@@ -61,8 +61,11 @@ function LineEndSwatch({ type }: { type: NetworkEdgeType }) {
   );
 }
 
-/** The legend's lists and its text on the overlays and on what a step dims (S6). */
-export function LegendBody() {
+/**
+ * The legend's lists and its text on the overlays and, where the map offers „Schritt“ (`steps`: a
+ * project with a value chain), on what a step dims (S6).
+ */
+export function LegendBody({ steps }: { steps: boolean }) {
   return (
     <>
       <ul className="flex flex-col gap-1">
@@ -101,8 +104,10 @@ export function LegendBody() {
         hängt der Prozess ab?“ steht rechts im Kasten statt der offenen Enden der Abstand, in einem
         blauen Feld; blau umrandet, was gilt, blau hinterlegt, was nur über offene Relationen
         erreicht wird; dunkle Linien: worüber. Ein gefundener Weg: ebenso umrandet oder hinterlegt,
-        dunkle Linien, „Ziel“ im Kasten des Ziels. Mit einem „Schritt“ ist blass, was nicht auf ihm
-        liegt und kein Treffer der Suche ist, solange nichts gewählt ist.
+        dunkle Linien, „Ziel“ im Kasten des Ziels.
+        {steps
+          ? ' Mit einem „Schritt“ ist blass, was nicht auf ihm liegt und kein Treffer der Suche ist, solange nichts gewählt ist.'
+          : null}
       </p>
     </>
   );

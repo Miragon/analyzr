@@ -198,7 +198,9 @@ describe('create, read and delete', () => {
       404,
     );
     expect(gone.code).toBe('not-found');
-    // the detail tells an agent where a human creates the chain: the web page or the CLI
+    // the detail tells an agent where a human creates the chain, if the project is to have one
+    // (owner decision 56): the web page, its way there or the CLI
+    expect(gone.detail).toContain('Einstellungen → Wertschöpfungskette anlegen');
     expect(gone.detail).toContain('/projects/<project key>/value-chain');
     expect(gone.detail).toContain('analyzr value-chain push');
     expect((await t.asOwner(chainPath('vc-name', '/content'))).status).toBe(404);

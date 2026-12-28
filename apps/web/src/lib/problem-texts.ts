@@ -39,7 +39,7 @@ export const PROBLEM_TEXTS: Record<ProblemCode, string> = {
   // 429 (owner decision 39): the caller already has as many parse-heavy requests in flight as it
   // may (this page's own, other tabs' and the CLI's count together); nothing was done
   'too-many-requests':
-    'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
+    'Gerade laufen schon so viele Anfragen von dir, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.',
   // 503 (blind review 14): the head's candidate pass, which the open questions and the claim
   // inputs rest on, was not computed in time; nothing was written.
   'server-busy':

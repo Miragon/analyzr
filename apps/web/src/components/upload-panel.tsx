@@ -469,7 +469,7 @@ function NextSteps({
                 params={{ project }}
                 className="text-link underline-offset-4 hover:underline"
               >
-                Auf der Kette importieren
+                Kette importieren
               </Link>
             </li>
           ) : null}

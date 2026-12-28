@@ -115,9 +115,11 @@ describe('web app', () => {
       createdAt: '2026-10-07T09:00:00.000Z',
     });
     const tabs = await render('/projects/demo/relations', owner);
-    // Four object tabs (owner decision 26); „Relationen“ covers /review and /relations.
-    for (const tab of ['Übersicht', 'Relationen', 'Wertschöpfungskette', 'Offene Fragen'])
+    // The object tabs (owner decisions 26 and 56); „Relationen“ covers /review and /relations.
+    for (const tab of ['Übersicht', 'Prozessnetz', 'Relationen', 'Offene Fragen'])
       expect(tabs).toContain(`>${tab}<`);
+    // the chain's comes once the project is known to have one (project-shell.test.tsx)
+    expect(tabs).not.toContain('Wertschöpfungskette');
     expect(tabs.match(/<a[^>]*href="\/projects\/demo\/review"[^>]*>/)?.[0]).toContain(
       'data-status="active"',
     );

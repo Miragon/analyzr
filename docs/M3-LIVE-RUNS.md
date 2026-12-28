@@ -594,8 +594,9 @@ pnpm eval:replay                        # commit the recording with the reports
   Claude Desktop draft one with
   [`start-prompt-draft.de.md`](../examples/agents/claude-desktop/start-prompt-draft.de.md) (or
   the MCP prompt `draft_value_chain`), save the JSON block as `entwurf.vc.json`, open the project's
-  value chain page, choose „Importieren“, check, edit and save it. Rate it against the golden chain
-  by eye (steps, kinds, sub-steps); never draft on the holdout in a chat used for procedure work.
+  value chain page („Einstellungen › Wertschöpfungskette anlegen“), choose „Importieren“, check,
+  edit and save it. Rate it against the golden chain by eye (steps, kinds, sub-steps); never draft
+  on the holdout in a chat used for procedure work.
 
 ## 7. Review the proposals (optional)
 

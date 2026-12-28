@@ -1,10 +1,10 @@
 # analyzr
 
 analyzr is a headless store for BPMN process landscapes. It holds BPMN models, the facts
-extracted from them, the relations between processes and the placement of processes on a value
-chain, each with its review state. Any MCP agent the operator chooses analyses the models and
-**proposes** relations and value chain placements; **humans decide**. analyzr holds no LLM
-credentials: whoever runs the agent brings model, credentials and compute.
+extracted from them, the relations between processes and, where a project has a value chain, the
+placement of processes on it, each with its review state. Any MCP agent the operator chooses
+analyses the models and **proposes** relations and value chain placements; **humans decide**.
+analyzr holds no LLM credentials: whoever runs the agent brings model, credentials and compute.
 
 **Status:** early, `0.1.0-alpha.0`. The repository is public, but no package or image is
 published (every workspace package is `private: true`). What is decided and what comes next is in
@@ -25,8 +25,11 @@ published (every workspace package is `private: true`). What is decided and what
 - **Human review** in a German web UI: an inbox by stage, a review screen with both models in
   bpmn-js, accept, reject, hold („vormerken“) or correct, bulk decisions, and decisions that
   survive re-uploads.
-- **Value chains:** a value chain per project (`@miragon/value-chain-*`), viewed and edited in the
-  web UI, with agents placing processes on its steps and humans reviewing the placements.
+- **A process network** in the web UI („Prozessnetz“): every process and what connects it, drawn
+  from the relations, with search, filters, impact and end-to-end paths.
+- **Value chains, optional:** a value chain per project (`@miragon/value-chain-*`), viewed and
+  edited in the web UI, with agents placing processes on its steps and humans reviewing the
+  placements.
 - **Auto-accept rules** an owner sets per tier and confidence (for the unique calls of derived
   models per declared source, never for an agent token's upload), with a preview of their
   precision and a revoke.

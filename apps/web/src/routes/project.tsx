@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, createRoute, useRouterState } from '@tanstack/react-router';
 import { cn } from 'cn';
-import { ChevronRightIcon, SettingsIcon, UploadIcon } from 'lucide-react';
+import { ChevronLeftIcon, ChevronRightIcon, SettingsIcon, UploadIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/error-text';
@@ -26,14 +26,16 @@ export const projectRoute = createRoute({
 
 type TabPath =
   | '/projects/$project'
+  | '/projects/$project/network'
   | '/projects/$project/review'
-  | '/projects/$project/value-chain'
-  | '/projects/$project/open-questions';
+  | '/projects/$project/open-questions'
+  | '/projects/$project/value-chain';
 
 /**
- * One of the four object tabs (UX-SIMPLIFICATION.md §2.2, owner decision 26):
- * its badge counts that object's open work, never 0 (P7); `active` is decided
- * by the layout, since „Relationen“ covers `/review` and `/relations`.
+ * One of the object tabs (UX-SIMPLIFICATION.md §2.2, owner decisions 26 and
+ * 56): its badge counts that object's open work, never 0 (P7), and
+ * „Prozessnetz“ has none, since its open work is the relations'; `active` is
+ * decided by the layout, since „Relationen“ covers `/review` and `/relations`.
  */
 function TabLink({
   to,
@@ -79,10 +81,27 @@ function TabLink({
   );
 }
 
-/** The owners' menu „Einstellungen“: „Agent verbinden“ and „Annahmeregeln“ (Q1). */
-function SettingsMenu({ project }: { project: string }) {
+/**
+ * The menu „Einstellungen“: „Agent verbinden“ and „Annahmeregeln“ for owners
+ * (Q1), and in a project without a value chain „Wertschöpfungskette anlegen“
+ * for whoever may (owner decision 56): its empty page, to draw or import one.
+ * Without an entry no gear. While the menu is open its entries stay: a chain
+ * that appears meanwhile (made elsewhere) does not take the focused one away.
+ */
+function SettingsMenu({
+  project,
+  owner,
+  createChain,
+}: {
+  project: string;
+  owner: boolean;
+  createChain: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const [offered, setOffered] = useState(createChain);
+  if (!open && offered !== createChain) setOffered(createChain);
   const close = () => setOpen(false);
+  if (!owner && !offered) return null;
   return (
     <LightPopover
       open={open}
@@ -103,47 +122,73 @@ function SettingsMenu({ project }: { project: string }) {
         </Button>
       )}
     >
-      <Link
-        role="menuitem"
-        to="/projects/$project/agents"
-        params={{ project }}
-        className={MENU_ITEM_CLASS}
-        onClick={close}
-      >
-        Agent verbinden
-      </Link>
-      <Link
-        role="menuitem"
-        to="/projects/$project/rules"
-        params={{ project }}
-        className={MENU_ITEM_CLASS}
-        onClick={close}
-      >
-        Annahmeregeln
-      </Link>
+      {owner ? (
+        <>
+          <Link
+            role="menuitem"
+            to="/projects/$project/agents"
+            params={{ project }}
+            className={MENU_ITEM_CLASS}
+            onClick={close}
+          >
+            Agent verbinden
+          </Link>
+          <Link
+            role="menuitem"
+            to="/projects/$project/rules"
+            params={{ project }}
+            className={MENU_ITEM_CLASS}
+            onClick={close}
+          >
+            Annahmeregeln
+          </Link>
+        </>
+      ) : null}
+      {offered ? (
+        <Link
+          role="menuitem"
+          to="/projects/$project/value-chain"
+          params={{ project }}
+          className={MENU_ITEM_CLASS}
+          onClick={close}
+        >
+          Wertschöpfungskette anlegen
+        </Link>
+      ) : null}
     </LightPopover>
   );
 }
 
+/** What shows beside the active tab in the scrolling row (px): its badge clear of {@link RowEdge}. */
+const TAB_PEEK = 48;
+
 /**
  * The tab row on a phone (§3.1 item 5): it scrolls sideways, so the active
- * tab is scrolled into it on every route change, and while more lies to the
- * right a fade at the edge says so (`more`).
+ * tab is scrolled into it on every route change, with a bit of its neighbour,
+ * and {@link RowEdge} says on which sides more lies (`before`, `after`).
+ * `row` is what widens or narrows it: the badges, whether the chain's tab
+ * shows and what stands beside the row.
  */
-function useTabRow(active: string, counts: unknown) {
+function useTabRow(active: string, row: string) {
   const ref = useRef<HTMLElement>(null);
-  const [more, setMore] = useState(false);
+  const [before, setBefore] = useState(false);
+  const [after, setAfter] = useState(false);
   useEffect(() => {
     const nav = ref.current;
     if (!nav) return;
     const tab = nav.querySelector<HTMLElement>('[aria-current=page]');
-    if (tab) {
-      const row = nav.getBoundingClientRect();
+    if (tab && nav.scrollWidth > nav.clientWidth) {
+      const view = nav.getBoundingClientRect();
       const box = tab.getBoundingClientRect();
-      if (box.right > row.right) nav.scrollLeft += box.right - row.right;
-      else if (box.left < row.left) nav.scrollLeft -= row.left - box.left;
+      const right = box.right + TAB_PEEK - view.right;
+      const left = view.left + TAB_PEEK - box.left;
+      if (right > 0) nav.scrollLeft += right;
+      else if (left > 0) nav.scrollLeft -= left;
     }
-    const update = () => setMore(nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
+    const update = () => {
+      setBefore(nav.scrollLeft > 1);
+      setAfter(nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
+    };
     update();
     nav.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
@@ -151,8 +196,28 @@ function useTabRow(active: string, counts: unknown) {
       nav.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
     };
-  }, [active, counts]);
-  return [ref, more] as const;
+  }, [active, row]);
+  return [ref, before, after] as const;
+}
+
+/**
+ * More tabs lie on this side of the scrolling row: a chevron on a fade, so it
+ * shows also where the row ends between two tabs. A sign only, not a button.
+ */
+function RowEdge({ side }: { side: 'left' | 'right' }) {
+  const Icon = side === 'left' ? ChevronLeftIcon : ChevronRightIcon;
+  return (
+    <span
+      aria-hidden
+      data-testid={`tabs-more-${side}`}
+      className={cn(
+        'pointer-events-none absolute top-0 bottom-px flex w-8 items-center from-background from-50% to-transparent pb-1 text-muted-foreground',
+        side === 'left' ? 'left-0 bg-linear-to-r' : 'right-0 justify-end bg-linear-to-l',
+      )}
+    >
+      <Icon className="size-4" />
+    </span>
+  );
 }
 
 /** Pages of the project without a tab of their own: their crumb names them. */
@@ -165,12 +230,17 @@ const SECTIONS: Record<string, string> = {
 
 /**
  * The project shell (UX-SIMPLIFICATION.md §2.2, §3.1): the project's name with
- * its key, four object tabs („Übersicht“, „Relationen“, „Wertschöpfungskette“,
- * „Offene Fragen“, each badge from `useProjectCounts`), and pinned at the
- * right, outside the scrolling part, the button „Hochladen“ (editors and
- * owners) and the owners' menu „Einstellungen“. The URLs stay: `/review` and
- * `/relations` are both „Relationen“, `/upload`, `/agents`, `/rules` and
- * `/findings` name themselves in the crumb.
+ * its key, the object tabs „Übersicht“, „Prozessnetz“, „Relationen“ and
+ * „Offene Fragen“, then „Wertschöpfungskette“ where there is one (owner
+ * decision 56: processes and their network are the standard, a chain is not;
+ * last, so no other tab moves when it appears), each badge from
+ * `useProjectCounts`, and pinned at the right, outside the scrolling part, the
+ * menu „Einstellungen“ (owners; editors while it lets them create a chain) and
+ * the button „Hochladen“ (editors and owners), the button last, so the menu's
+ * appearance does not move it. The map and the chain
+ * are pages of their own outside this shell; the chain's step views are in it.
+ * The URLs stay: `/review` and `/relations` are both „Relationen“, `/upload`,
+ * `/agents`, `/rules` and `/findings` name themselves in the crumb.
  */
 function ProjectLayout() {
   const { project } = projectRoute.useParams();
@@ -185,9 +255,20 @@ function ProjectLayout() {
   const name = info.data?.name ?? project;
   // Every model from one system (UX8, §3.1 item 3): „Aus Signavio · exportiert am 14.10.2026“.
   const origin = counts.models ? commonSourceLine(counts.models) : null;
-  const [rowRef, moreTabs] = useTabRow(
+  const onChain = rest.startsWith('value-chain');
+  const chainTab = onChain || counts.chainTab;
+  const createChain = can.canReview && counts.chain === null;
+  const [rowRef, tabsBefore, tabsAfter] = useTabRow(
     rest.split('/')[0] ?? '',
-    [counts.reviewItems, counts.openPlacements, counts.ask, counts.askIncomplete].join(),
+    [
+      counts.reviewItems,
+      counts.openPlacements,
+      counts.ask,
+      counts.askIncomplete,
+      chainTab,
+      can.canWrite,
+      can.isOwner || createChain,
+    ].join(),
   );
 
   return (
@@ -251,48 +332,53 @@ function ProjectLayout() {
       ) : (
         <>
           <div className="-mt-2 flex min-w-0 items-end gap-2 border-b" data-testid="project-tabs">
-            <nav
-              ref={rowRef}
-              aria-label="Projektbereiche"
-              className={cn(
-                '-mb-px flex min-w-0 flex-1 gap-5 overflow-x-auto whitespace-nowrap [scrollbar-width:none]',
-                moreTabs &&
-                  '[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]',
-              )}
-              data-more={moreTabs || undefined}
-            >
-              <TabLink to="/projects/$project" active={rest === ''}>
-                Übersicht
-              </TabLink>
-              <TabLink
-                to="/projects/$project/review"
-                active={rest.startsWith('review') || rest.startsWith('relations')}
-                count={counts.reviewItems}
-                hint="zu prüfen"
+            <div className="relative -mb-px flex min-w-0 flex-1">
+              <nav
+                ref={rowRef}
+                aria-label="Projektbereiche"
+                className="flex min-w-0 flex-1 scroll-px-12 gap-5 overflow-x-auto whitespace-nowrap [scrollbar-width:none]"
               >
-                Relationen
-              </TabLink>
-              <TabLink
-                to="/projects/$project/value-chain"
-                active={rest.startsWith('value-chain')}
-                count={counts.openPlacements}
-                hint="Platzierungen zu prüfen"
-              >
-                Wertschöpfungskette
-              </TabLink>
-              <TabLink
-                to="/projects/$project/open-questions"
-                active={rest.startsWith('open-questions')}
-                count={counts.ask}
-                hint="zu klären"
-                incomplete={counts.askIncomplete}
-              >
-                Offene Fragen
-              </TabLink>
-            </nav>
+                <TabLink to="/projects/$project" active={rest === ''}>
+                  Übersicht
+                </TabLink>
+                <TabLink to="/projects/$project/network" active={false}>
+                  Prozessnetz
+                </TabLink>
+                <TabLink
+                  to="/projects/$project/review"
+                  active={rest.startsWith('review') || rest.startsWith('relations')}
+                  count={counts.reviewItems}
+                  hint="zu prüfen"
+                >
+                  Relationen
+                </TabLink>
+                <TabLink
+                  to="/projects/$project/open-questions"
+                  active={rest.startsWith('open-questions')}
+                  count={counts.ask}
+                  hint="zu klären"
+                  incomplete={counts.askIncomplete}
+                >
+                  Offene Fragen
+                </TabLink>
+                {chainTab ? (
+                  <TabLink
+                    to="/projects/$project/value-chain"
+                    active={onChain}
+                    count={counts.openPlacements}
+                    hint="Platzierungen zu prüfen"
+                  >
+                    Wertschöpfungskette
+                  </TabLink>
+                ) : null}
+              </nav>
+              {tabsBefore ? <RowEdge side="left" /> : null}
+              {tabsAfter ? <RowEdge side="right" /> : null}
+            </div>
             {/* Write entries only for whoever may use them (never on the read-only demo). */}
             {can.canWrite || can.isOwner ? (
               <div className="flex shrink-0 items-center gap-1 pb-1.5">
+                <SettingsMenu project={project} owner={can.isOwner} createChain={createChain} />
                 {can.canWrite ? (
                   <Button
                     asChild
@@ -309,7 +395,6 @@ function ProjectLayout() {
                     </Link>
                   </Button>
                 ) : null}
-                {can.isOwner ? <SettingsMenu project={project} /> : null}
               </div>
             ) : null}
           </div>

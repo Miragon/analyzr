@@ -59,6 +59,7 @@ import {
   MAX_AUTO_ACCEPT_NOTE_CHARS,
 } from '@/lib/limits';
 import { autoAcceptPreviewQuery, autoAcceptRuleQuery, meQuery } from '@/lib/auto-accept-queries';
+import { valueChainQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 import { useDebounced } from '@/lib/use-debounced';
 
@@ -382,6 +383,12 @@ function RuleForm({
   });
   const flags = useNameFlags(project);
   const me = useQuery(meQuery);
+  // Placements need a value chain: without one „Art“ offers none (owner decision 56), but for a
+  // rule that is about them already.
+  const chain = useQuery(valueChainQuery(project));
+  const arts = (Object.keys(RULE_ARTS) as RuleArt[]).filter(
+    (art) => art !== 'placement' || chain.data !== null || form.art === 'placement',
+  );
 
   const shownName = nameOfForm(form, base, ruleNames);
   const name = shownName.trim();
@@ -538,7 +545,7 @@ function RuleForm({
                   });
                 }}
               >
-                {(Object.keys(RULE_ARTS) as RuleArt[]).map((k) => (
+                {arts.map((k) => (
                   <NativeSelectOption key={k} value={k}>
                     {RULE_ARTS[k]}
                   </NativeSelectOption>
@@ -852,7 +859,8 @@ function RuleForm({
  * writes a new immutable revision; an edit sends `If-Match` and, on 412,
  * loads the newer revision into the form (listing what changed) before
  * anything can be saved on top of it. A threshold the field still shows
- * unchanged is saved as it was (never re-read from its text).
+ * unchanged is saved as it was (never re-read from its text). Without a value
+ * chain „Art“ leaves „Platzierungen“ out (owner decision 56).
  */
 export function RuleDialog({ open, onOpenChange, ...props }: RuleDialogProps) {
   return (

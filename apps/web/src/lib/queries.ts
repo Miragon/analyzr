@@ -58,7 +58,7 @@ import type {
 } from '@analyzr/client';
 import { queryOptions } from '@tanstack/react-query';
 
-import { api, unwrap, unwrapWithResponse } from './api';
+import { ApiError, api, unwrap, unwrapWithResponse } from './api';
 import { MAX_PAGE_LIMIT, VALUE_CHAIN_KEY } from './limits';
 import { revisionOfEtag } from './value-chain';
 
@@ -307,12 +307,23 @@ export const contentQuery = ({ project, modelId, revisionId }: RevisionRef) =>
 
 const chain = (project: string) => ({ project, key: VALUE_CHAIN_KEY });
 
-/** The chain with steps, placements (summaries) and findings; 404 while there is none. */
+/**
+ * The chain with steps, placements (summaries) and findings; `null` for a project without one.
+ * That is the usual case (owner decision 56), not a failure: as data it survives a refetch, so
+ * nothing that depends on it blinks, and it replaces a chain deleted since. The server says it
+ * with a 404; any other error stays one.
+ */
 export const valueChainQuery = (project: string) =>
   queryOptions({
     queryKey: keys.valueChain(project),
-    queryFn: (): Promise<ValueChainDetail> =>
-      unwrap(getValueChain({ client: api, path: chain(project) })),
+    queryFn: async (): Promise<ValueChainDetail | null> => {
+      try {
+        return await unwrap(getValueChain({ client: api, path: chain(project) }));
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
   });
 
 export interface ValueChainContent {

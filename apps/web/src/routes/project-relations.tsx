@@ -73,7 +73,7 @@ function RelationsTab() {
       <RelationsEmpty
         project={project}
         hasModels={landscape.data.models.length > 0}
-        hasChain={chain.data !== undefined}
+        hasChain={chain.data != null}
       />
     );
 

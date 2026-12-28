@@ -54,7 +54,7 @@ import {
   questionView,
 } from '@/lib/open-questions';
 import { useProjectPermissions } from '@/lib/permissions';
-import { landscapeQuery, modelsQuery, openQuestionsQuery } from '@/lib/queries';
+import { landscapeQuery, modelsQuery, openQuestionsQuery, valueChainQuery } from '@/lib/queries';
 import { useProjectFacts } from '@/lib/use-project-facts';
 
 import { projectOpenQuestionsRoute, type OpenQuestionsSearch } from './project-open-questions';
@@ -63,8 +63,11 @@ import { projectOpenQuestionsRoute, type OpenQuestionsSearch } from './project-o
 const PAGE = 50;
 const ALL = '';
 
-/** „So funktioniert es“ (UX-SIMPLIFICATION.md §3.3 item 2, P6): closed, below the intro line. */
-function HowItWorks({ canReview }: { canReview: boolean }) {
+/**
+ * „So funktioniert es“ (UX-SIMPLIFICATION.md §3.3 item 2, P6): closed, below the intro line. Only
+ * a project with a value chain reads of its gaps and of the organisational units its steps name.
+ */
+function HowItWorks({ canReview, hasChain }: { canReview: boolean; hasChain: boolean }) {
   return (
     <details
       className="group/how min-w-0 text-sm leading-5 open:basis-full"
@@ -79,9 +82,10 @@ function HowItWorks({ canReview }: { canReview: boolean }) {
       </summary>
       <div className="mt-1 flex max-w-prose flex-col gap-1 border-l-2 pl-3 text-sm text-muted-foreground">
         <p>
-          Oben stehen die Fragen, an denen die meisten offenen Entscheidungen hängen, danach die
-          Lücken der Wertschöpfungskette. „Ansprechpartner“ nennt Organisationseinheiten und Lanes:
-          ein Hinweis, keine Zuständigkeit.
+          Oben stehen die Fragen, an denen die meisten offenen Entscheidungen hängen
+          {hasChain ? ', danach die Lücken der Wertschöpfungskette' : ''}. „Ansprechpartner“ nennt{' '}
+          {hasChain ? 'Organisationseinheiten und Lanes' : 'Lanes'}: ein Hinweis, keine
+          Zuständigkeit.
         </p>
         <p>
           Fragen der Agenten zu ihren Vorschlägen stehen bei den Vorschlägen, unter „Art“ auch hier;
@@ -123,6 +127,7 @@ export function OpenQuestionsPage() {
   const questions = useQuery(openQuestionsQuery(project));
   const models = useQuery(modelsQuery(project));
   const landscape = useQuery(landscapeQuery(project));
+  const chain = useQuery(valueChainQuery(project));
   const findings = landscape.data?.findings.length ?? 0;
   const { resolve } = useProjectFacts(project, models.data);
   const { canReview } = useProjectPermissions(project);
@@ -188,7 +193,7 @@ export function OpenQuestionsPage() {
           Was in der Landschaft noch fehlt.
           {canReview ? ' Zu jeder Frage gibt es eine Aktion, mit der du sie erledigst.' : ''}
         </p>
-        <HowItWorks canReview={canReview} />
+        <HowItWorks canReview={canReview} hasChain={chain.data != null} />
       </div>
       {missing === undefined ? null : (
         <Alert data-testid="open-questions-candidates-missing">

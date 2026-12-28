@@ -179,7 +179,7 @@ describe('UploadPanel', () => {
 
   it('says in German when the server refuses the preview or the import for the limit per caller or a full parse queue (owner decision 39)', async () => {
     const TOO_MANY =
-      'Gerade laufen schon so viele Anfragen von dir, die Modelle oder die Wertschöpfungskette lesen oder speichern, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.';
+      'Gerade laufen schon so viele Anfragen von dir, wie analyzr gleichzeitig annimmt; die dieser Seite zählen mit. Geändert ist nichts. Warte, bis eine davon fertig ist, und versuch es dann noch einmal.';
     const QUEUE_FULL =
       'Der Server liest gerade so viele Modelle, dass er keine weiteren annimmt. Gespeichert ist nichts. Versuch es in ein paar Sekunden noch einmal.';
     const tooMany = () =>
@@ -810,7 +810,7 @@ describe('UploadPanel', () => {
     expect(await screen.findByTestId('upload-next-chain')).toBeTruthy();
     expect(
       within(screen.getByTestId('upload-next-chain'))
-        .getByRole('link', { name: 'Auf der Kette importieren' })
+        .getByRole('link', { name: 'Kette importieren' })
         .getAttribute('href'),
     ).toBe('/projects/demo/value-chain');
   });

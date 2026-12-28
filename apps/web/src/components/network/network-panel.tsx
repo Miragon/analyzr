@@ -234,7 +234,12 @@ const { useModule: useLegend } = loadOnce(
  * „Legende“ (M5 §4.3), collapsible inside the panel: line ends, line styles, the overlays. Its
  * body loads when it is first opened (S6: room for „Schritt“ within the map-only budget).
  */
-export function NetworkLegend() {
+export function NetworkLegend({
+  steps,
+}: {
+  /** The project has a value chain, so the map offers „Schritt“: the legend explains it. */
+  steps: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const { module: legend, error } = useLegend(open);
@@ -253,7 +258,7 @@ export function NetworkLegend() {
       </button>
       <div id={id} hidden={!open} className="flex flex-col gap-2 text-xs">
         {legend ? (
-          <legend.LegendBody />
+          <legend.LegendBody steps={steps} />
         ) : error ? (
           <p className="text-muted-foreground">Die Legende konnte nicht geladen werden.</p>
         ) : null}
@@ -287,6 +292,7 @@ export function NetworkOverview({
   project,
   search,
   step,
+  steps,
   stepChosen,
   counts,
   shown,
@@ -307,6 +313,8 @@ export function NetworkOverview({
   search: ((folded: boolean) => ReactNode) | null;
   /** „Schritt“ with its picker (S6); `null` without a chain `main` or before it is loaded. */
   step: ((picking: Picking) => ReactNode) | null;
+  /** For {@link NetworkLegend}. */
+  steps: boolean;
   /** A step is chosen: beside „Liste“ its processes take the place of the top 5 and open ends. */
   stepChosen: boolean;
   /** „32 Prozesse, 11 von 56 Verbindungen“ (`networkCounts`). */
@@ -420,7 +428,7 @@ export function NetworkOverview({
           </Link>
         </p>
       ) : null}
-      {list ? null : <NetworkLegend />}
+      {list ? null : <NetworkLegend steps={steps} />}
     </div>
   );
 }
@@ -562,11 +570,14 @@ export function NetworkProcess({
   map,
   actions,
   note,
+  steps,
 }: {
   project: string;
   node: NetworkNode;
   /** Below the phase: where the process lies on the chosen step (S6), if one is chosen. */
   note?: ReactNode;
+  /** For {@link NetworkLegend}. */
+  steps: boolean;
   /** „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ (M5 §4.8). */
   actions?: (picking: Picking) => ReactNode;
   /** The map's state but `process`, for the way back from the screens the links open. */
@@ -674,7 +685,7 @@ export function NetworkProcess({
         </>
       )}
       {actions?.({ open: picking, onOpen: setPicking })}
-      {list ? null : <NetworkLegend />}
+      {list ? null : <NetworkLegend steps={steps} />}
     </div>
   );
 }

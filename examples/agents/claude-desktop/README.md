@@ -62,8 +62,9 @@ task usually covers the whole chain. Afterwards `pnpm eval:live --project nordwi
 
 **Drafting a chain:** paste [`start-prompt-draft.de.md`](start-prompt-draft.de.md) into a new chat
 (project without a chain, or one to improve), copy the JSON block into a file `entwurf.vc.json`,
-then on the project's value chain page choose „Importieren“ (on the empty page, or Bearbeiten →
-Importieren), check the drawing and save. The owner rates such drafts by hand (M4 §6).
+then on the project's value chain page („Einstellungen › Wertschöpfungskette anlegen“ while there is
+none) choose „Importieren“ (on the empty page, or Bearbeiten → Importieren), check the drawing and
+save. The owner rates such drafts by hand (M4 §6).
 
 ## Interviews and pictures
 

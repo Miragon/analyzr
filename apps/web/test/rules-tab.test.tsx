@@ -28,6 +28,7 @@ import {
   agentToken,
   autoAcceptPreview,
   autoAcceptRule,
+  chainDetail,
   fact,
   ledgerEntry,
   model,
@@ -218,6 +219,7 @@ describe('RuleDialog', () => {
   ) {
     const calls = stubApi({
       [`POST ${BASE}/auto-accept-rules/preview`]: () => json(autoAcceptPreview()),
+      [`GET ${BASE}/value-chains/main`]: () => json(chainDetail()),
       ...routes,
     });
     const saved: AutoAcceptRule[] = [];
@@ -271,6 +273,27 @@ describe('RuleDialog', () => {
       within(dialog).queryByRole('button', { name: /Speichern \(aus\)|aktivieren/ }),
     ).toBeNull();
     expect(dialog.textContent).not.toContain('Erzeugt eine neue Revision');
+  });
+
+  it('offers no „Platzierungen“ without a value chain, but keeps them for a rule about them', async () => {
+    const NO_CHAIN = { [`GET ${BASE}/value-chains/main`]: () => problem(404, 'not-found') };
+    const arts = () =>
+      [...screen.getByLabelText<HTMLSelectElement>('Art').options].map((o) => o.textContent);
+    open(null, NO_CHAIN);
+    await waitFor(() =>
+      expect(arts()).toEqual(['Relationen', 'Eindeutige Aufrufe aus abgeleiteten Modellen']),
+    );
+    cleanup();
+    const { calls } = open(
+      autoAcceptRule({ id: RULE_ID, name: 'Alt', kind: 'placement', tier: 'semantic' }),
+      NO_CHAIN,
+    );
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === `${BASE}/value-chains/main`)).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(arts()).toContain('Platzierungen');
+    expect(screen.getByLabelText<HTMLSelectElement>('Art').value).toBe('placement');
   });
 
   it('shows kind-specific fields and the live preview in German', async () => {
@@ -658,6 +681,7 @@ describe('RuleDialog: a rule for derived calls (M6 S2c-3)', () => {
     const calls = stubApi({
       [`POST ${BASE}/auto-accept-rules/preview`]: () =>
         json(autoAcceptPreview({ derivedGroups: GROUPS })),
+      [`GET ${BASE}/value-chains/main`]: () => json(chainDetail()),
       [`POST ${BASE}/auto-accept-rules`]: (c) =>
         json(
           {

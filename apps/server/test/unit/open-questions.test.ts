@@ -553,6 +553,25 @@ describe('every source of §4.1 on a synthetic landscape', () => {
     expect(withoutChain?.unlocks).toBe((by('unlabelled-boundary', R)?.unlocks ?? 0) - 1);
   });
 
+  it('names the value chain only in a project that has one (owner decision 56)', async () => {
+    const input = await synthetic();
+    const undocumented = (from: OpenQuestionInput) =>
+      openQuestions(from).find((q) => q.kind === 'undocumented-process');
+    expect(undocumented(input)?.detail).toBe(
+      'Der Prozess hat keine Dokumentation; die Agenten brauchen sie vor allem, um ihn auf der ' +
+        'Wertschöpfungskette zu platzieren.',
+    );
+    const withoutChain = { ...input, chain: null };
+    expect(undocumented(withoutChain)?.detail).toBe(
+      'Der Prozess hat keine Dokumentation; was er leistet, lässt sich nur aus seinem Namen und ' +
+        'seinem Ablauf schließen.',
+    );
+    // The same question: its id, and with it its notes and answers, stays when a chain comes.
+    expect(undocumented(withoutChain)?.id).toBe(undocumented(input)?.id);
+    for (const q of openQuestions(withoutChain))
+      expect(`${q.text} ${q.detail ?? ''}`).not.toContain('Wertschöpfungskette');
+  });
+
   it('keeps ids across reads and changes them with their source', async () => {
     const input = await synthetic();
     const items = openQuestions(input);

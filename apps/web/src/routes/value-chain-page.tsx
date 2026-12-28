@@ -42,7 +42,7 @@ import {
   ViolationsPanel,
 } from '@/components/value-chain/save-dialogs';
 import { StepPanel } from '@/components/value-chain/step-panel';
-import { ApiError, errorMessage } from '@/lib/api';
+import { errorMessage } from '@/lib/api';
 import { useAutoAcceptIndex } from '@/lib/auto-accept-actions';
 import { downloadText } from '@/lib/download';
 import { clearDraft, draftOffer, listDrafts, writeDraft, type DraftRef } from '@/lib/drafts';
@@ -94,6 +94,8 @@ const FINDING_LABELS = {
   'unresolved-link': 'Link ungelöst',
 } as const;
 
+const LOAD_FAILED = 'Die Kette konnte nicht geladen werden';
+
 /** The page of `valueChainRoute` (see there). */
 export function ValueChainPage() {
   const { project } = valueChainRoute.useParams();
@@ -109,8 +111,8 @@ export function ValueChainPage() {
   // Editors and owners; viewers and the read-only demo get the viewer only.
   const { canReview } = useProjectPermissions(project);
   const detailQ = useQuery(valueChainQuery(project));
-  const detail = detailQ.data;
-  const missing = detailQ.error instanceof ApiError && detailQ.error.status === 404;
+  const detail = detailQ.data ?? undefined;
+  const missing = detailQ.data === null;
   const exists = detail !== undefined;
   const contentQ = useQuery({ ...valueChainContentQuery(project), enabled: exists });
   const placementsQ = useQuery({ ...placementsQuery(project), enabled: exists });
@@ -283,6 +285,8 @@ export function ValueChainPage() {
       // `text` is what was saved; an edit made while the request ran stays unsaved (and a draft).
       canvas.current?.takePendingChange();
       onCanvasChange();
+      // The first save: „no chain“ is no longer an answer, not even until the next one is there.
+      if (before.rev === 0) void queryClient.resetQueries({ queryKey: keys.valueChain(project) });
       void queryClient.invalidateQueries({ queryKey: keys.project(project) });
       // The stored bytes are canonical like ours; if they ever differ, show what was stored.
       void queryClient
@@ -454,6 +458,7 @@ export function ValueChainPage() {
         queryClient.fetchQuery({ ...valueChainContentQuery(project), staleTime: 0 }),
         queryClient.fetchQuery({ ...valueChainQuery(project), staleTime: 0 }),
       ]);
+      if (chain === null) throw new Error('Die Wertschöpfungskette gibt es nicht mehr.');
       updateBase({ rev: fresh.rev, text: fresh.text, chainId: chain.valueChain.id });
       loadDoc(fresh.text);
       setDirty(false);
@@ -615,18 +620,20 @@ export function ValueChainPage() {
       : null;
   const unplacedCount = unplacedQ.data?.length ?? null;
   const newest = revisionQ.data;
-  const loadError =
-    detailQ.error && !missing ? detailQ.error : (contentQ.error ?? placementsQ.error);
+  const loadError = detailQ.error ?? contentQ.error ?? placementsQ.error;
   const showCanvas = canvasDoc !== null && (exists || mode === 'edit');
-  /** The phone's collapsed sheet: what the panel holds (UX6, „29 offen“). */
-  const panelSummary =
-    mode === 'edit'
+  /** The phone's collapsed sheet: what the panel holds (UX6, „29 offen“), also why it is empty. */
+  const panelSummary = loadError
+    ? LOAD_FAILED
+    : mode === 'edit'
       ? 'Bearbeiten'
       : selectedStep
         ? selectedStep.name || selectedStep.elementId
-        : queue.length > 0
-          ? `${queue.length} offen`
-          : 'Nichts offen';
+        : placementsQ.data === undefined
+          ? 'Wird geladen …'
+          : queue.length > 0
+            ? `${queue.length} offen`
+            : 'Nichts offen';
   const empty = missing && mode === 'view';
 
   return (
@@ -924,7 +931,7 @@ export function ValueChainPage() {
 
               {loadError ? (
                 <Alert variant="destructive">
-                  <AlertTitle>Die Kette konnte nicht geladen werden</AlertTitle>
+                  <AlertTitle>{LOAD_FAILED}</AlertTitle>
                   <AlertDescription>
                     <ErrorText error={loadError} />
                   </AlertDescription>

@@ -423,8 +423,10 @@ describe('the process network map', () => {
 
     const header = screen.getByTestId('network-header');
     expect(within(header).getByTestId('canvas-title').textContent).toBe('Prozessnetz');
-    expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
+    // one way back, the project, as on the chain's page: the map has a tab of its own (decision 56)
+    expect(within(header).getByTestId('canvas-back').textContent).toBe('Demo');
     expect(within(header).getByTestId('canvas-back').getAttribute('href')).toBe('/projects/demo');
+    expect(within(header).queryByRole('navigation', { name: 'Brotkrumen' })).toBeNull();
     // the default („Abgelehnt“ off, Q1) reads as no filter
     expect(within(header).getByTestId('network-status-chip').textContent).toBe('Status');
     expect(within(header).getByTestId('network-type-chip').textContent).toBe('Art');
@@ -484,6 +486,9 @@ describe('the process network map', () => {
     expect(aside.textContent).toContain(
       'Kräftig blau: die Auswahl. Blau gestrichelt umrandet: ein Treffer der Suche',
     );
+    // a project without a value chain has no „Schritt“, so the legend does not explain one
+    expect(aside.textContent).toContain('„Ziel“ im Kasten des Ziels.');
+    expect(aside.textContent).not.toContain('Schritt');
     // the zoom buttons work through the handle
     await userEvent.click(screen.getByRole('button', { name: 'Einpassen' }));
     expect(net.calls).toContain('fit');
@@ -1449,7 +1454,31 @@ describe('the map’s states (M5 §4.9)', () => {
       'Noch keine Verbindungen zwischen Prozessen. Sobald Relationen gelten oder vorgeschlagen sind, siehst du sie hier.',
     );
     expect(screen.queryByTestId('network-canvas')).toBeNull();
+    // its processes are still listed, searched and counted
+    expect((await panel()).textContent).toContain('1 Prozess');
+    expect(screen.queryByRole('link', { name: 'Modelle hochladen' })).toBeNull();
   }, 30_000);
+
+  it.each([
+    ['an owner', { role: 'owner' as const }, true],
+    ['a viewer', { role: 'viewer' as const }, false],
+  ])(
+    'tells %s before the first process, without a panel or filters',
+    async (_, who, uploads) => {
+      setup('/projects/demo/network', { ...who, network: processNetwork([], []) });
+      const card = await screen.findByTestId('network-empty', {}, SLOW);
+      expect(within(card).getByText(/^Noch/).textContent).toBe(
+        'Noch keine Prozesse. Sobald Modelle hochgeladen sind, siehst du hier, wie sie zusammenhängen.',
+      );
+      const upload = within(card).queryByRole('link', { name: 'Modelle hochladen' });
+      expect(upload?.getAttribute('href') ?? null).toBe(uploads ? '/projects/demo/upload' : null);
+      expect(screen.queryByTestId('network-panel')).toBeNull();
+      const header = within(screen.getByTestId('network-header'));
+      expect(header.getAllByRole('link').map((l) => l.textContent)).toEqual(['Demo']);
+      expect(header.queryAllByRole('button')).toEqual([]);
+    },
+    30_000,
+  );
 
   it('above the overview cap: no drawing, the focus view of a process found', async () => {
     const { nodes, edges } = chainOf(50);
@@ -1574,11 +1603,18 @@ describe('the map’s states (M5 §4.9)', () => {
     expect(screen.queryByTestId('network-status-chip')).toBeNull();
   }, 30_000);
 
-  it('an overview that fits only below 0.3 is too big as well', async () => {
+  it('an overview that fits only below 0.3: too wide for the window, with the way to „Liste“', async () => {
     net.outcome = 'too-wide';
-    setup('/projects/demo/network');
-    expect(await screen.findByTestId('network-too-big', {}, SLOW)).toBeTruthy();
+    const { router, user } = setup('/projects/demo/network');
+    const card = await screen.findByTestId('network-too-big', {}, SLOW);
+    expect(card.querySelector('p')?.textContent).toBe(
+      'Das ganze Netz passt nicht in dieses Fenster. Mach es größer, such einen Prozess oder nimm die Liste.',
+    );
     await waitFor(() => expect(screen.queryByTestId('network-canvas')).toBeNull());
+    await user.click(within(card).getByRole('button', { name: 'Liste zeigen' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ view: 'list' }));
+    expect(screen.getByTestId('network-page').dataset['view']).toBe('list');
+    expect(screen.queryByTestId('network-too-big')).toBeNull();
   }, 30_000);
 
   /**
@@ -1766,6 +1802,16 @@ describe('the map on a phone (M5 §4.7)', () => {
       expect(screen.getByTestId('network-canvas').dataset['view']).toBe('overview'),
     );
     expect(router.state.location.search['view']).toBe('net');
+  }, 30_000);
+
+  it('before the first process it says so instead of an empty „Liste“, without a sheet', async () => {
+    phone();
+    setup('/projects/demo/network', { network: processNetwork([], []) });
+    const card = await screen.findByTestId('network-empty', {}, SLOW);
+    expect(card.textContent).toContain('Noch keine Prozesse.');
+    expect(within(card).getByRole('link', { name: 'Modelle hochladen' })).toBeTruthy();
+    expect(screen.queryByTestId('network-list')).toBeNull();
+    expect(screen.queryByTestId('network-panel')).toBeNull();
   }, 30_000);
 
   it('lists the hits above „Liste“, folded while the sheet is expanded; the sheet says the counts', async () => {
@@ -3333,7 +3379,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     expect(within(aside).queryByTestId('network-step-error')).toBeNull();
     expect(
       within(screen.getByTestId('network-header')).getByTestId('canvas-back').textContent,
-    ).toBe('Übersicht');
+    ).toBe('Demo');
     expect((await canvas()).dataset['step']).toBeUndefined();
   }, 30_000);
 
@@ -3388,6 +3434,48 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     ).toBe('Neuer Schritt');
   }, 30_000);
 
+  it('known to have no chain, a failed refetch brings no error for a „Schritt“ that is not there', async () => {
+    const routes = {
+      [`GET ${CHAIN_URL}`]: () => json({ title: 'Kaputt', status: 500, code: 'internal' }, 500),
+    };
+    const { queryClient } = setup('/projects/demo/network', {
+      routes,
+      seed: (client) => client.setQueryData(valueChainQuery('demo').queryKey, null),
+    });
+    const aside = await panel();
+    await waitFor(() =>
+      expect(queryClient.getQueryState(valueChainQuery('demo').queryKey)?.status).toBe('error'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(aside).queryByTestId('network-step-error')).toBeNull();
+  }, 30_000);
+
+  it('explains in „Legende“ what a step dims, in every view of the panel', async () => {
+    const { router, user } = setup('/projects/demo/network', {
+      routes: { ...WITH_CHAIN, [`GET ${BASE}/impact`]: () => json(IMPACT_KREDIT) },
+    });
+    await toggleOf();
+    for (const search of [
+      {},
+      { process: KREDIT.ref },
+      { process: KREDIT.ref, impact: 'dependents' as const },
+    ]) {
+      await act(() =>
+        router.navigate({ to: '/projects/$project/network', params: { project: 'demo' }, search }),
+      );
+      const aside = await panel();
+      const view =
+        'process' in search
+          ? 'impact' in search
+            ? 'network-impact'
+            : 'network-process'
+          : 'network-overview';
+      const body = await within(aside).findByTestId(view);
+      await user.click(within(body).getByTestId('network-legend-toggle'));
+      await waitFor(() => expect(body.textContent).toContain('Mit einem „Schritt“ ist blass'));
+    }
+  }, 30_000);
+
   it('a chain that fails to load: „Schritt“ says why, ?step= stays and marks nothing', async () => {
     const { router } = setup('/projects/demo/network?step=s-auftrag', {
       routes: {
@@ -3432,7 +3520,7 @@ describe('„Schritt“ on the map (M5 §4.5, S6)', () => {
     await user.click(option('s-logistik'));
     await waitFor(() => expect(router.state.location.search['step']).toBe('s-logistik'));
     expect(router.state.location.search['from']).toBeUndefined();
-    expect(within(header).getByTestId('canvas-back').textContent).toBe('Übersicht');
+    expect(within(header).getByTestId('canvas-back').textContent).toBe('Demo');
   }, 30_000);
 
   it('„Liste“: only the connections touching the step’s processes, with their marks; paging starts over', async () => {

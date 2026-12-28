@@ -732,7 +732,10 @@ test('the overview at 1440 × 900: laid out by the ELK worker, the panel’s cou
   expect(await page.getByTestId('network-top').getByRole('listitem').allInnerTexts()).toEqual(
     top.map((n) => `${title(n)}\n${n.degree.in + n.degree.out}`),
   );
-  // „Netz | Liste“, „Status“ and „Art“ in the header; the four tabs are not on this page
+  // „Netz | Liste“, „Status“ and „Art“ in the header; the project's tabs are not on this page, the
+  // project's name is the way back to them (owner decision 56)
+  await expect(page.getByRole('navigation', { name: 'Projektbereiche' })).toHaveCount(0);
+  await expect(page.getByTestId('canvas-back')).toHaveAttribute('href', `/projects/${PROJECT}`);
   await expect(page.getByTestId('network-status-chip')).toHaveText(/Status/);
   await expect(page.getByTestId('network-type-chip')).toHaveText(/Art/);
   await shot(page, '01-overview-1440');
@@ -1721,6 +1724,8 @@ test('390 × 844: the card of a net too big for the drawing stays on the screen,
     await openMap(page, '?view=net');
     const card = page.getByTestId('network-too-big');
     await expect(card).toBeVisible({ timeout: 30_000 });
+    await expect(card).toContainText('Das ganze Netz passt nicht auf diesen Bildschirm.');
+    await expect(card.getByRole('button', { name: 'Liste zeigen' })).toBeVisible();
     // a hit with its pool, wider than the screen on one line, is cut inside the card, which it
     // pushed to 421 px
     const credit = byName('Kreditprüfung');
