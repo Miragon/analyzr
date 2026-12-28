@@ -100,7 +100,9 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-27 (M5 S1 to S6):** `main` is `58dd094`, the squash merge of
+- **Status 2026-12-28 (M5 S1 to S6):** `main` is `557bbd9`, the squash merge of
+  [#75 feat(integrate): plugin 0.1.13, sandbox and read lock together, the live session's fixes](https://github.com/Miragon/analyzr/pull/75)
+  (decision 55 (3)), after `58dd094`, the squash merge of
   [#73 fix(deps): npm minor and patch updates (Dependabot #63 without bundled packages)](https://github.com/Miragon/analyzr/pull/73)
   (decision 53 (2)), after `868efc7`, the squash merge of
   [#71 fix(deps): parse5 8.1.1 and postcss-selector-parser 7.1.8 overrides for two advisories](https://github.com/Miragon/analyzr/pull/71)
@@ -142,11 +144,10 @@ and code are in English.
   every gate green, both for the stack as it is (no conflict) and in the planned merge order with
   0.1.13 first (three stops, §7). The look at the drawn map (decision 48 (4)) and
   the live session with the integrate plugin were taken by the implementing agent on the owner's
-  delegation (decision 55): S3 to S5 with the fixes from that look are on `dominikhorn93/m5-map`
-  and go into one pull request as plugin 0.1.14 (decision 42 (4)), S6 into its own after them;
-  0.1.13, with the session's fixes, comes first (decision 52 (2)). Two new `pnpm audit`
-  advisories in development tooling, parse5's and postcss-selector-parser's, are lifted
-  by overrides (decision 52 (3)).
+  delegation (decision 55): 0.1.13 is merged with the session's fixes, S3 to S5 come with the fixes
+  from that look in the pull request this file's state belongs to, as plugin 0.1.14 (decision 42
+  (4)), and S6 follows in its own. Two `pnpm audit` advisories in development tooling, parse5's and
+  postcss-selector-parser's, are lifted by overrides (decision 52 (3)).
 - **Done:** concept (ADR-0001), test landscapes + eval toolchain, **M1** (skeleton: facts, rules,
   server, REST, MCP, local mode, CLI, web), **M2** (analysis pipeline, agent proposals, human
   review, simulation agent, `eval:replay`), **M4 preparation** (value chain concept + golden data),
@@ -191,10 +192,9 @@ and code are in English.
   (decision 23, 2026-10-11: the new repository with a fresh history, every name renamed, also in
   the holdout files (blindly, §7 "Migration owner actions", step 0), MIT
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
-- **Next:** the process network map (§7 "Process network map, M5"; decisions 42 and 45 to 55): S3 to
-  S5 as one pull request after plugin 0.1.13, then S6, both merged by the implementing agent under
-  decision 55 (2). Then the rest of M6 S6 step 5 (§7 "M6"), which needs the owner's sample
-  transcripts;
+- **Next:** M5 S6, the step filter, as a pull request of its own after S3 to S5 (§7 "Process network
+  map, M5"; decision 55 (2)). Then the rest of M6 S6 step 5 (§7 "M6"), which needs the owner's
+  sample transcripts;
   the remaining owner actions of decision 23 (§7 "Migration owner actions":
   the MCP clients; the rules on `main` are set, decision 32), then the **owner's live runs** of
   `analyzr-relations@0.2.1` (its live gate is open: no LLM call was possible) and
@@ -4564,20 +4564,27 @@ is split as #48 and #52 were: its eight updates the integrate plugin does not bu
 decision 53 (2), with the lint fix typescript-eslint 8.76 needs, and the six it bundles
 wait for 0.1.13 (DEVELOPMENT.md "Dependencies"). Dependabot closed #63 itself on 2026-12-27 and
 replaced it with
-[#72 fix(deps): bump the npm-minor-patch group across 1 directory with 18 updates](https://github.com/Miragon/analyzr/pull/72)
-(open), with the same six and, beyond #63, typescript-eslint 8.77.0, lucide-react 1.95.0, globals
-17.15.1, @hono/zod-openapi 1.6.5, @vitejs/plugin-react 6.4.0 and vite 8.4.6. 0.1.13 takes the six at
-#63's versions (decision 54 (2)).
+[#72 fix(deps): bump the npm-minor-patch group across 1 directory with 18 updates](https://github.com/Miragon/analyzr/pull/72),
+and that the same day with
+[#74 fix(deps): bump the npm-minor-patch group across 1 directory with 12 updates](https://github.com/Miragon/analyzr/pull/74)
+(open; opened before 0.1.13 was merged): the six packages 0.1.13 took at #63's versions (decision 54
+(2)) and, beyond #63, typescript-eslint 8.77.0, lucide-react 1.95.0, globals 17.15.1,
+@hono/zod-openapi 1.6.5, @vitejs/plugin-react 6.4.0 and vite 8.4.6.
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters
 „Status“ and „Art“ took no line off the drawing and could draw proposals as accepted, the search
 could open another process than the one named, and the lines were too faint at the overview's zoom.
-The fixes are on `dominikhorn93/m5-map`, S3 to S5 as one squash on `main`.
+Fixed with S3 to S5 and checked twice more by agents who had not built it; M5 §9 "The look at the
+map" has each finding, the decision and what stays open: what a screen reader gets of the drawing,
+no overview below a window of about 1,220 px, a shared link on a phone, the model view's count for a
+selected pool, and files the server sends uncompressed.
 
-**Next:** S3 to S5 from `dominikhorn93/m5-map` as one pull request with plugin 0.1.14, after 0.1.13
-(M5 §9 "Merge plan"); then S6, rebased onto it, with its step picker (decision 51 (3)); S7 (MCP)
-after the live runs.
+**S3 to S5** (2026-12-28) are one squash on `main` with plugin 0.1.14 (M5 §9 "Merge plan"), from the
+branch `dominikhorn93/m5-map`, which replaces the three slices' branches.
+
+**Next:** S6, rebased onto S3 to S5, with its step picker (decision 51 (3)), in a pull request of
+its own; S7 (MCP) after the live runs.
 
 ### Later (R1 and beyond)
 
