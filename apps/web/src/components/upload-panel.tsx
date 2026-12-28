@@ -125,18 +125,14 @@ const WithdrawAllOffer = lazy(() =>
 );
 
 /**
- * Whether the dropped folders' names go into the keys; loaded only for a dropped folder. A chunk
- * that is gone (an open page after an update) must not take the page along.
+ * Whether the dropped folders' names go into the keys; loaded only for a dropped folder. No `lazy`:
+ * „Importieren“ waits for it. `null` for a chunk that is gone (an open page after an update).
  */
-const UploadFolderNames = lazy(() =>
-  import('@/components/upload-folder-names').catch(() => ({
-    default: () => (
-      <p className="text-sm" data-testid="folders-unloaded">
-        Ob Ordnernamen Teil der Kurznamen werden, ließ sich nicht laden. Lade zuerst die Seite neu.
-      </p>
-    ),
-  })),
-);
+const loadFolderNames = () =>
+  import('@/components/upload-folder-names').then(
+    (m) => m.default,
+    () => null,
+  );
 
 const OUTCOMES: Record<
   ImportFileOutcome['outcome'],
@@ -756,6 +752,8 @@ export function UploadPanel({
   const [refused, setRefused] = useState<Extract<ManifestRead, { kind: 'refused' }> | null>(null);
   /** The previewed drop and whether its folders' names go into the keys; `null` without a folder or with a bundle, whose manifest pins the keys. */
   const [folders, setFolders] = useState<{ drop: Drop; named: boolean } | null>(null);
+  /** The choice of those names, once it is loaded ({@link loadFolderNames}). */
+  const [FolderNames, setFolderNames] = useState<Awaited<ReturnType<typeof loadFolderNames>>>();
   /** Numbers the previews: choosing the names anew starts the next one and ends the one before. */
   const turn = useRef(0);
   const previewing = useRef<Promise<unknown>>(Promise.resolve());
@@ -831,9 +829,15 @@ export function UploadPanel({
       ),
     );
     previewing.current = dryRun;
-    // „Importieren“ waits for the models as well: the choice of the names warns by them.
-    const [result] = await Promise.all([
+    // „Importieren“ waits for the choice of the names as well, and for the models it warns by.
+    const [result, asked] = await Promise.all([
       dryRun,
+      asks
+        ? loadFolderNames().then((choice) => {
+            setFolderNames(() => choice);
+            return choice !== null;
+          })
+        : true,
       asks ? queryClient.prefetchQuery(modelsQuery(project)) : null,
     ]);
     if (!wanted()) return;
@@ -849,10 +853,12 @@ export function UploadPanel({
       result.outcomes.some(
         (o) => o.outcome === 'created' || o.outcome === 'revised' || o.identityUpdated,
       )
-    )
-      setPending({ plan, manifest, bundle, total });
-    else if (result.outcomes.length === 0) {
-      // Every file was a plain .xml that the server found to be no BPMN: nothing to import.
+    ) {
+      // Keys are fixed for good: nothing is imported that could not be asked.
+      if (asked) setPending({ plan, manifest, bundle, total });
+    } else if (result.outcomes.length === 0) {
+      // Every file was a plain .xml that the server found to be no BPMN: nothing to import, or name.
+      setFolders(null);
       toast({
         tone: 'warning',
         title: 'Keine BPMN-Dateien gefunden',
@@ -1055,15 +1061,18 @@ export function UploadPanel({
                   run.done ? undefined : { total: run.total },
                 )}
           </h2>
-          {run.mode === 'preview' && folders ? (
-            <Suspense fallback={null}>
-              <UploadFolderNames
-                project={project}
-                drop={folders.drop}
-                named={folders.named}
-                onNamed={(named) => void preview(folders.drop, named, null)}
-              />
-            </Suspense>
+          {run.mode === 'preview' && folders && FolderNames ? (
+            <FolderNames
+              project={project}
+              drop={folders.drop}
+              named={folders.named}
+              onNamed={(named) => void preview(folders.drop, named, null)}
+            />
+          ) : run.mode === 'preview' && folders && FolderNames === null ? (
+            <p className="text-sm" data-testid="folders-unloaded">
+              Ob Ordnernamen Teil der Kurznamen werden, ließ sich nicht laden. Lade zuerst die Seite
+              neu.
+            </p>
           ) : null}
           {run.mode === 'preview' && run.done ? (
             <PreviewBox

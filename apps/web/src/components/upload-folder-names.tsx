@@ -3,14 +3,20 @@ import { useId, useMemo } from 'react';
 
 import { modelsQuery } from '@/lib/queries';
 import type { Drop } from '@/lib/upload';
-import { folderListText, folderNames, missedModelsText } from '@/lib/upload-folders';
+import {
+  clashingModelsText,
+  folderListText,
+  folderNames,
+  missedModelsText,
+  sharedModelsText,
+} from '@/lib/upload-folders';
 
 /**
  * The names of the dropped folders in the „Kurznamen“, chosen before the
- * import (owner decision 57 (4)): which names, one example each way, and the
- * models the project has under their other key, which would arise a second
- * time. Choosing previews the drop anew. Renders nothing when the names are
- * no question (`folderNames`). A chunk of its own, loaded for a dropped folder.
+ * import (owner decision 57 (4)): which names, one example each way, and what
+ * becomes of the models the project has under a key of the drop. Choosing
+ * previews the drop anew. Renders nothing when the names are no question
+ * (`folderNames`). A chunk of its own, loaded for a dropped folder.
  */
 export default function UploadFolderNames({
   project,
@@ -24,16 +30,23 @@ export default function UploadFolderNames({
   onNamed: (named: boolean) => void;
 }) {
   const id = useId();
-  const models = useQuery(modelsQuery(project));
+  // The panel has read them for the preview: a failure stays one, said below, until the next preview.
+  const models = useQuery({ ...modelsQuery(project), retryOnMount: false });
+  const unsure = models.isError;
   const found = useMemo(
-    () => folderNames(drop, named, new Set(models.data?.map((m) => m.key))),
-    [drop, named, models.data],
+    () => folderNames(drop, named, new Set(models.data?.map((m) => m.key)), unsure),
+    [drop, named, models.data, unsure],
   );
   if (!found) return null;
-  const warning = models.isLoadingError
-    ? 'Ob es diese Modelle schon unter dem anderen Kurznamen gibt, ließ sich nicht prüfen.'
-    : missedModelsText(found.missed, named);
-  const option = (value: boolean, label: string, example: string) => (
+  const shared = sharedModelsText(found.shared);
+  const warnings = [
+    unsure
+      ? 'Ob es diese Modelle schon unter dem anderen Kurznamen gibt, ließ sich nicht prüfen.'
+      : null,
+    missedModelsText(found.missed, named),
+    clashingModelsText(found.clashing),
+  ].filter((text) => text !== null);
+  const option = (value: boolean, label: string, example: string | null, none: string) => (
     <label className="flex cursor-pointer items-start gap-2.5">
       <input
         type="radio"
@@ -44,9 +57,15 @@ export default function UploadFolderNames({
         data-testid={value ? 'folders-named' : 'folders-bare'}
       />
       <span className="flex min-w-0 flex-wrap gap-x-2">
-        <span>{label}</span>
+        <span className="min-w-0 wrap-anywhere">{label}</span>
         <span className="break-all text-muted-foreground">
-          z.&nbsp;B. <code className="font-mono text-xs">{example}</code>
+          {example === null ? (
+            none
+          ) : (
+            <>
+              z.&nbsp;B. <code className="font-mono text-xs">{example}</code>
+            </>
+          )}
         </span>
       </span>
     </label>
@@ -55,29 +74,35 @@ export default function UploadFolderNames({
     <div
       role="radiogroup"
       aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-missed`}
+      aria-describedby={`${id}-notes`}
       className="flex flex-col items-start gap-2 rounded-xl border bg-card px-4 py-3 text-sm"
       data-testid="upload-folders"
     >
       <p id={`${id}-title`} className="font-medium">
         Kurznamen – nach dem Import bleiben sie fest
       </p>
-      {option(true, `Mit Ordnernamen (${folderListText(found.names)})`, found.example.named)}
-      {option(false, 'Ohne Ordnernamen', found.example.bare)}
-      {/* Always there, so a warning that comes or goes with the choice is announced. */}
-      <p
-        id={`${id}-missed`}
+      {option(
+        true,
+        `Mit Ordnernamen (${folderListText(found.names)})`,
+        found.example.named,
+        'zu lang, höchstens 200 Zeichen',
+      )}
+      {option(false, 'Ohne Ordnernamen', found.example.bare, 'kein Kurzname')}
+      {/* Always there, so a note that comes or goes with the choice is announced. */}
+      <div
+        id={`${id}-notes`}
         role="status"
-        className="flex items-start gap-1.5 empty:-mt-2"
-        data-testid="folders-missed"
+        className="flex flex-col gap-1 wrap-anywhere empty:-mt-2"
+        data-testid="folders-notes"
       >
-        {warning ? (
-          <>
+        {warnings.map((text) => (
+          <p key={text} className="flex items-start gap-1.5">
             <span aria-hidden className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" />
-            {warning}
-          </>
-        ) : null}
-      </p>
+            <span className="min-w-0">{text}</span>
+          </p>
+        ))}
+        {shared ? <p className="text-muted-foreground">{shared}</p> : null}
+      </div>
     </div>
   );
 }

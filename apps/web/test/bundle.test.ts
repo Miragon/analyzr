@@ -506,7 +506,7 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     expect(mainModules).toContain(join(WEB, 'src/lib/agent-cost.ts'));
     // Decision 57 (4): the choice of the dropped folders' names loads for a dropped folder only;
     // what the entry keeps of it (the paths both ways, the refusals) took it from 243,398 to
-    // 244,147 B.
+    // 244,245 B.
     const folderNames = join(WEB, 'src/lib/upload-folders.ts');
     expect(ids).toContain(folderNames);
     expect(mainModules).not.toContain(folderNames);

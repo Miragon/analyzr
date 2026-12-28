@@ -11,7 +11,13 @@ import {
   uploadEntries,
   type Drop,
 } from '../src/lib/upload';
-import { folderListText, folderNames, missedModelsText } from '../src/lib/upload-folders';
+import {
+  clashingModelsText,
+  folderListText,
+  folderNames,
+  missedModelsText,
+  sharedModelsText,
+} from '../src/lib/upload-folders';
 import { readManifest } from '../src/lib/upload-manifest';
 import { dataTransfer, pickedFile, type Tree } from './support/drop';
 
@@ -145,6 +151,41 @@ describe('several folders without their names', () => {
     );
   });
 
+  it('takes a plain `.xml` for a sidecar in its own folder only', async () => {
+    // Lager's process may lie in an `.xml`: Vertrieb's `.bpmn` must not become its next revision.
+    const d = await drop({
+      Vertrieb: { 'Auftrag.bpmn': X, 'Auftrag.xml': X },
+      Lager: { 'Auftrag.xml': X, 'Versand.bpmn': X, 'Versand.xml': X },
+    });
+    expect(plan(d, false)).toEqual({
+      sent: ['versand'],
+      failed: [
+        ['Vertrieb/Auftrag.bpmn', 'Lager/Auftrag.xml'],
+        ['Lager/Auftrag.xml', 'Vertrieb/Auftrag.bpmn'],
+      ],
+      skipped: ['Vertrieb/Auftrag.xml', 'Lager/Versand.xml'],
+    });
+    expect(plan(d)).toMatchObject({
+      sent: ['lager/auftrag', 'lager/versand', 'vertrieb/auftrag'],
+      failed: [],
+    });
+  });
+
+  it('refuses a key two folders give also where one of the files is too large', async () => {
+    const d = await drop({
+      Vertrieb: { 'auftrag.bpmn': X },
+      Lager: { 'auftrag.bpmn': X.repeat(20) },
+    });
+    const limits = { maxFiles: 50, maxBytes: 1000, maxModelBytes: 50 };
+    const { batches, failed, skipped } = planUpload(uploadEntries(d, false), limits);
+    expect(batches).toEqual([]);
+    expect(failed.map((f) => [f.path, f.problem?.['owner']])).toEqual([
+      ['Vertrieb/auftrag.bpmn', 'Lager/auftrag.bpmn'],
+      ['Lager/auftrag.bpmn', 'Vertrieb/auftrag.bpmn'],
+    ]);
+    expect(skipped).toEqual([]);
+  });
+
   it('leaves a duplicate within one folder to the rule of old', async () => {
     const d = await drop({
       Vertrieb: { 'Auftrag.bpmn': X, 'auftrag.bpmn': X },
@@ -210,6 +251,8 @@ describe('when the folders’ names are a question', () => {
       names: ['lager-sued', 'vertrieb'],
       example: { named: 'lager-sued/auftrag', bare: 'auftrag' },
       missed: [],
+      clashing: [],
+      shared: [],
     });
     const nested = await drop({ A: { x: { 'a.bpmn': X } }, B: { x: { 'b.bpmn': X } } });
     expect(folderNames(nested, true, none)?.example).toEqual({ named: 'a/x/a', bare: 'x/a' });
@@ -237,14 +280,57 @@ describe('when the folders’ names are a question', () => {
 
   it('names the project’s models the drop would miss, by the key they have', async () => {
     // uploaded side by side before decision 57 (4): without the folders' names
-    const before = new Set(['auftrag', 'storno', 'inkasso']);
-    const found = folderNames(await two(), true, before);
-    expect(found?.missed).toEqual(['auftrag', 'storno']);
-    expect(folderNames(await two(), false, before)?.missed).toEqual([]);
+    const before = new Set(['angebot', 'storno', 'inkasso']);
+    const d = await drop({
+      Vertrieb: { 'Angebot.bpmn': X, 'Storno.bpmn': X },
+      Lager: { 'Versand.bpmn': X },
+    });
+    expect(folderNames(d, true, before)).toMatchObject({
+      example: { named: 'vertrieb/angebot', bare: 'angebot' },
+      missed: ['angebot', 'storno'],
+      clashing: [],
+    });
+    expect(folderNames(d, false, before)?.missed).toEqual([]);
     // both are there: the drop revises the one it names
-    expect(folderNames(await two(), true, new Set([...before, 'vertrieb/storno']))?.missed).toEqual(
-      ['auftrag'],
-    );
+    expect(folderNames(d, true, new Set([...before, 'vertrieb/angebot']))).toMatchObject({
+      example: { named: 'vertrieb/storno', bare: 'storno' },
+      missed: ['storno'],
+    });
+  });
+
+  it('counts no model as missed that the drop revises with another of its files', async () => {
+    const before = new Set(['auftrag', 'angebote/angebot']);
+    // a loose file has that key with the names …
+    const loose = await drop({ Vertrieb: { 'Auftrag.bpmn': X }, Lager: {}, 'Auftrag.bpmn': X });
+    expect(plan(loose)).toMatchObject({ sent: ['auftrag', 'vertrieb/auftrag'], failed: [] });
+    expect(folderNames(loose, true, before)).toMatchObject({ missed: [], clashing: [] });
+    // … and fails without them, as the row says: no model arises beside it
+    expect(folderNames(loose, false, before)).toMatchObject({ missed: [], clashing: [] });
+    // or the file of another folder of the drop
+    const folders = await drop({
+      Vertrieb: { Angebote: { 'Angebot.bpmn': X } },
+      Angebote: { 'Angebot.bpmn': X },
+    });
+    expect(folderNames(folders, true, before)).toMatchObject({ missed: [], clashing: [] });
+  });
+
+  it('names the project’s models whose key several folders give: neither choice revises them', async () => {
+    // the owner's case: uploaded side by side before, when the second „Auftrag“ was refused
+    const before = new Set(['auftrag', 'storno', 'versand']);
+    const d = await drop({
+      Vertrieb: { 'Auftrag.bpmn': X, 'Storno.bpmn': X },
+      Lager: { 'Auftrag.bpmn': X, 'Versand.bpmn': X },
+    });
+    expect(folderNames(d, true, before)).toMatchObject({
+      example: { named: 'lager/versand', bare: 'versand' },
+      missed: ['versand', 'storno'],
+      clashing: ['auftrag'],
+    });
+    expect(plan(d, false).sent).toEqual(['storno', 'versand']);
+    expect(folderNames(d, false, before)).toMatchObject({ missed: [], clashing: ['auftrag'] });
+    // both are there under their folders' names: with those, each file revises its own
+    const after = new Set([...before, 'vertrieb/auftrag', 'lager/auftrag']);
+    expect(folderNames(d, true, after)?.clashing).toEqual([]);
   });
 
   it('asks for one folder alone whose models the project has under its name', async () => {
@@ -255,22 +341,89 @@ describe('when the folders’ names are a question', () => {
       names: ['vertrieb'],
       example: { named: 'vertrieb/angebote/angebot', bare: 'angebote/angebot' },
       missed: ['vertrieb/angebote/angebot'],
+      clashing: [],
+      shared: [],
     });
-    // the choice stays once it is made
+    // the choice stays once it is made, whatever the project has
     expect(folderNames(alone, true, after)?.missed).toEqual([]);
+    expect(folderNames(alone, true, none)).not.toBeNull();
     // … and a re-upload under the keys the project has asks nothing
     expect(folderNames(alone, false, new Set(['angebote/angebot']))).toBeNull();
   });
 
-  it('words the names and the warning', () => {
+  it('says both ways for one folder alone whose files share a key with the project, warning of neither', async () => {
+    // Vertrieb/ alone before, now Lager/ alone: its `auftrag` may be the other department's
+    const before = new Set(['auftrag', 'storno']);
+    const alone = await drop({ Lager: { 'Auftrag.bpmn': X, 'Versand.bpmn': X } });
+    for (const named of [false, true])
+      expect(folderNames(alone, named, before)).toMatchObject({
+        example: { named: 'lager/auftrag', bare: 'auftrag' },
+        missed: [],
+        clashing: [],
+        shared: ['auftrag'],
+      });
+    // also where the project has both: without the name the file goes to the other one
+    expect(folderNames(alone, false, new Set(['auftrag', 'lager/auftrag']))).toMatchObject({
+      missed: [],
+      shared: ['auftrag'],
+    });
+    // several folders keep their names, so nothing is shared unnoticed
+    const several = await drop({ Lager: { 'Auftrag.bpmn': X }, Einkauf: {} });
+    expect(folderNames(several, true, before)).toMatchObject({ missed: ['auftrag'], shared: [] });
+  });
+
+  it('asks where a folder’s name makes the key too long, and where a file has no other', async () => {
+    const [long, file] = ['Abteilung '.repeat(11).trim(), 'Prozess '.repeat(14).trim()];
+    const slug = (name: string) => name.toLowerCase().replaceAll(' ', '-');
+    const d = await drop({
+      [long]: { [`${file}.bpmn`]: X },
+      Lager: { [`${file} neu.bpmn`]: X },
+    });
+    expect(plan(d)).toMatchObject({ sent: [`lager/${slug(file)}-neu`] });
+    expect(plan(d).failed).toHaveLength(1);
+    expect(plan(d, false)).toMatchObject({ sent: [`${slug(file)}-neu`, slug(file)], failed: [] });
+    // the example is a file that has a key both ways, where there is one
+    expect(folderNames(d, true, none)).toMatchObject({
+      names: [slug(long), 'lager'],
+      example: { named: `lager/${slug(file)}-neu`, bare: `${slug(file)}-neu` },
+    });
+    const all = await drop({ [long]: { [`${file}.bpmn`]: X }, Einkauf: {} });
+    expect(folderNames(all, true, none)?.example).toEqual({ named: null, bare: slug(file) });
+    // the name of a file leaves no trace: its folder's is all it has
+    const only = await drop({ Lager: { '___.bpmn': X } });
+    expect(folderNames(only, false, none)?.example).toEqual({ named: 'lager', bare: null });
+  });
+
+  it('asks for one folder alone also when the project’s models could not be read', async () => {
+    const alone = await drop({ Vertrieb: { angebote: { 'angebot.bpmn': X } } });
+    expect(folderNames(alone, false, none, true)).toMatchObject({ names: ['vertrieb'] });
+    // a folder whose name leaves no trace stays no question
+    expect(folderNames(await drop({ ___: { 'a.bpmn': X } }), false, none, true)).toBeNull();
+  });
+
+  it('words the names and the notes', () => {
     expect(folderListText(['lager', 'vertrieb'])).toBe('lager, vertrieb');
     expect(folderListText(['a', 'b', 'c', 'd', 'e'])).toBe('a, b, c und 2 weitere');
     expect(missedModelsText([], true)).toBeNull();
     expect(missedModelsText(['auftrag'], true)).toBe(
-      '„auftrag“ gibt es schon ohne Ordnernamen. Mit Ordnernamen wird daraus ein neues Modell statt einer neuen Revision.',
+      '„auftrag“ gibt es schon ohne Ordnernamen. Mit Ordnernamen entsteht daneben ein neues Modell, keine neue Revision.',
     );
     expect(missedModelsText(['vertrieb/auftrag', 'vertrieb/storno'], false)).toBe(
-      '2 Modelle gibt es schon mit Ordnernamen, z.\u00a0B. „vertrieb/auftrag“. Ohne Ordnernamen werden daraus neue Modelle statt neuer Revisionen.',
+      '2 Modelle gibt es schon mit Ordnernamen, z.\u00a0B. „vertrieb/auftrag“. Ohne Ordnernamen entstehen daneben neue Modelle, keine neuen Revisionen.',
+    );
+    expect(clashingModelsText([])).toBeNull();
+    expect(clashingModelsText(['auftrag'])).toBe(
+      '„auftrag“ gibt es schon, kommt hier aber aus mehreren Ordnern. Für eine neue Revision leg den passenden Ordner allein ab.',
+    );
+    expect(clashingModelsText(['auftrag', 'storno'])).toBe(
+      '2 Modelle gibt es schon, kommen hier aber aus mehreren Ordnern, z.\u00a0B. „auftrag“. Für neue Revisionen leg die passenden Ordner einzeln ab.',
+    );
+    expect(sharedModelsText([])).toBeNull();
+    expect(sharedModelsText(['auftrag'])).toBe(
+      '„auftrag“ gibt es schon: Ohne Ordnernamen gehört die Datei zu diesem Modell, mit Ordnernamen zu einem eigenen.',
+    );
+    expect(sharedModelsText(['auftrag', 'storno'])).toBe(
+      '2 Modelle gibt es schon, z.\u00a0B. „auftrag“: Ohne Ordnernamen gehören die Dateien zu diesen Modellen, mit Ordnernamen zu eigenen.',
     );
   });
 });

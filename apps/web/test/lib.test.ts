@@ -402,7 +402,7 @@ describe('upload result (UX7)', () => {
     }
     expect(fileProblemText(problem('payload-too-large'))).toBe('Die Datei ist größer als 5,0 MB.');
     expect(fileProblemText(problem('validation-failed', { reason: 'no-model-key' }))).toBe(
-      'Aus dem Pfad ergibt sich kein gültiger Kurzname.',
+      'Aus dem Pfad ergibt sich kein gültiger Kurzname (1 bis 200 Zeichen).',
     );
     // any other problem: the shell's sentence for its code
     expect(fileProblemText(problem('conflict'))).toBe(

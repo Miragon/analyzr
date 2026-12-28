@@ -219,8 +219,10 @@ function failedLocally(
  * that may be no BPMN never keeps a model out. A plain `.xml` whose key a
  * `.bpmn…` file got is skipped (`key-taken`, `keyTakenBy`), as `analyzr
  * import` does; every other duplicate fails, naming the file that gets the key.
- * Where several folders' names are left out (`from`), a key two of them give
- * goes to neither: which folder's model the project has under it, nobody can say.
+ * Where several folders' names are left out (`from`), those rules hold within
+ * each folder, and a key two of them give goes to neither, a plain `.xml` or
+ * one that is too large counting as well: which folder's model the project has
+ * under it, nobody can say.
  */
 export function planUpload(
   entries: readonly UploadEntry[],
@@ -245,21 +247,12 @@ export function planUpload(
   const sorted = [...entries]
     .filter((entry) => !isHiddenPath(entry.path) && !bundle.own?.has(entry.path))
     .sort((a, b) => comparePaths(a.path, b.path));
-  const owners = modelKeyOwners(
-    sorted
-      .filter((e) => bpmnSuffixOf(e.path) !== null && e.file.size <= limits.maxModelBytes)
-      .map((e) => e.path),
-    keyOf,
-  );
   /** The dropped folder a file lay in, where the names are left out (`undefined`: a loose file). */
   const folderOf = (entry: UploadEntry) => entry.from?.split('/', 1)[0];
   const byKey = new Map<string, UploadEntry[]>();
   for (const entry of sorted) {
     const key = bpmnSuffixOf(entry.path) === null ? null : keyOf(entry.path);
-    if (key === null || keyTakenBy(entry.path, owners, keyOf) !== null) continue;
-    const same = byKey.get(key);
-    if (same) same.push(entry);
-    else byKey.set(key, [entry]);
+    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), entry]);
   }
   const sent = new Set<string>();
   for (const entry of sorted) {
@@ -277,12 +270,18 @@ export function planUpload(
       );
       continue;
     }
+    const same = byKey.get(key) ?? [];
+    const beside = (e: UploadEntry) => folderOf(e) === folderOf(entry);
+    const owners = modelKeyOwners(
+      same.filter((e) => beside(e) && e.file.size <= limits.maxModelBytes).map((e) => e.path),
+      keyOf,
+    );
     const takenBy = keyTakenBy(entry.path, owners, keyOf);
     if (takenBy !== null) {
       skipped.push({ path: from, reason: 'key-taken', takenBy });
       continue;
     }
-    const rival = byKey.get(key)?.find((e) => folderOf(e) !== folderOf(entry));
+    const rival = same.find((e) => !beside(e));
     const owner = rival ? (rival.from ?? rival.path) : owners.get(key);
     if (owner !== undefined && (rival || owner !== entry.path || sent.has(key))) {
       failed.push(
@@ -570,13 +569,14 @@ export function fileProblemText(problem: NonNullable<ImportFileOutcome['problem'
       case 'server-busy':
         return 'Der Server ist gerade ausgelastet und hat die Datei nicht rechtzeitig gelesen. Importier sie später noch einmal.';
       case 'invalid-model-key':
-        return 'Aus dem Pfad ergibt sich kein gültiger Kurzname.';
+        return 'Aus dem Pfad ergibt sich kein gültiger Kurzname (1 bis 200 Zeichen).';
     }
   }
   if (problem.code === 'payload-too-large')
     return `Die Datei ist größer als ${formatBytes(MAX_MODEL_BYTES)}.`;
   if (problem.code === 'validation-failed') {
-    if (reason === 'no-model-key') return 'Aus dem Pfad ergibt sich kein gültiger Kurzname.';
+    if (reason === 'no-model-key')
+      return 'Aus dem Pfad ergibt sich kein gültiger Kurzname (1 bis 200 Zeichen).';
     if (reason === 'duplicate-key' && typeof problem['owner'] === 'string')
       return `Eine andere Datei dieses Imports bekommt denselben Kurznamen: ${problem['owner']}.`;
   }

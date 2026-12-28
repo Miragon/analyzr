@@ -1,3 +1,20 @@
+import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
+
+import { vi } from 'vitest';
+
+/**
+ * Requests go through Node's fetch (undici), which serializes only its own
+ * FormData, File and Blob; jsdom's versions would turn files into "{}".
+ */
+export async function stubNodeForms(): Promise<void> {
+  const form = await new Response('x=1', {
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  }).formData();
+  vi.stubGlobal('Blob', NodeBlob);
+  vi.stubGlobal('File', NodeFile);
+  vi.stubGlobal('FormData', form.constructor);
+}
+
 /** A file as `<input type="file" webkitdirectory>` lists it: `path` starts with the picked folder's name. */
 export function pickedFile(path: string, content: BlobPart = '<bpmn/>'): File {
   const file = new File([content], path.slice(path.lastIndexOf('/') + 1));

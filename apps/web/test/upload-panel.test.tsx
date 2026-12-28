@@ -1,13 +1,11 @@
-import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
-
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { BPMN_FILE_SUFFIXES } from '@analyzr/contracts/paths';
 
 import { UploadPanel } from '../src/components/upload-panel';
 import { keys } from '../src/lib/queries';
-import { dataTransfer } from './support/drop';
+import { dataTransfer, stubNodeForms } from './support/drop';
 import { model, noLink, provenance, relation } from './support/fixtures';
 import { findToast, json, renderWithRouter, stubApi, type Call } from './support/render';
 
@@ -38,19 +36,7 @@ function withRelativePath(name: string, path: string, size = 20): File {
   return file;
 }
 
-// Requests go through Node's fetch (undici), which serializes only its own
-// FormData, File and Blob; jsdom's versions would turn files into "{}".
-const NodeFormData = (
-  await new Response('x=1', {
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-  }).formData()
-).constructor as typeof FormData;
-
-beforeEach(() => {
-  vi.stubGlobal('Blob', NodeBlob);
-  vi.stubGlobal('File', NodeFile);
-  vi.stubGlobal('FormData', NodeFormData);
-});
+beforeEach(stubNodeForms);
 
 describe('UploadPanel', () => {
   it('imports a picked folder with paths below the folder and shows the outcome per file', async () => {
@@ -1304,7 +1290,7 @@ describe('the names of dropped folders in the „Kurznamen“ (owner decision 57
     );
     expect(bare!.closest('label')?.textContent).toBe('Ohne Ordnernamenz.\u00a0B. auftrag');
     expect([named!.checked, bare!.checked]).toEqual([true, false]);
-    // nothing in the project is missed, and no second hint about a folder's name
+    // no model of the project is concerned, and no second hint about a folder's name
     expect(within(choice).getByRole('status').textContent).toBe('');
     expect(screen.queryByTestId('preview-folder')).toBeNull();
     await importNow();
@@ -1329,7 +1315,7 @@ describe('the names of dropped folders in the „Kurznamen“ (owner decision 57
     const status = within(choice).getByRole('status');
     await waitFor(() =>
       expect(status.textContent).toBe(
-        '„storno“ gibt es schon ohne Ordnernamen. Mit Ordnernamen wird daraus ein neues Modell statt einer neuen Revision.',
+        '„storno“ gibt es schon ohne Ordnernamen. Mit Ordnernamen entsteht daneben ein neues Modell, keine neue Revision.',
       ),
     );
     // the example is the model in question
@@ -1376,6 +1362,92 @@ describe('the names of dropped folders in the „Kurznamen“ (owner decision 57
       'Eine andere Datei dieses Imports bekommt denselben Kurznamen: Lager/Auftrag.bpmn.',
     );
     expect(paths(previews(calls).at(-1))).toEqual(['Storno.bpmn']);
+    // the project has that model, which neither way reaches: the choice says how, either way
+    const clash =
+      '„auftrag“ gibt es schon, kommt hier aber aus mehreren Ordnern. Für eine neue Revision leg den passenden Ordner allein ab.';
+    expect(screen.getByTestId('folders-notes').textContent).toBe(clash);
+    fireEvent.click(screen.getByRole('radio', { name: /^Mit/ }));
+    await headline('Vorschau: 3 Modelle neu');
+    expect(screen.getByTestId('folders-notes').textContent).toBe(clash);
+  });
+
+  it('says both ways where one folder alone shares a key with the project', async () => {
+    server(['auftrag']);
+    await render();
+    dropOn({ Lager: { 'Auftrag.bpmn': X } });
+    await headline('Vorschau: 1 neue Revision');
+    const both =
+      '„auftrag“ gibt es schon: Ohne Ordnernamen gehört die Datei zu diesem Modell, mit Ordnernamen zu einem eigenen.';
+    expect(screen.getByTestId('folders-notes').textContent).toBe(both);
+    fireEvent.click(screen.getByRole('radio', { name: /^Mit/ }));
+    await headline('Vorschau: 1 Modell neu');
+    // no word against the choice: whose model it is, nobody can say
+    expect(screen.getByTestId('folders-notes').textContent).toBe(both);
+  });
+
+  it('takes „Importieren“ away with the names it was for', async () => {
+    const calls = server([], {
+      [`POST ${IMPORT_PATH}`]: (call) =>
+        json({
+          files: (call.body as string[]).map((path) => ({
+            path,
+            modelKey: path.toLowerCase().replace(/\.bpmn$/, ''),
+            outcome: path.includes('/') ? 'created' : 'unchanged',
+            problem: null,
+          })),
+        }),
+    });
+    await render();
+    dropOn({ Vertrieb: { 'Storno.bpmn': X }, Lager: { 'Versand.bpmn': X } });
+    expect(await screen.findByTestId('preview-import')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /^Ohne/ }));
+    await headline('Vorschau: 2 unverändert');
+    // it would send the files under the names just taken out
+    expect(screen.queryByTestId('preview-import')).toBeNull();
+    expect(screen.getByTestId('preview-cancel').textContent).toBe('Schließen');
+    expect(imports(calls)).toHaveLength(0);
+  });
+
+  it('offers the way out where a folder’s name makes the key too long', async () => {
+    server([]);
+    await render();
+    const [long, file] = ['Abteilung '.repeat(11).trim(), 'Prozess '.repeat(14).trim()];
+    dropOn({ [long]: { [`${file}.bpmn`]: X }, Lager: {} });
+    await headline('Vorschau: 1 Fehler');
+    expect(screen.getByTestId('import-problem').textContent).toBe(
+      'Aus dem Pfad ergibt sich kein gültiger Kurzname (1 bis 200 Zeichen).',
+    );
+    expect(screen.queryByTestId('preview-import')).toBeNull();
+    const [named, bare] = screen.getAllByRole('radio');
+    expect(named!.closest('label')?.textContent).toMatch(/\)zu lang, höchstens 200 Zeichen$/);
+    fireEvent.click(bare!);
+    await headline('Vorschau: 1 Modell neu');
+    expect(screen.getByTestId('preview-import')).toBeTruthy();
+  });
+
+  it('asks nothing where every file turned out to be no BPMN', async () => {
+    server([], {
+      [`POST ${IMPORT_PATH}`]: (call) =>
+        json({
+          files: (call.body as string[]).map((path) => ({
+            path,
+            modelKey: null,
+            outcome: 'failed',
+            problem: {
+              type: 'urn:analyzr:problem:bpmn-invalid',
+              title: 'x',
+              status: 422,
+              code: 'bpmn-invalid',
+              reason: 'not-bpmn',
+            },
+          })),
+        }),
+    });
+    await render();
+    dropOn({ x: { 'a.xml': X }, y: { 'b.xml': X } });
+    await headline('Vorschau: 2 übersprungen');
+    expect(screen.queryByTestId('upload-folders')).toBeNull();
+    expect(screen.queryByTestId('preview-import')).toBeNull();
   });
 
   it('offers the name of a folder dropped alone where a file would have no folder', async () => {
@@ -1392,7 +1464,7 @@ describe('the names of dropped folders in the „Kurznamen“ (owner decision 57
     // uploaded side by side before: the name was kept then
     await waitFor(() =>
       expect(within(choice).getByRole('status').textContent).toBe(
-        '„vertrieb/storno“ gibt es schon mit Ordnernamen. Ohne Ordnernamen wird daraus ein neues Modell statt einer neuen Revision.',
+        '„vertrieb/storno“ gibt es schon mit Ordnernamen. Ohne Ordnernamen entsteht daneben ein neues Modell, keine neue Revision.',
       ),
     );
     fireEvent.click(within(choice).getByRole('radio', { name: /^Mit/ }));
@@ -1458,7 +1530,7 @@ describe('the names of dropped folders in the „Kurznamen“ (owner decision 57
     expect(screen.queryByTestId('preview-import')).toBeNull();
     answer();
     expect(await screen.findByTestId('preview-import')).toBeTruthy();
-    expect(screen.getByTestId('folders-missed').textContent).toContain(
+    expect(screen.getByTestId('folders-notes').textContent).toContain(
       '„storno“ gibt es schon ohne Ordnernamen.',
     );
   });
@@ -1475,8 +1547,51 @@ describe('the names of dropped folders in the „Kurznamen“ (owner decision 57
     dropOn(SIDE_BY_SIDE);
     expect(await screen.findByTestId('preview-import')).toBeTruthy();
     await waitFor(() =>
-      expect(screen.getByTestId('folders-missed').textContent).toBe(
+      expect(screen.getByTestId('folders-notes').textContent).toBe(
         'Ob es diese Modelle schon unter dem anderen Kurznamen gibt, ließ sich nicht prüfen.',
+      ),
+    );
+  });
+
+  it('says so too where only the project’s models could have raised the question, or an older list is there', async () => {
+    let items = ['storno'];
+    let broken = false;
+    server([], {
+      'GET /api/v1/projects/demo/models': () =>
+        broken
+          ? json(
+              { type: 'urn:analyzr:problem:internal', title: 'x', status: 500, code: 'internal' },
+              500,
+            )
+          : json({ items: items.map((key) => model({ key })), nextCursor: null }),
+    });
+    await render();
+    // every file has a folder of its own, and the project no model under the folder's name
+    const nested = { Vertrieb: { Angebote: { 'Angebot.bpmn': X } } };
+    dropOn(nested);
+    await headline('Vorschau: 1 Modell neu');
+    expect(await screen.findByTestId('preview-import')).toBeTruthy();
+    expect(screen.queryByTestId('upload-folders')).toBeNull();
+    // now it has one, and the list cannot be read again: the older one is no answer
+    items = ['storno', 'vertrieb/angebote/angebot'];
+    broken = true;
+    const unread =
+      'Ob es diese Modelle schon unter dem anderen Kurznamen gibt, ließ sich nicht prüfen.';
+    dropOn(nested);
+    await waitFor(() => expect(screen.getByTestId('folders-notes').textContent).toBe(unread));
+    // what the older list does tell stays said
+    dropOn({ Vertrieb: { 'Storno.bpmn': X }, Lager: { 'Versand.bpmn': X } });
+    await headline('Vorschau: 2 Modelle neu');
+    expect(await screen.findByTestId('preview-import')).toBeTruthy();
+    const notes = screen.getByTestId('folders-notes').textContent;
+    expect(notes).toContain(unread);
+    expect(notes).toContain('„storno“ gibt es schon ohne Ordnernamen.');
+    // readable again: the next preview answers
+    broken = false;
+    dropOn(nested);
+    await waitFor(() =>
+      expect(screen.getByTestId('folders-notes').textContent).toMatch(
+        /^„vertrieb\/angebote\/angebot“ gibt es schon mit Ordnernamen\./,
       ),
     );
   });
