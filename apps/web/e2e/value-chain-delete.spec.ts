@@ -14,12 +14,12 @@ import { DEMO_SKIP, probeServer } from './server-mode';
 /**
  * „Mehr › Wertschöpfungskette löschen…“ (owner decision 57 (4)) against a running server with the
  * built UI, on a project of its own (eval/corpus/nordwind-handel with the golden chain, one
- * placement accepted). In the browser: the question's numbers are the server's and it opens on
+ * placement accepted and one process placed outside the chain). In the browser: the question's numbers are the server's and it opens on
  * „Abbrechen“; its file is the stored document; a chain saved by someone else meanwhile and a
  * network that is gone delete nothing, also not once it is back; deleted, the session has no chain
  * left (tabs, „Einstellungen“, the map's filter „Schritt“, a link with `?step=`, „Zurück“); the
- * file makes a new chain, with what the question said about the old decisions; the question on a
- * phone. `ANALYZR_E2E_SHOTS=<dir>` keeps pictures. Skips itself when no server answers and on the
+ * file makes a new chain, with what the question said about the old decisions: open again, also the
+ * one outside, and only to reject or to correct; the question on a phone. `ANALYZR_E2E_SHOTS=<dir>` keeps pictures. Skips itself when no server answers and on the
  * demo.
  */
 
@@ -37,7 +37,7 @@ const STANDARD = ['Übersicht', 'Prozessnetz', 'Relationen', 'Offene Fragen'];
 interface Detail {
   valueChain: { name: string; headRev: number };
   steps: { elementId: string }[];
-  placements: { id: string; status: string }[];
+  placements: { id: string; elementId: string; stepLive: boolean; status: string }[];
 }
 
 let owner: APIRequestContext;
@@ -122,6 +122,18 @@ test.beforeAll(async ({ playwright, baseURL }) => {
       await owner.post(`${CHAIN}/placements/${first?.id}/decision`, { data: { verdict: 'accept' } })
     ).ok(),
   ).toBe(true);
+  expect(
+    (
+      await owner.post(`${CHAIN}/placements`, {
+        data: {
+          kind: 'manual',
+          step: '@outside',
+          process: 'einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe',
+          rationale: 'Archivkopie.',
+        },
+      })
+    ).ok(),
+  ).toBe(true);
 });
 
 test.afterAll(async () => {
@@ -140,7 +152,10 @@ test('the question names the server’s numbers, offers the file and deletes not
   await expect(facts).toContainText(detail.valueChain.name);
   await expect(facts).toContainText(`die Zeichnung mit ${detail.steps.length} Schritten`);
   await expect(facts).toContainText(
-    `${detail.placements.length} Platzierungen: 1 angenommen, ${open} offen`,
+    `${detail.placements.length} Platzierungen: 2 angenommen, ${open} offen`,
+  );
+  await expect(facts).toContainText(
+    'Die 2 angenommenen Platzierungen sind wieder offen, und du kannst sie nur ablehnen oder korrigieren.',
   );
   await expect(confirm(page)).toBeDisabled();
 
@@ -173,6 +188,9 @@ test('saved by someone else meanwhile, and offline: nothing is deleted, also not
   context,
 }) => {
   await ask(page);
+  await page.getByTestId('delete-chain-download').click();
+  await expect(dialog(page)).toContainText('-r1.vc.json');
+  await expect(dialog(page)).not.toContainText('der alte Stand');
   await page.getByRole('checkbox').click();
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as { meta: { name: string } };
   golden.meta.name = 'Nordwind, neu benannt';
@@ -182,6 +200,7 @@ test('saved by someone else meanwhile, and offline: nothing is deleted, also not
   await expect(notice).toContainText('Gelöscht ist nichts.');
   await expect(notice).toBeFocused();
   await expect(page.getByTestId('delete-chain-facts')).toContainText('Nordwind, neu benannt');
+  await expect(dialog(page)).toContainText('Darin steht der alte Stand (Revision 1).');
   await expect(confirm(page)).toBeDisabled();
   await shot(page, 'delete-changed-1440');
 
@@ -258,9 +277,26 @@ test('deleted: no chain left in the session; its file makes a new one', async ({
   await page.getByTestId('save-chain').click();
   await expect(toast(page, 'Wiederhergestellt als r3')).toBeVisible();
   await page.getByTestId('finish-edit').click();
-  const removed = page.getByRole('region', { name: 'Auf entfernten Schritten' });
-  await expect(removed.getByTestId('placement-card')).toHaveCount(1);
-  expect((await stored()).steps).toHaveLength(steps.length);
+  for (const name of ['Auf entfernten Schritten', 'Außerhalb der Kette']) {
+    const old = page.getByRole('region', { name }).getByTestId('placement-card');
+    await expect(old).toHaveCount(1);
+    await expect(old).toHaveAttribute('data-status', 'accepted');
+    await old.click();
+    await expect(old).toHaveAttribute('data-active', 'true');
+    await expect(old.getByRole('button', { name: /^Annehmen/ })).toBeDisabled();
+    await expect(old.getByRole('button', { name: /^Ablehnen/ })).toBeEnabled();
+    await expect(old.getByRole('button', { name: /^Korrigieren/ })).toBeEnabled();
+    await shot(page, `made-again-${name.split(' ')[0]?.toLowerCase()}-1440`);
+  }
+  const again = await stored();
+  expect(again.steps).toHaveLength(steps.length);
+  // both count as open: at „Platzierungen prüfen“ and with it at the tab
+  const waiting = again.placements.filter((p) => ['proposed', 'accepted'].includes(p.status));
+  expect(waiting.filter((p) => p.status === 'accepted').map((p) => p.stepLive)).toEqual([
+    false,
+    false,
+  ]);
+  await expect(page.getByTestId('review-placements')).toContainText(`(${waiting.length})`);
   await page.getByTestId('canvas-back').click();
   await expect(nav(page).getByRole('link', { name: /^Wertschöpfungskette/ })).toBeVisible();
 });
