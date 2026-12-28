@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-12-21)
+# analyzr – Handoff (status as of 2026-12-28)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -204,7 +204,8 @@ and code are in English.
   landscape and model incl. the holdout), a chain drafted in Claude Desktop and rated, the holdout
   import check. After the live runs the owner chooses auto-accept thresholds from the what-if (§7
   "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
-  only S7 (MCP) is left, after the live runs, and its small open points (§7); OKF
+  left are S7 (MCP), after the live runs, the owner's look at the holdout's map (M5 §6.6: „lesbar“
+  or „nicht lesbar“) and small open points (§7); OKF
   (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
   (`docs/M6-INTEGRATION-AND-GAPS.md`, branch `feat/integration-and-gaps`): the owner's wish for
