@@ -4656,8 +4656,12 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 `?step=2019`. The map, the model view and the review screen drop what they cannot read
 (`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
-**Next:** the three pull requests of decision 57: the map's filter „Bereich“ from the models' folders
-(decision 56 (2), „Ja, als zweiter Schritt“), folder names kept on upload, „Wertschöpfungskette
+**The filter „Bereich“** (decisions 56 (2) and 57 (2), (3)) is done in a pull request of its own
+from `dominikhorn93/network-areas` (M5 §9 "Bereich as delivered"): the models' folders as areas on
+the map, drawn also where the whole network is too big. The map-only code has 275 B left of its
+33 KB; what it adds next needs room made first, or a higher ceiling.
+
+**Next:** decision 57's two other pull requests: folder names kept on upload, „Wertschöpfungskette
 löschen“. Then S7 (MCP) after the live runs; it also rewords the frozen MCP texts that send a human
 to the "tab Wertschöpfungskette" of a project without a chain, where the way is „Einstellungen →
 Wertschöpfungskette anlegen“ since decision 56: the description of `get_value_chain`

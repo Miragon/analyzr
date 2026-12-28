@@ -1,6 +1,6 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 merged as a pull request of its own after theirs (decisions 50 (1), 51 and 55 (5), §9 "S6 as delivered"); the look at the map and Q10 decided (decision 55, 2026-12-27, taken by the implementing agent on the owner's delegation; §9 "The look at the map", §13); the map a tab of its own since decision 56 (1) (2026-12-28, which amends Q2; §9 "The map as a tab as delivered"), the filter „Bereich“ from the models' folders decided as the next step (decision 56 (2)) · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB), 51 (2026-12-26: „Schritt“'s chunk within 3 KB and the legend's within 2 KB; S6's D3 and D9 confirmed; the step picker as built until the look at the map, decided on 2026-12-28 under 55), 55 (2026-12-27: the look at the map, `NETWORK_BUDGET` at 32 KB, Q10's answer), 56 (2026-12-28: „Netz als Reiter, Kette nur bei Bedarf“; the filter „Bereich“ as a second step) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 merged as a pull request of its own after theirs (decisions 50 (1), 51 and 55 (5), §9 "S6 as delivered"); the look at the map and Q10 decided (decision 55, 2026-12-27, taken by the implementing agent on the owner's delegation; §9 "The look at the map", §13); the map a tab of its own since decision 56 (1) (2026-12-28, which amends Q2; §9 "The map as a tab as delivered"), the filter „Bereich“ from the models' folders on a branch of its own (decisions 56 (2) and 57, §9 "Bereich as delivered") · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB), 51 (2026-12-26: „Schritt“'s chunk within 3 KB and the legend's within 2 KB; S6's D3 and D9 confirmed; the step picker as built until the look at the map, decided on 2026-12-28 under 55), 55 (2026-12-27: the look at the map, `NETWORK_BUDGET` at 32 KB, Q10's answer), 56 (2026-12-28: „Netz als Reiter, Kette nur bei Bedarf“; the filter „Bereich“ as a second step) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
@@ -489,13 +489,19 @@ word `RELATION_STATUSES.accepted.hint` already uses („Die Relation gilt.“,
 drops what does not validate, and filter changes navigate with `replace: true`, as „Übersicht“
 does in `apps/web/src/routes/project-models.tsx`): `?view=list`, `?process=`, `?edge=`, `?q=`,
 `?types=`, `?status=`, `?unconnected=1`, `?focus=1`, `?impact=dependents|dependencies`, `?depth=`,
-`?to=`, `?maxHops=`, `?include=accepted`, `?step=`, `?shown=`, `?from=` (S5 added `?maxHops=` and
-`?include=`, §9 "S5 as delivered" D1). What a hand-edited link gets wrong falls away: the map opens
-without it, and the address loses it.
+`?to=`, `?maxHops=`, `?include=accepted`, `?step=`, `?area=`, `?shown=`, `?from=` (S5 added
+`?maxHops=` and `?include=`, §9 "S5 as delivered" D1). What a hand-edited link gets wrong falls
+away: the map opens without it, and the address loses it.
+
+One filter does not replace: „Bereich“ (`?area=`, decision 57) changes what is drawn, so from
+„Alle Bereiche“ to an area and back it adds a history entry, and „Zurück“ leads from the area to
+the whole network. From one area to another it replaces: the arrow keys go through them all.
 
 - „Mehr › Link kopieren“ with the toast „Link kopiert“.
 - It works for every role and in the demo, writes nothing and moves no `seq`.
-- A ref that no longer exists is dropped with „1 Prozess aus dem Link gibt es nicht mehr.“
+- A ref that no longer exists is dropped with „1 Prozess aus dem Link gibt es nicht mehr.“, a
+  folder no model lies in with „1 Bereich aus dem Link gibt es nicht mehr.“, once a fresh answer
+  says so.
 
 **No positions, unless Q8 (c).** The layout is deterministic per `graphKey`; stored positions go
 stale with every ingest, versions are deferred (CONCEPT §11), and dragging would be editing on
@@ -635,9 +641,14 @@ the button.
   from 1024 px, the bottom sheet below.
   - **Overview:**
     - „Prozess suchen …“;
-    - from S6, „Schritt“ (§4.5), which the header has no fourth chip for;
+    - „Bereich“ (§4.5, decision 57), where folders divide the processes, and below it what the
+      area's drawing leaves out;
+    - from S6, „Schritt“ (§4.5), which the header has no fourth chip for; its picker scrolls into
+      view when it opens, as „Bereich“ above it took „Schritt zeigen“ out of a phone's sheet;
     - counts as text, no chips or badges (P7), of what „Status“ and „Art“ show: „32 Prozesse, 56
-      Verbindungen“, with a filter „32 Prozesse, 11 von 56 Verbindungen“;
+      Verbindungen“, with a filter „32 Prozesse, 11 von 56 Verbindungen“; under an area these
+      counts and the lists below are the area's, but for the work link's number, which stays the
+      project's;
     - for those who may review, the work link „Vorschläge prüfen (48)“ to „Relationen › Zu
       prüfen“;
     - „Am stärksten verbunden“, the top 5 by their relations on the connections shown (`degree`, in
@@ -741,8 +752,13 @@ selection.
 - Selecting dims everything but the neighbours. „Auswahl einpassen“ fixes the prototype's cut-off
   after `centerOn`.
 - Controls: „+“, „−“, „Einpassen“, „Auswahl einpassen“.
-- Filters hide or dim and never lay out again; the overview's layout covers every live edge. A
-  hidden line is off the drawing, its hit area included, from the first frame after every redraw.
+- „Status“, „Art“ and „Schritt“ hide or dim and never lay out again; the overview's layout covers
+  every live edge. A hidden line is off the drawing, its hit area included, from the first frame
+  after every redraw. „Bereich“ does lay out again: it draws its part of the network with a
+  `graphKey` of its own, so each area has its own layout in the cache.
+- Under an area its neighbours stand at opacity 0.65 instead of the 0.25 of the other dimmings
+  (`data-area` on the host): their names stay at 4.5:1 or more on every background of the map
+  (`theme.test.ts`).
 - „Nur Umfeld zeigen“ opens the focus view, a fixed layout without ELK over the `?focus=` answer
   (direct neighbours only):
   - from 1024 px three columns: incoming left, the process in the middle, outgoing right (with
@@ -779,6 +795,38 @@ selection.
   Modell“ edges have no status: they follow „Art“ only and always count as „gilt“.
 - „Art“: Aufruf, Nachricht, Signal, Auslöser, Manuell (`RELATION_TYPES`) and „Im Modell“; only
   types present in the data are offered.
+- „Bereich“ (decisions 56 (2) and 57): a dropdown in the panel's overview, „Alle Bereiche“ by
+  default. It needs no request: the browser reads the areas from the network answer.
+  - An area is a folder of the models' „Kurznamen“, at every level, spelled as the key has it and
+    with the number of its processes: „finanzen/ (12)“, „einkauf/archiv/ (1)“, a folder before its
+    subfolders. The „Kurzname“ keeps the folder of the first import, so an area is stable and can be
+    older than the folder in the tool.
+  - Left out is a level that holds what the level above holds, and so a common root. Without a
+    folder, with one folder for all, or with one process in each, there is no „Bereich“, nor past
+    `MAX_NETWORK_PROCESSES` or `MAX_NETWORK_EDGES`, where the answer has no connection to draw.
+    Models outside any folder have no entry; „Alle Bereiche“, the search and other areas' neighbours
+    show them.
+  - An area takes the place of the whole network: the drawing has its processes, their direct
+    neighbours, pale, and every live connection that touches the area. A neighbour behind rejected
+    relations only is none. Past the overview's cap (§6.1) only the connections inside are drawn;
+    where these are too many too, or there are none, the card stands there (§4.9).
+  - Below the dropdown, beside a drawing, stands what it leaves out: „Blass: 10 Prozesse außerhalb,
+    direkt verbunden.“; „Gezeichnet sind nur die Verbindungen innerhalb des Bereichs; mit allen wäre
+    die Zeichnung zu groß. 2 Prozesse nur mit Verbindungen nach außen fehlen. „Liste“ zeigt alle.“;
+    „1 von 3 Treffern steht in dieser Zeichnung.“ A screen reader hears it, or the card's text, when
+    the area changes.
+  - The counts, „Am stärksten verbunden“, „Offene Enden“ and „Ohne Verbindung im Netz“ are the
+    area's; the connections counted and listed are all that touch it, also where fewer are drawn.
+    The search stays over the whole network.
+  - A process on the area's drawing is selected in place, a neighbour too. One that is not on it
+    shows its „Umfeld“, with nothing written to the URL, and „Zur Übersicht“ leads back to the area;
+    from „Nur Umfeld zeigen“ the way back reads „Zum Bereich“. An area's own process without a
+    connection keeps the drawing, as it does without an area.
+  - With „Schritt“ the step's processes on the area's drawing are lit and the rest dims as under a
+    step alone, and „Bereich“ says „4 von 5 Prozessen des Schritts stehen in dieser Zeichnung.“ With
+    none of them there the area's look stays, „Schritt“ says nothing of what is pale, and „Schritt
+    einpassen“ is disabled.
+  - It writes `?area=<folder>`, read with a trailing slash too, and drops `?shown=`.
 - „Schritt“ (S6): a `PickerList` in the panel's overview, „Alle Schritte“ by default.
   - It lists the live steps of the chain `main` by their path (`ValueChainStep.path`), sub-steps
     under their parent, from `GET …/value-chains/main`, which the page loads once. Without a search
@@ -811,8 +859,11 @@ selection.
     `ResultViewSearch` keeps it (`apps/web/src/lib/relation-filters.ts`), within the 60 controls of
     UX-SIMPLIFICATION.md §7 "UX9". Only „Schritt“'s open picker is over them beside a full page, by
     its options, one radio group (§9 "S6 as delivered" D18).
-  - Without a row it names what leaves none: „Keine Verbindung passt zur Suche, zum Schritt und zu
-    den Filtern.“, the filters only where they took a row the search and the step leave.
+  - Without a row it names what leaves none: „Keine Verbindung passt zur Suche, zum Bereich, zum
+    Schritt und zu den Filtern.“, the filters only where they took a row the others leave.
+  - Under an area it holds every connection that touches the area, with a step those that touch
+    both. The panel's „Offene Enden“ lists one process fewer beside it while „Bereich“ is there, so
+    a full page stays within the 60 controls.
 - Then „Prozesse ohne Verbindung“.
 - The list is the accessible equivalent of the drawing: the canvas has the `aria-label`
   „Prozessnetz als Zeichnung; die Liste zeigt dasselbe“. It is also the fallback when the layout
@@ -825,6 +876,10 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
 - The map opens in „Liste“ with the search on top. Choosing a process shows its focus view, the
   stacked column of §4.4, with the sheet collapsed (`apps/web/src/lib/canvas-sheet.ts`). „Ganzes
   Netz“ is there on request, up to the overview cap.
+- „Bereich“ stands in the sheet and narrows „Liste“; the collapsed sheet names it („Bereich
+  „finanzen“: 12 Prozesse“, with a step „Bereich „finanzen“, Schritt „Vertrieb““). In „Netz“ a small
+  area can be drawn where the whole network does not fit; the card in place of a drawing has the
+  dropdown itself, above its search.
 - diagram-js 15.30.1 has no touch pan and no pinch: `MoveCanvas` binds only `mousemove` and
   `mouseup` on the document, and `ZoomScroll` reads a pinch only as a trackpad's wheel event with
   `ctrlKey`. So the focus view fits the screen, and „+“, „−“ and „Einpassen“ are buttons. M5 adds
@@ -860,6 +915,12 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
   „… die Filter der Ansicht „Liste“ …“, as only „Liste“ has them there. It counts the lines the
   drawing would show without the filters, so none to a process behind „und n weitere“. The edge view
   says the same of its line. Beside „Liste“ nothing is drawn, so nothing is said.
+- The answers stay over the whole network under an area too (§4.5), and the panel says what the
+  area's drawing lacks: beside an impact or paths „Nicht alles davon steht in der Zeichnung des
+  Bereichs.“, beside a connection „Diese Verbindung steht nicht in der Zeichnung des Bereichs.“,
+  beside a process „Nicht jede Verbindung steht in der Zeichnung des Bereichs.“, and beside the
+  „Umfeld“ of one that is not on it „Der Prozess steht nicht in der Zeichnung des Bereichs; du
+  siehst sein Umfeld.“
 
 ### 4.9 States
 
@@ -882,6 +943,13 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
   is too small, „Das ganze Netz passt nicht in dieses Fenster. Mach es größer, such einen Prozess
   oder nimm die Liste.“ (on a phone „Das ganze Netz passt nicht auf diesen Bildschirm. Such einen
   Prozess oder nimm die Liste.“), with „Liste zeigen“.
+  - Where there is a „Bereich“ to choose, the three name it: „… Wähl einen Bereich oder such einen
+    Prozess, dann zeigen wir sein Umfeld.“, „… such einen Prozess, wähl einen Bereich oder nimm die
+    Liste.“ Under an area they read „Dieser Bereich ist zu groß für eine Zeichnung. Wähl einen
+    kleineren Bereich oder such einen Prozess, dann zeigen wir sein Umfeld.“ and „Dieser Bereich
+    passt nicht in dieses Fenster. Mach es größer, such einen Prozess, wähl einen kleineren Bereich
+    oder nimm die Liste.“
+- An area without a connection: „In diesem Bereich hat kein Prozess eine Verbindung.“
 - Past `MAX_NETWORK_PROCESSES` or `MAX_NETWORK_EDGES` (the overview carries the nodes up to the
   cap, §2.7): the same text, and the search adds „Die Suche sieht die ersten 2.000 Prozesse.“
 - Past a read bound (`tooLarge` on every route, nothing projected, §2.7): „Das Netz ist zu groß
@@ -928,12 +996,12 @@ UX-SIMPLIFICATION.md P8: phones are for looking up.
     each slice may add at most 3 KB (UX-SIMPLIFICATION.md §3.13 item 8). The guard's comment
     said 228.1 KB (done in S4: 233.1 KB on S3's head, 235.0 KB after S4).
   - No network module, no elk-api and no `network-layout` in the entry's static closure.
-  - Map-only code: a budget `NETWORK_BUDGET` of its own, 32 KB gzip (30 KB by Q3, decision 42 (3),
-    raised by decision 55), counted from the page's and the canvas' dynamic imports; the CSS does
-    not count. diagram-js stays in the shared chunk (75.4 KB gzip today), which the chain's budget
-    leaves out (the shared diagram-js and diagram-js-direct-editing closure, `bundle.test.ts` "keeps
-    the chain-only code within 40 KB"); the chain-only code is 33.3 of its 40 KB since renderer
-    0.13.0 (24.3 at `bd0347d`).
+  - Map-only code: a budget `NETWORK_BUDGET` of its own, 33 KB gzip (30 KB by Q3, decision 42 (3),
+    raised to 32 by decision 55 and to 33 by decision 57 (3)), counted from the page's and the
+    canvas' dynamic imports; the CSS does not count. diagram-js stays in the shared chunk (75.4 KB
+    gzip today), which the chain's budget leaves out (the shared diagram-js and
+    diagram-js-direct-editing closure, `bundle.test.ts` "keeps the chain-only code within 40 KB");
+    the chain-only code is 33.3 of its 40 KB since renderer 0.13.0 (24.3 at `bd0347d`).
   - The ELK worker asset at most 480 KB gzip, reachable from the map's chunk only.
   - Still exactly one diagram-js (15.30.1, which bpmn-js 18.33.1 and the value chain renderer
     0.13.0 share) and one zod 4.
@@ -1122,6 +1190,9 @@ Reported per landscape, the holdout through its view:
 - The list's paging with `?shown=`; „Allgemeiner Name“ on a generic member.
 - „Schritt“ (S6): „Alle Schritte“, a step with sub-steps, „vorgeschlagen“, a process on several
   steps, and a project without a chain `main` (404), where „Schritt“ is hidden.
+- „Bereich“ (decision 57): the areas and an area's part of the network with their boundaries
+  (`network-areas-lib.test.ts`), then on the page each row of §4.5's list, the history, a gone
+  folder, the cards, what a drawing lacks, an area with a step, the phone.
 - §4.9's states with `stubApi` and the mocked canvas:
   - an empty answer;
   - more nodes than S2's overview cap, and an overview past `MAX_NETWORK_PROCESSES`, both with
@@ -1165,6 +1236,9 @@ free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md
     clear of the box above; „2×“ on its own edge, and a drag from it; the phone's hits and search
     card; long names; the connections of an answer that the filters hide, counted in the panel;
   - a drag that ends over the panel or the header, and the next one; a hand-edited link.
+- `e2e/network-areas.spec.ts` („Bereich“): every folder of `nordwind-handel` against an oracle over
+  the REST answer, then a landscape too big to draw (that answer copied four times under `werk-NN/`,
+  in place of the server's, without a chain) at 1440 × 900, 1280 × 800 and 390 × 844.
 - `e2e/ui-load.spec.ts`: the new screen at 1440 × 900 and 390 × 844, with a full page of the
   list, a control budget of its own and no ids.
 - `e2e/demo.spec.ts`: visits the map on `nordwind-handel` only, never the holdout's project, and
@@ -3454,6 +3528,72 @@ at `0ff6679`; decision 56 (1), the rest of it in UX-SIMPLIFICATION.md §7):
   and not run. The implementing agent looked at the tab row, the menu and the empty map at 1440 and
   390 px.
 
+**Bereich as delivered** (2026-12-28, on the branch `dominikhorn93/network-areas` from `main` at
+`75e1eb1`; decisions 56 (2) and 57 (2), (3)). Web only: no request, route, contract, MCP tool or
+procedure changed. §4.3 to §4.9 say what it does; here why, and what was measured.
+
+- **Folders, not a new field.** The „Kurzname“ already holds the folder of the first import, so
+  there is nothing to maintain and an area needs no request. The price: models uploaded without a
+  folder have no area. That uploading several folders side by side loses their names is a pull
+  request of its own (decision 57 (4)).
+- **It draws again instead of hiding.** Hiding would not help where the whole network is above the
+  cap, which is what the filter is for. So an area is an ordinary network with a `graphKey` of its
+  own (`overviewPart` in `apps/web/src/lib/network.ts`): the layouter, the renderer and the cache
+  did not change, and without an area the whole network is passed on as the same object.
+- **Neighbours pale, not gone**: an area without its neighbours would look like an island. They stay
+  readable at 0.65, as they are what connects it.
+- **Past the cap only the connections inside**, and the panel says so and counts the processes the
+  drawing then lacks: those whose connections all lead outside. Dropping them without a word was the
+  prototype's worst fault; the sentences are why the budget rose (decision 57 (3)).
+- **Area and step together**: one dimming at a time, as with S6. With a process of the step on the
+  drawing the step dims, else the area; each names only what it explains.
+- **What it draws**, on renamed copies of `nordwind-handel` (100, 200 and 500 processes, four
+  densities of connections between the copies' sites, 1 to 3 seeds), not on customer data. Share of
+  the areas drawn with every connection that touches them, and with only those inside; the rest
+  gets a card. In brackets the lowest and highest share over the four densities:
+
+  | Folders | Processes | 1440 × 900: every connection | only inside | 1280 × 800: every connection | only inside |
+  |---|---|---|---|---|---|
+  | Nine departments (`finanzen/`) | 100 | 89 % | 11 % | 89 % | 11 % |
+  | | 200 | 53 % (44–56) | 24 % (22–33) | 53 % (44–56) | 24 % (22–33) |
+  | | 500 | 11 % | 24 % (22–28) | 11 % | 24 % (22–28) |
+  | Sites (`werk-03/`) | 100 | 68 % (42–92) | 22 % (0–50) | 62 % (33–83) | 18 % (0–33) |
+  | | 200 | 59 % (14–100) | 37 % (0–81) | 57 % (14–100) | 31 % (0–62) |
+  | | 500 | 50 % (6–100) | 47 % (0–91) | 41 % (6–100) | 43 % (0–78) |
+  | Departments in sites (`werk-03/finanzen/`) | 100 | 94 % (90–97) | 0 % | 94 % (90–97) | 0 % |
+  | | 200 | 95 % (91–98) | 1 % (0–2) | 95 % (91–98) | 1 % (0–2) |
+  | | 500 | 97 % (94–99) | 0 % (0–1) | 97 % (94–99) | 0 % (0–1) |
+
+  - "Only inside" can show little: for departments at 200 processes such a drawing has 17 % of the
+    area's connections and lacks 21 % of its processes, for sites 57 % and 7 %.
+  - On a phone (390 px, 100 processes, three densities), each with every connection: 58 % of the
+    departments, holding 36 % of the processes; 25 % of the sites, holding 4 %; 70 % of the
+    departments in sites, holding 47 %.
+  - It ends at `MAX_NETWORK_EDGES` (1,000 connections, at this density about 550 to 600 processes),
+    past which the answer has no connection to draw.
+  - So it helps with folders inside folders, mostly with departments, and not where every model lies
+    in one folder.
+- **Room for it.** „Weg suchen“'s „Nach …“ and what an answer marks moved from the map's code to the
+  answers' chunk (32,142 to 31,681 B), which loads with a selected process, as before. With
+  „Bereich“ the map-only code is 33,517 B of 33,792 (the page 15,714, the canvas 10,428, the chunk
+  both share 6,538, the line ends 837); the answers 3,634 of 4,096, „Schritt“ 3,045 of 3,072, the
+  legend 1,306 of 2,048, the entry 243,420 of 245,760.
+- **Controls** (`ui-load`): a full page of „Liste“ with „Bereich“ 57 at 1440 × 900, 58 in a phone's
+  sheet; „Schritt“'s open picker, over the 60 by its options (D18), 66 and 67.
+- **Tests.** Each rule fails without its change (ten mutations, each undone): the slash in the
+  folder's prefix, neighbours over live connections only, the fallback past the cap, the history
+  entry, a gone folder only on a settled answer, the area's own unconnected process, the „Umfeld“ of
+  one that is not on the drawing, the area with a step (two) and the neighbours' opacity. The web
+  suite 1,054 tests in 60 files.
+- **Playwright** with Chromium's sandbox on a stack of its own (`nordwind-handel` at event 253), 101
+  passed: the new `network-areas` 8, `network.spec` 41, `ui-load` 36, `without-chain` 6,
+  `network-harness` 5, `smoke` 5. `demo.spec` was not run. `network.spec` found the picker of
+  „Schritt“ pushed out of a phone's sheet (§4.3). The implementing agent looked at the pictures at
+  1440, 1280 and 390 px.
+- Left as it is: a click on a neighbour in the „Umfeld“ of a process outside the area can lead back
+  to the area's drawing, since that neighbour is on it. Not checked: a real phone, a screen reader,
+  Firefox and Safari.
+
 ## 10. Out of scope
 
 - **Runtime overlays (Camunda 7 and 8 Operate)**: later, not in M5 (Q6, decision 42 (6)).
@@ -3760,10 +3900,10 @@ as the quoted option label; the recommended option comes first.
 
 3. **Q3 – Canvas, layout engine, budget and licence?** (CONCEPT §8, decision 21)
    - (a) „diagram-js, elkjs im Browser-Worker“ (recommended): map code within its own 30 KB gzip
-     budget (32 KB since decision 55); the ELK worker (467 KB gzip) loaded only when the whole
-     network opens, up to the overview cap, never for a phone's focus view; elkjs's „EPL-2.0 OR
-     GPL-3.0-or-later“ the first such entry in `THIRD-PARTY-NOTICES.md`, used unmodified under
-     EPL-2.0.
+     budget (32 KB since decision 55, 33 since decision 57); the ELK worker (467 KB gzip) loaded
+     only when the whole network opens, up to the overview cap, never for a phone's focus view;
+     elkjs's „EPL-2.0 OR GPL-3.0-or-later“ the first such entry in `THIRD-PARTY-NOTICES.md`, used
+     unmodified under EPL-2.0.
    - (b) „elkjs auf dem Server“: no ELK download, but a bounded layout pool, EPL code in the server
      image and CPU on the shared 1 GB demo machine.
    - (c) „Eigenes SVG statt diagram-js“: no new dependency in the map's chunk, but pan, zoom,
