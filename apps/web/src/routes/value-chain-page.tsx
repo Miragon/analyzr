@@ -1,4 +1,4 @@
-import type { SaveValueChainResult } from '@analyzr/client';
+import type { SaveValueChainResult, ValueChainDetail } from '@analyzr/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -29,6 +29,7 @@ import type {
 } from '@/components/value-chain/chain-canvas-types';
 import { ChainHeader } from '@/components/value-chain/chain-header';
 import { ChainOverview } from '@/components/value-chain/chain-overview';
+import { DeleteChainDialog } from '@/components/value-chain/delete-chain-dialog';
 import { EmptyChain } from '@/components/value-chain/empty-chain';
 import type { PlacementOutcome } from '@/components/value-chain/placement-decision-panel';
 import {
@@ -109,7 +110,7 @@ export function ValueChainPage() {
 
   const info = useQuery(projectQuery(project));
   // Editors and owners; viewers and the read-only demo get the viewer only.
-  const { canReview } = useProjectPermissions(project);
+  const { canReview, isOwner } = useProjectPermissions(project);
   const detailQ = useQuery(valueChainQuery(project));
   const detail = detailQ.data ?? undefined;
   const missing = detailQ.data === null;
@@ -173,6 +174,10 @@ export function ValueChainPage() {
     text: string;
   } | null>(null);
   const [leaving, setLeaving] = useState(false);
+  /** The chain „Wertschöpfungskette löschen…“ asks about, as it was then; `null`: it does not ask. */
+  const [deleting, setDeleting] = useState<{ project: string; detail: ValueChainDetail } | null>(
+    null,
+  );
   const [panelFocus, setPanelFocus] = useState(false);
   /** The refused save whose violations the user closed (a new refusal shows again). */
   const [closedInvalid, setClosedInvalid] = useState<object | null>(null);
@@ -811,6 +816,8 @@ export function ValueChainPage() {
         onEdit={enterEdit}
         onFile={downloadDocument}
         onSvg={downloadSvg}
+        // Owners only (decision 57 (4)), though the server lets editors delete as well.
+        onDelete={isOwner && detail ? () => setDeleting({ project, detail }) : null}
         saving={save.busy}
         history={history}
         onSave={save.save}
@@ -1017,6 +1024,17 @@ export function ValueChainPage() {
           }}
         />
       ) : null}
+      <DeleteChainDialog
+        project={project}
+        // „Zurück“ to another project's chain keeps this page: the question stays with its own.
+        detail={deleting?.project === project ? deleting.detail : null}
+        onClose={() => setDeleting(null)}
+        // Replaced: „Zurück“ does not lead to the page of a chain that is gone.
+        onDeleted={() =>
+          void navigate({ to: '/projects/$project', params: { project }, replace: true })
+        }
+        returnFocus={() => document.querySelector<HTMLElement>('[data-testid=chain-more]')}
+      />
       <ImportConfirmDialog
         fileName={pendingImport?.name ?? null}
         draftSavedAt={pendingImport?.draftSavedAt ?? null}

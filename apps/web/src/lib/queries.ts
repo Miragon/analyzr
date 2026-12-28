@@ -85,6 +85,7 @@ export const keys = {
   analyses: (project: string, state: AnalysisTaskState) =>
     ['project', project, 'analyses', state] as const,
   // The value chain (M4): under the project, so every project invalidation refreshes it.
+  chain: (project: string) => ['project', project, 'value-chain'] as const,
   valueChain: (project: string) => ['project', project, 'value-chain', 'detail'] as const,
   valueChainContent: (project: string) => ['project', project, 'value-chain', 'content'] as const,
   placements: (project: string) => ['project', project, 'value-chain', 'placements'] as const,
@@ -106,6 +107,7 @@ export const keys = {
   autoAcceptRevokeDryRun: (project: string, selection: AutoAcceptRevocationBody) =>
     ['project', project, 'auto-accept', 'revoke-dry-run', selection] as const,
   // Open questions (M6 S4): computed on read by the server, so under the project as well.
+  questions: (project: string) => ['project', project, 'open-questions'] as const,
   openQuestionSummary: (project: string) =>
     ['project', project, 'open-questions', 'summary'] as const,
   openQuestions: (project: string) => ['project', project, 'open-questions', 'all'] as const,
@@ -308,22 +310,27 @@ export const contentQuery = ({ project, modelId, revisionId }: RevisionRef) =>
 const chain = (project: string) => ({ project, key: VALUE_CHAIN_KEY });
 
 /**
+ * The chain as the server has it now, past the cache; `null` for a project without one, which the
+ * server says with a 404. Any other error stays one.
+ */
+export async function readValueChain(project: string): Promise<ValueChainDetail | null> {
+  try {
+    return await unwrap(getValueChain({ client: api, path: chain(project) }));
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/**
  * The chain with steps, placements (summaries) and findings; `null` for a project without one.
  * That is the usual case (owner decision 56), not a failure: as data it survives a refetch, so
- * nothing that depends on it blinks, and it replaces a chain deleted since. The server says it
- * with a 404; any other error stays one.
+ * nothing that depends on it blinks, and it replaces a chain deleted since.
  */
 export const valueChainQuery = (project: string) =>
   queryOptions({
     queryKey: keys.valueChain(project),
-    queryFn: async (): Promise<ValueChainDetail | null> => {
-      try {
-        return await unwrap(getValueChain({ client: api, path: chain(project) }));
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
-        throw error;
-      }
-    },
+    queryFn: () => readValueChain(project),
   });
 
 export interface ValueChainContent {
