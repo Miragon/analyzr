@@ -4,13 +4,13 @@
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node analyzr-spec.mjs --help
 import { createRequire } from "node:module";
-import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open as open$1, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __require = (() => createRequire(import.meta.url))();
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -143,6 +143,7 @@ function parseXml(text, options = {}) {
 	let declaration = null;
 	let doctype = false;
 	let elements = 0;
+	let comments = 0;
 	const stack = [];
 	const expect = (s, at) => {
 		if (!text.startsWith(s, at)) throw new XmlSyntaxError(`expected ${s}`, at);
@@ -177,8 +178,10 @@ function parseXml(text, options = {}) {
 				declaration = parseDeclaration(body.slice(3));
 			}
 			i = end;
-		} else if (text.startsWith("<!--", lt)) i = skipPast("-->", lt + 4, "comment");
-		else if (text.startsWith("<![CDATA[", lt)) {
+		} else if (text.startsWith("<!--", lt)) {
+			i = skipPast("-->", lt + 4, "comment");
+			comments++;
+		} else if (text.startsWith("<![CDATA[", lt)) {
 			const end = skipPast("]]>", lt + 9, "CDATA section");
 			if (stack.length === 0) throw new XmlSyntaxError("CDATA outside the root element", lt);
 			addText(text.slice(lt + 9, end - 3), lt + 9, end - 3, true);
@@ -197,7 +200,7 @@ function parseXml(text, options = {}) {
 			if (!open || open.name !== name) throw new XmlSyntaxError(`closing tag </${name}> does not match <${open?.name ?? ""}>`, lt);
 			i = j + 1;
 			if (stack.length === 0) {
-				trailer(text, i);
+				comments += trailer(text, i);
 				break;
 			}
 		} else if (text.startsWith("<!", lt)) throw new XmlSyntaxError("markup declarations are not allowed", lt);
@@ -213,7 +216,7 @@ function parseXml(text, options = {}) {
 			if (rootOnly) break;
 			if (selfClosing) {
 				if (stack.length === 0) {
-					trailer(text, i);
+					comments += trailer(text, i);
 					break;
 				}
 			} else stack.push(element);
@@ -224,6 +227,7 @@ function parseXml(text, options = {}) {
 	return {
 		root,
 		elements,
+		comments,
 		doctype,
 		declaration
 	};
@@ -244,16 +248,19 @@ function doctypeEnd(text, lt) {
 }
 function trailer(text, from) {
 	let i = from;
+	let comments = 0;
 	while (i < text.length) if (isSpace(text.charCodeAt(i))) i++;
 	else if (text.startsWith("<!--", i)) {
 		const end = text.indexOf("-->", i + 4);
 		if (end < 0) throw new XmlSyntaxError("unterminated comment", i);
 		i = end + 3;
+		comments++;
 	} else if (text.startsWith("<?", i)) {
 		const end = text.indexOf("?>", i + 2);
 		if (end < 0) throw new XmlSyntaxError("unterminated processing instruction", i);
 		i = end + 2;
 	} else throw new XmlSyntaxError("content after the root element", i);
+	return comments;
 }
 function readStartTag(text, lt, parent, lenient, entities) {
 	const len = text.length;
@@ -612,6 +619,18 @@ function inTranscripts(p) {
 }
 function assertOutsideTranscripts(target, option) {
 	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+function assertOutputFile(target, option, suffix, bundle) {
+	const resolved = resolvedPath(target);
+	const refused = (why) => new PathGuardError(`${option} ${target} is refused: ${why}`);
+	if (!target.endsWith(suffix) || !resolved.endsWith(suffix) || path.basename(resolved) === suffix) throw refused(`it names a file <name>${suffix} in the workspace's reports/, and nothing else`);
+	const existing = lstatSync(target, { throwIfNoEntry: false });
+	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw refused(`it is a symbolic link, a hard link or no regular file; name a new file in the workspace's reports/`);
+	if (bundle !== void 0 && isInside(target, bundle)) throw new PathGuardError(`${option} ${target} lies inside the bundle ${bundle}: the bundle is imported as it is; write into the workspace's reports/`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+	const folder = path.dirname(resolved);
+	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
 }
 //#endregion
 //#region src/files.ts
@@ -2285,7 +2304,7 @@ function Parser(options) {
 	}
 }
 //#endregion
-//#region moddle-xml@12.3.1/dist/index.js
+//#region moddle-xml@13.0.0/dist/index.js
 function hasLowerCaseAlias(pkg) {
 	return pkg.xml && pkg.xml.tagAlias === "lowerCase";
 }
@@ -2327,7 +2346,7 @@ function getModdleDescriptor(element) {
 }
 function Context(options) {
 	assign(this, options);
-	this.elementsById = {};
+	this.elementsById = Object.create(null);
 	this.references = [];
 	this.warnings = [];
 	this.addReference = function(reference) {
@@ -2414,8 +2433,7 @@ ElementHandler.prototype.addReference = function(reference) {
 	this.context.addReference(reference);
 };
 ElementHandler.prototype.handleText = function(text) {
-	var element = this.element;
-	if (!getModdleDescriptor(element).bodyProperty) throw error("unexpected body text <" + text + ">");
+	if (!getModdleDescriptor(this.element).bodyProperty) throw error("unexpected body text <" + text + ">");
 	BodyHandler.prototype.handleText.call(this, text);
 };
 ElementHandler.prototype.handleEnd = function() {
@@ -2463,8 +2481,7 @@ ElementHandler.prototype.createElement = function(node) {
 	return instance;
 };
 ElementHandler.prototype.getPropertyForNode = function(node) {
-	var name = node.name;
-	var nameNs = parseName(name);
+	var nameNs = parseName(node.name);
 	var type = this.type, model = this.model, descriptor = getModdleDescriptor(type);
 	var propertyName = nameNs.name, property = descriptor.propertiesByName[propertyName];
 	if (property && !property.isAttr) {
@@ -2795,7 +2812,7 @@ function getNsAttrs(namespaces) {
 	}).map(function(ns) {
 		return {
 			name: "xmlns" + (ns.prefix ? ":" + ns.prefix : ""),
-			value: ns.uri
+			value: escapeAttr(ns.uri)
 		};
 	});
 }
@@ -2807,8 +2824,7 @@ function getPropertyNs(ns, descriptor) {
 	return assign({ localName: descriptor.ns.localName }, ns);
 }
 function getSerializableProperties(element) {
-	var descriptor = element.$descriptor;
-	return filter(descriptor.properties, function(p) {
+	return filter(element.$descriptor.properties, function(p) {
 		var name = p.name;
 		if (p.isVirtual) return false;
 		if (!has(element, name)) return false;
@@ -2862,7 +2878,7 @@ ReferenceSerializer.prototype.build = function(element) {
 	return this;
 };
 ReferenceSerializer.prototype.serializeTo = function(writer) {
-	writer.appendIndent().append("<" + this.tagName + ">" + this.element.id + "</" + this.tagName + ">").appendNewLine();
+	writer.appendIndent().append("<" + this.tagName + ">" + escapeBody(this.element.id) + "</" + this.tagName + ">").appendNewLine();
 };
 function BodySerializer() {}
 BodySerializer.prototype.serializeValue = BodySerializer.prototype.serializeTo = function(writer) {
@@ -2887,6 +2903,7 @@ function ElementSerializer(parent, propertyDescriptor) {
 	this.attrs = [];
 	this.parent = parent;
 	this.propertyDescriptor = propertyDescriptor;
+	this.context = parent && parent.context;
 }
 ElementSerializer.prototype.build = function(element) {
 	buildTree(this, element);
@@ -2985,8 +3002,14 @@ ElementSerializer.prototype.parseGenericAttributes = function(element, attribute
 	forEach(attributes, function(attr) {
 		try {
 			self.addAttribute(self.nsAttributeName(attr.name), attr.value);
-		} catch (e) {
-			typeof console !== "undefined" && console.warn(`missing namespace information for <${attr.name}=${attr.value}> on`, element, e);
+		} catch (error) {
+			self.context.addWarning({
+				message: "missing namespace information for <" + attr.name + "=" + attr.value + ">",
+				element,
+				property: attr.name,
+				value: attr.value,
+				error
+			});
 		}
 	});
 };
@@ -3210,6 +3233,12 @@ function FormatingWriter(out, format) {
 		return this;
 	};
 }
+function SerializationContext() {
+	this.warnings = [];
+	this.addWarning = function(warning) {
+		this.warnings.push(warning);
+	};
+}
 function Writer(options) {
 	options = assign({
 		format: false,
@@ -3218,12 +3247,23 @@ function Writer(options) {
 	function toXML(tree, writer) {
 		var internalWriter = writer || new SavingWriter();
 		var formatingWriter = new FormatingWriter(internalWriter, options.format);
-		if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+		var context = new SerializationContext();
 		var serializer = new ElementSerializer();
-		var model = tree.$model;
-		serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
-		serializer.build(tree).serializeTo(formatingWriter);
-		if (!writer) return internalWriter.value;
+		serializer.context = context;
+		try {
+			if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+			var model = tree.$model;
+			serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
+			serializer.build(tree).serializeTo(formatingWriter);
+		} catch (error) {
+			if (error instanceof Error) error.warnings = context.warnings;
+			throw error;
+		}
+		if (writer) return { warnings: context.warnings };
+		return {
+			xml: internalWriter.value,
+			warnings: context.warnings
+		};
 	}
 	return { toXML };
 }
@@ -3262,7 +3302,7 @@ function getDefaultPrefixMappings(model) {
 	return prefixMap;
 }
 //#endregion
-//#region bpmn-moddle@10.3.1/dist/index.js
+//#region bpmn-moddle@10.4.0/dist/index.js
 function BpmnModdle(packages, options) {
 	Moddle.call(this, packages, options);
 }
@@ -3283,7 +3323,11 @@ BpmnModdle.prototype.toXML = function(element, options) {
 	var writer = new Writer(options);
 	return new Promise(function(resolve, reject) {
 		try {
-			return resolve({ xml: writer.toXML(element) });
+			var result = writer.toXML(element);
+			return resolve({
+				xml: result.xml,
+				warnings: result.warnings
+			});
 		} catch (err) {
 			return reject(err);
 		}
@@ -6219,7 +6263,180 @@ const packages = {
 function SimpleBpmnModdle(additionalPackages, options) {
 	return new BpmnModdle(assign({}, packages, additionalPackages), options);
 }
-const ANALYZR_SPEC_VERSION = "0.1.0";
+//#endregion
+//#region src/transcript/refusal.ts
+var Refusal = class extends Error {
+	code;
+	details;
+	constructor(code, message, details = {}) {
+		super(message);
+		this.name = "Refusal";
+		this.code = code;
+		this.details = details;
+	}
+};
+//#endregion
+//#region src/pinned.ts
+function linkedFolder(segments, index) {
+	const folder = segments.slice(0, index + 1).join("/");
+	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
+}
+async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
+	const refuse = options.notAFolder ?? linkedFolder;
+	let home;
+	try {
+		home = process.cwd();
+	} catch {
+		home = path.parse(workspace).root;
+	}
+	try {
+		process.chdir(workspace);
+		for (const [i, s] of segments.entries()) {
+			let stat = lstatSync(s, { throwIfNoEntry: false });
+			if (stat === void 0) {
+				if (!create) return null;
+				try {
+					await mkdir(s, { mode: 448 });
+				} catch (err) {
+					if (err.code !== "EEXIST") throw err;
+				}
+				stat = lstatSync(s, { throwIfNoEntry: false });
+			}
+			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
+			await options.hook?.({
+				kind: "folder",
+				name: s
+			});
+			try {
+				process.chdir(s);
+			} catch (err) {
+				const code = err.code;
+				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
+				if (code === "EACCES" || code === "EPERM") {
+					const denied = options.denied?.(code);
+					if (denied != null) throw denied;
+				}
+				throw err;
+			}
+			const here = statSync(".");
+			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
+		}
+		return await fn();
+	} finally {
+		process.chdir(home);
+	}
+}
+async function readPinned(name, max, what, options = {}) {
+	await options.hook?.({
+		kind: "open",
+		name
+	});
+	let handle;
+	try {
+		handle = await open$1(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	} catch (err) {
+		const code = err.code;
+		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
+		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
+		if (code === "EACCES" || code === "EPERM") {
+			const denied = options.denied?.(code);
+			if (denied != null) throw denied;
+		}
+		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
+	}
+	try {
+		const info = await handle.stat();
+		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
+		options.check?.(info);
+		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
+		const chunks = [];
+		let length = 0;
+		for (;;) {
+			const chunk = new Uint8Array(65536);
+			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
+			if (bytesRead === 0) break;
+			chunks.push(chunk.subarray(0, bytesRead));
+			length += bytesRead;
+			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
+		}
+		const bytes = new Uint8Array(length);
+		let at = 0;
+		for (const c of chunks) {
+			bytes.set(c, at);
+			at += c.length;
+		}
+		return {
+			bytes,
+			sha256: createHash("sha256").update(bytes).digest("hex")
+		};
+	} finally {
+		await handle.close();
+	}
+}
+function lexicalBelow(workspace, input) {
+	let ws;
+	try {
+		ws = statSync(workspace, { bigint: true });
+	} catch {
+		return null;
+	}
+	const absolute = path.resolve(input);
+	const { root } = path.parse(absolute);
+	for (let end = root.length;;) {
+		let here;
+		try {
+			here = statSync(absolute.slice(0, end), { bigint: true });
+		} catch {
+			return null;
+		}
+		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
+		if (end >= absolute.length) return null;
+		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+		end = sep === -1 ? absolute.length : sep;
+	}
+}
+//#endregion
+//#region src/outputs.ts
+const BUNDLES_FOLDER = "bundles";
+const REPORTS_FOLDER = "reports";
+const BUNDLE_DETAILS_SUFFIX = ".bundle.json";
+function assertOwnFolders(root, segments, refused) {
+	let dir = root;
+	for (const segment of segments) {
+		dir = path.join(dir, segment);
+		const stat = lstatSync(dir, { throwIfNoEntry: false });
+		if (stat === void 0) return;
+		if (!stat.isDirectory()) throw refused(`${dir} is a symbolic link or no folder: make it a folder of its own`);
+	}
+}
+async function assertBundleTargets(workspace, out, jsonOut) {
+	const root = resolvedPath(workspace);
+	if (lstatSync(path.join(root, "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw new PathGuardError(`--workspace ${workspace} holds no ${WORKSPACE_FILE} (a regular file): bundle writes only into a workspace; open it first (skill step 0)`);
+	const refusedOut = (why) => new PathGuardError(`--out ${out} is refused: ${why}`);
+	const below = lexicalBelow(root, out);
+	if (below === null || below[0] !== BUNDLES_FOLDER || below.length < 2 || below.some((s) => s.startsWith("."))) throw refusedOut(`a bundle goes into a new folder below the workspace's ${BUNDLES_FOLDER}/ (<workspace>/${BUNDLES_FOLDER}/<YYYY-MM-DD>-<system>), and nowhere else`);
+	assertOwnFolders(root, below, refusedOut);
+	if (jsonOut === void 0) return;
+	const refusedJson = (why) => new PathGuardError(`--json-out ${jsonOut} is refused: ${why}`);
+	const file = lexicalBelow(root, jsonOut);
+	if (file === null || file[0] !== REPORTS_FOLDER || file.length !== 2) throw refusedJson(`the details go into the workspace's ${REPORTS_FOLDER}/ (<workspace>/${REPORTS_FOLDER}/<name>${BUNDLE_DETAILS_SUFFIX}), and nowhere else`);
+	assertOwnFolders(root, [REPORTS_FOLDER], refusedJson);
+	await mkdir(path.join(root, REPORTS_FOLDER), { recursive: true });
+	assertOutputFile(jsonOut, "--json-out", BUNDLE_DETAILS_SUFFIX);
+}
+const writeNewFile = (file, content) => writeFile(file, content, { flag: "wx" });
+async function writeOutputFile(file, value) {
+	const handle = await open$1(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
+	try {
+		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+	} finally {
+		await handle.close();
+	}
+	return file;
+}
+//#endregion
+//#region src/version.ts
+const ANALYZR_SPEC_VERSION = "0.1.1";
 const SPEC_FORMAT = "analyzr-spec/1";
 const SPEC_EXPORTER = "analyzr-spec";
 const SPEC_IMPORTER = "analyzr-integrate/analyzr-spec";
@@ -6387,79 +6604,6 @@ function archiveLike(paths) {
 		if (at >= 0) found.add(segments.slice(0, at + 1).join("/"));
 	}
 	return [...found].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-}
-//#endregion
-//#region src/plan-args.ts
-const KEYMAP_FILE = "keymap.json";
-async function readKeymap(workspace) {
-	assertOutsideTranscripts(workspace, "--workspace");
-	const file = path.resolve(workspace, KEYMAP_FILE);
-	let text;
-	try {
-		text = await readFile(file, "utf8");
-	} catch (err) {
-		if (err.code === "ENOENT") return {
-			file,
-			keymap: emptyKeymap()
-		};
-		throw err;
-	}
-	let value;
-	try {
-		value = JSON.parse(text);
-	} catch {
-		throw new Error(`${file} is not valid JSON`);
-	}
-	return {
-		file,
-		keymap: parseKeymap(value)
-	};
-}
-async function readJson(file) {
-	assertOutsideTranscripts(file, "the file");
-	try {
-		return JSON.parse(await readFile(file, "utf8"));
-	} catch (err) {
-		if (err.code === "ENOENT") throw new Error(`${file} does not exist`, { cause: err });
-		throw new Error(`${file} is not valid JSON`, { cause: err });
-	}
-}
-const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function existingKeysOf(value, file) {
-	if (Array.isArray(value)) {
-		const models = value.map((v) => typeof v === "string" ? {
-			key: v,
-			id: null
-		} : isObject(v) && typeof v["key"] === "string" ? {
-			key: v["key"],
-			id: typeof v["id"] === "string" ? v["id"] : null
-		} : null);
-		if (models.every((m) => m !== null)) return {
-			keys: models.map((m) => m.key),
-			modelIds: new Map(models.flatMap((m) => m.id === null ? [] : [[m.key, m.id]]))
-		};
-	}
-	throw new Error(`${file}: expected the output of analyzr models list --json (a list of models with key)`);
-}
-const isNullableString = (v) => v === null || typeof v === "string";
-function identitiesOf(value, file) {
-	const items = isObject(value) ? value["items"] : value;
-	if (Array.isArray(items)) {
-		const identities = items.map((v) => isObject(v) && typeof v["key"] === "string" && typeof v["system"] === "string" && isNullableString(v["externalId"] ?? null) && isNullableString(v["externalPath"] ?? null) ? {
-			key: v["key"],
-			system: v["system"],
-			externalId: v["externalId"] ?? null,
-			externalPath: v["externalPath"] ?? null
-		} : null);
-		if (identities.every((i) => i !== null)) return identities;
-	}
-	throw new Error(`${file}: expected the output of analyzr models external-ids --json ({"items": [{key, system, externalId, externalPath}]})`);
-}
-async function writeDetails(file, value) {
-	if (file === void 0) return null;
-	await mkdir(path.dirname(path.resolve(file)), { recursive: true });
-	await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
-	return file;
 }
 const SCAN_FORMAT = "analyzr-scan/1";
 const OWN_SOURCE_ID = /^src-[0-9a-f]+(?:-[0-9a-f]+)*$/u;
@@ -7771,13 +7915,13 @@ var require_stringifyPair = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/log.js
 var require_log = __commonJSMin(((exports) => {
-	var node_process$2 = __require("process");
+	var node_process = __require("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
 	function warn(logLevel, warning) {
 		if (logLevel === "debug" || logLevel === "warn") {
-			if (typeof node_process$2.emitWarning === "function") node_process$2.emitWarning(warning);
+			if (typeof node_process.emitWarning === "function") node_process.emitWarning(warning);
 			else console.warn(warning);
 		}
 	}
@@ -9026,14 +9170,6 @@ var require_tags = __commonJSMin(((exports) => {
 		set: set.set,
 		timestamp: timestamp.timestamp
 	};
-	const coreKnownTags = {
-		"tag:yaml.org,2002:binary": binary.binary,
-		"tag:yaml.org,2002:merge": merge.merge,
-		"tag:yaml.org,2002:omap": omap.omap,
-		"tag:yaml.org,2002:pairs": pairs.pairs,
-		"tag:yaml.org,2002:set": set.set,
-		"tag:yaml.org,2002:timestamp": timestamp.timestamp
-	};
 	function getTags(customTags, schemaName, addMergeTag) {
 		const schemaTags = schemas.get(schemaName);
 		if (schemaTags && !customTags) return addMergeTag && !schemaTags.includes(merge.merge) ? schemaTags.concat(merge.merge) : schemaTags.slice();
@@ -9059,7 +9195,14 @@ var require_tags = __commonJSMin(((exports) => {
 			return tags;
 		}, []);
 	}
-	exports.coreKnownTags = coreKnownTags;
+	exports.coreKnownTags = {
+		"tag:yaml.org,2002:binary": binary.binary,
+		"tag:yaml.org,2002:merge": merge.merge,
+		"tag:yaml.org,2002:omap": omap.omap,
+		"tag:yaml.org,2002:pairs": pairs.pairs,
+		"tag:yaml.org,2002:set": set.set,
+		"tag:yaml.org,2002:timestamp": timestamp.timestamp
+	};
 	exports.getTags = getTags;
 }));
 //#endregion
@@ -9166,7 +9309,11 @@ var require_Document = __commonJSMin(((exports) => {
 	var applyReviver = require_applyReviver();
 	var createNode = require_createNode();
 	var directives = require_directives();
-	var Document = class Document {
+	function assertCollection(contents) {
+		if (identity.isCollection(contents)) return true;
+		throw new Error("Expected a YAML collection as document contents");
+	}
+	exports.Document = class Document {
 		constructor(value, replacer, options) {
 			this.commentBefore = null;
 			this.comment = null;
@@ -9357,11 +9504,6 @@ var require_Document = __commonJSMin(((exports) => {
 			return stringifyDocument.stringifyDocument(this, options);
 		}
 	};
-	function assertCollection(contents) {
-		if (identity.isCollection(contents)) return true;
-		throw new Error("Expected a YAML collection as document contents");
-	}
-	exports.Document = Document;
 }));
 //#endregion
 //#region yaml@2.9.1/dist/errors.js
@@ -10551,7 +10693,7 @@ var require_compose_doc = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/compose/composer.js
 var require_composer = __commonJSMin(((exports) => {
-	var node_process$1 = __require("process");
+	var node_process = __require("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -10645,7 +10787,7 @@ var require_composer = __commonJSMin(((exports) => {
 			yield* this.end(forceDoc, endOffset);
 		}
 		*next(token) {
-			if (node_process$1.env.LOG_STREAM) console.dir(token, { depth: null });
+			if (node_process.env.LOG_STREAM) console.dir(token, { depth: null });
 			switch (token.type) {
 				case "directive":
 					this.directives.add(token.source, (offset, message, warning) => {
@@ -12734,6 +12876,176 @@ function canonical(value) {
 	return JSON.stringify(value) ?? "null";
 }
 //#endregion
+//#region src/interview/sources.ts
+const INTERVIEWS = "interviews";
+const SCANS = "scans";
+const MAX_PREP_BYTES = 1048576;
+const MAX_TRANSCRIPT_BYTES = 67108864;
+const MAX_SCAN_RECORD_BYTES = 1048576;
+const MAX_SCAN_RECORDS = 1e4;
+const MAX_SOURCES = 1e3;
+const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function jsonOf(bytes) {
+	const text = decodeUtf8(bytes);
+	if (text === null) return void 0;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return;
+	}
+}
+const folderOf = (sourceId) => `${INTERVIEWS}/${sourceId}/`;
+const unknownSource = (sourceId) => new Refusal("unknown-source", `${folderOf(sourceId)} holds no prepared transcript: prepare the transcript with transcript-prep.mjs prep first`, { sourceId });
+const invalidSource = (sourceId) => new Refusal("source-invalid", `${folderOf(sourceId)} holds no prepared transcript transcript-prep.mjs wrote (prep.json and transcript.json): prepare it again`, { sourceId });
+async function readFiles(sourceId) {
+	const one = async (name, max) => {
+		try {
+			return await readPinned(name, max, `${folderOf(sourceId)}${name}`);
+		} catch (err) {
+			if (err instanceof Refusal && err.code === "not-found") return null;
+			throw err;
+		}
+	};
+	return {
+		prep: await one("prep.json", MAX_PREP_BYTES),
+		transcript: await one("transcript.json", MAX_TRANSCRIPT_BYTES)
+	};
+}
+function preparedOf(sourceId, prep, transcript) {
+	const counts = jsonOf(prep.bytes);
+	const value = jsonOf(transcript.bytes);
+	if (!isRecord$2(counts) || !isRecord$2(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
+	const segments = new Map();
+	for (const [i, s] of value["segments"].entries()) {
+		if (!isRecord$2(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
+		segments.set(s["id"], {
+			id: s["id"],
+			omitted: s["omitted"] === true,
+			text: s["text"]
+		});
+	}
+	const tokens = value["tokens"];
+	if (!tokens.every((t) => typeof t === "string")) throw invalidSource(sourceId);
+	return {
+		sourceId,
+		segments,
+		tokens
+	};
+}
+async function readPrepared(workspace, sourceId) {
+	if (!isOwnSourceId(sourceId)) throw unknownSource(sourceId);
+	const files = await inPinnedFolder(workspace, [INTERVIEWS, sourceId], false, () => readFiles(sourceId));
+	if (files === null || files.prep === null && files.transcript === null) throw unknownSource(sourceId);
+	if (files.prep === null || files.transcript === null) throw invalidSource(sourceId);
+	return preparedOf(sourceId, files.prep, files.transcript);
+}
+async function entriesOf(workspace, folder) {
+	const entries = await inPinnedFolder(workspace, folder, false, () => readdir(".", { withFileTypes: true }));
+	return entries === null ? null : entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+async function preparedSourceIds(workspace) {
+	const ids = (await entriesOf(workspace, ["interviews"]) ?? []).map((e) => e.name).filter(isOwnSourceId);
+	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
+	return ids;
+}
+const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
+async function scannedFiles(workspace) {
+	const out = new Set();
+	await eachScanRecord(workspace, (files) => {
+		for (const f of files) out.add(scannedKey(f.path, f.sha256));
+	});
+	return out;
+}
+async function eachScanRecord(workspace, each) {
+	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
+		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
+		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
+		for (const name of names) {
+			let read;
+			try {
+				read = await readPinned(name, MAX_SCAN_RECORD_BYTES, `${INTERVIEWS}/${SCANS}/${name}`);
+			} catch (err) {
+				if (err instanceof Refusal) continue;
+				throw err;
+			}
+			each(readScanRecord(name, read.bytes)?.files ?? []);
+		}
+	});
+}
+//#endregion
+//#region src/plan-args.ts
+const KEYMAP_FILE = "keymap.json";
+async function readKeymap(workspace) {
+	assertOutsideTranscripts(workspace, "--workspace");
+	const file = path.resolve(workspace, KEYMAP_FILE);
+	let text;
+	try {
+		text = await readFile(file, "utf8");
+	} catch (err) {
+		if (err.code === "ENOENT") return {
+			file,
+			keymap: emptyKeymap()
+		};
+		throw err;
+	}
+	let value;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		throw new Error(`${file} is not valid JSON`);
+	}
+	return {
+		file,
+		keymap: parseKeymap(value)
+	};
+}
+async function readJson(file) {
+	assertOutsideTranscripts(file, "the file");
+	try {
+		return JSON.parse(await readFile(file, "utf8"));
+	} catch (err) {
+		if (err.code === "ENOENT") throw new Error(`${file} does not exist`, { cause: err });
+		throw new Error(`${file} is not valid JSON`, { cause: err });
+	}
+}
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function existingKeysOf(value, file) {
+	if (Array.isArray(value)) {
+		const models = value.map((v) => typeof v === "string" ? {
+			key: v,
+			id: null
+		} : isObject(v) && typeof v["key"] === "string" ? {
+			key: v["key"],
+			id: typeof v["id"] === "string" ? v["id"] : null
+		} : null);
+		if (models.every((m) => m !== null)) return {
+			keys: models.map((m) => m.key),
+			modelIds: new Map(models.flatMap((m) => m.id === null ? [] : [[m.key, m.id]]))
+		};
+	}
+	throw new Error(`${file}: expected the output of analyzr models list --json (a list of models with key)`);
+}
+const isNullableString = (v) => v === null || typeof v === "string";
+function identitiesOf(value, file) {
+	const items = isObject(value) ? value["items"] : value;
+	if (Array.isArray(items)) {
+		const identities = items.map((v) => isObject(v) && typeof v["key"] === "string" && typeof v["system"] === "string" && isNullableString(v["externalId"] ?? null) && isNullableString(v["externalPath"] ?? null) ? {
+			key: v["key"],
+			system: v["system"],
+			externalId: v["externalId"] ?? null,
+			externalPath: v["externalPath"] ?? null
+		} : null);
+		if (identities.every((i) => i !== null)) return identities;
+	}
+	throw new Error(`${file}: expected the output of analyzr models external-ids --json ({"items": [{key, system, externalId, externalPath}]})`);
+}
+async function writeDetails(file, value) {
+	if (file === void 0) return null;
+	await mkdir(path.dirname(path.resolve(file)), { recursive: true });
+	await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
+	return file;
+}
+//#endregion
 //#region src/spec/declared.ts
 const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
 const MAX_URL_LENGTH = 2048;
@@ -12764,7 +13076,7 @@ const MAX_LOSS_COUNT = 1e9;
 const converterId = (sha256) => `adhoc:${sha256.slice(0, 12)}`;
 const converterCopy = (sha256) => `${CONVERTERS_DIR}/adhoc-${sha256.slice(0, 12)}.js`;
 const SHA256 = /^[0-9a-f]{64}$/;
-const isRecord$2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 const own = (o, key) => Object.hasOwn(o, key) ? o[key] : void 0;
 const textOf = (v) => typeof v === "string" ? v : "";
 const whole = (v) => typeof v === "number" && Number.isInteger(v) ? v : 0;
@@ -12776,9 +13088,9 @@ function readLosses(value) {
 	const seen = new Set();
 	const losses = [];
 	for (const [i, item] of value.entries()) {
-		const code = isRecord$2(item) ? own(item, "code") : void 0;
-		const count = isRecord$2(item) ? own(item, "count") : void 0;
-		if (!isRecord$2(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
+		const code = isRecord$1(item) ? own(item, "code") : void 0;
+		const count = isRecord$1(item) ? own(item, "count") : void 0;
+		if (!isRecord$1(item) || Object.keys(item).some((k) => k !== "code" && k !== "count")) return { problem: `losses[${i}]: expected {code, count}` };
 		if (typeof code !== "string" || !LOSS_CODE.test(code)) return { problem: `losses[${i}].code: a lowercase slug such as element-dropped` };
 		if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 1e9) return { problem: `losses[${i}].count: a whole number from 0 to ${MAX_LOSS_COUNT}` };
 		if (seen.has(code)) return { problem: `losses[${i}].code: ${code} appears twice` };
@@ -12800,18 +13112,18 @@ function sumLosses(...lists) {
 	}));
 }
 function readRunRecord(value) {
-	if (!isRecord$2(value)) return "not a run record (expected a JSON object)";
+	if (!isRecord$1(value)) return "not a run record (expected a JSON object)";
 	if (own(value, "format") !== "analyzr-specs/1") return `format: expected ${JSON.stringify(RUN_RECORD_FORMAT)}`;
 	const converter = own(value, "converter");
-	if (!isRecord$2(converter)) return "converter: expected {id, sha256, file, workingCopy}";
+	if (!isRecord$1(converter)) return "converter: expected {id, sha256, file, workingCopy}";
 	const sha256 = own(converter, "sha256");
 	if (typeof sha256 !== "string" || !SHA256.test(sha256)) return "converter.sha256: expected 64 lowercase hex characters";
 	if (own(converter, "id") !== converterId(sha256)) return `converter.id: expected ${converterId(sha256)}, the first 12 hex characters of converter.sha256`;
 	if (own(converter, "file") !== converterCopy(sha256)) return `converter.file: expected ${converterCopy(sha256)}`;
 	const workingCopy = own(converter, "workingCopy");
 	const derived = own(value, "derived");
-	const kind = isRecord$2(derived) ? own(derived, "kind") : void 0;
-	const llmModel = isRecord$2(derived) ? own(derived, "llmModel") : void 0;
+	const kind = isRecord$1(derived) ? own(derived, "kind") : void 0;
+	const llmModel = isRecord$1(derived) ? own(derived, "llmModel") : void 0;
 	if (kind !== "converted" && kind !== "reconstructed") return "derived.kind: expected converted or reconstructed";
 	if (kind === "converted" && llmModel !== null) return "derived.llmModel: null for converted";
 	if (kind === "reconstructed" && (typeof llmModel !== "string" || llmModel.trim() === "" || llmModel.length > 120 || UNSTORABLE.test(llmModel))) return `derived.llmModel: the model the agent runs as, 1 to 120 characters without control characters`;
@@ -12822,9 +13134,9 @@ function readRunRecord(value) {
 	const recorded = [];
 	const files = new Set();
 	for (const [i, s] of specs.entries()) {
-		const file = isRecord$2(s) ? own(s, "file") : void 0;
-		const sha = isRecord$2(s) ? own(s, "sha256") : void 0;
-		if (!isRecord$2(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
+		const file = isRecord$1(s) ? own(s, "file") : void 0;
+		const sha = isRecord$1(s) ? own(s, "sha256") : void 0;
+		if (!isRecord$1(s) || typeof file !== "string" || file === "" || files.has(file)) return `specs[${i}].file: expected a spec file of the folder, once`;
 		if (typeof sha !== "string" || !SHA256.test(sha)) return `specs[${i}].sha256: expected 64 lowercase hex characters`;
 		const losses = readLosses(own(s, "losses"));
 		if ("problem" in losses) return `specs[${i}].${losses.problem}`;
@@ -12843,7 +13155,7 @@ function readRunRecord(value) {
 		});
 	}
 	const reads = own(value, "reads");
-	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$2).map((p) => ({
+	const pairs = (v) => Array.isArray(v) ? v.filter(isRecord$1).map((p) => ({
 		path: textOf(own(p, "path")),
 		reason: textOf(own(p, "reason"))
 	})) : [];
@@ -12862,7 +13174,7 @@ function readRunRecord(value) {
 		runner: textOf(own(value, "runner")),
 		export: textOf(own(value, "export")),
 		systemVersion,
-		reads: isRecord$2(reads) ? {
+		reads: isRecord$1(reads) ? {
 			files: whole(own(reads, "files")),
 			of: whole(own(reads, "of")),
 			entries: whole(own(reads, "entries"))
@@ -12872,7 +13184,7 @@ function readRunRecord(value) {
 			entries: 0
 		},
 		specs: recorded,
-		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$2).map((f) => {
+		failed: Array.isArray(own(value, "failed")) ? own(value, "failed").filter(isRecord$1).map((f) => {
 			const errors = lineList(own(f, "errors"));
 			return {
 				model: whole(own(f, "model")),
@@ -12881,7 +13193,7 @@ function readRunRecord(value) {
 				errorCount: Math.max(whole(own(f, "errorCount")), errors.length)
 			};
 		}) : [],
-		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$2).map((d) => ({
+		duplicates: Array.isArray(own(value, "duplicates")) ? own(value, "duplicates").filter(isRecord$1).map((d) => ({
 			model: whole(own(d, "model")),
 			of: whole(own(d, "of"))
 		})) : [],
@@ -12910,7 +13222,7 @@ async function hashRegularFile(absolute, max) {
 	if (info.size > max) return { problem: `larger than ${max} bytes` };
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch {
 		return { problem: "not readable as a regular file" };
 	}
@@ -13590,213 +13902,6 @@ var ExcerptCheck = class {
 		});
 	}
 };
-//#endregion
-//#region src/transcript/refusal.ts
-var Refusal = class extends Error {
-	code;
-	details;
-	constructor(code, message, details = {}) {
-		super(message);
-		this.name = "Refusal";
-		this.code = code;
-		this.details = details;
-	}
-};
-//#endregion
-//#region src/pinned.ts
-function linkedFolder(segments, index) {
-	const folder = segments.slice(0, index + 1).join("/");
-	return new Refusal("link", `${folder}/ is a symbolic link or no folder: make it a folder of its own`, { folder });
-}
-async function inPinnedFolder(workspace, segments, create, fn, options = {}) {
-	const refuse = options.notAFolder ?? linkedFolder;
-	let home;
-	try {
-		home = process.cwd();
-	} catch {
-		home = path.parse(workspace).root;
-	}
-	try {
-		process.chdir(workspace);
-		for (const [i, s] of segments.entries()) {
-			let stat = lstatSync(s, { throwIfNoEntry: false });
-			if (stat === void 0) {
-				if (!create) return null;
-				try {
-					await mkdir(s, { mode: 448 });
-				} catch (err) {
-					if (err.code !== "EEXIST") throw err;
-				}
-				stat = lstatSync(s, { throwIfNoEntry: false });
-			}
-			if (stat === void 0 || !stat.isDirectory()) throw refuse(segments, i);
-			await options.hook?.({
-				kind: "folder",
-				name: s
-			});
-			try {
-				process.chdir(s);
-			} catch (err) {
-				const code = err.code;
-				if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw refuse(segments, i);
-				if (code === "EACCES" || code === "EPERM") {
-					const denied = options.denied?.(code);
-					if (denied != null) throw denied;
-				}
-				throw err;
-			}
-			const here = statSync(".");
-			if (here.dev !== stat.dev || here.ino !== stat.ino) throw refuse(segments, i);
-		}
-		return await fn();
-	} finally {
-		process.chdir(home);
-	}
-}
-async function readPinned(name, max, what, options = {}) {
-	await options.hook?.({
-		kind: "open",
-		name
-	});
-	let handle;
-	try {
-		handle = await open(name, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-	} catch (err) {
-		const code = err.code;
-		if (code === "ELOOP" || code === "EMLINK") throw new Refusal("link", `${what} is a symbolic link: name the file itself`);
-		if (code === "ENOENT") throw new Refusal("not-found", `${what} does not exist`);
-		if (code === "EACCES" || code === "EPERM") {
-			const denied = options.denied?.(code);
-			if (denied != null) throw denied;
-		}
-		throw new Refusal("read-failed", `${what} could not be opened (${code ?? "error"})`);
-	}
-	try {
-		const info = await handle.stat();
-		if (!info.isFile() || info.nlink > 1) throw new Refusal("link", `${what} is a hard link or no regular file: name a file of its own`);
-		options.check?.(info);
-		if (info.size > max) throw new Refusal("too-large", `${what} has ${info.size} bytes; at most ${max} are read`, { bytes: info.size });
-		const chunks = [];
-		let length = 0;
-		for (;;) {
-			const chunk = new Uint8Array(65536);
-			const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-			if (bytesRead === 0) break;
-			chunks.push(chunk.subarray(0, bytesRead));
-			length += bytesRead;
-			if (length > max) throw new Refusal("too-large", `${what} has more than ${max} bytes`, { bytes: length });
-		}
-		const bytes = new Uint8Array(length);
-		let at = 0;
-		for (const c of chunks) {
-			bytes.set(c, at);
-			at += c.length;
-		}
-		return {
-			bytes,
-			sha256: createHash("sha256").update(bytes).digest("hex")
-		};
-	} finally {
-		await handle.close();
-	}
-}
-//#endregion
-//#region src/interview/sources.ts
-const INTERVIEWS = "interviews";
-const SCANS = "scans";
-const MAX_PREP_BYTES = 1048576;
-const MAX_TRANSCRIPT_BYTES = 67108864;
-const MAX_SCAN_RECORD_BYTES = 1048576;
-const MAX_SCAN_RECORDS = 1e4;
-const MAX_SOURCES = 1e3;
-const isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-function jsonOf(bytes) {
-	const text = decodeUtf8(bytes);
-	if (text === null) return void 0;
-	try {
-		return JSON.parse(text);
-	} catch {
-		return;
-	}
-}
-const folderOf = (sourceId) => `${INTERVIEWS}/${sourceId}/`;
-const unknownSource = (sourceId) => new Refusal("unknown-source", `${folderOf(sourceId)} holds no prepared transcript: prepare the transcript with transcript-prep.mjs prep first`, { sourceId });
-const invalidSource = (sourceId) => new Refusal("source-invalid", `${folderOf(sourceId)} holds no prepared transcript transcript-prep.mjs wrote (prep.json and transcript.json): prepare it again`, { sourceId });
-async function readFiles(sourceId) {
-	const one = async (name, max) => {
-		try {
-			return await readPinned(name, max, `${folderOf(sourceId)}${name}`);
-		} catch (err) {
-			if (err instanceof Refusal && err.code === "not-found") return null;
-			throw err;
-		}
-	};
-	return {
-		prep: await one("prep.json", MAX_PREP_BYTES),
-		transcript: await one("transcript.json", MAX_TRANSCRIPT_BYTES)
-	};
-}
-function preparedOf(sourceId, prep, transcript) {
-	const counts = jsonOf(prep.bytes);
-	const value = jsonOf(transcript.bytes);
-	if (!isRecord$1(counts) || !isRecord$1(value) || counts["format"] !== "analyzr-transcript-prep/1" || counts["sourceId"] !== sourceId || value["format"] !== "analyzr-transcript/1" || value["sourceId"] !== sourceId || !Array.isArray(value["segments"]) || !Array.isArray(value["tokens"]) || counts["segments"] !== value["segments"].length) throw invalidSource(sourceId);
-	const segments = new Map();
-	for (const [i, s] of value["segments"].entries()) {
-		if (!isRecord$1(s) || s["id"] !== `T${i + 1}` || typeof s["text"] !== "string" || s["omitted"] !== void 0 && s["omitted"] !== true) throw invalidSource(sourceId);
-		segments.set(s["id"], {
-			id: s["id"],
-			omitted: s["omitted"] === true,
-			text: s["text"]
-		});
-	}
-	const tokens = value["tokens"];
-	if (!tokens.every((t) => typeof t === "string")) throw invalidSource(sourceId);
-	return {
-		sourceId,
-		segments,
-		tokens
-	};
-}
-async function readPrepared(workspace, sourceId) {
-	if (!isOwnSourceId(sourceId)) throw unknownSource(sourceId);
-	const files = await inPinnedFolder(workspace, [INTERVIEWS, sourceId], false, () => readFiles(sourceId));
-	if (files === null || files.prep === null && files.transcript === null) throw unknownSource(sourceId);
-	if (files.prep === null || files.transcript === null) throw invalidSource(sourceId);
-	return preparedOf(sourceId, files.prep, files.transcript);
-}
-async function entriesOf(workspace, folder) {
-	const entries = await inPinnedFolder(workspace, folder, false, () => readdir(".", { withFileTypes: true }));
-	return entries === null ? null : entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-}
-async function preparedSourceIds(workspace) {
-	const ids = (await entriesOf(workspace, ["interviews"]) ?? []).map((e) => e.name).filter(isOwnSourceId);
-	if (ids.length > 1e3) throw new Refusal("too-large", `more than ${MAX_SOURCES} prepared transcripts below interviews/`);
-	return ids;
-}
-const scannedKey = (file, sha256) => `${file}\u0000${sha256}`;
-async function scannedFiles(workspace) {
-	const out = new Set();
-	await eachScanRecord(workspace, (files) => {
-		for (const f of files) out.add(scannedKey(f.path, f.sha256));
-	});
-	return out;
-}
-async function eachScanRecord(workspace, each) {
-	await inPinnedFolder(workspace, [INTERVIEWS, SCANS], false, async () => {
-		const names = (await readdir(".", { withFileTypes: true })).filter((e) => e.isFile() && SCAN_RECORD_NAME.test(e.name)).map((e) => e.name).sort();
-		if (names.length > 1e4) throw new Refusal("too-large", `more than ${MAX_SCAN_RECORDS} records in interviews/scans/`);
-		for (const name of names) {
-			let read;
-			try {
-				read = await readPinned(name, MAX_SCAN_RECORD_BYTES, `${INTERVIEWS}/${SCANS}/${name}`);
-			} catch (err) {
-				if (err instanceof Refusal) continue;
-				throw err;
-			}
-			each(readScanRecord(name, read.bytes)?.files ?? []);
-		}
-	});
-}
 const MAX_DOCUMENTATION_LENGTH = 2e3;
 const BIDI = /[؜‎‏‪-‮⁦-⁩]/gu;
 const CONTROL = /\p{Cc}/gu;
@@ -14794,6 +14899,328 @@ async function selfCheck(xml) {
 		elements: doc.elements
 	};
 }
+var Places = class {
+	#used = new Set();
+	add(at) {
+		for (let d = -6; d < 7; d++) this.#used.add(at + d);
+	}
+	free(at) {
+		return !this.#used.has(at);
+	}
+};
+const mean = (values) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
+const from = (p) => mean(p.near.length > 0 ? p.near : p.reach);
+const to = (p) => mean(p.far.length > 0 ? p.far : p.reach);
+function assignTracks(nets, lines) {
+	const down = (n) => to(n) > from(n);
+	const parts = [...nets].sort((a, b) => Number(down(b)) - Number(down(a)) || (down(a) ? from(b) - from(a) : from(a) - from(b)) || (a.id < b.id ? -1 : 1)).map((net) => {
+		const { near, far, reach } = net;
+		return {
+			net,
+			half: "whole",
+			near,
+			far,
+			reach,
+			after: new Set(),
+			state: "open",
+			track: 0
+		};
+	});
+	const cell = (v) => Math.floor(v / 7);
+	const nearAt = new Map();
+	for (const p of parts) for (const v of p.near) {
+		const list = nearAt.get(cell(v));
+		if (list === void 0) nearAt.set(cell(v), [{
+			v,
+			p
+		}]);
+		else list.push({
+			v,
+			p
+		});
+	}
+	for (const p of parts) for (const v of p.far) for (const c of [
+		cell(v) - 1,
+		cell(v),
+		cell(v) + 1
+	]) for (const q of nearAt.get(c) ?? []) if (q.p !== p && Math.abs(v - q.v) < 7) p.after.add(q.p);
+	const used = [];
+	const place = (p) => {
+		const alone = p.net.alone === true && p.half !== "far";
+		const all = [
+			...p.near,
+			...p.far,
+			...p.reach
+		];
+		const lo = alone ? -1e400 : Math.min(...all);
+		const hi = alone ? 1e400 : Math.max(...all);
+		let track = 0;
+		for (const q of p.after) track = Math.max(track, q.track + 1);
+		while (used[track]?.some((u) => u.lo < hi + 7 && lo < u.hi + 7)) track++;
+		while (used.length <= track) used.push([]);
+		used[track]?.push({
+			lo,
+			hi
+		});
+		p.track = track;
+		p.state = "placed";
+		if (p.half === "far" && p.net.jog !== void 0) p.net.jog.track = track;
+		else p.net.track = track;
+	};
+	const crossed = new Places();
+	for (const v of lines) crossed.add(v);
+	for (const n of nets) for (const v of [...n.near, ...n.far]) crossed.add(v);
+	const split = (p) => {
+		const { net } = p;
+		const middle = Math.round((from(net) + to(net)) / 2);
+		let d = 0;
+		while (!crossed.free(middle + d) && !crossed.free(middle - d)) d += 2;
+		const at = crossed.free(middle + d) ? middle + d : middle - d;
+		crossed.add(at);
+		net.jog = {
+			track: 0,
+			at
+		};
+		const [nearReach, farReach] = net.reachWith === "near" ? [net.reach, []] : [[], net.reach];
+		const second = {
+			net,
+			half: "far",
+			near: [],
+			far: net.far,
+			reach: [at, ...farReach],
+			after: new Set(p.after).add(p),
+			state: "waiting",
+			track: 0
+		};
+		Object.assign(p, {
+			half: "near",
+			far: [],
+			reach: [at, ...nearReach],
+			after: new Set()
+		});
+		place(p);
+		return second;
+	};
+	for (const first of parts) {
+		if (first.state === "placed") continue;
+		first.state = "waiting";
+		const stack = [first.net.split === true ? split(first) : first];
+		for (let p = stack.at(-1); p !== void 0; p = stack.at(-1)) {
+			const next = [...p.after].find((q) => q.state !== "placed");
+			if (next === void 0) {
+				place(p);
+				stack.pop();
+			} else if (next.state === "waiting") stack[stack.indexOf(next)] = split(next);
+			else {
+				next.state = "waiting";
+				stack.push(next.net.split === true ? split(next) : next);
+			}
+		}
+	}
+	return used.length;
+}
+//#endregion
+//#region src/spec/label.ts
+const WRAP_W = 90;
+const OUTSIDE = 11;
+const INSIDE = 12;
+const ACTIVITY_PADDING = 14;
+const SLACK = 1.05;
+const ARIAL = [
+	[
+		278,
+		278,
+		355,
+		556,
+		556,
+		889,
+		667,
+		191,
+		333,
+		333,
+		389,
+		584,
+		278,
+		333,
+		278,
+		278
+	],
+	[
+		556,
+		556,
+		556,
+		556,
+		556,
+		556,
+		556,
+		556,
+		556,
+		556,
+		278,
+		278,
+		584,
+		584,
+		584,
+		556
+	],
+	[
+		1015,
+		667,
+		667,
+		722,
+		722,
+		667,
+		611,
+		778,
+		722,
+		278,
+		500,
+		667,
+		556,
+		833,
+		722,
+		778
+	],
+	[
+		667,
+		778,
+		722,
+		667,
+		611,
+		722,
+		667,
+		944,
+		667,
+		667,
+		611,
+		278,
+		278,
+		278,
+		469,
+		556
+	],
+	[
+		333,
+		556,
+		556,
+		500,
+		556,
+		556,
+		278,
+		556,
+		556,
+		222,
+		222,
+		500,
+		222,
+		833,
+		556,
+		556
+	],
+	[
+		556,
+		556,
+		333,
+		500,
+		278,
+		556,
+		500,
+		722,
+		500,
+		500,
+		500,
+		334,
+		260,
+		334,
+		584
+	]
+].flat();
+const OTHER = {
+	ß: 611,
+	"€": 556,
+	"§": 556,
+	"°": 400,
+	"–": 556,
+	"„": 333,
+	"“": 333,
+	"”": 333,
+	"’": 222,
+	"·": 278,
+	"\xA0": 278
+};
+const WIDE = 1e3;
+function charWidth(char) {
+	const base = char.charCodeAt(0) < 127 ? char : char.normalize("NFD")[0] ?? char;
+	return ARIAL[base.charCodeAt(0) - 32] ?? OTHER[base] ?? WIDE;
+}
+function textWidth(text, px) {
+	let sum = 0;
+	for (const char of text.trimEnd()) sum += charWidth(char);
+	return sum * px / 1e3;
+}
+function upToBreak(line, room) {
+	const parts = line.split(/(\s|-|\u00ad)/);
+	if (parts.length < 2) return "";
+	const kept = [];
+	let length = 0;
+	for (const part of parts) {
+		if (part === "") break;
+		if (length + part.length >= room) {
+			if (part === "-" || part === "­") kept.pop();
+			break;
+		}
+		kept.push(part);
+		length += part.length;
+	}
+	return kept.join("");
+}
+function wrapLabel(text, width, px) {
+	const lines = [];
+	let cut = false;
+	const open = text.split(/\u00ad?\r?\n/);
+	for (let line = open.shift(); line !== void 0; line = open.shift()) {
+		let fit = line;
+		for (;;) {
+			const w = textWidth(fit, px);
+			if (w <= width || fit.length < 2) break;
+			const room = Math.max(fit.length * width / w, 1);
+			const shorter = upToBreak(fit, room);
+			if (shorter === "") cut = true;
+			fit = shorter === "" ? fit.slice(0, Math.max(Math.round(room - 1), 1)) : shorter;
+		}
+		if (fit.length < line.length) open.unshift(line.slice(fit.length).trim());
+		lines.push(fit);
+	}
+	return {
+		lines,
+		cut
+	};
+}
+const cuts = (text, width, px) => wrapLabel(text, width, px).cut || wrapLabel(text, width / SLACK, px).cut;
+function widthFor(text, from, step, inner) {
+	let width = from;
+	while (width < 240 && cuts(text, width - inner, inner === 0 ? OUTSIDE : INSIDE)) width += step;
+	return width;
+}
+function textBox(text) {
+	const label = text.trim();
+	const most = widthFor(label, WRAP_W, 6, 0);
+	const { lines } = wrapLabel(label, most, OUTSIDE);
+	let width = Math.ceil(Math.max(6, ...lines.map((l) => textWidth(l, OUTSIDE))) * SLACK) + 2;
+	while (width < most && (cuts(label, width, OUTSIDE) || wrapLabel(label, width, OUTSIDE).lines.length > lines.length)) width += 2;
+	width = Math.min(width, most);
+	const { length } = wrapLabel(label, width, OUTSIDE).lines;
+	return {
+		width,
+		height: length * 14
+	};
+}
+const activityWidth = (name, least) => widthFor(name, least, 10, ACTIVITY_PADDING);
+function headHeight(name, least) {
+	let height = least;
+	while (height < 240 && cuts(name, height, INSIDE)) height += 10;
+	return height;
+}
 //#endregion
 //#region src/spec/layout.ts
 const L = {
@@ -14804,8 +15231,6 @@ const L = {
 	PAD_RIGHT: 50,
 	PAD_TOP: 40,
 	PAD_BOTTOM: 50,
-	BAND_GAP: 50,
-	DS_GAP: 30,
 	POOL_HEADER: 30,
 	LANE_HEADER: 30,
 	POOL_GAP: 60,
@@ -14814,13 +15239,13 @@ const L = {
 	MIN_POOL_W: 600,
 	ORIGIN_X: 150,
 	ORIGIN_Y: 80,
-	LABEL_MAX_W: 90,
-	LABEL_LINE_H: 14,
 	LABEL_GAP: 7,
 	LABEL_MARGIN: 6,
-	CHAR_W: 6,
-	LOOP: 20,
+	LABEL_BESIDE: 8,
 	TRACK: 10,
+	LEAD: 20,
+	PORT: 10,
+	PLACE: 14,
 	FLOW_LABEL_GAP: 4
 };
 const SIZE = {
@@ -14841,7 +15266,7 @@ const SIZE = {
 		h: 50
 	}
 };
-var Box = class Box {
+var Box = class {
 	x;
 	y;
 	w;
@@ -14864,9 +15289,6 @@ var Box = class Box {
 	get bottom() {
 		return this.y + this.h;
 	}
-	moved(dx, dy) {
-		return new Box(this.x + dx, this.y + dy, this.w, this.h);
-	}
 	bounds() {
 		return {
 			x: this.x,
@@ -14882,25 +15304,6 @@ function at(map, key) {
 	const value = map.get(key);
 	if (value === void 0) throw new Error("layout: missing entry");
 	return value;
-}
-function textBox(text) {
-	const perLine = Math.floor(L.LABEL_MAX_W / L.CHAR_W);
-	const words = text.trim().split(/\s+/).flatMap((w) => w.match(new RegExp(`.{1,${perLine}}`, "gsu")) ?? []);
-	const lines = [];
-	let line = "";
-	for (const w of words) {
-		const candidate = line === "" ? w : `${line} ${w}`;
-		if (line !== "" && candidate.length > perLine) {
-			lines.push(line);
-			line = w;
-		} else line = candidate;
-	}
-	if (line !== "") lines.push(line);
-	const width = Math.max(L.CHAR_W, ...lines.map((l) => l.length * L.CHAR_W));
-	return {
-		width: Math.ceil(width),
-		height: Math.max(1, lines.length) * L.LABEL_LINE_H
-	};
 }
 function simplify(points) {
 	const pts = points.map((p) => ({
@@ -14918,25 +15321,16 @@ function simplify(points) {
 		return !(a.x === p.x && p.x === b.x || a.y === p.y && p.y === b.y);
 	});
 }
-function labelBelow(b, text) {
-	const t = textBox(text);
-	return {
-		x: Math.round(b.cx - t.width / 2),
-		y: Math.round(b.bottom + L.LABEL_GAP),
-		width: t.width,
-		height: t.height
-	};
-}
-function labelAbove(b, text) {
-	const t = textBox(text);
-	return {
-		x: Math.round(b.cx - t.width / 2),
-		y: Math.round(b.y - L.LABEL_GAP - t.height),
-		width: t.width,
-		height: t.height
-	};
-}
 const isDummy = (it) => "dummy" in it;
+const messageEnd = (node, out, down) => `${node}|${out ? "out" : "into"}|${down ? "down" : "up"}`;
+const slotHeight = (label) => label + L.TRACK;
+function sizeOf(n) {
+	const { w, h } = SIZE[n.kind];
+	return {
+		w: n.kind === "activity" && n.label !== null ? activityWidth(n.label, w) : w,
+		h
+	};
+}
 const MAX_SLOTS = 1e5;
 var LayoutLimitError = class extends Error {
 	slots;
@@ -14951,14 +15345,13 @@ function push(map, key, value) {
 	if (list === void 0) map.set(key, [value]);
 	else list.push(value);
 }
-function computeGrid(proc) {
+function computeGrid(proc, messageEnds) {
 	const laned = proc.lanes.length > 0;
 	const unlaned = laned && proc.nodes.some((n) => n.lane === null);
-	const laneIds = laned ? [...proc.lanes, ...unlaned ? [null] : []] : [null];
+	const laneIds = laned ? [...proc.lanes.map((l) => l.id), ...unlaned ? [null] : []] : [null];
 	const laneOf = (n) => laned ? n.lane : null;
 	const nodes = proc.nodes;
 	const byId = new Map(nodes.map((n) => [n.id, n]));
-	const shapeSize = (n) => SIZE[n.kind];
 	const edges = proc.flows.filter((f) => f.from !== f.to).map((flow) => ({
 		flow,
 		from: at(byId, flow.from),
@@ -14994,7 +15387,23 @@ function computeGrid(proc) {
 			}
 		}
 	}
-	const fwd = edges.filter((e) => !back.has(e));
+	const twice = new Set();
+	const pairs = new Set();
+	for (const e of edges) {
+		const pair = `${e.from.id}|${e.to.id}`;
+		if (!back.has(e) && pairs.has(pair)) twice.add(e);
+		pairs.add(pair);
+	}
+	const fwd = edges.filter((e) => !back.has(e) && !twice.has(e));
+	const around = [
+		...[...back].sort((a, b) => compare$2(a.flow.id, b.flow.id)),
+		...twice,
+		...proc.flows.filter((f) => f.from === f.to).map((flow) => ({
+			flow,
+			from: at(byId, flow.from),
+			to: at(byId, flow.to)
+		}))
+	];
 	const layer = new Map(nodes.map((n) => [n, 0]));
 	const indeg = new Map(nodes.map((n) => [n, 0]));
 	for (const e of fwd) indeg.set(e.to, at(indeg, e.to) + 1);
@@ -15003,7 +15412,7 @@ function computeGrid(proc) {
 		const n = order[i];
 		if (n === void 0) continue;
 		for (const e of at(succ, n)) {
-			if (back.has(e)) continue;
+			if (back.has(e) || twice.has(e)) continue;
 			layer.set(e.to, Math.max(at(layer, e.to), at(layer, n) + 1));
 			indeg.set(e.to, at(indeg, e.to) - 1);
 			if (at(indeg, e.to) === 0) order.push(e.to);
@@ -15063,206 +15472,169 @@ function computeGrid(proc) {
 			last = r;
 		}
 	}
-	const rowsOf = new Map(laneIds.map((id) => [id, []]));
+	const rowsIn = new Map(laneIds.map((id) => [id, 1]));
 	for (const it of items) {
-		const rows = at(rowsOf, laneOfItem(it));
-		const r = at(row, it);
-		while (rows.length <= r) rows.push({
-			h: L.MIN_ROW_H,
-			above: 0,
-			below: 0
-		});
-		const entry = rows[r];
-		if (!isDummy(it) && entry !== void 0) entry.h = Math.max(entry.h, shapeSize(it).h);
+		const lane = laneOfItem(it);
+		rowsIn.set(lane, Math.max(at(rowsIn, lane), at(row, it) + 1));
 	}
-	for (const id of laneIds) {
-		const rows = at(rowsOf, id);
-		if (rows.length === 0) rows.push({
-			h: L.MIN_ROW_H,
-			above: 0,
-			below: 0
-		});
+	const flowRows = new Map(rowsIn);
+	const storeNodes = new Map();
+	const taken = new Set();
+	const wanted = proc.stores.map((store) => {
+		const first = [...store.users].sort(compare$2)[0];
+		const user = first === void 0 ? void 0 : at(byId, first);
+		const lane = laned ? user === void 0 ? proc.lanes[0]?.id ?? null : user.lane : null;
+		return {
+			node: {
+				id: store.id,
+				kind: "store",
+				label: store.label,
+				lane
+			},
+			want: user === void 0 ? 0 : at(layer, user)
+		};
+	});
+	for (const { node, want } of wanted.sort((a, b) => a.want - b.want || compare$2(a.node.id, b.node.id))) {
+		for (let r = at(flowRows, node.lane); !layer.has(node); r++) for (let d = 0; d <= maxLayer && !layer.has(node); d++) {
+			const l = [want + d, want - d].find((c) => c >= 0 && c <= maxLayer && !taken.has(`${node.lane}|${r}|${c}`));
+			if (l === void 0) continue;
+			taken.add(`${node.lane}|${r}|${l}`);
+			layer.set(node, l);
+			row.set(node, r);
+			rowsIn.set(node.lane, Math.max(at(rowsIn, node.lane), r + 1));
+		}
+		items.push(node);
+		storeNodes.set(node.id, node);
 	}
-	for (const n of nodes) {
-		if (n.label === null || n.kind === "activity") continue;
-		const entry = at(rowsOf, laneOf(n))[at(row, n)];
-		if (entry === void 0) continue;
-		const over = L.LABEL_GAP + textBox(n.label).height - (entry.h - shapeSize(n).h) / 2;
-		if (n.kind === "event") entry.below = Math.max(entry.below, over);
-		else entry.above = Math.max(entry.above, over);
+	const rows = [];
+	const rowBase = new Map();
+	for (const lane of laneIds) {
+		rowBase.set(lane, rows.length);
+		for (let r = 0; r < at(rowsIn, lane); r++) {
+			const h = r < at(flowRows, lane) ? L.MIN_ROW_H : SIZE.store.h;
+			rows.push({
+				h,
+				above: 0,
+				below: 0
+			});
+		}
 	}
-	const laneIndex = new Map(laneIds.map((id, i) => [id, i]));
-	const rowBase = [];
-	let rowCount = 0;
-	for (const id of laneIds) {
-		rowBase.push(rowCount);
-		rowCount += at(rowsOf, id).length;
-	}
-	const g = (it) => (rowBase[at(laneIndex, laneOfItem(it))] ?? 0) + at(row, it);
-	const nodesByLayer = new Map();
-	for (const n of nodes) push(nodesByLayer, at(layer, n), n);
-	const crossed = (n, from, to, skip) => {
-		let count = 0;
-		for (const m of nodesByLayer.get(at(layer, n)) ?? []) if (!skip.includes(m) && g(m) >= from && g(m) <= to) count++;
-		return count;
+	const g = (it) => at(rowBase, laneOfItem(it)) + at(row, it);
+	const shapeRows = Array.from({ length: maxLayer + 1 }, () => []);
+	const lineAt = new Set();
+	for (const it of items) if (isDummy(it)) lineAt.add(`${it.layer}|${g(it)}`);
+	else shapeRows[layerOf(it)]?.push(g(it));
+	const legs = new Map();
+	const legSpan = (r, to) => to > 2 * r ? [2 * r + 1, to] : [to, 2 * r - 1];
+	const legFree = (l, dx, r, to, key) => {
+		const [lo, hi] = legSpan(r, to);
+		if (shapeRows[l]?.some((other) => 2 * other >= lo && 2 * other <= hi)) return false;
+		if (to % 2 === 0 && lineAt.has(`${l}|${to / 2}`)) return false;
+		return !(legs.get(l) ?? []).some((c) => c.key !== key && Math.abs(c.dx - dx) < 8 && c.lo <= hi && lo <= c.hi);
 	};
-	const loops = [];
-	const tracksAt = new Map();
-	const tracksBelow = new Map();
-	const tracksAbove = new Map();
-	for (const edge of [...back].sort((a, b) => compare$2(a.flow.id, b.flow.id))) {
-		const gs = g(edge.from);
-		const gt = g(edge.to);
-		const lower = Math.max(gs, gt);
-		const upper = Math.min(gs, gt);
-		const skip = [edge.from, edge.to];
-		const below = crossed(edge.from, gs + 1, lower, skip) + crossed(edge.to, gt + 1, lower, skip);
-		const side = crossed(edge.from, upper, gs - 1, skip) + crossed(edge.to, upper, gt - 1, skip) < below ? "above" : "below";
-		const anchor = side === "below" ? lower : upper;
-		const lo = Math.min(at(layer, edge.from), at(layer, edge.to));
-		const hi = Math.max(at(layer, edge.from), at(layer, edge.to));
-		const key = `${side}|${anchor}`;
-		const used = tracksAt.get(key) ?? [];
-		const busy = new Set(used.filter((u) => u.hi > lo && u.lo < hi).map((u) => u.track));
-		let track = 0;
-		while (busy.has(track)) track++;
-		used.push({
+	const legSides = new Map();
+	const takeLeg = (n, dx, to, key) => {
+		const [lo, hi] = legSpan(g(n), to);
+		push(legs, at(layer, n), {
+			dx,
 			lo,
 			hi,
-			track
+			key
 		});
-		tracksAt.set(key, used);
-		const tracks = side === "below" ? tracksBelow : tracksAbove;
-		tracks.set(anchor, Math.max(tracks.get(anchor) ?? 0, track + 1));
-		loops.push({
-			edge,
-			side,
-			row: anchor,
-			track
+		const side = to > 2 * g(n) ? "bottom" : "top";
+		legSides.set(n.id, (legSides.get(n.id) ?? new Set()).add(side));
+		return side;
+	};
+	const steps = [];
+	const addStep = (step) => {
+		steps.push(step);
+		return step;
+	};
+	const middleY = [];
+	const middleX = [];
+	const rowY = (r, dy = 0) => () => (middleY[r] ?? 0) + dy;
+	const columnX = (l, dx) => () => (middleX[l] ?? 0) + dx;
+	const uses = new Map();
+	const use = (gap, end, r) => {
+		const key = `${gap}|${end}|${r}`;
+		uses.set(key, (uses.get(key) ?? 0) + 1);
+	};
+	const ways = new Map();
+	const leave = (end, to, reach) => {
+		const l = at(layer, end.node);
+		const r = g(end.node);
+		const dx = end.dxs.find((d) => legFree(l, d, r, to, end.key));
+		if (dx !== void 0) {
+			const side = takeLeg(end.node, dx, to, end.key);
+			return {
+				start: {
+					node: end.node,
+					side,
+					d: dx
+				},
+				coords: [columnX(l, dx)],
+				half: 2 * l + 1
+			};
+		}
+		const right = end.side === "right";
+		const gap = right ? l + 1 : l;
+		if (end.dy === 0) use(gap, right ? "left" : "right", r);
+		const y = rowY(r, end.dy);
+		const step = addStep({
+			gap,
+			id: end.key,
+			...right ? {
+				near: y,
+				out: end.key
+			} : {
+				far: y,
+				into: end.key
+			},
+			reach
 		});
-	}
-	const gapW = Array.from({ length: maxLayer + 1 }, (_, l) => l < maxLayer ? L.COL_GAP : 0);
-	const labelLayer = new Map();
-	const labelRoom = new Map(laneIds.map((id) => [id, 0]));
-	for (const f of proc.flows) {
-		if (f.label === null) continue;
-		const from = at(byId, f.from);
-		const to = at(byId, f.to);
-		const t = textBox(f.label);
-		const l = Math.min(at(layer, from), at(layer, to));
-		labelLayer.set(f.id, l);
-		const lead = from === to ? L.LOOP + L.FLOW_LABEL_GAP : L.LABEL_MARGIN;
-		gapW[l] = Math.max(gapW[l] ?? 0, even(t.width + lead + L.LABEL_MARGIN));
-		const need = t.height + L.FLOW_LABEL_GAP + L.LABEL_MARGIN;
-		for (const n of [from, to]) labelRoom.set(laneOf(n), Math.max(at(labelRoom, laneOf(n)), need));
-	}
-	const colW = Array.from({ length: maxLayer + 1 }, () => SIZE.event.w);
-	for (const n of nodes) colW[at(layer, n)] = Math.max(colW[at(layer, n)] ?? 0, shapeSize(n).w);
-	const colX = [L.PAD_LEFT];
-	for (let l = 1; l <= maxLayer; l++) colX[l] = (colX[l - 1] ?? 0) + (colW[l - 1] ?? 0) + (gapW[l - 1] ?? 0);
-	const mainRight = (colX[maxLayer] ?? 0) + (colW[maxLayer] ?? 0);
-	const storesByLane = new Map(laneIds.map((id) => [id, []]));
-	for (const store of proc.stores) {
-		const anchor = store.users.map((u) => at(byId, u)).sort((a, b) => compare$2(a.id, b.id))[0] ?? null;
-		at(storesByLane, laned ? anchor === null ? proc.lanes[0] ?? null : anchor.lane : null).push({
-			store,
-			anchor
-		});
-	}
-	const rowTop = new Map();
-	const storeTop = new Map();
-	const bands = [];
-	let y = 0;
-	for (const lane of laneIds) {
-		const rows = at(rowsOf, lane);
-		const base = rowBase[at(laneIndex, lane)] ?? 0;
-		const room = at(labelRoom, lane);
-		const first = rows[0];
-		const lastRow = rows.at(-1);
-		const top = y;
-		const aboveFirst = tracksAbove.get(base) ?? 0;
-		let cy = top + Math.max(L.PAD_TOP, (first?.above ?? 0) + L.LABEL_MARGIN, aboveFirst === 0 ? 0 : L.PAD_TOP + L.TRACK * (aboveFirst - 1), room - (first?.h ?? L.MIN_ROW_H) / 2);
-		const tops = [];
-		rows.forEach((entry, r) => {
-			tops[r] = cy;
-			cy += entry.h;
-			const next = rows[r + 1];
-			if (next === void 0) return;
-			const tracks = (tracksBelow.get(base + r) ?? 0) + (tracksAbove.get(base + r + 1) ?? 0);
-			cy += Math.max(L.ROW_GAP, entry.below + next.above + L.LABEL_MARGIN, L.ROW_GAP + L.TRACK * Math.max(0, tracks - 1));
-		});
-		rowTop.set(lane, tops);
-		const belowLast = tracksBelow.get(base + rows.length - 1) ?? 0;
-		const floor = Math.max((lastRow?.below ?? 0) + L.LABEL_MARGIN, belowLast === 0 ? 0 : L.ROW_GAP + L.TRACK * (belowLast - 1), room - (lastRow?.h ?? L.MIN_ROW_H) / 2);
-		const stores = at(storesByLane, lane);
-		if (stores.length > 0) {
-			cy += Math.max(L.BAND_GAP, floor);
-			storeTop.set(lane, cy);
-			cy += SIZE.store.h;
-			const labels = stores.map((s) => s.store.label === null ? 0 : textBox(s.store.label).height);
-			cy += Math.max(L.PAD_BOTTOM, L.LABEL_GAP + Math.max(0, ...labels) + L.LABEL_MARGIN);
-		} else cy += Math.max(L.PAD_BOTTOM, floor);
-		let h = Math.ceil(cy - top);
-		if (laned) h = Math.max(h, L.MIN_LANE_H);
-		bands.push({
-			lane,
-			y: top,
-			height: h
-		});
-		y += h;
-	}
-	const height = even(y);
-	const lastBand = bands.at(-1);
-	if (lastBand !== void 0) lastBand.height += height - y;
-	const pos = new Map();
-	const center = new Map();
-	const rowBox = (it) => {
-		const lane = laneOfItem(it);
-		const r = at(row, it);
 		return {
-			top: at(rowTop, lane)[r] ?? 0,
-			h: at(rowsOf, lane)[r]?.h ?? L.MIN_ROW_H
+			start: {
+				node: end.node,
+				side: end.side,
+				d: end.dy
+			},
+			coords: [y, step],
+			half: 2 * gap
 		};
 	};
-	for (const it of items) {
-		const l = layerOf(it);
-		const { top, h: rh } = rowBox(it);
-		const x = colX[l] ?? 0;
-		const w = colW[l] ?? 0;
-		if (isDummy(it)) center.set(it, {
-			x: x + w / 2,
-			y: top + rh / 2
-		});
-		else {
-			const s = shapeSize(it);
-			pos.set(it.id, new Box(Math.round(x + (w - s.w) / 2), Math.round(top + (rh - s.h) / 2), s.w, s.h));
-		}
-	}
-	let right = mainRight;
-	for (const lane of laneIds) {
-		const placed = at(storesByLane, lane).map(({ store, anchor }) => ({
-			store,
-			want: anchor === null ? L.PAD_LEFT + SIZE.store.w / 2 : at(pos, anchor.id).cx
-		})).sort((a, b) => a.want - b.want || compare$2(a.store.id, b.store.id));
-		let prevRight = Number.NEGATIVE_INFINITY;
-		for (const { store, want } of placed) {
-			const x = Math.round(Math.max(want - SIZE.store.w / 2, prevRight + L.DS_GAP, L.PAD_LEFT));
-			pos.set(store.id, new Box(x, storeTop.get(lane) ?? 0, SIZE.store.w, SIZE.store.h));
-			prevRight = x + SIZE.store.w;
-			right = Math.max(right, prevRight);
-		}
-	}
-	const width = even(Math.max(right + L.PAD_RIGHT, mainRight + (gapW[maxLayer] ?? 0)));
-	const columnClear = (l, y1, y2, exclude) => {
-		const lo = Math.min(y1, y2);
-		const hi = Math.max(y1, y2);
-		return !(nodesByLayer.get(l) ?? []).some((n) => {
-			if (n === exclude) return false;
-			const b = at(pos, n.id);
-			return b.bottom > lo && b.y < hi;
+	const channels = new Map();
+	const laneOfRow = (r) => laneIds.findLastIndex((id) => at(rowBase, id) <= r);
+	const channelBy = (r, up) => ({
+		key: `${laneOfRow(r)}|${up ? r : r + 1}`,
+		height: up ? 2 * r - 1 : 2 * r + 1
+	});
+	const connect = (id, a, b, r, up, label = 0) => {
+		const { key, height } = channelBy(r, up);
+		const run = {
+			id,
+			lo: 0,
+			hi: 0,
+			up,
+			label,
+			track: 0,
+			y: 0
+		};
+		const from = leave(a, height, () => run.y);
+		const to = leave(b, height, () => run.y);
+		run.lo = Math.min(from.half, to.half);
+		run.hi = Math.max(from.half, to.half);
+		push(channels, key, run);
+		const along = () => run.y;
+		ways.set(id, {
+			start: from.start,
+			end: to.start,
+			coords: [
+				...from.coords,
+				along,
+				...[...to.coords].reverse()
+			]
 		});
 	};
-	const gapBefore = (l) => (colX[l] ?? 0) - (gapW[l - 1] ?? 0) / 2;
 	const outDegree = new Map();
 	const inDegree = new Map();
 	for (const e of edges) {
@@ -15271,432 +15643,760 @@ function computeGrid(proc) {
 	}
 	const isSplit = (n) => n.kind === "gateway" && (outDegree.get(n) ?? 0) > 1 && (inDegree.get(n) ?? 0) <= 1;
 	const isJoin = (n) => n.kind === "gateway" && (inDegree.get(n) ?? 0) > 1 && (outDegree.get(n) ?? 0) <= 1;
-	const routes = new Map();
+	const flowLabels = [];
 	for (const { edge, items: its } of chains) {
-		const pts = [];
-		const nextCy = (it) => isDummy(it) ? at(center, it).y : at(pos, it.id).cy;
-		const s = at(pos, edge.from.id);
-		const first = its[1];
-		const ny = first === void 0 ? s.cy : nextCy(first);
-		if (isSplit(edge.from) && ny !== s.cy && columnClear(at(layer, edge.from), s.cy, ny, edge.from)) pts.push({
-			x: s.cx,
-			y: ny > s.cy ? s.bottom : s.y
-		}, {
-			x: s.cx,
-			y: ny
-		});
-		else pts.push({
-			x: s.right,
-			y: s.cy
-		});
-		for (let k = 1; k < its.length; k++) {
-			const it = its[k];
-			const cur = pts.at(-1);
-			if (it === void 0 || cur === void 0) continue;
-			const l = layerOf(it);
-			if (!isDummy(it)) {
-				const t = at(pos, it.id);
-				if (isJoin(it) && cur.y !== t.cy && columnClear(l, cur.y, t.cy, it)) pts.push({
-					x: t.cx,
-					y: cur.y
-				}, {
-					x: t.cx,
-					y: cur.y > t.cy ? t.bottom : t.y
-				});
-				else {
-					if (cur.y !== t.cy) pts.push({
-						x: gapBefore(l),
-						y: cur.y
-					}, {
-						x: gapBefore(l),
-						y: t.cy
+		const { from, to, flow } = edge;
+		const out = `out ${from.id}`;
+		const into = `into ${to.id}`;
+		let r = g(from);
+		let start = {
+			node: from,
+			side: "right",
+			d: 0
+		};
+		let end = {
+			node: to,
+			side: "left",
+			d: 0
+		};
+		const coords = [];
+		const next = its[1];
+		const first = next === void 0 ? r : g(next);
+		if (isSplit(from) && first !== r && legFree(at(layer, from), 0, r, 2 * first, out)) {
+			start = {
+				node: from,
+				side: takeLeg(from, 0, 2 * first, out),
+				d: 0
+			};
+			coords.push(columnX(at(layer, from), 0));
+			r = first;
+		}
+		coords.push(rowY(r));
+		its.slice(1).forEach((it, k) => {
+			const gap = layerOf(it);
+			const left = r;
+			const last = it === to;
+			if (g(it) !== r) {
+				if (last && isJoin(to) && legFree(gap, 0, g(to), 2 * r, into)) {
+					end = {
+						node: to,
+						side: takeLeg(to, 0, 2 * r, into),
+						d: 0
+					};
+					coords.push(columnX(gap, 0));
+				} else {
+					const step = addStep({
+						gap,
+						id: flow.id,
+						near: rowY(r),
+						far: rowY(g(it)),
+						...k === 0 && start.side === "right" ? { out } : {},
+						...last ? { into } : {}
 					});
-					pts.push({
-						x: t.x,
-						y: t.cy
-					});
+					r = g(it);
+					coords.push(step, rowY(r));
 				}
-			} else {
-				const d = at(center, it);
-				if (cur.y !== d.y) pts.push({
-					x: gapBefore(l),
-					y: cur.y
-				}, {
-					x: gapBefore(l),
-					y: d.y
-				});
 			}
-		}
-		routes.set(edge.flow.id, simplify(pts));
-	}
-	const rowSpan = new Map();
-	for (const lane of laneIds) {
-		const base = rowBase[at(laneIndex, lane)] ?? 0;
-		const tops = at(rowTop, lane);
-		at(rowsOf, lane).forEach((entry, r) => {
-			const top = tops[r] ?? 0;
-			rowSpan.set(base + r, {
-				top,
-				bottom: top + entry.h
+			use(gap, "left", left);
+			use(gap, "right", r);
+			if (k === 0 && flow.label !== null) flowLabels.push({
+				id: flow.id,
+				text: flow.label,
+				gap,
+				left,
+				right: r
 			});
 		});
+		ways.set(flow.id, {
+			start,
+			end,
+			coords
+		});
 	}
-	const loopY = new Map();
-	for (const { edge, side, row: r, track } of loops) {
-		const src = at(pos, edge.from.id);
-		const t = at(pos, edge.to.id);
-		const span = at(rowSpan, r);
-		const ly = side === "below" ? span.bottom + L.ROW_GAP / 2 + L.TRACK * track : span.top - L.ROW_GAP / 2 - L.TRACK * track;
-		loopY.set(edge.flow.id, ly);
-		const [sy, ty] = side === "below" ? [src.bottom, t.bottom] : [src.y, t.y];
-		routes.set(edge.flow.id, simplify([
-			{
-				x: src.cx,
-				y: sy
-			},
-			{
-				x: src.cx,
-				y: ly
-			},
-			{
-				x: t.cx,
-				y: ly
-			},
-			{
-				x: t.cx,
-				y: ty
-			}
-		]));
-	}
-	for (const flow of proc.flows.filter((f) => f.from === f.to)) {
-		const n = at(byId, flow.from);
-		const b = at(pos, n.id);
-		const side = n.kind === "event" ? b.y - L.LOOP : b.bottom + L.LOOP;
-		routes.set(flow.id, simplify([
-			{
-				x: b.right,
-				y: b.cy
-			},
-			{
-				x: b.right + L.LOOP,
-				y: b.cy
-			},
-			{
-				x: b.right + L.LOOP,
-				y: side
-			},
-			{
-				x: b.cx,
-				y: side
-			},
-			{
-				x: b.cx,
-				y: n.kind === "event" ? b.y : b.bottom
-			}
-		]));
-	}
-	const labels = new Map();
-	const backOf = new Map(loops.map((lp) => [lp.edge.flow.id, lp]));
-	for (const f of proc.flows) {
-		if (f.label === null) continue;
-		const l = at(labelLayer, f.id);
-		const start = (colX[l] ?? 0) + (colW[l] ?? 0);
-		const end = start + (gapW[l] ?? 0);
-		const t = textBox(f.label);
-		let x = start + (end - start - t.width) / 2;
-		let y0;
-		let above;
-		const loop = backOf.get(f.id);
-		if (f.from === f.to) {
-			x = start + L.LOOP + L.FLOW_LABEL_GAP;
-			y0 = at(pos, f.from).cy;
-			above = false;
-		} else if (loop !== void 0) {
-			y0 = at(loopY, f.id);
-			above = loop.side === "below";
-		} else {
-			const pts = at(routes, f.id);
-			let crossing = -1;
-			pts.forEach((p, i) => {
-				const q = pts[i + 1];
-				if (q === void 0 || p.y !== q.y) return;
-				if (Math.min(p.x, q.x) < end && Math.max(p.x, q.x) > start) crossing = i;
+	for (const { flow, from, to } of around) {
+		const self = from === to;
+		const a = {
+			node: from,
+			key: `out ${from.id}`,
+			dxs: self ? [] : [0],
+			side: "right",
+			dy: 0
+		};
+		const b = {
+			node: to,
+			key: `into ${to.id}`,
+			dxs: [0],
+			side: "left",
+			dy: 0
+		};
+		const sides = [{
+			r: Math.max(g(from), g(to)),
+			up: false
+		}, {
+			r: Math.min(g(from), g(to)),
+			up: true
+		}].map((s) => {
+			const { height } = channelBy(s.r, s.up);
+			const straight = [a, b].filter((end) => end.dxs.some((d) => legFree(at(layer, end.node), d, g(end.node), height, end.key)));
+			return {
+				...s,
+				straight: straight.length
+			};
+		});
+		if (self && from.kind === "event") sides.reverse();
+		const side = sides.reduce((best, s) => s.straight > best.straight ? s : best);
+		const height = flow.label === null ? 0 : textBox(flow.label).height;
+		connect(flow.id, a, b, side.r, side.up, height);
+		if (flow.label !== null) {
+			const gap = Math.min(at(layer, from), at(layer, to)) + 1;
+			flowLabels.push({
+				id: flow.id,
+				text: flow.label,
+				gap
 			});
-			y0 = pts[crossing]?.y ?? at(pos, f.from).cy;
-			const line = y0;
-			above = !pts.some((p) => p.x > start && p.x < end && p.y < line);
 		}
-		labels.set(f.id, {
-			x: Math.round(x),
-			y: Math.round(above ? y0 - L.FLOW_LABEL_GAP - t.height : y0 + L.FLOW_LABEL_GAP),
+	}
+	let poolHeight = 0;
+	const ends = new Map();
+	for (const { node: id, out, down } of messageEnds) {
+		const key = messageEnd(id, out, down);
+		if (ends.has(key)) continue;
+		const node = at(byId, id);
+		const beside = out ? 20 : -20;
+		const end = {
+			node,
+			key: `message ${out ? "out" : "into"} ${id}`,
+			dxs: node.kind === "activity" ? [
+				0,
+				beside,
+				-beside
+			] : [0],
+			side: out ? "right" : "left",
+			dy: L.PORT
+		};
+		ends.set(key, leave(end, down ? 2 * rows.length - 1 : -1, () => down ? poolHeight : 0));
+	}
+	for (const a of proc.associations) {
+		const node = at(byId, a.node);
+		const store = at(storeNodes, a.store);
+		const kind = a.read ? "read" : "write";
+		const sign = a.read ? -1 : 1;
+		const from = {
+			node,
+			key: `${kind} ${node.id}`,
+			dxs: [
+				10 * sign,
+				18 * sign,
+				30 * sign
+			],
+			side: "right",
+			dy: a.read ? 3 * L.PORT : 2 * L.PORT
+		};
+		const to = {
+			node: store,
+			key: `${kind} ${store.id}`,
+			dxs: [10 * sign, 18 * sign],
+			side: "left",
+			dy: 8 * sign
+		};
+		const l = at(layer, node);
+		const above = 2 * g(store) - 1;
+		const dx = l === at(layer, store) && g(node) < g(store) ? to.dxs.find((d) => legFree(l, d, g(node), above, from.key)) : void 0;
+		if (dx === void 0) connect(a.id, from, to, g(store), true);
+		else {
+			const side = takeLeg(node, dx, above, from.key);
+			ways.set(a.id, {
+				start: {
+					node,
+					side,
+					d: dx
+				},
+				end: {
+					node: store,
+					side: "top",
+					d: dx
+				},
+				coords: [columnX(l, dx)]
+			});
+		}
+	}
+	const shapeLabels = new Map();
+	const shapes = [...nodes, ...storeNodes.values()];
+	for (const n of shapes) {
+		if (n.label === null || n.kind === "activity") continue;
+		const used = legSides.get(n.id) ?? new Set();
+		const [usual, other] = n.kind === "gateway" ? ["top", "bottom"] : ["bottom", "top"];
+		const side = used.has(usual) && !used.has(other) ? other : usual;
+		shapeLabels.set(n.id, {
+			side,
+			beside: used.has(side)
+		});
+		const entry = rows[g(n)];
+		if (entry === void 0) continue;
+		const over = L.LABEL_GAP + textBox(n.label).height - (entry.h - sizeOf(n).h) / 2;
+		if (side === "top") entry.above = Math.max(entry.above, over);
+		else entry.below = Math.max(entry.below, over);
+	}
+	const zones = new Map();
+	const stacks = new Map();
+	const placed = flowLabels.map((f) => {
+		const box = textBox(f.text);
+		const shared = (end) => (uses.get(`${f.gap}|${end}|${f[end] ?? 0}`) ?? 0) > 1;
+		const end = f.right !== void 0 && shared("right") && !shared("left") ? "left" : "right";
+		zones.set(`${f.gap}|${end}`, Math.max(zones.get(`${f.gap}|${end}`) ?? 0, box.width));
+		const r = f[end];
+		let up = L.FLOW_LABEL_GAP + box.height;
+		if (r !== void 0) {
+			const key = `${f.gap}|${end}|${r}`;
+			up += stacks.get(key) ?? 0;
+			stacks.set(key, up - L.FLOW_LABEL_GAP + 2);
+			const entry = rows[r];
+			if (entry !== void 0) entry.above = Math.max(entry.above, up + L.LABEL_MARGIN - entry.h / 2);
+		}
+		return {
+			...f,
+			...box,
+			end,
+			r,
+			up
+		};
+	});
+	const trackHeights = new Map();
+	for (const [key, runs] of channels) {
+		runs.sort((a, b) => Number(a.up) - Number(b.up) || (a.hi - a.lo - (b.hi - b.lo)) * (a.up ? -1 : 1) || compare$2(a.id, b.id));
+		const used = [];
+		for (const run of runs) {
+			let track = 0;
+			while (used[track]?.some((o) => o.lo <= run.hi && run.lo <= o.hi)) track++;
+			while (used.length <= track) used.push([]);
+			used[track]?.push(run);
+		}
+		trackHeights.set(key, used.map((on) => slotHeight(Math.max(...on.map((run) => run.label)))));
+		used.forEach((on, track) => {
+			for (const run of on) run.track = track;
+		});
+	}
+	const bands = [];
+	let y = 0;
+	laneIds.forEach((lane, index) => {
+		const top = y;
+		const base = at(rowBase, lane);
+		const count = at(rowsIn, lane);
+		for (let r = base; r <= base + count; r++) {
+			const entry = r < base + count ? rows[r] : void 0;
+			const over = r > base ? rows[r - 1]?.below ?? 0 : 0;
+			const under = entry?.above ?? 0;
+			const key = `${index}|${r}`;
+			const own = trackHeights.get(key) ?? [];
+			const tracks = own.reduce((sum, h) => sum + h, 0);
+			const need = over + under + (tracks === 0 ? L.LABEL_MARGIN : tracks + 2 * L.LEAD);
+			const least = entry === void 0 ? L.PAD_BOTTOM : r === base ? L.PAD_TOP : L.ROW_GAP;
+			const space = Math.max(need, least);
+			let line = y + over + L.LEAD + Math.round((space - need) / 2);
+			const lines = own.map((h) => (line += h) - L.TRACK / 2);
+			for (const run of channels.get(key) ?? []) run.y = lines[run.track] ?? line;
+			y += space;
+			if (entry === void 0) continue;
+			middleY[r] = y + entry.h / 2;
+			y += entry.h;
+		}
+		const name = proc.lanes[index]?.label ?? null;
+		if (laned) y = Math.max(y, top + headHeight(name ?? "", L.MIN_LANE_H));
+		bands.push({
+			lane,
+			y: top,
+			height: y - top
+		});
+	});
+	poolHeight = even(Math.max(y, proc.label === null ? 0 : headHeight(proc.label, y)));
+	const lastBand = bands.at(-1);
+	if (lastBand !== void 0) lastBand.height += poolHeight - y;
+	const byKey = new Map();
+	for (const s of steps) if (s.into !== void 0) push(byKey, `${s.gap}|${s.into}`, s);
+	const nets = new Map();
+	const inGap = Array.from({ length: maxLayer + 2 }, () => []);
+	for (const s of steps) {
+		const id = s.into !== void 0 && (byKey.get(`${s.gap}|${s.into}`)?.length ?? 0) > 1 ? s.into : s.out ?? s.into ?? s.id;
+		const key = `${s.gap}|${id ?? ""}`;
+		let net = nets.get(key);
+		if (net === void 0) {
+			net = {
+				id: key,
+				near: [],
+				far: [],
+				reach: [],
+				reachWith: id === s.out ? "far" : "near",
+				track: 0
+			};
+			nets.set(key, net);
+			inGap[s.gap]?.push(net);
+		}
+		if (s.near !== void 0) net.near.push(s.near());
+		if (s.far !== void 0) net.far.push(s.far());
+		if (s.reach !== void 0) net.reach.push(s.reach());
+		s.net = net;
+	}
+	const lines = [...middleY, ...[...channels.values()].flat().map((run) => run.y)];
+	const columnW = Array.from({ length: maxLayer + 1 }, () => SIZE.event.w);
+	for (const n of shapes) {
+		const label = shapeLabels.get(n.id);
+		const text = label === void 0 ? 0 : textBox(n.label ?? "").width;
+		const need = Math.max(sizeOf(n).w, label?.beside ? 2 * (text + L.LABEL_BESIDE) : text);
+		columnW[at(layer, n)] = Math.max(columnW[at(layer, n)] ?? 0, even(need));
+	}
+	const trackX = new Map();
+	const zoneAt = new Map();
+	let x = 0;
+	inGap.forEach((own, gap) => {
+		const count = assignTracks(own, lines);
+		const zone = (end) => zones.get(`${gap}|${end}`) ?? 0;
+		const [wl, wr] = [zone("left"), zone("right")];
+		const lead = count === 0 ? 0 : L.LEAD;
+		const left = Math.max(lead, wl === 0 ? 0 : wl + 2 * L.LABEL_MARGIN);
+		const right = Math.max(lead, wr === 0 ? 0 : wr + 3 * L.LABEL_MARGIN);
+		const tracks = Math.max(0, count - 1) * L.TRACK;
+		const least = gap === 0 ? L.PAD_LEFT : gap > maxLayer ? L.PAD_RIGHT : L.COL_GAP;
+		const need = left + tracks + right;
+		const width = even(Math.max(least, need));
+		const first = x + left + Math.round((width - need) / 2);
+		for (const net of own) {
+			const near = first + net.track * L.TRACK;
+			trackX.set(net, {
+				near,
+				far: net.jog === void 0 ? near : first + net.jog.track * L.TRACK
+			});
+		}
+		zoneAt.set(`${gap}|left`, (x + first) / 2);
+		zoneAt.set(`${gap}|right`, (first + tracks + x + width - L.LABEL_MARGIN) / 2);
+		x += width;
+		const w = columnW[gap];
+		if (w === void 0) return;
+		middleX[gap] = x + w / 2;
+		x += w;
+	});
+	const pos = new Map();
+	const labels = new Map();
+	for (const n of shapes) {
+		const s = sizeOf(n);
+		const cx = middleX[at(layer, n)] ?? 0;
+		const cy = middleY[g(n)] ?? 0;
+		const box = new Box(cx - s.w / 2, cy - s.h / 2, s.w, s.h);
+		pos.set(n.id, box);
+		const label = shapeLabels.get(n.id);
+		if (label === void 0) continue;
+		const t = textBox(n.label ?? "");
+		labels.set(n.id, {
+			x: Math.round(label.beside ? cx + L.LABEL_BESIDE : cx - t.width / 2),
+			y: label.side === "top" ? box.y - L.LABEL_GAP - t.height : box.bottom + L.LABEL_GAP,
 			width: t.width,
 			height: t.height
 		});
 	}
+	const runOf = new Map([...channels.values()].flat().map((run) => [run.id, run]));
+	for (const { id, gap, end, r, up, width, height: h } of placed) {
+		const line = r === void 0 ? runOf.get(id)?.y ?? 0 : middleY[r] ?? 0;
+		labels.set(id, {
+			x: Math.round((zoneAt.get(`${gap}|${end}`) ?? 0) - width / 2),
+			y: Math.round(line - up),
+			width,
+			height: h
+		});
+	}
+	const attach = ({ node, side, d }) => {
+		const b = at(pos, node.id);
+		const inner = node.kind === "gateway" ? Math.abs(d) : node.kind === "event" ? Math.round(b.w / 2 - Math.sqrt((b.w / 2) ** 2 - d ** 2)) : 0;
+		if (side === "left") return {
+			x: b.x + inner,
+			y: b.cy + d
+		};
+		if (side === "right") return {
+			x: b.right - inner,
+			y: b.cy + d
+		};
+		return {
+			x: b.cx + d,
+			y: side === "top" ? b.y + inner : b.bottom - inner
+		};
+	};
+	const corners = (start, coords) => {
+		const values = coords.flatMap((c) => {
+			if (typeof c === "function") return [c()];
+			const { net } = c;
+			const tracks = net === void 0 ? void 0 : trackX.get(net);
+			if (net === void 0 || tracks === void 0) throw new Error("layout: missing track");
+			return net.jog === void 0 ? [tracks.near] : [
+				tracks.near,
+				net.jog.at,
+				tracks.far
+			];
+		});
+		const flat = start.side === "left" || start.side === "right";
+		const out = [];
+		values.slice(1).forEach((v, i) => {
+			const u = values[i] ?? v;
+			out.push(flat === (i % 2 === 0) ? {
+				x: v,
+				y: u
+			} : {
+				x: u,
+				y: v
+			});
+		});
+		return out;
+	};
+	const routes = new Map();
+	for (const [id, { start, end, coords }] of ways) routes.set(id, simplify([
+		attach(start),
+		...corners(start, coords),
+		attach(end)
+	]));
+	for (const a of proc.associations) if (a.read) at(routes, a.id).reverse();
+	const legsOut = new Map();
+	for (const [key, { start, coords }] of ends) legsOut.set(key, [attach(start), ...corners(start, coords)]);
 	return {
-		width,
-		height,
+		width: even(x),
+		height: poolHeight,
 		bands,
 		pos,
 		routes,
-		labels
+		labels,
+		ends: legsOut
 	};
 }
 function layoutSpec(input) {
 	const shapes = new Map();
 	const edges = new Map();
-	const boxes = new Map();
-	const addShape = (id, b, extra = {}) => {
-		shapes.set(id, {
-			bounds: b.bounds(),
-			...extra
-		});
-		boxes.set(id, b);
-	};
-	const grids = input.processes.map((proc) => ({
-		proc,
-		grid: computeGrid(proc)
+	const order = [...input.processes.map((p) => p.participant), ...input.blackBoxes];
+	const indexOf = new Map(order.map((id, i) => [id, i]));
+	const plans = input.messageFlows.map((mf) => {
+		const from = at(indexOf, mf.fromPool);
+		const to = at(indexOf, mf.toPool);
+		return {
+			mf,
+			from,
+			to,
+			down: from < to,
+			outside: Math.abs(from - to) > 1
+		};
+	});
+	const grids = input.processes.map((proc) => {
+		return {
+			proc,
+			grid: computeGrid(proc, plans.flatMap(({ mf, down }) => [...mf.fromPool === proc.participant && mf.from !== mf.fromPool ? [{
+				node: mf.from,
+				out: true,
+				down
+			}] : [], ...mf.toPool === proc.participant && mf.to !== mf.toPool ? [{
+				node: mf.to,
+				out: false,
+				down: !down
+			}] : []]))
+		};
+	});
+	const outside = plans.filter((p) => p.outside).length;
+	const originX = Math.max(L.ORIGIN_X, 2 * L.LEAD + L.TRACK * outside);
+	const contentX = grids.map(({ proc }) => input.collaboration ? originX + L.POOL_HEADER + (proc.lanes.length > 0 ? L.LANE_HEADER : 0) : originX);
+	const poolEnds = order.map(() => 0);
+	for (const { mf, from, to } of plans) {
+		if (mf.from === mf.fromPool) poolEnds[from] = (poolEnds[from] ?? 0) + 1;
+		if (mf.to === mf.toPool) poolEnds[to] = (poolEnds[to] ?? 0) + 1;
+	}
+	const poolW = even(Math.max(L.MIN_POOL_W, L.POOL_HEADER + 2 * L.LEAD + 2 * L.PLACE * Math.max(0, ...poolEnds), ...grids.map(({ grid }, i) => (contentX[i] ?? 0) - originX + grid.width)));
+	const strips = order.slice(1).map(() => ({
+		above: new Places(),
+		below: new Places()
 	}));
-	const poolOf = new Map();
-	const emit = (proc, grid, ox, oy) => {
-		for (const s of proc.stores) poolOf.set(s.id, proc.participant);
-		for (const n of proc.nodes) {
-			poolOf.set(n.id, proc.participant);
-			const b = at(grid.pos, n.id).moved(ox, oy);
-			const label = n.label === null || n.kind === "activity" ? void 0 : n.kind === "gateway" ? labelAbove(b, n.label) : labelBelow(b, n.label);
-			addShape(n.id, b, label === void 0 ? {} : { label });
+	const nets = order.slice(1).map(() => []);
+	const straight = order.slice(1).map(() => []);
+	const legOf = (mf, out, down) => {
+		const id = out ? mf.from : mf.to;
+		if (id === (out ? mf.fromPool : mf.toPool)) return null;
+		const i = at(indexOf, out ? mf.fromPool : mf.toPool);
+		return (grids[i]?.grid.ends.get(messageEnd(id, out, down)) ?? []).map((p) => ({
+			x: p.x + (contentX[i] ?? 0),
+			y: p.y
+		}));
+	};
+	const flows = plans.map((p) => {
+		const source = legOf(p.mf, true, p.down);
+		const target = legOf(p.mf, false, !p.down);
+		const first = p.down ? p.from : p.from - 1;
+		const last = p.down ? p.to - 1 : p.to;
+		const [sourceSide, targetSide] = p.down ? ["above", "below"] : ["below", "above"];
+		for (const [leg, strip, side] of [[
+			source,
+			first,
+			sourceSide
+		], [
+			target,
+			last,
+			targetSide
+		]]) {
+			const x = leg?.at(-1)?.x;
+			if (x !== void 0) strips[strip]?.[side].add(x);
 		}
-		for (const s of proc.stores) {
-			const b = at(grid.pos, s.id).moved(ox, oy);
-			addShape(s.id, b, s.label === null ? {} : { label: labelBelow(b, s.label) });
+		return {
+			...p,
+			source,
+			target,
+			first,
+			last,
+			sourceSide,
+			targetSide
+		};
+	});
+	const leftmost = originX + L.POOL_HEADER + L.TRACK;
+	const place = (want, borders) => {
+		for (let d = 0; d < poolW; d += L.PLACE) for (const x of [want + d, want - d]) if (x >= leftmost && x <= originX + poolW - L.TRACK && borders.every((border) => border?.free(x))) return x;
+		return want;
+	};
+	const legX = (f) => (f.source ?? f.target)?.at(-1)?.x ?? originX;
+	const around = flows.filter((f) => f.outside).sort((a, b) => legX(b) - legX(a) || compare$2(a.mf.id, b.mf.id));
+	const outerX = originX - L.LEAD - L.TRACK * (outside - 1);
+	const outX = new Map(around.map((f, i) => [f, outerX + L.TRACK * i]));
+	const pairs = new Set();
+	const drawn = [...flows.filter((f) => !f.outside), ...around].map((f) => {
+		const { mf, source, target, first, last, sourceSide, targetSide } = f;
+		const [a, b] = [strips[first], strips[last]];
+		let sx = source?.at(-1)?.x;
+		let tx = target?.at(-1)?.x;
+		if (f.outside) {
+			sx ??= place(leftmost, [a?.[sourceSide]]);
+			tx ??= place(leftmost, [b?.[targetSide]]);
+		} else {
+			sx ??= tx ?? place(Math.round(originX + poolW / 2), [a?.above, a?.below]);
+			if (source === null && target !== null) sx = place(sx, [a?.[sourceSide]]);
+			tx ??= source === null ? sx : place(sx, [a?.[targetSide]]);
 		}
-		for (const f of proc.flows) {
-			const waypoints = at(grid.routes, f.id).map((p) => ({
+		if (source === null) a?.[sourceSide].add(sx);
+		if (target === null) b?.[targetSide].add(tx);
+		const box = mf.label === null ? null : textBox(mf.label);
+		const net = (strip, stubs, reach) => {
+			const made = {
+				id: mf.id,
+				...stubs,
+				reach,
+				reachWith: "near",
+				track: 0
+			};
+			nets[strip]?.push(made);
+			return made;
+		};
+		const stub = (side, x) => side === "above" ? {
+			near: [x],
+			far: []
+		} : {
+			near: [],
+			far: [x]
+		};
+		const out = outX.get(f);
+		const pair = `${mf.from}|${mf.to}`;
+		let one;
+		let two;
+		if (out !== void 0) {
+			one = net(first, stub(sourceSide, sx), [out]);
+			two = net(last, stub(targetSide, tx), [out]);
+		} else if (sx !== tx || pairs.has(pair)) {
+			one = net(first, f.down ? {
+				near: [sx],
+				far: [tx]
+			} : {
+				near: [tx],
+				far: [sx]
+			}, []);
+			one.split = sx === tx;
+		} else {
+			straight[first]?.push(sx);
+			if (box !== null) one = net(first, {
+				near: [],
+				far: []
+			}, [sx]);
+		}
+		if (one !== void 0) one.alone = box !== null;
+		pairs.add(pair);
+		return {
+			...f,
+			sx,
+			tx,
+			box,
+			one,
+			two,
+			out
+		};
+	});
+	const labelOn = new Map();
+	for (const { one, box } of drawn) if (one !== void 0) labelOn.set(one, box?.height ?? 0);
+	const trackY = nets.map((own, i) => {
+		const count = assignTracks(own, straight[i] ?? []);
+		const heights = Array.from({ length: count }, () => slotHeight(0));
+		for (const n of own) heights[n.track] = Math.max(heights[n.track] ?? 0, slotHeight(labelOn.get(n) ?? 0));
+		const need = 2 * L.LEAD + heights.reduce((sum, h) => sum + h, 0);
+		const height = even(Math.max(L.POOL_GAP, need));
+		let y = L.LEAD + Math.round((height - need) / 2);
+		return {
+			height,
+			lines: heights.map((h) => (y += h) - L.TRACK / 2)
+		};
+	});
+	const poolTop = [];
+	const poolH = [...grids.map(({ grid }) => grid.height), ...input.blackBoxes.map(() => L.BLACKBOX_H)];
+	let y = L.ORIGIN_Y;
+	poolH.forEach((h, i) => {
+		poolTop[i] = y;
+		y += h + (trackY[i]?.height ?? 0);
+	});
+	const bottom = (i) => (poolTop[i] ?? 0) + (poolH[i] ?? 0);
+	grids.forEach(({ proc, grid }, i) => {
+		const ox = contentX[i] ?? 0;
+		const oy = poolTop[i] ?? 0;
+		const moved = (b) => ({
+			...b,
+			x: b.x + ox,
+			y: b.y + oy
+		});
+		if (input.collaboration) {
+			const bounds = {
+				x: originX,
+				y: oy,
+				width: poolW,
+				height: grid.height
+			};
+			shapes.set(proc.participant, {
+				bounds,
+				horizontal: true
+			});
+			if (proc.lanes.length > 0) for (const band of grid.bands) {
+				if (band.lane === null) continue;
+				const lane = {
+					x: L.POOL_HEADER - ox + originX,
+					y: band.y,
+					width: poolW - L.POOL_HEADER
+				};
+				shapes.set(band.lane, {
+					bounds: moved({
+						...lane,
+						height: band.height
+					}),
+					horizontal: true
+				});
+			}
+		}
+		for (const [id, box] of grid.pos) {
+			const label = grid.labels.get(id);
+			const bounds = moved(box.bounds());
+			shapes.set(id, label === void 0 ? { bounds } : {
+				bounds,
+				label: moved(label)
+			});
+		}
+		for (const [id, route] of grid.routes) {
+			const waypoints = route.map((p) => ({
 				x: p.x + ox,
 				y: p.y + oy
 			}));
-			const label = grid.labels.get(f.id);
-			edges.set(f.id, label === void 0 ? { waypoints } : {
+			const label = grid.labels.get(id);
+			edges.set(id, label === void 0 ? { waypoints } : {
 				waypoints,
-				label: {
-					...label,
-					x: label.x + ox,
-					y: label.y + oy
-				}
+				label: moved(label)
 			});
 		}
-	};
-	const order = [...input.processes.map((p) => p.participant), ...input.blackBoxes];
-	const indexOf = new Map(order.map((id, i) => [id, i]));
-	const stripOf = (mf) => {
-		const from = at(indexOf, mf.fromPool);
-		return from < at(indexOf, mf.toPool) ? from : from - 1;
-	};
-	const stripH = order.map(() => L.POOL_GAP);
-	if (input.collaboration) for (const mf of input.messageFlows) {
-		if (mf.label === null) continue;
-		const need = 2 * (textBox(mf.label).height + L.FLOW_LABEL_GAP + L.LABEL_MARGIN);
-		stripH[stripOf(mf)] = Math.max(stripH[stripOf(mf)] ?? 0, even(need));
-	}
-	const pools = new Map();
-	if (!input.collaboration) {
-		const only = grids[0];
-		if (only !== void 0) emit(only.proc, only.grid, L.ORIGIN_X, L.ORIGIN_Y);
-	} else {
-		const contentW = Math.max(0, ...grids.map(({ proc, grid }) => grid.width + (proc.lanes.length > 0 ? L.LANE_HEADER : 0)));
-		const poolW = even(Math.max(L.MIN_POOL_W, L.POOL_HEADER + contentW));
-		let y = L.ORIGIN_Y;
-		let index = 0;
-		for (const { proc, grid } of grids) {
-			const x = L.ORIGIN_X;
-			const laneX = x + L.POOL_HEADER;
-			let gx = laneX;
-			if (proc.lanes.length > 0) {
-				gx += L.LANE_HEADER;
-				for (const band of grid.bands) {
-					if (band.lane === null) continue;
-					const lb = new Box(laneX, y + band.y, poolW - L.POOL_HEADER, band.height);
-					addShape(band.lane, lb, { horizontal: true });
-				}
-			}
-			emit(proc, grid, gx, y);
-			const pb = new Box(x, y, poolW, grid.height);
-			pools.set(proc.participant, {
-				index,
-				box: pb
-			});
-			addShape(proc.participant, pb, { horizontal: true });
-			y += grid.height + (stripH[index] ?? L.POOL_GAP);
-			index++;
-		}
-		for (const id of input.blackBoxes) {
-			const pb = new Box(L.ORIGIN_X, y, poolW, L.BLACKBOX_H);
-			pools.set(id, {
-				index,
-				box: pb
-			});
-			addShape(id, pb, { horizontal: true });
-			y += L.BLACKBOX_H + (stripH[index] ?? L.POOL_GAP);
-			index++;
-		}
-	}
-	const poolBoxes = order.map(() => []);
-	for (const [id, pool] of poolOf) poolBoxes[at(indexOf, pool)]?.push(at(boxes, id));
-	const gapUse = new Map();
-	const plans = input.messageFlows.map((mf) => {
-		const sp = at(pools, mf.fromPool);
-		const tp = at(pools, mf.toPool);
-		const down = sp.index < tp.index;
-		const gapKey = `${sp.index}${down ? "+" : "-"}`;
-		gapUse.set(gapKey, (gapUse.get(gapKey) ?? 0) + 1);
-		return {
-			mf,
-			sp,
-			tp,
-			down,
-			gapKey,
-			slot: at(gapUse, gapKey) - 1
-		};
 	});
-	let detours = 0;
-	for (const { mf, sp, tp, down, gapKey, slot } of plans) {
-		const fromNode = mf.from !== mf.fromPool;
-		const toNode = mf.to !== mf.toPool;
-		const sBox = fromNode ? at(boxes, mf.from) : sp.box;
-		const tBox = toNode ? at(boxes, mf.to) : tp.box;
-		const clampTo = (v, pool) => Math.min(Math.max(v, pool.x + L.POOL_HEADER + 20), pool.right - 20);
-		let sx;
-		let tx;
-		if (fromNode && toNode) {
-			sx = sBox.cx;
-			tx = tBox.cx;
-		} else if (fromNode) {
-			sx = sBox.cx;
-			tx = clampTo(sx, tp.box);
-		} else if (toNode) {
-			tx = tBox.cx;
-			sx = clampTo(tx, sp.box);
-		} else sx = tx = Math.round(sp.box.x + sp.box.w / 2);
-		const sy = down ? sBox.bottom : sBox.y;
-		const ty = down ? tBox.y : tBox.bottom;
-		const n = at(gapUse, gapKey);
-		const strip = stripH[down ? sp.index : sp.index - 1] ?? L.POOL_GAP;
-		const stripTop = down ? sp.box.bottom : sp.box.y - strip;
-		const spread = Math.min(10, (strip - 12) / Math.max(1, n - 1));
-		const gy = stripTop + strip / 2 + (slot - (n - 1) / 2) * spread;
-		const lo = Math.min(sp.index, tp.index);
-		const between = poolBoxes.slice(lo + 1, Math.max(sp.index, tp.index)).flat();
-		let pts;
-		let bendTo = tx;
-		if (between.some((b) => tx >= b.x - 4 && tx <= b.right + 4)) {
-			const corridor = L.ORIGIN_X + L.POOL_HEADER + L.LANE_HEADER + 4 + 4 * (detours % 4);
-			const gy2 = down ? tp.box.y - 8 - 4 * (detours % 4) : tp.box.bottom + 8 + 4 * (detours % 4);
-			detours++;
-			if (!fromNode) sx = corridor;
-			if (!toNode) tx = corridor;
-			bendTo = corridor;
-			pts = [
-				{
-					x: sx,
-					y: sy
-				},
-				{
-					x: sx,
-					y: gy
-				},
-				{
-					x: corridor,
-					y: gy
-				},
-				{
-					x: corridor,
-					y: gy2
-				},
-				{
-					x: tx,
-					y: gy2
-				},
-				{
-					x: tx,
-					y: ty
-				}
-			];
-		} else if (sx === tx) pts = [{
-			x: sx,
-			y: sy
-		}, {
-			x: tx,
-			y: ty
-		}];
-		else pts = [
-			{
+	input.blackBoxes.forEach((id, k) => {
+		const oy = poolTop[grids.length + k] ?? 0;
+		const bounds = {
+			x: originX,
+			y: oy,
+			width: poolW,
+			height: L.BLACKBOX_H
+		};
+		shapes.set(id, {
+			bounds,
+			horizontal: true
+		});
+	});
+	const lineY = (strip, track) => bottom(strip) + (trackY[strip]?.lines[track] ?? 0);
+	for (const { mf, source, target, from, to, down, first, last, sx, tx, one, two, out } of drawn) {
+		const absolute = (leg, pool, x, below) => leg === null ? [{
+			x,
+			y: below ? bottom(pool) : poolTop[pool] ?? 0
+		}] : leg.map((p) => ({
+			x: p.x,
+			y: p.y + (poolTop[pool] ?? 0)
+		}));
+		const middle = [];
+		if (out !== void 0 && one !== void 0 && two !== void 0) {
+			const [y1, y2] = [lineY(first, one.track), lineY(last, two.track)];
+			middle.push({
 				x: sx,
-				y: sy
-			},
-			{
-				x: sx,
-				y: gy
-			},
-			{
-				x: tx,
-				y: gy
-			},
-			{
-				x: tx,
-				y: ty
-			}
-		];
-		const edge = { waypoints: simplify(pts) };
-		if (mf.label !== null) {
-			const t = textBox(mf.label);
-			const want = gy - L.FLOW_LABEL_GAP - t.height;
-			edge.label = {
-				x: Math.round((sx + bendTo) / 2 + 5),
-				y: Math.round(Math.min(Math.max(want, stripTop + L.LABEL_MARGIN), stripTop + strip - L.LABEL_MARGIN - t.height)),
-				width: t.width,
-				height: t.height
-			};
-		}
-		edges.set(mf.id, edge);
-	}
-	for (const { proc } of grids) for (const a of proc.associations) {
-		const d = at(boxes, a.store);
-		const n = at(boxes, a.node);
-		const ax = Math.round(n.x + n.w * (a.read ? .45 : .55));
-		const below = d.y >= n.bottom;
-		const above = d.bottom <= n.y;
-		let pts;
-		if (below || above) {
-			const ay = below ? n.bottom : n.y;
-			pts = ax >= d.x && ax <= d.right ? [{
-				x: ax,
-				y: ay
+				y: y1
 			}, {
-				x: ax,
-				y: below ? d.y : d.bottom
-			}] : [
-				{
-					x: ax,
-					y: ay
-				},
-				{
-					x: ax,
-					y: d.cy
-				},
-				{
-					x: ax < d.x ? d.x : d.right,
-					y: d.cy
-				}
-			];
-		} else pts = [{
-			x: d.x >= n.right ? n.right : n.x,
-			y: n.cy
-		}, {
-			x: d.x >= n.right ? d.x : d.right,
-			y: n.cy
-		}];
-		const ordered = simplify(a.read ? [...pts].reverse() : pts);
-		edges.set(a.id, { waypoints: ordered });
+				x: out,
+				y: y1
+			}, {
+				x: out,
+				y: y2
+			}, {
+				x: tx,
+				y: y2
+			});
+		} else if (one !== void 0 && one.near.length > 0) {
+			const near = lineY(first, one.track);
+			const far = one.jog === void 0 ? near : lineY(first, one.jog.track);
+			const [y1, y2] = down ? [near, far] : [far, near];
+			const jog = one.jog === void 0 ? [] : [{
+				x: one.jog.at,
+				y: y1
+			}, {
+				x: one.jog.at,
+				y: y2
+			}];
+			middle.push({
+				x: sx,
+				y: y1
+			}, ...jog, {
+				x: tx,
+				y: y2
+			});
+		}
+		const waypoints = simplify([
+			...absolute(source, from, sx, down),
+			...middle,
+			...absolute(target, to, tx, !down).reverse()
+		]);
+		edges.set(mf.id, { waypoints });
+	}
+	const uprights = input.messageFlows.flatMap((mf) => {
+		const { waypoints } = at(edges, mf.id);
+		return waypoints.slice(1).flatMap((q, i) => {
+			const p = waypoints[i];
+			return p === void 0 || p.x !== q.x ? [] : [{
+				x: p.x,
+				lo: Math.min(p.y, q.y),
+				hi: Math.max(p.y, q.y)
+			}];
+		});
+	});
+	for (const { mf, box, one, first, sx, tx, out } of drawn) {
+		if (box === null || one === void 0) continue;
+		const top = lineY(first, one.track) - L.FLOW_LABEL_GAP - box.height;
+		const near = uprights.filter((u) => u.lo < top + box.height && u.hi > top);
+		const free = (x) => !near.some((u) => u.x > x - L.FLOW_LABEL_GAP && u.x < x + box.width + L.FLOW_LABEL_GAP);
+		const want = Math.abs((out ?? tx) - sx) > box.width + 2 * L.LABEL_MARGIN ? Math.round((sx + (out ?? tx) - box.width) / 2) : Math.max(sx, out ?? tx) + L.LABEL_MARGIN;
+		let x = want;
+		for (let d = 0; d < L.MIN_POOL_W; d += L.LABEL_MARGIN) {
+			const found = [want + d, want - d].find((v) => v >= originX && v + box.width <= originX + poolW && free(v));
+			if (found === void 0) continue;
+			x = found;
+			break;
+		}
+		edges.set(mf.id, {
+			...at(edges, mf.id),
+			label: {
+				x,
+				y: top,
+				...box
+			}
+		});
 	}
 	return {
 		shapes,
@@ -15845,15 +16545,23 @@ async function renderSpec(spec, options) {
 		return users;
 	};
 	const storeUsers = new Map(spec.processes.map((p) => [p, usersOf(p)]));
+	const participantName = (p) => {
+		const pt = get(processTexts, p);
+		return pt.pool ?? pt.name;
+	};
 	const layoutInput = {
 		collaboration,
 		processes: spec.processes.map((p) => ({
 			participant: get(ids.processes, p).participant,
-			lanes: p.lanes.map((l) => get(ids.lanes, l)),
+			label: participantName(p),
+			lanes: p.lanes.map((l) => ({
+				id: get(ids.lanes, l),
+				label: get(named, l)
+			})),
 			nodes: byId(p.nodes, nodeId).map((n) => ({
 				id: nodeId(n),
 				kind: kindOf(n),
-				label: kindOf(n) === "activity" ? null : get(nodeTexts, n).name,
+				label: n.type === "call" ? get(nodeTexts, n).target : get(nodeTexts, n).name,
 				lane: n.lane === null ? null : get(lanesBySource, n.lane),
 				isStart: n.type === "start"
 			})),
@@ -16091,8 +16799,7 @@ async function renderSpec(spec, options) {
 	if (collaboration) {
 		const participants = [];
 		for (const { p, el } of processEls) {
-			const pt = get(processTexts, p);
-			const name = pt.pool ?? pt.name;
+			const name = participantName(p);
 			participantNames.set(p, name);
 			const id = get(ids.processes, p).participant;
 			participants.push({
@@ -16539,7 +17246,7 @@ var Reader = class {
 		return out;
 	}
 };
-function open$1(p, path, value, allowed, otherHint) {
+function open(p, path, value, allowed, otherHint) {
 	if (!isRecord(value)) {
 		p.error(path, "type", `expected a mapping${Array.isArray(value) ? ", got a list" : ""}`);
 		return null;
@@ -16569,7 +17276,7 @@ function validateSpec(value, options) {
 	};
 }
 function check(p, value, origin) {
-	const root = open$1(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
+	const root = open(p, "", value, ROOT_FIELDS, (key) => key === "name" ? "analyzr names a model after its first process: set the process name or its pool" : void 0);
 	if (root === null) return null;
 	const format = root.raw("format");
 	if (format === void 0 || format === null) p.error("format", "required", `required (${quoted(SPEC_FORMAT)})`);
@@ -16613,7 +17320,7 @@ function check(p, value, origin) {
 	};
 	const participants = [];
 	(root.list("participants") ?? []).forEach((item, i) => {
-		const r = open$1(p, `participants[${i}]`, item, NAMED_FIELDS);
+		const r = open(p, `participants[${i}]`, item, NAMED_FIELDS);
 		const n = r === null ? null : named(r, "participant", null);
 		if (n !== null) participants.push(n);
 	});
@@ -16624,7 +17331,7 @@ function check(p, value, origin) {
 	const processItems = root.list("processes", { required: "at least one process" }) ?? [];
 	processItems.forEach((item, i) => {
 		const path = `processes[${i}]`;
-		const r = open$1(p, path, item, PROCESS_FIELDS);
+		const r = open(p, path, item, PROCESS_FIELDS);
 		if (r === null) return;
 		const s = placeSource(r, "process", null);
 		const name = r.string("name");
@@ -16636,7 +17343,7 @@ function check(p, value, origin) {
 		const owner = s ?? `#${i}`;
 		const lanes = [];
 		(r.list("lanes") ?? []).forEach((l, j) => {
-			const lr = open$1(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
+			const lr = open(p, `${path}.lanes[${j}]`, l, NAMED_FIELDS);
 			const n = lr === null ? null : named(lr, "lane", owner);
 			if (n === null) return;
 			lanes.push(n);
@@ -16644,7 +17351,7 @@ function check(p, value, origin) {
 		});
 		const dataStores = [];
 		(r.list("dataStores") ?? []).forEach((d, j) => {
-			const dr = open$1(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
+			const dr = open(p, `${path}.dataStores[${j}]`, d, NAMED_FIELDS);
 			const n = dr === null ? null : named(dr, "dataStore", owner);
 			if (n !== null) dataStores.push(n);
 		});
@@ -16762,7 +17469,7 @@ function readSource(p, root, origin) {
 		p.error("source", "required", "required (externalPath: where the model lives in the tool)");
 		return null;
 	}
-	const r = open$1(p, "source", root.raw("source"), SOURCE_FIELDS);
+	const r = open(p, "source", root.raw("source"), SOURCE_FIELDS);
 	if (r === null) return null;
 	const handNote = "a spec you write has no tool id or link: a picture shows none";
 	let externalId = r.string("externalId", { idLike: true });
@@ -16806,7 +17513,7 @@ function readDerived(p, root, origin) {
 		p.error("derived", "converter-derived", "set by analyzr-convert --derived; a converter does not declare its derivation");
 		return null;
 	}
-	const r = open$1(p, "derived", root.raw("derived"), DERIVED_FIELDS);
+	const r = open(p, "derived", root.raw("derived"), DERIVED_FIELDS);
 	if (r === null) return null;
 	const kind = r.string("kind", { required: "reconstructed (from a picture or PDF)" });
 	let derivedKind = null;
@@ -16847,7 +17554,7 @@ function readNode(p, path, value, placeSource) {
 	}
 	const typeValue = Object.hasOwn(value, "type") ? value["type"] : void 0;
 	const type = typeof typeValue === "string" && NODE_TYPES.includes(typeValue) ? typeValue : null;
-	const r = open$1(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
+	const r = open(p, path, value, type === null ? COMMON_NODE_FIELDS : NODE_FIELDS[type], (key) => {
 		if (type === "call" && key === "name") return "a call is named after its target; put a differing label into documentation";
 		if (Object.hasOwn(FIELD_HINTS, key)) return void 0;
 		const elsewhere = NODE_TYPES.filter((t) => NODE_FIELDS[t].includes(key));
@@ -16939,7 +17646,7 @@ function readNode(p, path, value, placeSource) {
 	return node;
 }
 function readFlow(p, path, value, placeSource) {
-	const r = open$1(p, path, value, FLOW_FIELDS);
+	const r = open(p, path, value, FLOW_FIELDS);
 	if (r === null) return null;
 	const from = r.string("from", {
 		required: "the source of the element it leaves",
@@ -17084,7 +17791,7 @@ const SPEC_FILE = /\.spec\.(?:ya?ml|json)$/i;
 async function readBounded(absolute, file, max = MAX_SPEC_BYTES) {
 	let handle;
 	try {
-		handle = await open(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+		handle = await open$1(absolute, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch (err) {
 		const code = err.code;
 		if (code === "ELOOP" || code === "EMLINK") return {
@@ -17436,7 +18143,7 @@ async function writeSpecBundle(options) {
 		const target = `${planned.key}.bpmn`;
 		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
-		await writeFile(absolute, rendered.bytes);
+		await writeNewFile(absolute, rendered.bytes);
 		const { source } = spec;
 		const losses = sumLosses(recorded?.losses ?? [], rendered.losses);
 		files.push({
@@ -17503,11 +18210,11 @@ async function writeSpecBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeNewFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
 	const written = formatJson(manifest);
-	await writeFile(path.join(outDir, MANIFEST_FILE), written);
+	await writeNewFile(path.join(outDir, MANIFEST_FILE), written);
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -17707,12 +18414,16 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            replaces-known-model when it takes the key of a model with a tool id, of
            one without unless this folder wrote the system's last plan, or a key
            analyzr has (--existing). --write (only after the consultant confirmed
-           it) records the plan in keymap.json. A folder of as-told drafts is
+           it) records the plan in keymap.json; "scanBeforeBundle" true: the workspace
+           holds prepared transcripts, so bundle needs a transcript-prep scan of the
+           folder first. A folder of as-told drafts is
            refused beside other specs, outside --system interview and at keys other
            than interview/<process> (--prefix interview on the system's first plan).
-bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
-           every spec rendered at its key's path, analyzr-import.json, and
-           inventory.json with --inventory. Every spec needs a confirmed key. A spec
+bundle     writes the import bundle (analyzr-import/1) into the empty folder --out
+           names, below <workspace>/bundles/ and nowhere else: every spec rendered at
+           its key's path, analyzr-import.json, and inventory.json with --inventory.
+           --json-out names a <name>.bundle.json in <workspace>/reports/. Every spec
+           needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
            in the workspace holds the recorded bytes and the spec is unchanged.
@@ -17867,6 +18578,7 @@ async function planCommand(argv) {
 		...compactSpecPlan(specPlan, specPlan.scanned, rebuilt),
 		keymap: file,
 		written,
+		...written === null ? {} : { scanBeforeBundle: await preparedSourceIds(path.resolve(workspace)).then((ids) => ids.length > 0, () => true) },
 		details
 	}));
 }
@@ -17891,6 +18603,7 @@ async function bundleCommand(argv) {
 	assertSpecOutput(workspace, "--workspace", { specs: specDir });
 	assertSpecOutput(out, "--out", places);
 	if (values["json-out"] !== void 0) assertSpecOutput(values["json-out"], "--json-out", places);
+	await assertBundleTargets(workspace, out, values["json-out"]);
 	const { keymap } = await readKeymap(workspace);
 	const inventory = values.inventory === void 0 ? null : parseInventory(await readJson(values.inventory));
 	const result = await writeSpecBundle({
@@ -17902,7 +18615,7 @@ async function bundleCommand(argv) {
 		exportedAt: values["exported-at"] ?? null,
 		inventory
 	});
-	const details = await writeDetails(values["json-out"], result);
+	const details = values["json-out"] === void 0 ? null : await writeOutputFile(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactSpecBundle(result),
 		manifest: path.resolve(result.bundle, "analyzr-import.json"),

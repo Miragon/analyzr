@@ -6,7 +6,7 @@
     "exportedAt": "2026-10-14T00:00:00Z",
     "importer": {
       "name": "analyzr-integrate/normalize-bpmn",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   },
   "files": [
@@ -30,7 +30,7 @@
       "externalPath": "Gemeinsame Dokumente/Finanzen/Bonitätsprüfung",
       "derived": {
         "kind": "converted",
-        "converter": "normalize-bpmn@0.1.0",
+        "converter": "normalize-bpmn@0.1.1",
         "llmModel": null,
         "from": []
       },
@@ -49,7 +49,7 @@
       "externalPath": "Gemeinsame Dokumente/Finanzen/Rechnungsstellung",
       "derived": {
         "kind": "converted",
-        "converter": "normalize-bpmn@0.1.0",
+        "converter": "normalize-bpmn@0.1.1",
         "llmModel": null,
         "from": []
       },
@@ -62,7 +62,7 @@
       "externalPath": "Gemeinsame Dokumente/Logistik/Versand",
       "derived": {
         "kind": "converted",
-        "converter": "normalize-bpmn@0.1.0",
+        "converter": "normalize-bpmn@0.1.1",
         "llmModel": null,
         "from": []
       },

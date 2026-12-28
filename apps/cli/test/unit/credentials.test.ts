@@ -41,6 +41,23 @@ describe('owner key file location', () => {
     );
     expect(ownerKeyFile(testIo({ XDG_STATE_HOME: '/s' }).io, {})).toBe('/s/analyzr/owner-key');
   });
+
+  it('refuses a whole key or token given as the path, and never repeats it', async () => {
+    for (const secret of [OWNER_KEY, AGENT_TOKEN]) {
+      for (const [t, opts] of [
+        [testIo({ ANALYZR_OWNER_KEY_FILE: secret }), {}],
+        [testIo({ XDG_STATE_HOME: `/${secret}` }), {}],
+        [testIo({}, undefined, { home: `/${secret}` }), {}],
+        [testIo(), { ownerKeyFile: secret }],
+      ] as const) {
+        const err: unknown = await ownerCredential(t.io, opts).catch((e: unknown) => e);
+        expect(String(err)).toMatch(/holds an owner key or an agent token, not a path/);
+        expect(String(err)).not.toContain(secret);
+      }
+    }
+    const named = testIo({ ANALYZR_OWNER_KEY_FILE: '/k/analyzr_ok_key' });
+    expect(ownerKeyFile(named.io, {})).toBe('/k/analyzr_ok_key');
+  });
 });
 
 describe('readOwnerKey', () => {

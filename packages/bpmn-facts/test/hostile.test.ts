@@ -84,7 +84,7 @@ async function expectRejected(
 
 /**
  * Markup with the warnings saxen 11.2.0 gives for it and the characters of
- * their start tags moddle-xml 12.3.1 quotes (up to the first space plus `>`,
+ * their start tags moddle-xml 13.0.0 quotes (up to the first space plus `>`,
  * else the whole tag).
  */
 const MARKUP_CASES: Array<[xml: string, warnings: number, quoted: number]> = [
@@ -509,7 +509,7 @@ describe('markup bpmn-moddle would warn on per character or attribute', () => {
   }, 30_000);
 
   // Each count is what saxen 11.2.0 emits for the same markup, each quote
-  // what moddle-xml 12.3.1 writes into its messages (MARKUP_CASES; the
+  // what moddle-xml 13.0.0 writes into its messages (MARKUP_CASES; the
   // installed versions: 'the reader this follows' below).
   it.each(MARKUP_CASES)(
     'counts the warnings of %j as saxen gives them',

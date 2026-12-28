@@ -3,10 +3,10 @@
 // Do not edit: change the sources and generate again (a test compares this file).
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node normalize-bpmn.mjs --help
-import { lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -153,6 +153,7 @@ function parseXml(text, options = {}) {
 	let declaration = null;
 	let doctype = false;
 	let elements = 0;
+	let comments = 0;
 	const stack = [];
 	const expect = (s, at) => {
 		if (!text.startsWith(s, at)) throw new XmlSyntaxError(`expected ${s}`, at);
@@ -187,8 +188,10 @@ function parseXml(text, options = {}) {
 				declaration = parseDeclaration(body.slice(3));
 			}
 			i = end;
-		} else if (text.startsWith("<!--", lt)) i = skipPast("-->", lt + 4, "comment");
-		else if (text.startsWith("<![CDATA[", lt)) {
+		} else if (text.startsWith("<!--", lt)) {
+			i = skipPast("-->", lt + 4, "comment");
+			comments++;
+		} else if (text.startsWith("<![CDATA[", lt)) {
 			const end = skipPast("]]>", lt + 9, "CDATA section");
 			if (stack.length === 0) throw new XmlSyntaxError("CDATA outside the root element", lt);
 			addText(text.slice(lt + 9, end - 3), lt + 9, end - 3, true);
@@ -207,7 +210,7 @@ function parseXml(text, options = {}) {
 			if (!open || open.name !== name) throw new XmlSyntaxError(`closing tag </${name}> does not match <${open?.name ?? ""}>`, lt);
 			i = j + 1;
 			if (stack.length === 0) {
-				trailer(text, i);
+				comments += trailer(text, i);
 				break;
 			}
 		} else if (text.startsWith("<!", lt)) throw new XmlSyntaxError("markup declarations are not allowed", lt);
@@ -223,7 +226,7 @@ function parseXml(text, options = {}) {
 			if (rootOnly) break;
 			if (selfClosing) {
 				if (stack.length === 0) {
-					trailer(text, i);
+					comments += trailer(text, i);
 					break;
 				}
 			} else stack.push(element);
@@ -234,6 +237,7 @@ function parseXml(text, options = {}) {
 	return {
 		root,
 		elements,
+		comments,
 		doctype,
 		declaration
 	};
@@ -254,16 +258,19 @@ function doctypeEnd(text, lt) {
 }
 function trailer(text, from) {
 	let i = from;
+	let comments = 0;
 	while (i < text.length) if (isSpace(text.charCodeAt(i))) i++;
 	else if (text.startsWith("<!--", i)) {
 		const end = text.indexOf("-->", i + 4);
 		if (end < 0) throw new XmlSyntaxError("unterminated comment", i);
 		i = end + 3;
+		comments++;
 	} else if (text.startsWith("<?", i)) {
 		const end = text.indexOf("?>", i + 2);
 		if (end < 0) throw new XmlSyntaxError("unterminated processing instruction", i);
 		i = end + 2;
 	} else throw new XmlSyntaxError("content after the root element", i);
+	return comments;
 }
 function readStartTag(text, lt, parent, lenient, entities) {
 	const len = text.length;
@@ -858,6 +865,18 @@ function assertWritable(target, option, exportPath) {
 	if (isInside(target, exportPath)) throw new PathGuardError(`${option} ${target} lies inside the export ${exportPath}: the export stays untouched; write into the workspace (bundles/, inventory/, reports/)`);
 	const checkout = checkoutOf(target);
 	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+}
+function assertOutputFile(target, option, suffix, bundle) {
+	const resolved = resolvedPath(target);
+	const refused = (why) => new PathGuardError(`${option} ${target} is refused: ${why}`);
+	if (!target.endsWith(suffix) || !resolved.endsWith(suffix) || path.basename(resolved) === suffix) throw refused(`it names a file <name>${suffix} in the workspace's reports/, and nothing else`);
+	const existing = lstatSync(target, { throwIfNoEntry: false });
+	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw refused(`it is a symbolic link, a hard link or no regular file; name a new file in the workspace's reports/`);
+	if (bundle !== void 0 && isInside(target, bundle)) throw new PathGuardError(`${option} ${target} lies inside the bundle ${bundle}: the bundle is imported as it is; write into the workspace's reports/`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+	const folder = path.dirname(resolved);
+	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
 }
 //#endregion
 //#region src/files.ts
@@ -2531,7 +2550,7 @@ function Parser(options) {
 	}
 }
 //#endregion
-//#region moddle-xml@12.3.1/dist/index.js
+//#region moddle-xml@13.0.0/dist/index.js
 function hasLowerCaseAlias(pkg) {
 	return pkg.xml && pkg.xml.tagAlias === "lowerCase";
 }
@@ -2573,7 +2592,7 @@ function getModdleDescriptor(element) {
 }
 function Context(options) {
 	assign(this, options);
-	this.elementsById = {};
+	this.elementsById = Object.create(null);
 	this.references = [];
 	this.warnings = [];
 	this.addReference = function(reference) {
@@ -2660,8 +2679,7 @@ ElementHandler.prototype.addReference = function(reference) {
 	this.context.addReference(reference);
 };
 ElementHandler.prototype.handleText = function(text) {
-	var element = this.element;
-	if (!getModdleDescriptor(element).bodyProperty) throw error("unexpected body text <" + text + ">");
+	if (!getModdleDescriptor(this.element).bodyProperty) throw error("unexpected body text <" + text + ">");
 	BodyHandler.prototype.handleText.call(this, text);
 };
 ElementHandler.prototype.handleEnd = function() {
@@ -2709,8 +2727,7 @@ ElementHandler.prototype.createElement = function(node) {
 	return instance;
 };
 ElementHandler.prototype.getPropertyForNode = function(node) {
-	var name = node.name;
-	var nameNs = parseName(name);
+	var nameNs = parseName(node.name);
 	var type = this.type, model = this.model, descriptor = getModdleDescriptor(type);
 	var propertyName = nameNs.name, property = descriptor.propertiesByName[propertyName];
 	if (property && !property.isAttr) {
@@ -3041,7 +3058,7 @@ function getNsAttrs(namespaces) {
 	}).map(function(ns) {
 		return {
 			name: "xmlns" + (ns.prefix ? ":" + ns.prefix : ""),
-			value: ns.uri
+			value: escapeAttr(ns.uri)
 		};
 	});
 }
@@ -3053,8 +3070,7 @@ function getPropertyNs(ns, descriptor) {
 	return assign({ localName: descriptor.ns.localName }, ns);
 }
 function getSerializableProperties(element) {
-	var descriptor = element.$descriptor;
-	return filter(descriptor.properties, function(p) {
+	return filter(element.$descriptor.properties, function(p) {
 		var name = p.name;
 		if (p.isVirtual) return false;
 		if (!has(element, name)) return false;
@@ -3108,7 +3124,7 @@ ReferenceSerializer.prototype.build = function(element) {
 	return this;
 };
 ReferenceSerializer.prototype.serializeTo = function(writer) {
-	writer.appendIndent().append("<" + this.tagName + ">" + this.element.id + "</" + this.tagName + ">").appendNewLine();
+	writer.appendIndent().append("<" + this.tagName + ">" + escapeBody(this.element.id) + "</" + this.tagName + ">").appendNewLine();
 };
 function BodySerializer() {}
 BodySerializer.prototype.serializeValue = BodySerializer.prototype.serializeTo = function(writer) {
@@ -3133,6 +3149,7 @@ function ElementSerializer(parent, propertyDescriptor) {
 	this.attrs = [];
 	this.parent = parent;
 	this.propertyDescriptor = propertyDescriptor;
+	this.context = parent && parent.context;
 }
 ElementSerializer.prototype.build = function(element) {
 	buildTree(this, element);
@@ -3231,8 +3248,14 @@ ElementSerializer.prototype.parseGenericAttributes = function(element, attribute
 	forEach(attributes, function(attr) {
 		try {
 			self.addAttribute(self.nsAttributeName(attr.name), attr.value);
-		} catch (e) {
-			typeof console !== "undefined" && console.warn(`missing namespace information for <${attr.name}=${attr.value}> on`, element, e);
+		} catch (error) {
+			self.context.addWarning({
+				message: "missing namespace information for <" + attr.name + "=" + attr.value + ">",
+				element,
+				property: attr.name,
+				value: attr.value,
+				error
+			});
 		}
 	});
 };
@@ -3456,6 +3479,12 @@ function FormatingWriter(out, format) {
 		return this;
 	};
 }
+function SerializationContext() {
+	this.warnings = [];
+	this.addWarning = function(warning) {
+		this.warnings.push(warning);
+	};
+}
 function Writer(options) {
 	options = assign({
 		format: false,
@@ -3464,12 +3493,23 @@ function Writer(options) {
 	function toXML(tree, writer) {
 		var internalWriter = writer || new SavingWriter();
 		var formatingWriter = new FormatingWriter(internalWriter, options.format);
-		if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+		var context = new SerializationContext();
 		var serializer = new ElementSerializer();
-		var model = tree.$model;
-		serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
-		serializer.build(tree).serializeTo(formatingWriter);
-		if (!writer) return internalWriter.value;
+		serializer.context = context;
+		try {
+			if (options.preamble) formatingWriter.append(XML_PREAMBLE);
+			var model = tree.$model;
+			serializer.getNamespaces().mapDefaultPrefixes(getDefaultPrefixMappings(model));
+			serializer.build(tree).serializeTo(formatingWriter);
+		} catch (error) {
+			if (error instanceof Error) error.warnings = context.warnings;
+			throw error;
+		}
+		if (writer) return { warnings: context.warnings };
+		return {
+			xml: internalWriter.value,
+			warnings: context.warnings
+		};
 	}
 	return { toXML };
 }
@@ -3508,7 +3548,7 @@ function getDefaultPrefixMappings(model) {
 	return prefixMap;
 }
 //#endregion
-//#region bpmn-moddle@10.3.1/dist/index.js
+//#region bpmn-moddle@10.4.0/dist/index.js
 function BpmnModdle(packages, options) {
 	Moddle.call(this, packages, options);
 }
@@ -3529,7 +3569,11 @@ BpmnModdle.prototype.toXML = function(element, options) {
 	var writer = new Writer(options);
 	return new Promise(function(resolve, reject) {
 		try {
-			return resolve({ xml: writer.toXML(element) });
+			var result = writer.toXML(element);
+			return resolve({
+				xml: result.xml,
+				warnings: result.warnings
+			});
 		} catch (err) {
 			return reject(err);
 		}
@@ -7432,7 +7476,7 @@ var camunda_default = {
 	emumerations: []
 };
 //#endregion
-//#region zeebe-bpmn-moddle@2.0.0/resources/zeebe.json
+//#region zeebe-bpmn-moddle@2.1.0/resources/zeebe.json
 var zeebe_default = {
 	name: "zeebe",
 	prefix: "zeebe",
@@ -7958,6 +8002,27 @@ var zeebe_default = {
 			}]
 		},
 		{
+			"name": "Case",
+			"superClass": ["Element"],
+			"meta": { "allowedIn": ["bpmn:Process"] },
+			"properties": [{
+				"name": "title",
+				"type": "String",
+				"isAttr": true
+			}]
+		},
+		{
+			"name": "Stage",
+			"superClass": ["Element"],
+			"meta": { "allowedIn": ["bpmn:SubProcess"] },
+			"properties": [{
+				"name": "alternative",
+				"type": "Boolean",
+				"isAttr": true,
+				"default": false
+			}]
+		},
+		{
 			"name": "BindingTypeSupported",
 			"isAbstract": true,
 			"extends": [
@@ -8004,10 +8069,6 @@ var zeebe_default = {
 			"superClass": ["Element"],
 			"meta": { "allowedIn": ["bpmn:ConditionalEventDefinition"] },
 			"properties": [{
-				"name": "variableNames",
-				"isAttr": true,
-				"type": "String"
-			}, {
 				"name": "variableEvents",
 				"isAttr": true,
 				"type": "String"
@@ -8472,7 +8533,7 @@ function readDocument(text) {
 		throw new NormalizeError("not-xml", `not well-formed XML: ${err instanceof Error ? err.message : String(err)}`);
 	}
 	if (!isBpmnRoot(doc.root)) throw new NormalizeError("not-bpmn", `root element <${doc.root.name}> is not a BPMN 2.0 <definitions>`);
-	return doc.root;
+	return doc;
 }
 async function moddleWarnings(text, extension) {
 	const { warnings } = await parseBpmn(text, extension);
@@ -8482,7 +8543,7 @@ function tooLarge(bytes, what) {
 	return new NormalizeError("too-large", `${bytes} bytes${what}; analyzr takes at most ${MAX_BYTES} bytes per file`);
 }
 async function normalizeBpmn(input) {
-	if (input.byteLength > 10485764) throw tooLarge(input.byteLength, "");
+	if (input.byteLength > 0xa00004) throw tooLarge(input.byteLength, "");
 	const detected = detectEncoding(input);
 	let text;
 	try {
@@ -8490,7 +8551,7 @@ async function normalizeBpmn(input) {
 	} catch (err) {
 		throw new NormalizeError("unsupported-encoding", err instanceof EncodingError ? err.message : String(err));
 	}
-	const root = readDocument(text);
+	const { root, comments } = readDocument(text);
 	const extension = extensionOf(root);
 	const resolver = new TypeResolver(moddleFor(extension));
 	const analysis = analyze(root, resolver);
@@ -8508,6 +8569,7 @@ async function normalizeBpmn(input) {
 			ambiguousReferences: [],
 			compact: false,
 			losses: losses([], missing.length, 0),
+			commentsDropped: 0,
 			parseWarnings: (await moddleWarnings(text, extension)).slice(0, MAX_LISTED),
 			layoutMissing: missing.slice(0, MAX_LISTED),
 			summary: summarizeBpmn(root)
@@ -8524,7 +8586,7 @@ async function normalizeBpmn(input) {
 		bytes = new TextEncoder().encode(written);
 	}
 	if (bytes.byteLength > 5242880) throw tooLarge(bytes.byteLength, " after normalizing");
-	const outRoot = readDocument(written);
+	const { root: outRoot, comments: keptComments } = readDocument(written);
 	const outAnalysis = analyze(outRoot, resolver);
 	for (const [id, list] of outAnalysis.occurrences) if (!isSafeId(id) || list.length > 1) throw new Error(`normalize-bpmn wrote an unsafe or duplicate id ${JSON.stringify(id)}`);
 	if (outAnalysis.missing.length > 0) throw new Error(`normalize-bpmn wrote <${outAnalysis.missing[0]?.el.name ?? ""}> without an id`);
@@ -8539,6 +8601,7 @@ async function normalizeBpmn(input) {
 		ambiguousReferences: ambiguous.slice(0, MAX_LISTED),
 		compact,
 		losses: losses(conversionWarnings, missing.length, rewrites.length),
+		commentsDropped: comments - keptComments,
 		parseWarnings: (await moddleWarnings(written, extension)).slice(0, MAX_LISTED),
 		layoutMissing: missing.slice(0, MAX_LISTED),
 		summary: summarizeBpmn(outRoot)
@@ -8557,8 +8620,71 @@ function losses(conversionWarnings, layoutMissing, idRewrites) {
 	}));
 }
 //#endregion
+//#region src/pinned.ts
+function lexicalBelow(workspace, input) {
+	let ws;
+	try {
+		ws = statSync(workspace, { bigint: true });
+	} catch {
+		return null;
+	}
+	const absolute = path.resolve(input);
+	const { root } = path.parse(absolute);
+	for (let end = root.length;;) {
+		let here;
+		try {
+			here = statSync(absolute.slice(0, end), { bigint: true });
+		} catch {
+			return null;
+		}
+		if (here.dev === ws.dev && here.ino === ws.ino) return absolute.slice(end).split(path.sep).filter((p) => p !== "");
+		if (end >= absolute.length) return null;
+		const sep = absolute.indexOf(path.sep, end === root.length ? end : end + 1);
+		end = sep === -1 ? absolute.length : sep;
+	}
+}
+//#endregion
+//#region src/outputs.ts
+const BUNDLES_FOLDER = "bundles";
+const REPORTS_FOLDER = "reports";
+const BUNDLE_DETAILS_SUFFIX = ".bundle.json";
+function assertOwnFolders(root, segments, refused) {
+	let dir = root;
+	for (const segment of segments) {
+		dir = path.join(dir, segment);
+		const stat = lstatSync(dir, { throwIfNoEntry: false });
+		if (stat === void 0) return;
+		if (!stat.isDirectory()) throw refused(`${dir} is a symbolic link or no folder: make it a folder of its own`);
+	}
+}
+async function assertBundleTargets(workspace, out, jsonOut) {
+	const root = resolvedPath(workspace);
+	if (lstatSync(path.join(root, "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw new PathGuardError(`--workspace ${workspace} holds no ${WORKSPACE_FILE} (a regular file): bundle writes only into a workspace; open it first (skill step 0)`);
+	const refusedOut = (why) => new PathGuardError(`--out ${out} is refused: ${why}`);
+	const below = lexicalBelow(root, out);
+	if (below === null || below[0] !== BUNDLES_FOLDER || below.length < 2 || below.some((s) => s.startsWith("."))) throw refusedOut(`a bundle goes into a new folder below the workspace's ${BUNDLES_FOLDER}/ (<workspace>/${BUNDLES_FOLDER}/<YYYY-MM-DD>-<system>), and nowhere else`);
+	assertOwnFolders(root, below, refusedOut);
+	if (jsonOut === void 0) return;
+	const refusedJson = (why) => new PathGuardError(`--json-out ${jsonOut} is refused: ${why}`);
+	const file = lexicalBelow(root, jsonOut);
+	if (file === null || file[0] !== REPORTS_FOLDER || file.length !== 2) throw refusedJson(`the details go into the workspace's ${REPORTS_FOLDER}/ (<workspace>/${REPORTS_FOLDER}/<name>${BUNDLE_DETAILS_SUFFIX}), and nowhere else`);
+	assertOwnFolders(root, [REPORTS_FOLDER], refusedJson);
+	await mkdir(path.join(root, REPORTS_FOLDER), { recursive: true });
+	assertOutputFile(jsonOut, "--json-out", BUNDLE_DETAILS_SUFFIX);
+}
+const writeNewFile = (file, content) => writeFile(file, content, { flag: "wx" });
+async function writeOutputFile(file, value) {
+	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
+	try {
+		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+	} finally {
+		await handle.close();
+	}
+	return file;
+}
+//#endregion
 //#region src/version.ts
-const NORMALIZE_BPMN_VERSION = "0.1.0";
+const NORMALIZE_BPMN_VERSION = "0.1.1";
 const NORMALIZE_BPMN_CONVERTER = `normalize-bpmn@${NORMALIZE_BPMN_VERSION}`;
 const SPEC_EXPORTER = "analyzr-spec";
 //#endregion
@@ -8797,7 +8923,7 @@ async function writeBundle(options) {
 		const target = `${planned.key}.bpmn`;
 		const absolute = path.join(outDir, ...target.split("/"));
 		await mkdir(path.dirname(absolute), { recursive: true });
-		await writeFile(absolute, result.bytes);
+		await writeNewFile(absolute, result.bytes);
 		files.push({
 			source: planned.path,
 			path: target,
@@ -8810,6 +8936,7 @@ async function writeBundle(options) {
 			ambiguousReferences: result.ambiguousReferences,
 			compact: result.compact,
 			losses: result.losses,
+			commentsDropped: result.commentsDropped,
 			parseWarnings: result.parseWarnings,
 			layoutMissing: result.layoutMissing,
 			processes: result.summary.processes.map(({ id, name }) => ({
@@ -8867,10 +8994,10 @@ async function writeBundle(options) {
 	let coverage = null;
 	if (options.inventory) {
 		manifest.inventory = { path: INVENTORY_FILE };
-		await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+		await writeNewFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
 		coverage = coverageOf(options.inventory, names);
 	}
-	await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
+	await writeNewFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
 	return {
 		bundle: options.outDir,
 		manifest,
@@ -8975,6 +9102,7 @@ function compactBundle(result) {
 		...f.encoding === "utf-8" ? {} : { encoding: f.encoding },
 		...f.compact ? { compact: true } : {},
 		...f.losses.length === 0 ? {} : { losses: f.losses },
+		...f.commentsDropped === 0 ? {} : { commentsDropped: f.commentsDropped },
 		...f.idRewrites.length === 0 ? {} : { idRewrites: f.idRewrites.length },
 		...f.ambiguousReferences.length === 0 ? {} : { ambiguousReferences: f.ambiguousReferences.length },
 		...f.parseWarnings.length === 0 ? {} : { parseWarnings: f.parseWarnings.length },
@@ -9000,6 +9128,7 @@ function compactBundle(result) {
 			ambiguousReferences: sum(result.files.map((f) => f.ambiguousReferences.length)),
 			parseWarnings: sum(result.files.map((f) => f.parseWarnings.length)),
 			layoutMissing: sum(result.files.map((f) => f.layoutMissing.length)),
+			commentsDropped: sum(result.files.map((f) => f.commentsDropped)),
 			blackBoxParticipants: sum(result.files.map((f) => f.blackBoxParticipants.length)),
 			collapsedSubprocesses: sum(result.files.map((f) => f.collapsedSubprocesses.length))
 		},
@@ -9303,9 +9432,11 @@ plan       plans the model key of every BPMN file of <export> against
            the model ids of --existing); only --write records it. --reset drops the system's rule and keys, only while nothing
            of the system is imported (other systems' keys stay taken).
 bundle     writes the import bundle (analyzr-import/1) into the empty folder
-           <dir>: every model normalized at its key's path, analyzr-import.json,
-           and inventory.json with --inventory. Every model needs a confirmed
-           key. Exit 1 when files failed: the bundle holds all others.
+           --out names, below <workspace>/bundles/ and nowhere else: every model
+           normalized at its key's path, analyzr-import.json, and inventory.json
+           with --inventory. Every model needs a confirmed key. --json-out names
+           a <name>.bundle.json in <workspace>/reports/. Exit 1 when files
+           failed: the bundle holds all others.
 inventory  turns a process catalog (CSV, UTF-8 or Windows-1252, ; , or tab)
            into analyzr-inventory/1, taking only the named columns.
 
@@ -9446,6 +9577,7 @@ async function bundleCommand(argv) {
 	assertWritable(workspace, "--workspace", exportPath);
 	assertWritable(out, "--out", exportPath);
 	if (values["json-out"] !== void 0) assertWritable(values["json-out"], "--json-out", exportPath);
+	await assertBundleTargets(workspace, out, values["json-out"]);
 	const { keymap } = await readKeymap(workspace);
 	const inventory = values.inventory === void 0 ? null : parseInventory(await readJson(values.inventory));
 	const result = await writeBundle({
@@ -9456,7 +9588,7 @@ async function bundleCommand(argv) {
 		exportedAt: values["exported-at"] ?? null,
 		inventory
 	});
-	const details = await writeDetails(values["json-out"], result);
+	const details = values["json-out"] === void 0 ? null : await writeOutputFile(values["json-out"], result);
 	process.stdout.write(formatCompactJson({
 		...compactBundle(result),
 		manifest: path.resolve(result.bundle, "analyzr-import.json"),

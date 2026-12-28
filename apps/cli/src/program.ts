@@ -22,6 +22,7 @@ export function buildProgram(io: CliIo = processIo): Command {
     commandName: () => CLI_COMMAND,
     mcpEntry: CLI_MAIN,
     ownerKeyLoopbackOnly: false,
+    questionsIntoWorkspace: false,
   });
   const globals = () => globalOptions(program, io);
 

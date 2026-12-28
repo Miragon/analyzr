@@ -3,10 +3,10 @@
 // Do not edit: change the sources and generate again (a test compares this file).
 // Bundles third-party code under its own licenses: see ../THIRD-PARTY-NOTICES.md.
 // Run: node analyzr-read.mjs --help
-import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { open, readFile, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 const MODEL_KEY_RE = new RegExp(`^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)*$`);
 function isModelKey(value) {
@@ -93,6 +93,211 @@ function retryAfterSeconds(retryAfter) {
 	return seconds === 0 ? null : seconds;
 }
 //#endregion
+//#region src/fold.ts
+const IGNORED = /[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu;
+new RegExp(IGNORED.source, "u");
+const PRE = /[\u00b4\u0384\u1fbd\u1fbf\u1ffd\u1ffe]/gu;
+const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
+const RUNS = [
+	[127312, LETTERS],
+	[127344, LETTERS],
+	[127462, LETTERS],
+	[9451, numbers(11, 20)],
+	[9461, numbers(1, 10)],
+	[9471, ["0"]],
+	[10102, numbers(1, 10)],
+	[10112, numbers(1, 10)],
+	[10122, numbers(1, 10)],
+	[12872, numbers(10, 80, 10)],
+	[127243, ["0", "0"]]
+];
+const PAIRS = [
+	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
+	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
+	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
+	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
+];
+const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
+	const [c = "", ...rest] = [...pair];
+	return [c, rest.join("")];
+})]);
+const LOOKALIKE = new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
+const LONG_RUN = /[\p{M}ﾞﾟ]{31,}/gu;
+const MAX_NON_STARTERS = 30;
+const CGJ = "͏";
+function streamSafe(text) {
+	return text.replace(LONG_RUN, (run) => {
+		const marks = [...run];
+		let out = "";
+		for (let i = 0; i < marks.length; i++) {
+			if (i > 0 && i % MAX_NON_STARTERS === 0) out += CGJ;
+			out += marks[i];
+		}
+		return out;
+	});
+}
+function visible(text, form = "NFKC", blank = "") {
+	const normal = streamSafe(text.replace(IGNORED, blank).replace(PRE, "’")).normalize(form);
+	return form === "NFC" ? normal : normal.replace(LOOKALIKE, (c) => LOOKALIKES.get(c) ?? c);
+}
+const FINAL_SIGMA = /ς/gu;
+function folded(text, blank = "") {
+	return visible(text, "NFKC", blank).toLowerCase().toUpperCase().toLowerCase().replace(FINAL_SIGMA, "σ").normalize("NFKC").replace(LOOKALIKE, (c) => (LOOKALIKES.get(c) ?? c).toLowerCase()).replace(IGNORED, "");
+}
+//#endregion
+//#region src/guards.ts
+const WORKSPACE_FILE = "analyzr-workspace.json";
+const TRANSCRIPTS_REFUSAL = "lies below a workspace's transcripts/, which only transcript-prep opens";
+function foldedName(name) {
+	const f = folded(name);
+	const colon = f.indexOf(":");
+	const stem = colon === -1 ? f : f.slice(0, colon);
+	let end = stem.length;
+	while (end > 0 && (stem.charCodeAt(end - 1) === 46 || stem.charCodeAt(end - 1) === 32)) end--;
+	return stem.slice(0, end);
+}
+function partsOf(absolute) {
+	const { root } = path.parse(absolute);
+	const tail = absolute.slice(root.length);
+	const segments = tail === "" ? [] : tail.split(path.sep);
+	const ends = [root.length];
+	let end = root.length;
+	for (let i = 0; i < segments.length; i++) {
+		end += (i === 0 ? 0 : 1) + (segments[i]?.length ?? 0);
+		ends.push(end);
+	}
+	return {
+		absolute,
+		root,
+		segments,
+		ends
+	};
+}
+const prefixOf = (parts, i) => parts.absolute.slice(0, parts.ends[i] ?? parts.absolute.length);
+function lookupFailure(err) {
+	const code = err.code;
+	return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unknown";
+}
+function appended(dir, below) {
+	if (below === "") return dir;
+	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
+}
+function resolvedParts(p) {
+	const absolute = path.resolve(p);
+	const { root } = path.parse(absolute);
+	const startAfter = (end) => end === root.length ? end : end + 1;
+	const ends = [root.length];
+	for (let end = root.length; end < absolute.length;) {
+		const sep = absolute.indexOf(path.sep, startAfter(end));
+		const next = sep === -1 ? absolute.length : sep;
+		try {
+			statSync(absolute.slice(0, next));
+		} catch {
+			break;
+		}
+		ends.push(next);
+		end = next;
+	}
+	const depthEnd = ends[ends.length - 1] ?? root.length;
+	const missing = absolute.slice(startAfter(depthEnd));
+	for (let d = ends.length - 1; d >= 0; d--) {
+		const end = ends[d] ?? root.length;
+		let real;
+		try {
+			real = realpathSync(absolute.slice(0, end));
+		} catch {
+			continue;
+		}
+		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
+		return {
+			existing: appended(real, unresolved),
+			missing
+		};
+	}
+	return {
+		existing: absolute.slice(0, depthEnd),
+		missing
+	};
+}
+function resolvedPath(p) {
+	const { existing, missing } = resolvedParts(p);
+	return appended(existing, missing);
+}
+function isInside(child, parent) {
+	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
+}
+function isInsideResolved(child, parent) {
+	const rel = path.relative(parent, child);
+	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+function nearestFolder(p, holds) {
+	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
+		if (holds(dir)) return dir;
+		if (path.dirname(dir) === dir) return null;
+	}
+}
+function checkoutOf(p) {
+	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
+}
+var PathGuardError = class extends Error {
+	constructor(message) {
+		super(message);
+		this.name = "PathGuardError";
+	}
+};
+function holdsWorkspaceFile(dir) {
+	try {
+		if (lstatSync(path.join(dir, "analyzr-workspace.json"), { throwIfNoEntry: false }) !== void 0) return true;
+		return readdirSync(dir).some((name) => foldedName(name) === WORKSPACE_FILE);
+	} catch (err) {
+		const code = err.code;
+		return code !== "ENOENT" && code !== "ENOTDIR";
+	}
+}
+function transcriptsOnTheWay(p) {
+	const parts = partsOf(p);
+	const named = new Set();
+	let last = -1;
+	for (const [i, segment] of parts.segments.entries()) if (foldedName(segment) === "transcripts") {
+		named.add(i);
+		last = i;
+	}
+	for (let i = 0; i <= last; i++) {
+		if (named.has(i)) {
+			if (holdsWorkspaceFile(prefixOf(parts, i))) return true;
+			if (i === last) return false;
+		}
+		try {
+			statSync(prefixOf(parts, i + 1));
+		} catch (err) {
+			return lookupFailure(err) === "unknown";
+		}
+	}
+	return false;
+}
+function inTranscripts(p) {
+	const absolute = path.resolve(p);
+	if (transcriptsOnTheWay(absolute)) return true;
+	const resolved = resolvedPath(p);
+	return resolved !== absolute && transcriptsOnTheWay(resolved);
+}
+function assertOutsideTranscripts(target, option) {
+	if (inTranscripts(target)) throw new PathGuardError(`${option} ${TRANSCRIPTS_REFUSAL}`);
+}
+function assertOutputFile(target, option, suffix, bundle) {
+	const resolved = resolvedPath(target);
+	const refused = (why) => new PathGuardError(`${option} ${target} is refused: ${why}`);
+	if (!target.endsWith(suffix) || !resolved.endsWith(suffix) || path.basename(resolved) === suffix) throw refused(`it names a file <name>${suffix} in the workspace's reports/, and nothing else`);
+	const existing = lstatSync(target, { throwIfNoEntry: false });
+	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw refused(`it is a symbolic link, a hard link or no regular file; name a new file in the workspace's reports/`);
+	if (bundle !== void 0 && isInside(target, bundle)) throw new PathGuardError(`${option} ${target} lies inside the bundle ${bundle}: the bundle is imported as it is; write into the workspace's reports/`);
+	const checkout = checkoutOf(target);
+	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
+	const folder = path.dirname(resolved);
+	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
+}
+//#endregion
 //#region src/analyzr.ts
 const API_PREFIX = "/api/v1";
 const OWNER_KEY_PATTERN = /^analyzr_ok_[A-Za-z0-9_-]{43}$/;
@@ -100,6 +305,7 @@ const OWNER_KEY_FILE_ENV = "ANALYZR_OWNER_KEY_FILE";
 const AGENT_TOKEN_PREFIX = "analyzr_at_";
 const AGENT_TOKEN_ENV = "ANALYZR_TOKEN";
 const AGENT_TOKEN_PATTERN = /^analyzr_at_[0-9A-Za-z]+$/;
+const CREDENTIAL = /analyzr_ok_[A-Za-z0-9_-]{43}|analyzr_at_[0-9A-Za-z]{49}/;
 const REQUEST_TIMEOUT_MS = 3e5;
 const MAX_PAGES = 1e3;
 const LOOPBACK_HOSTS = new Set([
@@ -166,6 +372,41 @@ function defaultOwnerKeyFile(env, home) {
 	const xdg = env["XDG_STATE_HOME"];
 	return `${stripTrailingSlashes(xdg !== void 0 && xdg.startsWith("/") ? xdg : `${stripTrailingSlashes(home, true)}/.local/state`, true)}/analyzr/owner-key`;
 }
+function ownerKeyFile(env, home, cwd) {
+	for (const name of [
+		OWNER_KEY_FILE_ENV,
+		"XDG_STATE_HOME",
+		"HOME"
+	]) if (CREDENTIAL.test(env[name] ?? "")) throw new RefusedError(`${name} holds an owner key or an agent token, not a path`);
+	const explicit = env[OWNER_KEY_FILE_ENV];
+	if (explicit) return {
+		file: path.resolve(cwd, explicit),
+		from: OWNER_KEY_FILE_ENV
+	};
+	const xdg = env["XDG_STATE_HOME"]?.startsWith("/") === true;
+	return {
+		file: defaultOwnerKeyFile(env, home),
+		from: xdg ? "XDG_STATE_HOME" : "default"
+	};
+}
+const inRule = (p) => p.replace(/[\\*[\]]/g, (c) => c === "\\" ? "\\".repeat(4) : `\\${c}`);
+function keyPlace(env, home, cwd) {
+	const { file, from } = ownerKeyFile(env, home, cwd);
+	const own = path.dirname(path.resolve(defaultOwnerKeyFile({}, home)));
+	const state = path.dirname(path.resolve(defaultOwnerKeyFile(env, home)));
+	const folders = ["~/.local/state/analyzr", ...state === own ? [] : [state]];
+	const files = [...new Set([path.resolve(file), resolvedPath(file)])].filter((f) => ![own, state].includes(path.dirname(f)));
+	const rule = (p, below = "") => `Read(${p.startsWith("/") ? "/" : ""}${inRule(p)}${below})`;
+	return {
+		ownerKeyFile: file,
+		from,
+		deny: [...folders.map((f) => rule(f, "/**")), ...files.map((f) => rule(f))],
+		credentials: [...folders, ...files].map((p) => ({
+			path: p,
+			mode: "deny"
+		}))
+	};
+}
 async function readCredential(env, home, cwd) {
 	const token = env[AGENT_TOKEN_ENV];
 	if (token !== void 0 && token !== "") {
@@ -176,8 +417,7 @@ async function readCredential(env, home, cwd) {
 			secret: token
 		};
 	}
-	const explicit = env[OWNER_KEY_FILE_ENV];
-	const file = explicit ? path.resolve(cwd, explicit) : defaultOwnerKeyFile(env, home);
+	const { file } = ownerKeyFile(env, home, cwd);
 	let info;
 	try {
 		info = await stat(file);
@@ -350,114 +590,16 @@ function formatCompactJson(value) {
 	};
 	return `${render(value, "")}\n`;
 }
-new RegExp(/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Me}\p{Cs}\ufffe\uffff]|[^\P{Cc}\s]/gu.source, "u");
-const LETTERS = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
-const numbers = (first, last, step = 1) => Array.from({ length: (last - first) / step + 1 }, (_, i) => String(first + i * step));
-const RUNS = [
-	[127312, LETTERS],
-	[127344, LETTERS],
-	[127462, LETTERS],
-	[9451, numbers(11, 20)],
-	[9461, numbers(1, 10)],
-	[9471, ["0"]],
-	[10102, numbers(1, 10)],
-	[10112, numbers(1, 10)],
-	[10122, numbers(1, 10)],
-	[12872, numbers(10, 80, 10)],
-	[127243, ["0", "0"]]
-];
-const PAIRS = [
-	"ɢG ɪI ɴN ʀR ʏY ʙB ʜH ʟL ᴀA ᴄC ᴅD ᴇE ᴊJ ᴋK ᴍM ᴏO ᴘP ᴛT ᴜU ᴠV ᴡW ᴢZ ꜰF ꜱS ꞮI ꞯQ",
-	"Ƅb ƅb ƍg ƔY ƖI ƜW ƦR ƲU ƼS ƽs ǀl ȷj ɑa ɡg ɣy ɩi ɯw ʋu ʝj ᴑo ᶃg ᶌy ẝf ỾY ỿy ⱭA ꞘF ꞙf ꞞU",
-	"ꞟu ꞬG ꞲJ ꞳX ꞴB ꞵb ꬲe ꬵf ꬽo ꭇr ꭈr ꭎu ꭒu ꭓx ꭚy",
-	"ǃ! ʹ’ ʺ\" ʻ’ ʼ’ ʽ’ ʾ’ ˈ’ ˊ’ ˋ’ ː: ˮ\" Ꞌ’ ꞌ’"
-];
-const LOOKALIKES = new Map([...RUNS.flatMap(([first, reads]) => reads.map((r, i) => [String.fromCodePoint(first + i), r])), ...PAIRS.join(" ").split(" ").map((pair) => {
-	const [c = "", ...rest] = [...pair];
-	return [c, rest.join("")];
-})]);
-new RegExp(`[${[...LOOKALIKES.keys()].join("")}]`, "gu");
 //#endregion
-//#region src/guards.ts
-const WORKSPACE_FILE = "analyzr-workspace.json";
-function appended(dir, below) {
-	if (below === "") return dir;
-	return dir.endsWith(path.sep) ? `${dir}${below}` : `${dir}${path.sep}${below}`;
-}
-function resolvedParts(p) {
-	const absolute = path.resolve(p);
-	const { root } = path.parse(absolute);
-	const startAfter = (end) => end === root.length ? end : end + 1;
-	const ends = [root.length];
-	for (let end = root.length; end < absolute.length;) {
-		const sep = absolute.indexOf(path.sep, startAfter(end));
-		const next = sep === -1 ? absolute.length : sep;
-		try {
-			statSync(absolute.slice(0, next));
-		} catch {
-			break;
-		}
-		ends.push(next);
-		end = next;
+//#region src/outputs.ts
+async function writeOutputFile(file, value) {
+	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
+	try {
+		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
+	} finally {
+		await handle.close();
 	}
-	const depthEnd = ends[ends.length - 1] ?? root.length;
-	const missing = absolute.slice(startAfter(depthEnd));
-	for (let d = ends.length - 1; d >= 0; d--) {
-		const end = ends[d] ?? root.length;
-		let real;
-		try {
-			real = realpathSync(absolute.slice(0, end));
-		} catch {
-			continue;
-		}
-		const unresolved = end === depthEnd ? "" : absolute.slice(startAfter(end), depthEnd);
-		return {
-			existing: appended(real, unresolved),
-			missing
-		};
-	}
-	return {
-		existing: absolute.slice(0, depthEnd),
-		missing
-	};
-}
-function resolvedPath(p) {
-	const { existing, missing } = resolvedParts(p);
-	return appended(existing, missing);
-}
-function isInside(child, parent) {
-	return isInsideResolved(resolvedPath(child), resolvedPath(parent));
-}
-function isInsideResolved(child, parent) {
-	const rel = path.relative(parent, child);
-	return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
-}
-function nearestFolder(p, holds) {
-	for (let dir = resolvedParts(p).existing;; dir = path.dirname(dir)) {
-		if (holds(dir)) return dir;
-		if (path.dirname(dir) === dir) return null;
-	}
-}
-function checkoutOf(p) {
-	return nearestFolder(p, (dir) => existsSync(path.join(dir, "packages", "bpmn-facts")));
-}
-var PathGuardError = class extends Error {
-	constructor(message) {
-		super(message);
-		this.name = "PathGuardError";
-	}
-};
-function assertOutputFile(target, option, suffix, bundle) {
-	const resolved = resolvedPath(target);
-	const refused = (why) => new PathGuardError(`${option} ${target} is refused: ${why}`);
-	if (!target.endsWith(suffix) || !resolved.endsWith(suffix) || path.basename(resolved) === suffix) throw refused(`it names a file <name>${suffix} in the workspace's reports/, and nothing else`);
-	const existing = lstatSync(target, { throwIfNoEntry: false });
-	if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw refused(`it is a symbolic link, a hard link or no regular file; name a new file in the workspace's reports/`);
-	if (bundle !== void 0 && isInside(target, bundle)) throw new PathGuardError(`${option} ${target} lies inside the bundle ${bundle}: the bundle is imported as it is; write into the workspace's reports/`);
-	const checkout = checkoutOf(target);
-	if (checkout !== null) throw new PathGuardError(`${option} ${target} lies inside the analyzr checkout ${checkout}: customer data stays outside it, in a workspace per customer`);
-	const folder = path.dirname(resolved);
-	if (path.basename(folder) !== "reports" || statSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true || statSync(path.join(path.dirname(folder), "analyzr-workspace.json"), { throwIfNoEntry: false })?.isFile() !== true) throw refused(`it lies in no workspace's reports/ folder (an existing reports/ next to ${WORKSPACE_FILE}); write <workspace>/reports/<name>${suffix}`);
+	return file;
 }
 const TRUST_REASON_ORDER = [
 	"no-engine",
@@ -618,8 +760,10 @@ async function findBpmnFiles(dir) {
 	const found = [];
 	async function walk(rel) {
 		const entries = await readdir(path.join(root, rel), { withFileTypes: true });
+		const workspace = entries.some((e) => foldedName(e.name) === WORKSPACE_FILE);
 		for (const e of entries) {
 			const child = rel === "" ? e.name : `${rel}/${e.name}`;
+			if (workspace && foldedName(e.name) === "transcripts") continue;
 			if (e.isDirectory()) {
 				if (!e.name.startsWith(".") && !SKIPPED_DIRS.has(e.name)) await walk(child);
 			} else if (e.isFile() && isImportPath(child)) found.push(child);
@@ -906,6 +1050,7 @@ const USAGE = `Usage:
   node analyzr-read.mjs external-ids -p <project> --url <url> [--system <system>]
       --json-out <file.external-ids.json>
   node analyzr-read.mjs preview <bundle> -p <project> --url <url> [--json-out <file.preview.json>]
+  node analyzr-read.mjs key-place
 
 models        writes the project's models (every page of GET …/models) into <file>,
               as analyzr models list --json prints them: normalize-bpmn plan
@@ -919,8 +1064,12 @@ preview       previews the import of <bundle> (a folder with analyzr-import.json
               manifest, to POST …/imports?dryRun=true. Prints the outcomes, what
               the import would change and the agent work it sets off; --json-out
               writes the complete result (as analyzr import --dry-run --json).
+key-place     prints where the owner key is looked for and Claude Code's settings
+              that lock it: "deny" for permissions.deny, "credentials" for
+              sandbox.credentials.files. Never opens the key, sends nothing.
 
-Reads only: these three requests are all it can send (no import, no --create).
+Reads only: the first three send the three requests above, all the script can send
+(no import, no --create).
 <url> is analyzr on this machine (http://127.0.0.1:<port>, http://[::1]:<port>,
 http://localhost:<port>); redirects are refused, a proxy is never used (NO_PROXY=*),
 and Node's proxy support (NODE_USE_ENV_PROXY or --use-env-proxy with HTTP_PROXY) is
@@ -953,15 +1102,6 @@ async function connect(base) {
 		credential: await readCredential(process.env, homedir(), process.cwd())
 	};
 }
-async function writeJson(file, value) {
-	const handle = await open(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 420);
-	try {
-		await handle.writeFile(`${JSON.stringify(value, null, 2)}\n`);
-	} finally {
-		await handle.close();
-	}
-	return file;
-}
 const OPTIONS = {
 	project: {
 		type: "string",
@@ -984,7 +1124,7 @@ async function modelsCommand(argv) {
 	process.stdout.write(formatCompactJson({
 		project,
 		models: models.length,
-		written: await writeJson(file, models)
+		written: await writeOutputFile(file, models)
 	}));
 }
 async function externalIdsCommand(argv) {
@@ -1006,7 +1146,7 @@ async function externalIdsCommand(argv) {
 		project,
 		models: list.items.length,
 		bySystem,
-		written: await writeJson(file, list)
+		written: await writeOutputFile(file, list)
 	}));
 }
 async function previewCommand(argv) {
@@ -1014,16 +1154,22 @@ async function previewCommand(argv) {
 	if (positionals.length !== 1) throw new UsageError("preview expects one <bundle>");
 	const bundle = positionals[0] ?? "";
 	const { project, base } = target(values);
+	assertOutsideTranscripts(bundle, "<bundle>");
 	const file = values["json-out"] === void 0 ? void 0 : jsonOut(values["json-out"], ".preview.json", bundle);
 	if (!(await stat(bundle).catch(() => null))?.isDirectory()) throw new Error(`${bundle} is not a directory: preview the bundle folder normalize-bpmn wrote`);
 	const api = await connect(base);
 	const preview = await previewBundle(api, project, bundle);
-	const details = file === void 0 ? null : await writeJson(file, preview.summary);
+	const details = file === void 0 ? null : await writeOutputFile(file, preview.summary);
 	process.stdout.write(formatCompactJson(compactPreview(preview, {
 		credential: api.credential.kind,
 		details
 	})));
 	if (preview.summary.counts.failed > 0) process.exitCode = 1;
+}
+function keyPlaceCommand(argv) {
+	const { positionals } = parse(argv, {});
+	if (positionals.length > 0) throw new UsageError("key-place takes no arguments");
+	process.stdout.write(formatCompactJson(keyPlace(process.env, homedir(), process.cwd())));
 }
 const proxyEnv = { ...process.env };
 bypassEnvProxy(process.env);
@@ -1037,6 +1183,7 @@ run("analyzr-read", USAGE, async () => {
 		case "models": return modelsCommand(rest);
 		case "external-ids": return externalIdsCommand(rest);
 		case "preview": return previewCommand(rest);
+		case "key-place": return keyPlaceCommand(rest);
 		default: throw new UsageError(command === void 0 ? "a command is required" : `unknown command ${command}`);
 	}
 });

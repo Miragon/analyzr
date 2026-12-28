@@ -25,10 +25,11 @@ Node 24 and no network: it reads only the questions file below the workspace's
 the prepared transcripts and the scan records below `interviews/`, step 4), and writes only the
 guide and its record into `interviews/guides/`. It prints short JSON on stdout; exit 0 when
 done, 1 when the work fails, 2 on a usage error; `--help` after any command prints the usage.
-Pass every path absolute and in quotes, and a group only as the slug the script printed (never a
-label: no lane or org-unit name of the customer's models goes on a command line). Nothing in
-this skill is pre-approved: Claude Code asks before each command, and the consultant approves
-each run on its own, never with „don't ask again“.
+Pass every path absolute, without `..` and in quotes, the script's own too, and a group only as
+the slug the script printed (never a label: no lane or org-unit name of the customer's models goes
+on a command line). Nothing in this skill is pre-approved: Claude Code asks before each of these
+commands, and the consultant approves each run on its own, never with „don't ask again“, which
+always means `node *`: every script from then on, also a real import.
 
 ## Ground rules
 
@@ -47,8 +48,9 @@ each run on its own, never with „don't ask again“.
    CLI reads analyzr's credential itself (`ANALYZR_TOKEN` or the owner key); never read the
    owner key (`~/.local/state/analyzr/owner-key`, `$XDG_STATE_HOME/analyzr/owner-key`,
    `ANALYZR_OWNER_KEY_FILE`) or a token yourself, also when the CLI fails.
-3. **German for the consultant.** Everything you say to the consultant is German, with „du“
-   and „…“ quotes; file names, ids, slugs and commands stay as they are. What the scripts write
+3. **German for the consultant.** Everything you say to the consultant, the description of every
+   command you run included, is German, with „du“ and „…“ quotes; file names, ids, slugs and
+   commands stay as they are. What the scripts write
    for the interviewees (the guide, the summary to check) addresses them with `du` as well, and
    so does every follow-up question you write.
 4. **Roles, never names.** No name of a person in anything you write (notes, follow-ups, facts,
@@ -84,10 +86,9 @@ analyzr checkout:
 
 ## Step 0: Open the workspace
 
-1. Find the workspace (see the arguments). If it lies inside an analyzr checkout (a parent
-   folder holds `packages/bpmn-facts/`), stop: „Kundendaten gehören nicht in den
-   analyzr-Checkout. Leg bitte einen Workspace pro Kunde außerhalb an.“ (the script refuses it
-   as well).
+1. Find the workspace (see the arguments). When a script refuses it as lying inside an analyzr
+   checkout, stop: „Kundendaten gehören nicht in den analyzr-Checkout. Leg bitte einen Workspace
+   pro Kunde außerhalb an.“ Do not check it yourself.
 2. Read `analyzr-workspace.json` (project key and name, `analyzrUrl`, `cli`). Without one, ask
    for the project key (a lowercase slug, e.g. `kunde-x`), its name and analyzr's URL (default
    `http://127.0.0.1:7400`) and write it as `/analyzr-integrate:integrate-landscape` does:
@@ -97,8 +98,11 @@ analyzr checkout:
    (the CLI bundled with this plugin, which you expand on every run to
    `node "<SCRIPTS as an absolute path, without ..>/analyzr.mjs"`), or `null` when the consultant
    works in the web only. Every analyzr command is `<cli> --url "<analyzrUrl>" …`.
-3. Create `interviews/questions/` and `interviews/guides/` if they are missing
-   (`mkdir -p "<workspace>/interviews/questions" "<workspace>/interviews/guides"`).
+3. If `interviews/questions/` or `interviews/guides/` is missing, have the script create them (the
+   read lock of `/analyzr-integrate:interview-facts` refuses a `mkdir` there):
+   ```
+   node SCRIPTS/transcript-prep.mjs guard --workspace "<workspace>"
+   ```
 
 ## Step 1: The open questions
 
@@ -109,25 +113,37 @@ step owners and lanes joined into one contact).
 
 - A file the consultant names (the argument, or in the chat): never one below `transcripts/`
   (say „Das liegt unter `transcripts/`; den Ordner öffne ich nie.“ and stop). Unless it already
-  lies in `interviews/questions/` with a name `<YYYY-MM-DD>.questions.<json, md or csv>`, copy
-  it there under that name, the day it was exported (ask if neither its name nor the consultant
-  says), without overwriting and never moving:
-  ```
-  cp -n '<file>' "<workspace>/interviews/questions/<YYYY-MM-DD>.questions.<ext>"
-  ```
-  with the consultant's path in single quotes, so nothing in it expands (a path with a `'` in it:
-  ask the consultant to rename the file); if the name is taken, ask. Go on with the copy.
+  lies in `interviews/questions/` with a name `<YYYY-MM-DD>.questions.<json, md or csv>` (or
+  `<YYYY-MM-DD>-2.questions.…`), the consultant puts it there, never you (the read lock keeps that
+  folder from you): „Leg die Datei bitte im Workspace als
+  `interviews/questions/<YYYY-MM-DD>.questions.<ext>` ab, mit dem Tag des Exports im Namen, und sag
+  mir Bescheid.“ End the turn.
 - Else, with `cli` set, read the open questions with the CLI's read command, run once and
   approved once by the consultant (`<YYYY-MM-DD>` is today):
   ```
   <cli> --url "<analyzrUrl>" questions list -p <project> --state open --group ask --group agent --format json -o "<workspace>/interviews/questions/<YYYY-MM-DD>.questions.json"
   ```
   It needs a credential the CLI finds (analyzr's owner key, or `ANALYZR_TOKEN`; a read token is
-  enough). It writes the questions to clarify and the agents' questions on their proposals.
+  enough). It writes the questions to clarify and the agents' questions on their proposals. If it
+  says the file exists already (a list of today), run it again with `<YYYY-MM-DD>-2.questions.json`
+  (`-3` …), without comparing the two.
+  With the sandbox on (`sandbox` in the workspace's `.claude/settings.json`), it reaches analyzr
+  only outside it: with a checkout's CLI, the consultant types the command as `! <command>`; with
+  `"plugin"`, ask first, unless they stand there: „Damit die CLI die offenen Fragen holen kann,
+  trage ich in `<workspace>/.claude/settings.json` zwei Muster ein: Mit ihnen läuft von
+  `analyzr.mjs` nur `questions list` außerhalb der Sandbox, und das liest nur. Einverstanden?“ End
+  the turn; after a „ja“, add to `sandbox.excludedCommands`, with `<S>` as SCRIPTS' absolute path
+  without `..`, never anything shorter (`analyzr.mjs` can also import):
+  ```json
+  [
+    "node \"<S>/analyzr.mjs\" --url \"<analyzrUrl>\" questions list *",
+    "node <S>/analyzr.mjs --url \"<analyzrUrl>\" questions list *"
+  ]
+  ```
 - When it fails, or with `cli` `null`: „Exportier die offenen Fragen bitte im Web:
   „Offene Fragen“ › „Für den Kunden exportieren …“ › „Zum Lesen (Markdown)“,
-  und leg die Datei unter `interviews/questions/` ab (oder nenn mir ihren Pfad). Dann mache ich
-  weiter.“ End the turn.
+  und leg die Datei im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.md` ab, mit dem
+  Tag des Exports im Namen. Dann mache ich weiter.“ End the turn.
 
 ## Step 2: Who the guide is for (confirmation 1)
 
@@ -142,11 +158,12 @@ guide asks: `informational`, `answered` (outside the landscape), `technical` (wo
 consultant in analyzr, kinds
 „Elemente beim Import verloren“, „Paare ohne Urteil“ und „Ergänzung nicht mehr anwendbar“),
 `agent` (the agents' questions on their proposals, asked only with `--include-agent`),
-`proposal` (decided on the value chain)) and `warnings`. With `questions` 0 say „In den offenen Fragen steht nichts, was ein Gespräch klären
-kann.“ and stop. Else ask in one message, with the labels in „…“, for example:
-„Für wen ist der Leitfaden? In den offenen Fragen stehen diese Ansprechpartner:
-„Organisationseinheit Lager“ (4 Fragen), „Lanes Disposition, Versand“ (2), „Ohne
-Ansprechpartner“ (1). Du kannst mehrere nennen.“ Add, in the same message, when they apply:
+`proposal` (decided on the value chain)), `scanNotes` (step 4) and `warnings`. With `questions` 0
+say „In den offenen Fragen steht nichts, was ein Gespräch klären kann.“ and stop. Else ask in one
+message, with the labels in „…“, for example: „Für wen ist der Leitfaden? In den offenen Fragen
+stehen diese Ansprechpartner: „Organisationseinheit Lager“ (4 Fragen), „Lanes Disposition, Versand“
+(2), „Ohne Ansprechpartner“ (1). Du kannst mehrere nennen.“ Add, in the same message, when they
+apply:
 
 - „Ohne Ansprechpartner“ among the groups: „Bei „Ohne Ansprechpartner“ nennen die Modelle
   niemanden; nimm die Gruppe, wenn du weißt, wen du dazu fragst.“
@@ -205,6 +222,20 @@ group's area. Then write the notes file
 
 ## Step 4: Render the guide
 
+When `groups` printed `scanNotes` true (the workspace holds a prepared transcript; never look for
+one yourself), the guide carries your notes out of the workspace like a summary: with a notes file,
+scan it first against the role file's names, and again after every change of it (it scans the
+project's name in `analyzr-workspace.json` with it; Claude Code asks the consultant; never
+pre-approve it):
+
+```
+node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"
+```
+
+A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort
+aus der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich
+ändern soll.“ and end the turn. Then the guide:
+
 ```
 node SCRIPTS/analyzr-interview.mjs guide "<questions file>" --workspace "<workspace>" --group <slug> [--group <slug> …] [--include-agent] [--max <n>] [--notes "<notes file>"] --date <YYYY-MM-DD> --out "<workspace>/interviews/guides/<YYYY-MM-DD>-<slug>.md"
 ```
@@ -225,19 +256,7 @@ it). With `errors` (your notes file: an unknown key or id, a text too long or wi
 a question id, personal data), nothing is written: fix the notes file and run it again until
 `errors` is empty. Rewrite every follow-up the warning `address-form` names in `du`.
 
-After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`),
-the guide carries your notes out of the workspace like a summary: then scan the notes file
-against the role file's names before you render the guide, and again after every change of it
-(it scans the project's name in `analyzr-workspace.json` with it; Claude Code asks the
-consultant; never pre-approve it):
-
-```
-node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"
-```
-
-A finding names the file and the code `name`, never the word: say „In `<file>` steht ein Wort
-aus der Namensliste; welches, sagt das Skript nicht. Schau bitte nach und sag mir, was ich
-ändern soll.“ and end the turn. `guide` then refuses `not-scanned` (scan again), `notes-character`
+After an interview `guide` refuses `not-scanned` (scan the notes file first), `notes-character`
 (write only letters of the Latin alphabet, digits and ordinary punctuation), `mask-token` (a
 placeholder in square brackets such as „[Person]“: say the role) and `excerpt` (8 or more words
 in a row of a transcript, also across a question's landscape and follow-ups): write the note in

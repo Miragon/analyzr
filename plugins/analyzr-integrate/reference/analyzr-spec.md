@@ -1,6 +1,6 @@
 # analyzr-spec/1
 
-Status: format note for `analyzr-spec.mjs` (renderer 0.1.0): the validator, the renderer and the
+Status: format note for `analyzr-spec.mjs` (renderer 0.1.1): the validator, the renderer and the
 examples below are tested on analyzr's side (the examples are validated and rendered by
 `tools/integrate/test/plugin.test.ts`).
 

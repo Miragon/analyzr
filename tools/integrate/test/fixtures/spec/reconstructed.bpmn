@@ -35,64 +35,64 @@
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_p">
       <bpmndi:BPMNShape id="Activity_ablehnen_di" bpmnElement="Activity_ablehnen">
-        <dc:Bounds x="566" y="120" width="100" height="80" />
+        <dc:Bounds x="612" y="120" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_gutschrift_di" bpmnElement="Activity_gutschrift" isExpanded="false">
-        <dc:Bounds x="566" y="250" width="100" height="80" />
+        <dc:Bounds x="612" y="250" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_pruefen_di" bpmnElement="Activity_pruefen">
-        <dc:Bounds x="296" y="120" width="100" height="80" />
+        <dc:Bounds x="330" y="120" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_ende_di" bpmnElement="Event_ende">
-        <dc:Bounds x="726" y="142" width="36" height="36" />
+        <dc:Bounds x="788" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="711" y="185" width="66" height="28" />
+          <dc:Bounds x="773" y="185" width="67" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_start_di" bpmnElement="Event_start">
-        <dc:Bounds x="200" y="142" width="36" height="36" />
+        <dc:Bounds x="217" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="185" y="185" width="66" height="28" />
+          <dc:Bounds x="201" y="185" width="69" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Gateway_berechtigt_di" bpmnElement="Gateway_berechtigt">
-        <dc:Bounds x="456" y="135" width="50" height="50" />
+        <dc:Bounds x="496" y="135" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="448" y="114" width="66" height="14" />
+          <dc:Bounds x="491" y="114" width="61" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_ablehnen_ende_di" bpmnElement="Flow_ablehnen_ende">
-        <di:waypoint x="666" y="160" />
-        <di:waypoint x="726" y="160" />
+        <di:waypoint x="712" y="160" />
+        <di:waypoint x="788" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_berechtigt_ablehnen_di" bpmnElement="Flow_berechtigt_ablehnen">
-        <di:waypoint x="506" y="160" />
-        <di:waypoint x="566" y="160" />
+        <di:waypoint x="546" y="160" />
+        <di:waypoint x="612" y="160" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="524" y="142" width="24" height="14" />
+          <dc:Bounds x="572" y="142" width="24" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_berechtigt_gutschrift_di" bpmnElement="Flow_berechtigt_gutschrift">
-        <di:waypoint x="481" y="185" />
-        <di:waypoint x="481" y="290" />
-        <di:waypoint x="566" y="290" />
+        <di:waypoint x="521" y="185" />
+        <di:waypoint x="521" y="290" />
+        <di:waypoint x="612" y="290" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="530" y="272" width="12" height="14" />
+          <dc:Bounds x="578" y="272" width="11" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_gutschrift_ende_di" bpmnElement="Flow_gutschrift_ende">
-        <di:waypoint x="666" y="290" />
-        <di:waypoint x="696" y="290" />
-        <di:waypoint x="696" y="160" />
-        <di:waypoint x="726" y="160" />
+        <di:waypoint x="712" y="290" />
+        <di:waypoint x="742" y="290" />
+        <di:waypoint x="742" y="160" />
+        <di:waypoint x="788" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_pruefen_berechtigt_di" bpmnElement="Flow_pruefen_berechtigt">
-        <di:waypoint x="396" y="160" />
-        <di:waypoint x="456" y="160" />
+        <di:waypoint x="430" y="160" />
+        <di:waypoint x="496" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_start_pruefen_di" bpmnElement="Flow_start_pruefen">
-        <di:waypoint x="236" y="160" />
-        <di:waypoint x="296" y="160" />
+        <di:waypoint x="253" y="160" />
+        <di:waypoint x="330" y="160" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

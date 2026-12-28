@@ -6,11 +6,11 @@
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, realpathSync, statSync, unlinkSync } from "node:fs";
-import { mkdir, open, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 //#region \0rolldown/runtime.js
-var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod), cb = null), mod.exports);
+var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __require = (() => createRequire(import.meta.url))();
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/personal-data.ts
@@ -1786,13 +1786,13 @@ var require_stringifyPair = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/log.js
 var require_log = __commonJSMin(((exports) => {
-	var node_process$2 = __require("process");
+	var node_process = __require("process");
 	function debug(logLevel, ...messages) {
 		if (logLevel === "debug") console.log(...messages);
 	}
 	function warn(logLevel, warning) {
 		if (logLevel === "debug" || logLevel === "warn") {
-			if (typeof node_process$2.emitWarning === "function") node_process$2.emitWarning(warning);
+			if (typeof node_process.emitWarning === "function") node_process.emitWarning(warning);
 			else console.warn(warning);
 		}
 	}
@@ -3041,14 +3041,6 @@ var require_tags = __commonJSMin(((exports) => {
 		set: set.set,
 		timestamp: timestamp.timestamp
 	};
-	const coreKnownTags = {
-		"tag:yaml.org,2002:binary": binary.binary,
-		"tag:yaml.org,2002:merge": merge.merge,
-		"tag:yaml.org,2002:omap": omap.omap,
-		"tag:yaml.org,2002:pairs": pairs.pairs,
-		"tag:yaml.org,2002:set": set.set,
-		"tag:yaml.org,2002:timestamp": timestamp.timestamp
-	};
 	function getTags(customTags, schemaName, addMergeTag) {
 		const schemaTags = schemas.get(schemaName);
 		if (schemaTags && !customTags) return addMergeTag && !schemaTags.includes(merge.merge) ? schemaTags.concat(merge.merge) : schemaTags.slice();
@@ -3074,7 +3066,14 @@ var require_tags = __commonJSMin(((exports) => {
 			return tags;
 		}, []);
 	}
-	exports.coreKnownTags = coreKnownTags;
+	exports.coreKnownTags = {
+		"tag:yaml.org,2002:binary": binary.binary,
+		"tag:yaml.org,2002:merge": merge.merge,
+		"tag:yaml.org,2002:omap": omap.omap,
+		"tag:yaml.org,2002:pairs": pairs.pairs,
+		"tag:yaml.org,2002:set": set.set,
+		"tag:yaml.org,2002:timestamp": timestamp.timestamp
+	};
 	exports.getTags = getTags;
 }));
 //#endregion
@@ -3181,7 +3180,11 @@ var require_Document = __commonJSMin(((exports) => {
 	var applyReviver = require_applyReviver();
 	var createNode = require_createNode();
 	var directives = require_directives();
-	var Document = class Document {
+	function assertCollection(contents) {
+		if (identity.isCollection(contents)) return true;
+		throw new Error("Expected a YAML collection as document contents");
+	}
+	exports.Document = class Document {
 		constructor(value, replacer, options) {
 			this.commentBefore = null;
 			this.comment = null;
@@ -3372,11 +3375,6 @@ var require_Document = __commonJSMin(((exports) => {
 			return stringifyDocument.stringifyDocument(this, options);
 		}
 	};
-	function assertCollection(contents) {
-		if (identity.isCollection(contents)) return true;
-		throw new Error("Expected a YAML collection as document contents");
-	}
-	exports.Document = Document;
 }));
 //#endregion
 //#region yaml@2.9.1/dist/errors.js
@@ -4566,7 +4564,7 @@ var require_compose_doc = __commonJSMin(((exports) => {
 //#endregion
 //#region yaml@2.9.1/dist/compose/composer.js
 var require_composer = __commonJSMin(((exports) => {
-	var node_process$1 = __require("process");
+	var node_process = __require("process");
 	var directives = require_directives();
 	var Document = require_Document();
 	var errors = require_errors();
@@ -4660,7 +4658,7 @@ var require_composer = __commonJSMin(((exports) => {
 			yield* this.end(forceDoc, endOffset);
 		}
 		*next(token) {
-			if (node_process$1.env.LOG_STREAM) console.dir(token, { depth: null });
+			if (node_process.env.LOG_STREAM) console.dir(token, { depth: null });
 			switch (token.type) {
 				case "directive":
 					this.directives.add(token.source, (offset, message, warning) => {
@@ -6885,6 +6883,8 @@ const TOKENS = {
 	person: "[Person]",
 	omitted: "[ausgelassen]"
 };
+//#endregion
+//#region src/version.ts
 const ANALYZR_INTERVIEW_VERSION = "0.2.0";
 const TRANSCRIPT_PREP_VERSION = "0.2.0";
 //#endregion
@@ -9043,7 +9043,8 @@ asked; --include-agent adds the agents' questions on their proposals.
 groups  prints the file's contact groups (the step owners, else the lanes, else „Ohne
         Ansprechpartner“) with their slug and the count of questions a guide would ask,
         and what no guide asks (informational, answered, technical: work for you in
-        analyzr, agent, proposal).
+        analyzr, agent, proposal). "scanNotes" true: the workspace holds prepared
+        transcripts, so guide takes a notes file only after a clean scan.
 guide   writes the German interview guide of the groups --group names by slug (repeat
         for several; never a label) into <guide.md> (default
         <dir>/interviews/guides/<date>-<slugs>.md), and its record <name>.guide.json:
@@ -9126,13 +9127,16 @@ function ownFile(file, option, folder, what) {
 		stat
 	};
 }
+async function readOwnFile(ws, resolved, max, what) {
+	const segments = path.relative(ws.dir, resolved).split(path.sep);
+	return readPinnedFile(ws.dir, segments.slice(0, -1), segments.at(-1) ?? "", max, what);
+}
 async function loadQuestions(input, ws) {
 	const { resolved, stat } = ownFile(input, "<questions file>", interviewsFolder(ws, "questions"), `the questions file lies in the workspace's interviews/questions/ (copy it there first)`);
 	const kind = inputOf(resolved);
 	if (kind === null) throw new UsageError("<questions file> ends in .json, .md or .csv");
 	if (stat.size > MAX_QUESTIONS_BYTES) throw new Error(`${input}: ${stat.size} bytes; a questions file holds at most ${MAX_QUESTIONS_BYTES}`);
-	const bytes = await readFile(resolved);
-	if (bytes.length > MAX_QUESTIONS_BYTES) throw new Error(`${input}: ${bytes.length} bytes; a questions file holds at most ${MAX_QUESTIONS_BYTES}`);
+	const { bytes } = await readOwnFile(ws, resolved, MAX_QUESTIONS_BYTES, input);
 	const text = decodeUtf8(bytes);
 	if (text === null) throw new Error(`${input} is not UTF-8: save it as UTF-8`);
 	return {
@@ -9172,6 +9176,7 @@ async function groupsCommand(argv) {
 	const loaded = await loadQuestions(positionals[0] ?? "", ws);
 	const options = { includeAgent: values["include-agent"] === true };
 	const groups = countGroups(loaded.file, options);
+	const prepared = await preparedSourceIds(ws.dir);
 	printJson({
 		input: loaded.file.input,
 		questionsFile: posix(path.relative(ws.dir, loaded.path)),
@@ -9182,6 +9187,7 @@ async function groupsCommand(argv) {
 			count: g.count
 		})),
 		leftOut: leftOutCounts(loaded.file, options),
+		scanNotes: prepared.length > 0,
 		warnings: loaded.file.warnings
 	});
 }
@@ -9278,7 +9284,7 @@ async function guideCommand(argv) {
 			});
 			return;
 		}
-		const bytes = await readFile(resolved);
+		const { bytes } = await readOwnFile(ws, resolved, MAX_NOTES_BYTES, values.notes);
 		const text = decodeUtf8(bytes);
 		if (text === null) {
 			failed({
@@ -9333,15 +9339,22 @@ async function guideCommand(argv) {
 		notes: notesFile,
 		max
 	});
-	for (const target of [out, record]) {
-		const existing = lstatSync(target, { throwIfNoEntry: false });
-		if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw new PathGuardError(`${target} is a symbolic link, a hard link or no regular file`);
-		if (existing !== void 0 && values.replace !== true) throw new Error(`${target} exists (the consultant may have written into it): name another --out, or pass --replace`);
-	}
-	await mkdir(guides, { recursive: true });
-	const flag = values.replace === true ? "w" : "wx";
-	await writeFile(out, markdown, { flag });
-	await writeFile(record, json, { flag });
+	const targets = [out, record].map((target) => ({
+		target,
+		name: path.basename(target)
+	}));
+	await inPinnedFolder(ws.dir, [INTERVIEWS, "guides"], true, async () => {
+		for (const { target, name } of targets) {
+			const existing = lstatSync(name, { throwIfNoEntry: false });
+			if (existing !== void 0 && (!existing.isFile() || existing.nlink > 1)) throw new PathGuardError(`${target} is a symbolic link, a hard link or no regular file`);
+			if (existing !== void 0 && values.replace !== true) throw new Error(`${target} exists (the consultant may have written into it): name another --out, or pass --replace`);
+		}
+		const mode = values.replace === true ? "replace" : "new";
+		for (const [i, content] of [markdown, json].entries()) {
+			const { target, name } = targets[i];
+			await writeHere(name, content, mode, target);
+		}
+	});
 	printJson({
 		written: true,
 		guide: out,

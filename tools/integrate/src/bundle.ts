@@ -6,7 +6,7 @@
  * losses, checksums), which analyzr reads from M6 S2a on, and optionally the
  * customer's process inventory (`inventory.json`, `analyzr-inventory/1`).
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { bpmnSuffixOf } from '@analyzr/contracts/paths';
@@ -25,6 +25,7 @@ import {
   type Loss,
   type NormalizeErrorCode,
 } from './normalize.ts';
+import { writeNewFile } from './outputs.ts';
 import { NORMALIZE_BPMN_CONVERTER, NORMALIZE_BPMN_VERSION, SPEC_EXPORTER } from './version.ts';
 import { attribute, parseXml, type XmlElement } from './xml.ts';
 import { isZip } from './zip.ts';
@@ -246,6 +247,8 @@ export interface BundledFile {
   ambiguousReferences: AmbiguousReference[];
   compact: boolean;
   losses: Loss[];
+  /** XML comments a conversion left out (`NormalizeResult.commentsDropped`): report only. */
+  commentsDropped: number;
   parseWarnings: string[];
   layoutMissing: string[];
   processes: { id: string; name: string | null }[];
@@ -471,7 +474,7 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
     const target = `${planned.key}.bpmn`;
     const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
-    await writeFile(absolute, result.bytes);
+    await writeNewFile(absolute, result.bytes);
     files.push({
       source: planned.path,
       path: target,
@@ -484,6 +487,7 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
       ambiguousReferences: result.ambiguousReferences,
       compact: result.compact,
       losses: result.losses,
+      commentsDropped: result.commentsDropped,
       parseWarnings: result.parseWarnings,
       layoutMissing: result.layoutMissing,
       processes: result.summary.processes.map(({ id, name }) => ({ id, name })),
@@ -539,10 +543,10 @@ export async function writeBundle(options: BundleOptions): Promise<BundleResult>
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeNewFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
     coverage = coverageOf(options.inventory, names);
   }
-  await writeFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
+  await writeNewFile(path.join(outDir, MANIFEST_FILE), formatJson(manifest));
   return {
     bundle: options.outDir,
     manifest,

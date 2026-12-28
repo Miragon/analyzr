@@ -17,27 +17,27 @@
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_p">
       <bpmndi:BPMNShape id="Activity_beantworten_di" bpmnElement="Activity_beantworten">
-        <dc:Bounds x="296" y="120" width="100" height="80" />
+        <dc:Bounds x="330" y="120" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_ende_di" bpmnElement="Event_ende">
-        <dc:Bounds x="456" y="142" width="36" height="36" />
+        <dc:Bounds x="504" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="441" y="185" width="66" height="28" />
+          <dc:Bounds x="491" y="185" width="63" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_start_di" bpmnElement="Event_start">
-        <dc:Bounds x="200" y="142" width="36" height="36" />
+        <dc:Bounds x="217" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="185" y="185" width="66" height="28" />
+          <dc:Bounds x="201" y="185" width="69" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_beantworten_ende_di" bpmnElement="Flow_beantworten_ende">
-        <di:waypoint x="396" y="160" />
-        <di:waypoint x="456" y="160" />
+        <di:waypoint x="430" y="160" />
+        <di:waypoint x="504" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_start_beantworten_di" bpmnElement="Flow_start_beantworten">
-        <di:waypoint x="236" y="160" />
-        <di:waypoint x="296" y="160" />
+        <di:waypoint x="253" y="160" />
+        <di:waypoint x="330" y="160" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

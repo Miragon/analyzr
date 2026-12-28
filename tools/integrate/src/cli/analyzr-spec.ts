@@ -10,6 +10,7 @@ import { isModelKey } from '@analyzr/contracts/paths';
 import { parseInventory } from '../bundle.ts';
 import { formatCompactJson } from '../compact.ts';
 import { assertOutsideTranscripts } from '../guards.ts';
+import { preparedSourceIds } from '../interview/sources.ts';
 import {
   applyPlan,
   formatKeymap,
@@ -18,6 +19,7 @@ import {
   type KeyRule,
   type RebuildReport,
 } from '../keymap.ts';
+import { assertBundleTargets, writeOutputFile } from '../outputs.ts';
 import { existingKeysOf, identitiesOf, readJson, readKeymap, writeDetails } from '../plan-args.ts';
 import {
   planSpecFolder,
@@ -62,12 +64,16 @@ plan       plans the model key of every spec of the folder against <dir>/keymap.
            replaces-known-model when it takes the key of a model with a tool id, of
            one without unless this folder wrote the system's last plan, or a key
            analyzr has (--existing). --write (only after the consultant confirmed
-           it) records the plan in keymap.json. A folder of as-told drafts is
+           it) records the plan in keymap.json; "scanBeforeBundle" true: the workspace
+           holds prepared transcripts, so bundle needs a transcript-prep scan of the
+           folder first. A folder of as-told drafts is
            refused beside other specs, outside --system interview and at keys other
            than interview/<process> (--prefix interview on the system's first plan).
-bundle     writes the import bundle (analyzr-import/1) into the empty folder <dir>:
-           every spec rendered at its key's path, analyzr-import.json, and
-           inventory.json with --inventory. Every spec needs a confirmed key. A spec
+bundle     writes the import bundle (analyzr-import/1) into the empty folder --out
+           names, below <workspace>/bundles/ and nowhere else: every spec rendered at
+           its key's path, analyzr-import.json, and inventory.json with --inventory.
+           --json-out names a <name>.bundle.json in <workspace>/reports/. Every spec
+           needs a confirmed key. A spec
            a converter run wrote is converted or reconstructed with adhoc:<12 hex>
            only while the run record checks out: the copy converters/adhoc-<12 hex>.js
            in the workspace holds the recorded bytes and the spec is unchanged.
@@ -240,6 +246,16 @@ async function planCommand(argv: readonly string[]): Promise<void> {
       ...compactSpecPlan(specPlan, specPlan.scanned, rebuilt),
       keymap: file,
       written,
+      // (what `bundle` refuses later, said when the keys are written; a workspace whose
+      // transcripts cannot be listed needs it too)
+      ...(written === null
+        ? {}
+        : {
+            scanBeforeBundle: await preparedSourceIds(path.resolve(workspace)).then(
+              (ids) => ids.length > 0,
+              () => true,
+            ),
+          }),
       details,
     }),
   );
@@ -263,6 +279,7 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
   assertSpecOutput(workspace, '--workspace', { specs: specDir });
   assertSpecOutput(out, '--out', places);
   if (values['json-out'] !== undefined) assertSpecOutput(values['json-out'], '--json-out', places);
+  await assertBundleTargets(workspace, out, values['json-out']);
   const { keymap } = await readKeymap(workspace);
   const inventory =
     values.inventory === undefined ? null : parseInventory(await readJson(values.inventory));
@@ -275,7 +292,8 @@ async function bundleCommand(argv: readonly string[]): Promise<void> {
     exportedAt: values['exported-at'] ?? null,
     inventory,
   });
-  const details = await writeDetails(values['json-out'], result);
+  const details =
+    values['json-out'] === undefined ? null : await writeOutputFile(values['json-out'], result);
   process.stdout.write(
     formatCompactJson({
       ...compactSpecBundle(result),

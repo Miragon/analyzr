@@ -96,7 +96,7 @@ describe('parseManifest', () => {
     expect(received.manifest.source).toMatchObject({ system: 'signavio', systemVersion: '19.6.0' });
     expect(received.byPath.get('logistik/versand.bpmn')).toMatchObject({
       key: 'logistik/versand',
-      derived: { kind: 'converted', converter: 'normalize-bpmn@0.1.0' },
+      derived: { kind: 'converted', converter: 'normalize-bpmn@0.1.1' },
       losses: [{ code: 'id-rewritten', count: 2 }],
     });
     // A byte order mark (Windows editors) is fine.

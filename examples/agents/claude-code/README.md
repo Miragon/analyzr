@@ -147,10 +147,13 @@ Then, in the session: `/analyzr-integrate:integrate-landscape exports/2026-10-14
 (a folder, a zip or a file; the skill copies or unpacks an export from elsewhere into
 `exports/` after asking). Start Claude Code in the workspace: the skill finds its
 `analyzr-workspace.json` there, and the guard setup it offers (`.claude/settings.json`: no
-reading of analyzr's owner key, every command asked for) applies only with the workspace as the
-project folder; check it with `/permissions` and `/sandbox`, and restart Claude Code if the
-sandbox does not show as active. Do not run the skill in a bypass or auto-approve mode. The
-skill pre-approves only its read-only `inspect` script; everything else asks first.
+reading of analyzr's owner key, every script the skill calls but the two pre-approved ones asked for
+each time, and all run in Claude Code's sandbox but the plugin's scripts that must leave it) applies
+at once, but only with the workspace as the project folder; check it with `/permissions` and
+`/sandbox`, and start Claude Code there if the sandbox does not show as active. On Linux the sandbox
+needs `bubblewrap` and `socat`. Do not run the skill in a bypass or auto-approve mode. The skill
+pre-approves only `inspect` and `analyzr-read`, which read and preview, for the turn that invokes
+it; every other script asks first.
 
 ## What was verified
 

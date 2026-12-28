@@ -410,7 +410,7 @@ describe('D3 for converter output', () => {
     expect(v.result.manifest.source).toMatchObject({
       system: 'visio',
       systemVersion: 'Visio 16.0',
-      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.0' },
+      importer: { name: 'analyzr-integrate/analyzr-spec', version: '0.1.1' },
     });
     expect(a.result.manifest.source.systemVersion).toBe('ARIS 10.0.24');
     expect(v.result.manifest.files.map((f) => [f.key, f.derived])).toEqual([

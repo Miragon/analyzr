@@ -99,6 +99,12 @@ export interface CoreProgramOptions {
    * sending the owner key to any `--url`.
    */
   ownerKeyLoopbackOnly: boolean;
+  /**
+   * The bundle (plugin 0.1.13): `questions list -o` writes only into a
+   * workspace's `interviews/questions/` (`questions.ts`); the checkout writes
+   * where it is told.
+   */
+  questionsIntoWorkspace: boolean;
 }
 
 /**
@@ -391,7 +397,12 @@ export function buildCoreProgram(io: CliIo, options: CoreProgramOptions): Comman
         group?: string[];
         format?: string;
         output?: string;
-      }) => questionsCommand(io, { ...globals(), ...opts }),
+      }) =>
+        questionsCommand(io, {
+          ...globals(),
+          ...opts,
+          outputInWorkspace: options.questionsIntoWorkspace,
+        }),
     );
   questions
     .command('answer')
@@ -847,7 +858,7 @@ export function buildCoreProgram(io: CliIo, options: CoreProgramOptions): Comman
 
 /** The `--help` description of the plugin's bundled CLI. */
 export const PLUGIN_DESCRIPTION =
-  'analyzr command line, bundled with the analyzr-integrate plugin (no seed, no mcp; run it as node <path of analyzr.mjs> <command>, as its next steps name it): import, list, requeue, delete, amend and pull models, list, export, answer and act on open questions, list, export and withdraw model amendments, push and pull the value chain, manage agent tokens and auto-accept rules';
+  'analyzr command line, bundled with the analyzr-integrate plugin (no seed, no mcp; run it as node <path of analyzr.mjs> <command>, as its next steps name it): import, list, requeue, delete, amend and pull models, list, export, answer and act on open questions, list, export and withdraw model amendments, push and pull the value chain, manage agent tokens and auto-accept rules. `questions -o` writes only into a workspace (<workspace>/interviews/questions/)';
 
 /** `node <script>`, the script shell-quoted ({@link shellArg}): the command a consultant can paste. */
 export function nodeCommand(script: string): string {
@@ -870,14 +881,28 @@ export function pluginCommand(script: string, url: string): string {
  * program naming `node <script>` in its next steps ({@link pluginCommand}),
  * without a Claude Desktop entry, and sending the owner key only to analyzr
  * on this machine.
+ *
+ * The skills' guard setup runs `… --url <url> questions list …` of this CLI
+ * outside Claude Code's sandbox (a pattern that fixes the words up to `list`
+ * and leaves the rest open), so what the rest may do is bounded here: a
+ * second `--url`, which commander would let win, is a usage error, so the
+ * command talks to the analyzr the pattern names and to no other, also with
+ * an agent token; and `-o` writes only the workspace's questions files.
  */
 export function buildPluginProgram(io: CliIo, script: string): Command {
-  return buildCoreProgram(io, {
+  const program = buildCoreProgram(io, {
     description: PLUGIN_DESCRIPTION,
     commandName: (url) => pluginCommand(script, url),
     mcpEntry: null,
     ownerKeyLoopbackOnly: true,
+    questionsIntoWorkspace: true,
   });
+  let urls = 0;
+  program.on('option:url', () => {
+    urls++;
+    if (urls > 1) throw new CliError('--url is given twice: name one analyzr', 2);
+  });
+  return program;
 }
 
 /**

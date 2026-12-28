@@ -10,6 +10,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   stat,
   symlink,
@@ -490,6 +491,122 @@ describe('analyzr-read preview', () => {
   });
 });
 
+// In a live session the guard setup locked the default folder while ANALYZR_OWNER_KEY_FILE named
+// another file, so nothing kept the agent from the key (plugin 0.1.13).
+describe('analyzr-read key-place', () => {
+  const DEFAULT_RULE = 'Read(~/.local/state/analyzr/**)';
+  const DEFAULT_PATH = { path: '~/.local/state/analyzr', mode: 'deny' };
+  const HOME_ENV = { HOME: '/home/u' };
+  const place = async (env: Record<string, string>): Promise<unknown> => {
+    const r = await read(['key-place'], { ...HOME_ENV, ...env });
+    expect(r, r.stderr).toMatchObject({ code: 0, stderr: '' });
+    expect(r.stdout).not.toContain(OWNER_KEY_PREFIX);
+    return JSON.parse(r.stdout);
+  };
+
+  it('names the place the credential is read from, and the entries that lock it beside the default', async () => {
+    expect(await place({ [OWNER_KEY_FILE_ENV]: '' })).toEqual({
+      ownerKeyFile: '/home/u/.local/state/analyzr/owner-key',
+      from: 'default',
+      deny: [DEFAULT_RULE],
+      credentials: [DEFAULT_PATH],
+    });
+    // an absolute path starts with `//` in a rule, else Claude Code reads it from the workspace
+    expect(await place({})).toEqual({
+      ownerKeyFile: keyFile,
+      from: 'ANALYZR_OWNER_KEY_FILE',
+      deny: [DEFAULT_RULE, `Read(/${keyFile})`],
+      credentials: [DEFAULT_PATH, { path: keyFile, mode: 'deny' }],
+    });
+    const relative = path.relative(await realpath(ws), await realpath(keyFile));
+    expect(await place({ [OWNER_KEY_FILE_ENV]: relative })).toMatchObject({
+      ownerKeyFile: await realpath(keyFile),
+    });
+    expect(await place({ [OWNER_KEY_FILE_ENV]: '', XDG_STATE_HOME: '/state/' })).toEqual({
+      ownerKeyFile: '/state/analyzr/owner-key',
+      from: 'XDG_STATE_HOME',
+      deny: [DEFAULT_RULE, 'Read(//state/analyzr/**)'],
+      credentials: [DEFAULT_PATH, { path: '/state/analyzr', mode: 'deny' }],
+    });
+    // a file in a locked folder needs no entry of its own
+    const inside = '/home/u/.local/state/analyzr/kopie';
+    expect(await place({ [OWNER_KEY_FILE_ENV]: inside })).toMatchObject({
+      deny: [DEFAULT_RULE],
+      credentials: [DEFAULT_PATH],
+    });
+  });
+
+  it('escapes what a rule reads as a glob, and only there', async () => {
+    // (each rule refused Claude Code's Read tool, 2.1.358; with `\?` for `?` or two backslashes for
+    // one it opened the file)
+    const odd = '/k/a[b]*c?\\d (e)';
+    expect(await place({ [OWNER_KEY_FILE_ENV]: `${odd}/owner-key`, XDG_STATE_HOME: odd })).toEqual({
+      ownerKeyFile: `${odd}/owner-key`,
+      from: 'ANALYZR_OWNER_KEY_FILE',
+      deny: [
+        DEFAULT_RULE,
+        String.raw`Read(//k/a\[b\]\*c?\\\\d (e)/analyzr/**)`,
+        String.raw`Read(//k/a\[b\]\*c?\\\\d (e)/owner-key)`,
+      ],
+      credentials: [
+        DEFAULT_PATH,
+        { path: `${odd}/analyzr`, mode: 'deny' },
+        { path: `${odd}/owner-key`, mode: 'deny' },
+      ],
+    });
+  });
+
+  it('locks the file a link names as well', async () => {
+    const linked = path.join(dir, 'state', 'link');
+    await symlink(keyFile, linked);
+    const target = await realpath(keyFile);
+    expect(await place({ [OWNER_KEY_FILE_ENV]: linked })).toMatchObject({
+      ownerKeyFile: linked,
+      deny: [DEFAULT_RULE, `Read(/${linked})`, `Read(/${target})`],
+      credentials: [DEFAULT_PATH, { path: linked }, { path: target }],
+    });
+  });
+
+  it('never opens the key and asks analyzr nothing', async () => {
+    const locked = path.join(dir, 'state', 'gesperrt');
+    await writeFile(locked, KEY);
+    await chmod(locked, 0);
+    const before = server.log.length;
+    await place({ [OWNER_KEY_FILE_ENV]: locked });
+    await place({ [OWNER_KEY_FILE_ENV]: path.join(dir, 'fehlt') });
+    expect(server.log.length).toBe(before);
+    expect(await read(['key-place', 'x'])).toMatchObject({ code: 2, stdout: '' });
+  });
+
+  it('prints no credential given as a path, and takes a file named like one', async () => {
+    const models = ['models', '-p', 'kunde-x', '--url', server.url, '--json-out'];
+    for (const args of [['key-place'], [...models, reports('x.models.json')]]) {
+      for (const secret of [KEY, TOKEN]) {
+        for (const [name, value] of [
+          [OWNER_KEY_FILE_ENV, secret],
+          [OWNER_KEY_FILE_ENV, `/keys/${secret}\n`],
+          ['XDG_STATE_HOME', `/${secret}`],
+          ['HOME', `/${secret}`],
+        ] as const) {
+          const r = await read(args, { [OWNER_KEY_FILE_ENV]: '', [name]: value });
+          expect(r, name).toMatchObject({ code: 1, stdout: '' });
+          expect(r.stderr).toContain(`${name} holds an owner key or an agent token, not a path`);
+          expect(r.stderr).not.toContain(secret);
+        }
+      }
+    }
+    for (const name of [`${OWNER_KEY_PREFIX}key`, `${AGENT_TOKEN_PREFIX}kunde-x`]) {
+      const file = path.join(dir, 'state', name);
+      await cp(keyFile, file);
+      const env = { [OWNER_KEY_FILE_ENV]: file };
+      expect(JSON.parse((await read(['key-place'], env)).stdout)).toMatchObject({
+        ownerKeyFile: file,
+      });
+      expect(await read([...models, reports('x.models.json')], env)).toMatchObject({ code: 0 });
+    }
+  });
+});
+
 describe('analyzr-read refuses', () => {
   const file = () => reports('refused.models.json');
 
@@ -762,6 +879,29 @@ describe('analyzr-read refuses', () => {
     await expect(stat(path.join(victim, 'new'))).rejects.toThrow(/ENOENT/);
     await expect(stat(path.join(exportDir, 'e.models.json'))).rejects.toThrow(/ENOENT/);
   }, 60_000);
+
+  it('a bundle below a workspace’s transcripts/, and leaves that folder of a workspace out (plugin 0.1.13)', async () => {
+    const other = path.join(dir, 'mit-transkripten');
+    const transcripts = path.join(other, 'transcripts');
+    await cp(SIGNAVIO_BUNDLE, path.join(transcripts, 'bundle'), { recursive: true });
+    await cp(SIGNAVIO_BUNDLE, other, { recursive: true });
+    await writeFile(path.join(other, 'analyzr-workspace.json'), '{}');
+    const before = server.log.length;
+    for (const bundle of [transcripts, path.join(transcripts, 'bundle')]) {
+      const r = await read(['preview', bundle, '-p', 'kunde-x', '--url', server.url]);
+      expect(r).toEqual({
+        code: 1,
+        stdout: '',
+        stderr:
+          "analyzr-read: <bundle> lies below a workspace's transcripts/, which only transcript-prep opens\n",
+      });
+    }
+    expect(server.log.length).toBe(before);
+    // (six models in the bundle, the same six again below transcripts/, which it never opens)
+    const r = await read(['preview', other, '-p', 'kunde-x', '--url', server.url]);
+    expect(r, r.stderr).toMatchObject({ code: 0 });
+    expect(server.log.at(-1)?.files).toHaveLength(6);
+  });
 
   it('every option it does not know: no --create, no --name, no other command', async () => {
     const before = server.log.length;

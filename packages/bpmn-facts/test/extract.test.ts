@@ -1150,6 +1150,42 @@ describe('determinism and robustness', () => {
     expect(r.warnings.map((w) => w.code)).toContain('parse-warning');
   });
 
+  // moddle-xml 13 keeps element ids in a map without prototype; 12.3.1 took such an id for a
+  // duplicate, skipped the element and its children with a warning and resolved a reference to
+  // it to the Object.prototype member. Owner decision 41 (4): only models with such ids change,
+  // whose elements were missing before, so FACTS_VERSION stays 1.
+  it('reads elements whose ids name Object.prototype members like any other, references included', async () => {
+    const r = await extract(
+      model(
+        'c7',
+        `<bpmn:intermediateCatchEvent id="constructor" name="Bestellung erhalten">
+           <bpmn:messageEventDefinition messageRef="toString" />
+         </bpmn:intermediateCatchEvent>
+         <bpmn:subProcess id="__proto__" name="Prüfen">
+           <bpmn:task id="hasOwnProperty" name="Bestand prüfen" />
+         </bpmn:subProcess>`,
+        msg('toString', 'Bestellung'),
+      ),
+    );
+    expect(r.warnings).toEqual([]);
+    expect(kinds(r)).toEqual([
+      ['process', 'Process_1'],
+      ['msg_catch', 'constructor'],
+      ['task', 'hasOwnProperty'],
+    ]);
+    expect(factOf(r, 'msg_catch', 'constructor')).toMatchObject({
+      keyRaw: 'Bestellung',
+      attrs: { messageName: 'Bestellung' },
+    });
+    expect(factOf(r, 'task', 'hasOwnProperty')).toMatchObject({
+      label: 'Bestand prüfen',
+      scope: 'subprocess',
+      attrs: { subprocessId: '__proto__' },
+    });
+    expect(r.factsVersion).toBe(FACTS_VERSION);
+    expect(FACTS_VERSION).toBe('1');
+  });
+
   it(`reports at most ${MAX_WARNINGS} warnings`, async () => {
     const tasks = Array.from({ length: MAX_WARNINGS + 20 }, () => '<bpmn:task name="x" />').join(
       '',

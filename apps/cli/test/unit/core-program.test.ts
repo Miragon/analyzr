@@ -1,7 +1,7 @@
 // M6 S3c step 3: the core program both CLIs share. The plugin's bundled CLI has every command
 // of the checkout's but `seed` and `mcp`, the same help, next steps naming the command that runs
 // it, and the owner key only for analyzr on this machine; the parse guard holds in both.
-import { readFile, rm } from 'node:fs/promises';
+import { link, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -561,5 +561,113 @@ describe('the owner key only for this machine (ownerKeyLoopbackOnly, R33)', () =
       expect(api.seen.map((s) => s.authorization)).toEqual([`Bearer ${OWNER_KEY}`]);
       expect(t.io.env['NO_PROXY']).toBe(build === plugin ? '*' : undefined);
     }
+  });
+});
+
+// The skills' guard setup lets `<cli> --url <url> questions list …` leave Claude Code's sandbox
+// (plugin 0.1.13): what follows `list` is open, so the plugin's CLI bounds it itself.
+describe('the plugin’s questions list outside the sandbox', () => {
+  const LIST = 'GET /api/v1/projects/p/open-questions';
+  const routes = { [LIST]: () => json({ items: [], nextCursor: null, total: 0 }) };
+  const LOCAL = 'http://127.0.0.1:7400';
+  const REMOTE = 'http://192.0.2.1:7400';
+  const list = (output: string, build = plugin) => {
+    const api = fakeApi(routes);
+    const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+    const args = ['--url', LOCAL, 'questions', 'list', '-p', 'p', '--format', 'json', '-o', output];
+    return runCli(args, t.io, build).then((code) => ({ code, err: t.err(), seen: api.seen }));
+  };
+
+  it('refuses a second --url, also after list and with an agent token, before any request', async () => {
+    for (const more of [
+      ['--url', REMOTE],
+      [`--url=${REMOTE}`],
+      ['--token', AGENT_TOKEN, '--url', REMOTE],
+    ]) {
+      const api = fakeApi(routes);
+      const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+      const args = ['--url', LOCAL, 'questions', 'list', '-p', 'p', ...more];
+      expect(await runCli(args, t.io, plugin)).toBe(2);
+      expect(t.err()).toBe('analyzr: --url is given twice: name one analyzr\n');
+      expect(api.seen).toEqual([]);
+    }
+    // the checkout's CLI, which no pattern lets out of a sandbox, stays as it was
+    const api = fakeApi(routes);
+    const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+    const args = ['--url', LOCAL, 'questions', 'list', '-p', 'p', '--url', REMOTE];
+    expect(await runCli(args, t.io)).toBe(0);
+  });
+
+  it('writes -o only into a workspace’s interviews/questions/, through no link', async () => {
+    const ws = path.join(dir, 'kunde');
+    const questions = path.join(ws, 'interviews', 'questions');
+    await mkdir(questions, { recursive: true });
+    await mkdir(path.join(ws, '.claude'));
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), '{}');
+    const file = path.join(questions, '2026-10-27.questions.json');
+    const second = path.join(questions, '2026-10-27-2.questions.json');
+    for (const [given, written] of [
+      [file, file],
+      [path.relative(dir, second), second],
+    ] as const) {
+      expect(await list(given)).toMatchObject({ code: 0, err: '' });
+      expect(await readFile(written, 'utf8')).toBe('[]\n');
+    }
+    // never over a file there: a guide's record names it, or the consultant put it there
+    await writeFile(file, 'alt');
+    const again = await list(file);
+    expect(again).toMatchObject({ code: 2, seen: [] });
+    expect(again.err).toContain('exists already and is never overwritten: name another file');
+    expect(await readFile(file, 'utf8')).toBe('alt');
+
+    const settings = path.join(ws, '.claude', 'settings.local.json');
+    const other = path.join(dir, 'anderswo');
+    await mkdir(path.join(other, 'interviews', 'questions'), { recursive: true });
+    const mine = path.join(other, 'meins.json');
+    await writeFile(mine, 'meins');
+    await symlink(mine, path.join(questions, 'link.json'));
+    await symlink(path.join(other, 'neu.json'), path.join(questions, 'dangling.json'));
+    await link(mine, path.join(questions, 'hard.json'));
+    const linked = path.join(dir, 'verlinkt');
+    await mkdir(path.join(linked, 'interviews'), { recursive: true });
+    await writeFile(path.join(linked, 'analyzr-workspace.json'), '{}');
+    await symlink(other, path.join(linked, 'interviews', 'questions'));
+    for (const output of [
+      settings,
+      path.join(ws, 'keymap.json'),
+      path.join(dir, 'fragen.json'),
+      path.join(questions, '.x.json'),
+      path.join(questions, 'x.sh'),
+      path.join(questions, 'neu', 'x.json'),
+      path.join(ws, 'interviews', 'guides', 'x.json'),
+      path.join(other, 'interviews', 'questions', 'x.json'),
+      path.join(linked, 'interviews', 'questions', 'x.json'),
+    ]) {
+      const r = await list(output);
+      expect(r, output).toMatchObject({ code: 2, seen: [] });
+      expect(r.err, output).toMatch(/^analyzr: -o .* is refused: this CLI writes the open/);
+    }
+    for (const name of ['link.json', 'dangling.json', 'hard.json']) {
+      const r = await list(path.join(questions, name));
+      expect(r, name).toMatchObject({ code: 2, seen: [] });
+      expect(r.err, name).toContain('is never overwritten');
+    }
+    // nor through a link that appears while analyzr answers
+    const meanwhile = path.join(questions, 'spaet.json');
+    const api = fakeApi({
+      [LIST]: async () => {
+        await symlink(mine, meanwhile);
+        return json({ items: [], nextCursor: null, total: 0 });
+      },
+    });
+    const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch, { cwd: dir });
+    const args = ['--url', LOCAL, 'questions', 'list', '-p', 'p', '-o', meanwhile];
+    expect(await runCli(args, t.io, plugin)).toBe(2);
+    expect(t.err()).toContain('is never overwritten');
+    expect(await readdir(other)).toEqual(['interviews', 'meins.json']);
+    expect(await readFile(mine, 'utf8')).toBe('meins');
+    // the checkout's CLI writes where it is told
+    expect(await list('fragen.json', buildProgram)).toMatchObject({ code: 0 });
+    expect(await readFile(path.join(dir, 'fragen.json'), 'utf8')).toBe('[]\n');
   });
 });

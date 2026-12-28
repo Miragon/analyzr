@@ -335,7 +335,7 @@ describe('the integrate plugin’s golden bundle with its manifest', () => {
         system: 'signavio',
         systemVersion: '19.6.0',
         exportedAt: '2026-10-14T00:00:00Z',
-        importer: { name: 'analyzr-integrate/normalize-bpmn', version: '0.1.0' },
+        importer: { name: 'analyzr-integrate/normalize-bpmn', version: '0.1.1' },
         externalId: entry.externalId,
         externalPath: entry.externalPath,
         derived: entry.derived,
@@ -1032,7 +1032,7 @@ describe('the identity rows (M6 S2b follow-up step 5, decision 29 (1))', () => {
       manifest.files.map((f) => [
         [
           'provenance-kept',
-          keeps(f.derived?.kind === 'converted' ? 'converted with normalize-bpmn@0.1.0' : 'export'),
+          keeps(f.derived?.kind === 'converted' ? 'converted with normalize-bpmn@0.1.1' : 'export'),
         ],
       ]),
     );

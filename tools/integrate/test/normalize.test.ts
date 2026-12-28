@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { listExport } from '../src/files.ts';
 import { MAX_BYTES, MAX_INPUT_BYTES, normalizeBpmn, NormalizeError } from '../src/normalize.ts';
+import { NORMALIZE_BPMN_VERSION } from '../src/version.ts';
 import { attribute, descendants, ownText, parseXml, type XmlElement } from '../src/xml.ts';
 
 import { BPMN_NS, bpmn, edge, shape, SIGNAVIO_EXPORT, text, utf8 } from './support.ts';
@@ -388,6 +389,31 @@ describe('normalizeBpmn: losses', () => {
     expect(idWarnings(await extract(result.bytes))).toEqual([]);
   });
 
+  it('counts the XML comments a conversion leaves out, and calls them no loss (plugin 0.1.13)', async () => {
+    const commented = (id: string) =>
+      bpmn(
+        `<!-- Stand 2026 --><task id="${id}" name="Prüfen"><documentation><![CDATA[kein <!-- Kommentar -->]]></documentation></task>`,
+        { di: shape(id) },
+      )
+        .replace('<definitions', '<!-- vor der Wurzel -->\n<definitions')
+        .concat('\n<!-- nach der Wurzel -->\n');
+    const lost = await normalizeBpmn(utf8(commented('T 1')));
+    expect(lost).toMatchObject({ kind: 'converted', commentsDropped: 3 });
+    expect(lost.losses.map((l) => l.code)).not.toContain('element-dropped');
+    expect(text(lost.bytes)).toContain('kein &lt;!-- Kommentar --&gt;');
+    // the same file without its comments: the same bytes and losses, so only the report differs
+    const bare = await normalizeBpmn(
+      utf8(
+        commented('T 1').replace(/<!-- (?:Stand 2026|vor der Wurzel|nach der Wurzel) -->/gu, ''),
+      ),
+    );
+    expect(bare).toEqual({ ...lost, commentsDropped: 0 });
+    // a file passed through keeps its comments
+    const kept = await normalizeBpmn(utf8(commented('T1')));
+    expect(kept).toMatchObject({ kind: 'export', commentsDropped: 0 });
+    expect(text(kept.bytes)).toContain('<!-- Stand 2026 -->');
+  });
+
   it('reports bpmn-moddle warnings of an unchanged file as analyzr will', async () => {
     const input = utf8(
       bpmn('<task id="T"><foo:bar xmlns:foo="urn:foo" /></task>', { di: shape('T') }),
@@ -415,6 +441,61 @@ describe('normalizeBpmn: losses', () => {
     expect(out).toContain('<camunda:inputParameter name="a">1</camunda:inputParameter>');
     expect((await extractFacts(result.bytes, { modelKey: 'test/model' })).engine).toBe('c7');
     expect(result.parseWarnings).toEqual([]);
+  });
+});
+
+describe('normalizeBpmn: what 0.1.1 converts differently', () => {
+  // The golden bundle (CONVERTER_OUTPUTS in bundle.test.ts) holds none of these inputs, so their
+  // exact bytes and losses are pinned here: a change needs a new NORMALIZE_BPMN_VERSION too.
+  it('keeps ids named like Object.prototype members and zeebe:case and zeebe:stage, and escapes namespace URIs', async () => {
+    const input = utf8(`<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="${BPMN_NS}" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:x="http://example.org/?a=1&amp;b=2" id="Defs_1" targetNamespace="http://example.org/test">
+  <process id="P" isExecutable="true">
+    <extensionElements><zeebe:case title="Reklamation" /></extensionElements>
+    <startEvent id="Start 1"><outgoing>F</outgoing><conditionalEventDefinition id="C"><extensionElements><zeebe:conditionalFilter variableNames="a, b" variableEvents="create" /></extensionElements></conditionalEventDefinition></startEvent>
+    <sequenceFlow id="F" sourceRef="Start 1" targetRef="constructor" />
+    <subProcess id="constructor" name="Prüfen" x:note="n"><extensionElements><zeebe:stage /></extensionElements><incoming>F</incoming><task id="toString" /></subProcess>
+  </process>
+</definitions>
+`);
+    const result = await normalizeBpmn(input);
+    const hint = `normalize-bpmn ${NORMALIZE_BPMN_VERSION} wrote this before: bump NORMALIZE_BPMN_VERSION in src/version.ts`;
+    expect(result.kind).toBe('converted');
+    expect(text(result.bytes), hint).toBe(`<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="${BPMN_NS}" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" xmlns:x="http://example.org/?a=1&#38;b=2" id="Defs_1" targetNamespace="http://example.org/test">
+  <process id="P" isExecutable="true">
+    <extensionElements>
+      <zeebe:case title="Reklamation" />
+    </extensionElements>
+    <startEvent id="StartEvent_Start_1">
+      <outgoing>F</outgoing>
+      <conditionalEventDefinition id="C">
+        <extensionElements>
+          <zeebe:conditionalFilter variableEvents="create" variableNames="a, b" />
+        </extensionElements>
+      </conditionalEventDefinition>
+    </startEvent>
+    <sequenceFlow id="F" sourceRef="StartEvent_Start_1" targetRef="constructor" />
+    <subProcess id="constructor" name="Prüfen" x:note="n">
+      <extensionElements>
+        <zeebe:stage />
+      </extensionElements>
+      <incoming>F</incoming>
+      <task id="toString" />
+    </subProcess>
+  </process>
+</definitions>
+`);
+    // 0.1.0: element-dropped 2 (the case, and the subprocess as a duplicate id), layout-missing 2
+    expect(result.losses, hint).toEqual([
+      { code: 'id-rewritten', count: 1 },
+      { code: 'layout-missing', count: 4 },
+    ]);
+    // variableNames is no attribute of zeebe:ConditionalFilter since zeebe-bpmn-moddle 2.0.1
+    expect(result.parseWarnings).toEqual(['unknown attribute <variableNames>']);
+    expect((await extract(result.bytes)).map((w) => [w.code, w.message])).toEqual([
+      ['parse-warning', 'unknown attribute <variableNames>'],
+    ]);
   });
 });
 

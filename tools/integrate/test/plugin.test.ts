@@ -27,6 +27,8 @@ import {
   workspace,
 } from './converter-support.ts';
 import { questionsFixture } from './interview-support.ts';
+import { parseRendered } from './spec-checks.ts';
+import { drawingProblems } from './spec-drawing.ts';
 import { SPEC_FIXTURES } from './spec-support.ts';
 import { REPO_ROOT } from './support.ts';
 import { zipFolder } from './zip-writer.ts';
@@ -194,6 +196,46 @@ const RELEASES: Readonly<Record<string, string>> = {
   // 18 analyzr.mjs bundles the contracts' `deferred` of a claim (claim again at once, after the
   // server waited); the other scripts unchanged.
   '0.1.12': 'd20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a',
+  // Owner decision 42 (8): the bundled packages of Dependabot's #52 (npm minor and patch
+  // updates), zod-to-openapi and rolldown at #63's newer versions (owner decision 2026-12-27).
+  // analyzr.mjs: zod 4.6.7, commander 15.1.0 and @asteasolutions/zod-to-openapi 9.3.0, resolved
+  // to its ES module build, so it calls the contracts' zod and analyzr.mjs carries one zod
+  // (without that, zod's CommonJS build too: 1,461,458 instead of 668,233 bytes).
+  // analyzr-spec.mjs and normalize-bpmn.mjs: bpmn-moddle 10.4.0 with moddle-xml 13.0.0
+  // (namespace URIs and reference ids escaped on export and ids tracked in a prototype-less map,
+  // GHSA-7f6h-27xg-f2fh; an attribute without namespace information a warning of toXML's result
+  // instead of console.warn). normalize-bpmn.mjs: zeebe-bpmn-moddle 2.1.0 (zeebe:Case and
+  // zeebe:Stage, no `variableNames` on zeebe:ConditionalFilter); by both it converts some models
+  // to other bytes and losses, so it is normalize-bpmn 0.1.1 (src/version.ts names the inputs; the
+  // golden export holds none). rolldown 1.5.1's output in every script but analyzr-read.mjs (its
+  // runtime helpers, hex literals, inlined temporaries, renamed bindings, the unread exports of
+  // analyzr-convert's lazily imported modules dropped; its module comments written as the regions
+  // they were before). The notices with the new versions and rolldown's longer LICENSE.
+  // The findings of the live session of 2026-12-27 (owner decision 55; M6 names each):
+  // - the guard setup and the read lock together: sandbox on, `failIfUnavailable`, and
+  //   `excludedCommands` for the plugin's scripts that must leave it (test/guard-setup.test.ts);
+  //   no `Write(…)` rules, the question before `allowAllUnixSockets`;
+  // - those scripts as no way around it: `bundle` writes only below the workspace's bundles/ and
+  //   reports/, the plugin CLI's `questions list` only into interviews/questions/ and with one
+  //   `--url`, analyzr-read's preview reads nothing below transcripts/;
+  // - transcript-prep refuses `sandboxed` where the sandbox hides transcripts/, and `guard`
+  //   creates the folders the rules lock; normalize-bpmn counts the comments a conversion drops
+  //   (`commentsDropped`); of these no version of a script moves: none writes another file;
+  // - analyzr-spec 0.1.1: a drawing shows no flow that does not exist (src/spec/layout.ts);
+  // - the skills: the scan before the command it unlocks, the process catalog asked in step 2,
+  //   no checkout check of the agent's own, `!` and ANALYZR_TOKEN, what „don't ask again“ allows.
+  // The run with 0.1.13 itself and an independent review (M6 names each finding):
+  // - `analyzr-read key-place` prints where the owner key lies and the entries that lock it; both
+  //   guard blocks hold them, and `ask` rules for the scripts' folder;
+  // - `analyzr-interview guide` follows no link swapped in meanwhile, `questions list -o` writes
+  //   new files only, `plan --write` and `groups` say when a scan is due (no version moves);
+  // - the skills: settings read first and in force at once, no dry run or key test in the sandbox.
+  // The run and the review of that state (M6 names each finding):
+  // - `key-place` escapes the key's path in its rule; it and the CLI refuse a whole credential
+  //   given as that path;
+  // - the skills: a part of the guard setup completed, the consultant's `ask` entries kept, what
+  //   the `ask` rules cover, an existing facts file read first, a key's own place at the hand-over.
+  '0.1.13': '77a047924d021ca5a81c5794b64c669ff7026294ade23f4ba94220a7be0766b0',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -385,9 +427,9 @@ describe('the skill integrate-landscape', () => {
     expect(body.match(/\$ARGUMENTS/g)).toHaveLength(1);
     expect(body).not.toMatch(/\$\d|\$ARGUMENTS\[/);
     expect(body).not.toMatch(/(^|\s)!`|```!/m);
-    // SCRIPTS, REFERENCE, inspect and the three analyzr-read commands.
+    // SCRIPTS, REFERENCE, inspect, the four analyzr-read commands and their sandbox pattern.
     expect([...body.matchAll(/\$\{(CLAUDE_[A-Z_]+)\}/g)].map((m) => m[1])).toEqual(
-      Array.from({ length: 6 }, () => 'CLAUDE_SKILL_DIR'),
+      Array.from({ length: 8 }, () => 'CLAUDE_SKILL_DIR'),
     );
   });
 
@@ -416,7 +458,11 @@ describe('the skill integrate-landscape', () => {
   it('runs analyzr-read against the workspace’s analyzr, its results into reports/', async () => {
     const { body } = await skill();
     const commands = [
-      ...body.matchAll(/node \$\{CLAUDE_SKILL_DIR\}[^\n`]*analyzr-read\.mjs [^\n`]*/g),
+      // (without its pattern in the guard setup's settings, `… *`, and key-place, which reads no
+      // more than paths)
+      ...body.matchAll(
+        /node \$\{CLAUDE_SKILL_DIR\}[^\n`]*analyzr-read\.mjs (?!\*|key-place\n)[^\n`]*/g,
+      ),
     ].map((m) => m[0]);
     expect(commands).toHaveLength(3);
     for (const c of commands) {
@@ -489,7 +535,6 @@ describe('the skill integrate-landscape', () => {
       'Step 3: Keys (confirmation 2)': runs,
       'Step 5: Preview': runs,
       'Step 6: Report': new Set(['models delete', 'import']),
-      'Guard setup (recommended, offered once)': new Set(['token create']),
     };
     let found = 0;
     for (const [heading, text] of sections(body)) {
@@ -505,7 +550,7 @@ describe('the skill integrate-landscape', () => {
         found++;
       }
     }
-    expect(found).toBeGreaterThanOrEqual(8);
+    expect(found).toBeGreaterThanOrEqual(7);
     // the bundled CLI is named, never run with a command of its own
     expect(body).not.toMatch(
       /analyzr\.mjs"? (?:--url \S+ )?(?:import|models|token|rules|value-chain)\b/,
@@ -533,10 +578,13 @@ describe('the skill integrate-landscape', () => {
       'Prüfsumme: dc5dcd69948ae466d70aaaa987a2b0790d6722b5ed88479d78d8c55278a5ddeb. Soll ich ihn ausführen?',
     );
     expect(flat).toContain('Ein Netzverbot kann Node nicht garantieren');
-    expect(flat).toContain("Bitte gib jeden Lauf einzeln frei, nie mit „don't ask again“.");
+    expect(flat).toContain(
+      "Bitte gib jeden Lauf einzeln frei, nie mit „don't ask again“: Das gälte für jeden Befehl mit `node`, auch für andere Konverter und den echten Import.",
+    );
     expect(flat).not.toMatch(/kein Netz\b|ohne Netz/);
-    // no rule of any kind for the scripts that are not pre-approved
-    expect(body).not.toMatch(/Bash\(|"allow"|permissions\.allow/);
+    // no rule for the scripts that are not pre-approved but the guard setup's, which asks
+    const withoutAsk = body.replace(/^ *"ask": \["Bash\(.*\],$/m, '');
+    expect(withoutAsk).not.toMatch(/Bash\(|"allow"|permissions\.allow/);
   });
 
   it('says the identity line and the provenance-kept label in the web’s words', async () => {
@@ -654,13 +702,37 @@ describe('the skill integrate-landscape', () => {
     expect(images).not.toContain('`specs/<YYYY-MM-DD>-<system>/`');
   });
 
-  it('keeps the guard setup prompting for sandboxed commands', async () => {
+  it('takes the preview’s credential from the script, never a token, and offers `!` only without one', async () => {
     const { body } = await skill();
-    const json = /```json\n(\{\n {2}"permissions"[\s\S]*?)```/.exec(body)?.[1] ?? '';
-    expect(JSON.parse(json)).toMatchObject({
-      permissions: { deny: ['Read(~/.local/state/analyzr/**)'] },
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: false, allowUnsandboxedCommands: false },
-    });
+    const flat = body.replace(/\s+/g, ' ');
+    // the live session: the script cannot reach analyzr in the sandbox, with or without a token
+    expect(flat).not.toMatch(/integrate-preview|the script needs `ANALYZR_TOKEN`/);
+    expect(
+      flat.split(
+        "(no credential or no answer: with the guard setup, check that `excludedCommands` holds the command's exact path; ",
+      ),
+    ).toHaveLength(3);
+    // nor does the health check of step 0
+    expect(flat).toContain(
+      'With the sandbox on leave the check out, no command in it reaches analyzr',
+    );
+    expect(flat).toContain(
+      "(the preview's `credential` is `agent-token`), leave out „oder mit `! <Befehl>`“, which would take the token too",
+    );
+    expect(flat).toContain('it runs outside the sandbox, but takes `ANALYZR_TOKEN` if one is set');
+  });
+
+  it('says how long the pre-approval holds, and asks for the process catalog where the turn ends', async () => {
+    const { body } = await skill();
+    const flat = (heading: string) => (sections(body).get(heading) ?? '').replace(/\s+/g, ' ');
+    expect(flat('Guard setup (recommended, offered once)')).toContain(
+      "only for the turn that invoked it: in steps 3 and 5, after the consultant's answers, Claude Code asks before `analyzr-read.mjs` too",
+    );
+    // (both runs of the live session left the optional question of step 4 out)
+    const step2 = flat('Step 2: Choose the path (confirmations 1 and 3)');
+    expect(step2).toContain('whether the customer has a process catalog (step 4)');
+    expect(step2).toContain('Und hat der Kunde eine Liste seiner Prozesse (Excel oder CSV)?');
+    expect(step2.indexOf('process catalog (step 4)')).toBeLessThan(step2.indexOf('Then wait.'));
   });
 
   it('keeps the agent out of transcripts/ (ground rule 4) and names the interview folders', async () => {
@@ -792,15 +864,18 @@ describe('the skill interview-guide', () => {
     expect(body).not.toMatch(/\banalyzr import\b/);
   });
 
-  it('copies a named file under its canonical name, never from transcripts/, nothing expanding', async () => {
+  it('has the consultant file a named file under its canonical name, never one of transcripts/, and copies nothing itself', async () => {
     const { body } = await skill('interview-guide');
-    const copies = body.split('\n').filter((l) => /^\s*cp /.test(l));
-    expect(copies.map((l) => l.trim())).toEqual([
-      `cp -n '<file>' "<workspace>/interviews/questions/<YYYY-MM-DD>.questions.<ext>"`,
-    ]);
+    // the read lock refuses both in interviews/questions/ (the live session)
+    expect(body).not.toMatch(/^\s*(cp|mv|mkdir)\b/m);
     const flat = body.replace(/\s+/g, ' ');
     expect(flat).toContain('never one below `transcripts/`');
-    expect(flat).toContain("with the consultant's path in single quotes, so nothing in it expands");
+    expect(flat).toContain(
+      '„Leg die Datei bitte im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.<ext>` ab, mit dem Tag des Exports im Namen, und sag mir Bescheid.“ End the turn.',
+    );
+    // the folders come from the script that may write there
+    const step0 = sections(body).get('Step 0: Open the workspace') ?? '';
+    expect(step0).toContain('node SCRIPTS/transcript-prep.mjs guard --workspace "<workspace>"');
     // and never looks for a credential itself
     expect(flat).toContain('never read the owner key');
   });
@@ -901,6 +976,7 @@ async function checkExample(yaml: string, origin: SpecOrigin, key: string) {
   const facts = await extractFacts(rendered.bytes, { modelKey: key });
   expect(facts.warnings).toEqual([]);
   expect(facts.engine).toBeNull();
+  expect(drawingProblems((await parseRendered(rendered.xml)).definitions)).toEqual([]);
   return { result, rendered };
 }
 
@@ -951,7 +1027,7 @@ describe('the reference notes', () => {
     ]);
     // the picture example is the golden fixture `reconstructed` (test/fixtures/spec/) but for its
     // process's source, which names the model since plugin 0.1.12 (F3); the golden keeps `p`, as
-    // its render is pinned for the released analyzr-spec 0.1.0 (RENDER_OUTPUTS) and a fixture
+    // its render is pinned per version of analyzr-spec (RENDER_OUTPUTS) and a fixture
     // of one model has no other to share it with
     const golden = await readFile(path.join(SPEC_FIXTURES, 'reconstructed.spec.yaml'), 'utf8');
     expect(fromPicture).toBe(

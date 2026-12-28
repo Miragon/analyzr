@@ -9,7 +9,7 @@
 // plugin 0.1.6; the tests also run it from source (node tools/integrate/src/cli/analyzr-interview.ts).
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, unlinkSync, type Stats } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { personalDataList, personalDataWarnings } from '@analyzr/contracts/personal-data';
@@ -95,7 +95,8 @@ asked; --include-agent adds the agents' questions on their proposals.
 groups  prints the file's contact groups (the step owners, else the lanes, else „Ohne
         Ansprechpartner“) with their slug and the count of questions a guide would ask,
         and what no guide asks (informational, answered, technical: work for you in
-        analyzr, agent, proposal).
+        analyzr, agent, proposal). "scanNotes" true: the workspace holds prepared
+        transcripts, so guide takes a notes file only after a clean scan.
 guide   writes the German interview guide of the groups --group names by slug (repeat
         for several; never a label) into <guide.md> (default
         <dir>/interviews/guides/<date>-<slugs>.md), and its record <name>.guide.json:
@@ -218,10 +219,25 @@ function ownFile(
   return { resolved, stat };
 }
 
+/**
+ * The bytes of a file {@link ownFile} let through, read by the pinned walk (`pinned.ts`): with the
+ * read lock on, this script runs outside Claude Code's sandbox, so a folder or file swapped for a
+ * link since the check must not lead it elsewhere (plugin 0.1.13).
+ */
+async function readOwnFile(
+  ws: Workspace,
+  resolved: string,
+  max: number,
+  what: string,
+): Promise<{ bytes: Uint8Array }> {
+  const segments = path.relative(ws.dir, resolved).split(path.sep);
+  return readPinnedFile(ws.dir, segments.slice(0, -1), segments.at(-1) ?? '', max, what);
+}
+
 interface Loaded {
   file: QuestionsFile;
   path: string;
-  bytes: Buffer;
+  bytes: Uint8Array;
 }
 
 async function loadQuestions(input: string, ws: Workspace): Promise<Loaded> {
@@ -239,12 +255,7 @@ async function loadQuestions(input: string, ws: Workspace): Promise<Loaded> {
       `${input}: ${stat.size} bytes; a questions file holds at most ${MAX_QUESTIONS_BYTES}`,
     );
   }
-  const bytes = await readFile(resolved);
-  if (bytes.length > MAX_QUESTIONS_BYTES) {
-    throw new Error(
-      `${input}: ${bytes.length} bytes; a questions file holds at most ${MAX_QUESTIONS_BYTES}`,
-    );
-  }
+  const { bytes } = await readOwnFile(ws, resolved, MAX_QUESTIONS_BYTES, input);
   const text = decodeUtf8(bytes);
   if (text === null) throw new Error(`${input} is not UTF-8: save it as UTF-8`);
   return { file: readQuestions(kind, text), path: resolved, bytes };
@@ -285,12 +296,15 @@ async function groupsCommand(argv: readonly string[]): Promise<void> {
   const loaded = await loadQuestions(positionals[0] ?? '', ws);
   const options = { includeAgent: values['include-agent'] === true };
   const groups = countGroups(loaded.file, options);
+  const prepared = await preparedSourceIds(ws.dir);
   printJson({
     input: loaded.file.input,
     questionsFile: posix(path.relative(ws.dir, loaded.path)),
     questions: groups.reduce((n, g) => n + g.count, 0),
     groups: groups.map((g) => ({ slug: g.slug, label: g.label, count: g.count })),
     leftOut: leftOutCounts(loaded.file, options),
+    // (what `guide --notes` asks for beside prepared transcripts, said before the agent needs it)
+    scanNotes: prepared.length > 0,
     warnings: loaded.file.warnings,
   });
 }
@@ -422,7 +436,7 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
       });
       return;
     }
-    const bytes = await readFile(resolved);
+    const { bytes } = await readOwnFile(ws, resolved, MAX_NOTES_BYTES, values.notes);
     const text = decodeUtf8(bytes);
     if (text === null) {
       failed({ path: '', code: 'notes-encoding', message: 'not UTF-8: save the notes as UTF-8' });
@@ -469,22 +483,27 @@ async function guideCommand(argv: readonly string[]): Promise<void> {
     notes: notesFile,
     max,
   });
-  for (const target of [out, record]) {
-    const existing = lstatSync(target, { throwIfNoEntry: false });
-    if (existing !== undefined && (!existing.isFile() || existing.nlink > 1)) {
-      throw new PathGuardError(`${target} is a symbolic link, a hard link or no regular file`);
+  // through no link, also one swapped in meanwhile (this script leaves the sandbox: `pinned.ts`),
+  // and without --replace never over a file that appeared meanwhile
+  const targets = [out, record].map((target) => ({ target, name: path.basename(target) }));
+  await inPinnedFolder(ws.dir, [INTERVIEWS, 'guides'], true, async () => {
+    for (const { target, name } of targets) {
+      const existing = lstatSync(name, { throwIfNoEntry: false });
+      if (existing !== undefined && (!existing.isFile() || existing.nlink > 1)) {
+        throw new PathGuardError(`${target} is a symbolic link, a hard link or no regular file`);
+      }
+      if (existing !== undefined && values.replace !== true) {
+        throw new Error(
+          `${target} exists (the consultant may have written into it): name another --out, or pass --replace`,
+        );
+      }
     }
-    if (existing !== undefined && values.replace !== true) {
-      throw new Error(
-        `${target} exists (the consultant may have written into it): name another --out, or pass --replace`,
-      );
+    const mode = values.replace === true ? 'replace' : 'new';
+    for (const [i, content] of [markdown, json].entries()) {
+      const { target, name } = targets[i] as (typeof targets)[number];
+      await writeHere(name, content, mode, target);
     }
-  }
-  await mkdir(guides, { recursive: true });
-  // without --replace never over a file that appeared meanwhile
-  const flag = values.replace === true ? 'w' : 'wx';
-  await writeFile(out, markdown, { flag });
-  await writeFile(record, json, { flag });
+  });
   printJson({
     written: true,
     guide: out,

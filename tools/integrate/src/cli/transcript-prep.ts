@@ -19,7 +19,7 @@ import { TRANSCRIPT_PREP_VERSION } from '../version.ts';
 import { decodeUtf8 } from '../yaml.ts';
 
 import { decodeTranscript, refusalByName, type DecodeRefusal } from '../transcript/decode.ts';
-import { runGuard } from '../transcript/guard.ts';
+import { lockRules, runGuard } from '../transcript/guard.ts';
 import { keyed, loadKey } from '../transcript/key.ts';
 import { cleanLabel, labelKey } from '../transcript/labels.ts';
 import { roleNameProblems } from '../transcript/mask.ts';
@@ -54,6 +54,7 @@ import {
 } from '../transcript/scan.ts';
 import { seal } from '../transcript/seal.ts';
 import {
+  assertNotMasked,
   assertWritableHere,
   inFolder,
   INTERVIEWS,
@@ -64,6 +65,7 @@ import {
   readOwnFile,
   ROLES_FILE,
   ROLES_PATH,
+  SANDBOX_CAUSE,
   transcriptPath,
   TRANSCRIPTS,
   writeHere,
@@ -82,8 +84,11 @@ const USAGE = `Usage:
 checkout). Only this script opens anything below <dir>/transcripts/; never pre-approve it.
 
 guard  creates transcripts/, the canary transcripts/.analyzr-guard and the key
-       transcripts/.analyzr-key, and reports whether .claude/settings.json or
-       .claude/settings.local.json denies reading transcripts/ and editing there.
+       transcripts/.analyzr-key, and the folders the edit rules lock (interviews/questions/,
+       guides/, facts/, scans/, sheets/, answers/ and bundles/; "folders": the ones created
+       now), and reports whether .claude/settings.json or .claude/settings.local.json denies
+       reading transcripts/ and editing there. Every command is refused "sandboxed" inside
+       Claude Code's sandbox with the read lock on: it sees an empty transcripts/ there.
 prep   prepares one transcript below transcripts/ (WebVTT of Teams, Zoom or Webex; a text
        export; own minutes with --format notes, the default below transcripts/notes/) into
        interviews/<sourceId>/: transcript.md, transcript.json and prep.json. Speakers become
@@ -148,8 +153,26 @@ function absolute(p: string): string {
 
 const workspaceOf = (dir: string | undefined): string => {
   if (dir === undefined || dir === '') throw new UsageError('--workspace is required');
-  return openWorkspace(absolute(dir));
+  const ws = openWorkspace(absolute(dir));
+  // (before any command: guard would report files that vanish with it, scan delete its records)
+  assertNotMasked(ws);
+  return ws;
 };
+
+/**
+ * The refusal of a transcript that could not be read: with the read lock on, "does not exist"
+ * names its likely cause too, a sandbox that hides the file in a way {@link assertNotMasked} does
+ * not know.
+ */
+async function withLockNamed(ws: string, err: unknown): Promise<unknown> {
+  if (!(err instanceof Refusal) || err.code !== 'not-found') return err;
+  if ((await lockRules(ws)).read.length === 0) return err;
+  return new Refusal(
+    err.code,
+    `${err.message}. If the consultant sees it there: ${SANDBOX_CAUSE}`,
+    err.details,
+  );
+}
 
 /** The decode refusals' messages (the skill words them in German). */
 const DECODE_MESSAGES: Readonly<Record<DecodeRefusal, string>> = {
@@ -343,7 +366,9 @@ async function prepCommand(argv: readonly string[]): Promise<void> {
     true,
     // (the role file, the canary or the key under another name: refused before a byte is read)
     { check: await protectedFiles(ws) },
-  );
+  ).catch(async (err: unknown) => {
+    throw await withLockNamed(ws, err);
+  });
   const decoded = decodeTranscript(read.bytes);
   if (decoded.refusal !== undefined) {
     throw new Refusal(decoded.refusal, DECODE_MESSAGES[decoded.refusal]);

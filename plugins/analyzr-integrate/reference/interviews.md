@@ -8,8 +8,9 @@ checked by `tools/integrate/test/plugin.test.ts` (the facts example also by the 
 ## Questions input
 
 The guide is made from one file in the workspace's `interviews/questions/`, named
-`<YYYY-MM-DD>.questions.<json, md or csv>` (the day it was read or exported). The script reads no
-other folder, so a file elsewhere is copied there first.
+`<YYYY-MM-DD>.questions.<json, md or csv>` (the day it was read or exported; a second one of a day
+`<YYYY-MM-DD>-2.questions.…`: the plugin's CLI writes over no file there). The script reads no other
+folder, so a file elsewhere is copied there first.
 
 - **JSON (preferred):** `<cli> --url "<analyzrUrl>" questions list -p <project> --state open
   --group ask --group agent --format json -o "<file>"`, every page. Each question carries its id,
@@ -113,8 +114,13 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
 `/analyzr-integrate:interview-facts` runs it, each run approved by the consultant.
 
 - `guard` creates `transcripts/` with the canary `.analyzr-guard` and the workspace's key
-  `.analyzr-key`, and reports whether the workspace's `.claude/settings.json` denies reading and
-  editing there. What counts is that the agent's one Read of the canary is refused.
+  `.analyzr-key`, and the folders the lock keeps for the scripts (`folders`), and reports whether
+  the workspace's `.claude/settings.json` denies reading and editing there (`Write(…)` rules do
+  not count: Claude Code ignores them). What counts is that the agent's one Read of the canary is
+  refused. The lock is these rules and Claude Code's sandbox, which hides `transcripts/` from
+  commands as well; only the plugin's scripts that `sandbox.excludedCommands` names leave it.
+  `guard`, `prep` and `scan` refuse `sandboxed` when they run inside it: no pattern matches the
+  command as typed.
 - `prep '<workspace>/transcripts/<file>'` makes the speakers the roles of `transcripts/roles.yaml`
   (the consultant fills them in; a speaker without a role stops it), replaces the names listed
   there (written without their umlauts or accents too, unless the word as written is an

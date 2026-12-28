@@ -2,7 +2,14 @@
  * The deterministic left-to-right layout of a rendered spec (M6 S3c §3.2),
  * started from a copy of `eval/tools/lib/layout.mjs` (M6 §3.9 allows it) and
  * cut to what `analyzr-spec/1` draws: no expanded or event subprocesses, no
- * boundary events. Per process:
+ * boundary events.
+ *
+ * What it promises of the lines, since a line drawn wrongly shows a flow that
+ * does not exist: two flows share a stretch only from one source on or into
+ * one target, else they meet by crossing alone; no flow runs through a shape
+ * that is not its own, nor a message flow through another pool; no line runs
+ * through a label of the pool, and labels break between words
+ * (`label.ts` names the one limit). Per process:
  *
  * 1. cycles are broken by a depth-first search in id order;
  * 2. layers follow the longest path from the starts (a node without an
@@ -13,33 +20,38 @@
  *    longest remaining path to an end keeps it (so the main line stays
  *    straight), the others go below, ties to nodes before dummies, then to
  *    the smaller id, so nothing depends on list order;
- * 5. columns and rows are sized to their largest shape, each shape centred
- *    in its cell; the gaps between rows grow with the external labels of
- *    events (below) and gateways (above), so no label covers a shape;
- * 6. edges are orthogonal and bend in the gaps between columns (a split
- *    gateway's leave through its top or bottom, a join's enter there); back
- *    edges loop below or above their rows, whichever side's legs cross
- *    fewer shapes, overlapping loops on tracks of their own that the rows
- *    make room for, so no loop leaves its lane; a flow from a node to itself
- *    loops on the side its label leaves free;
- * 7. a flow's label sits in the column gap after its source's column (a
- *    loop's after its target's), which no shape occupies: the gap widens to
- *    the label, and each lane keeps room above its first and below its last
- *    row's middle for the tallest label of its flows, so no label leaves its
- *    lane or covers a shape.
+ * 5. data stores take cells in rows of their own below their lane's, as near
+ *    as possible to the column of their first user by id;
+ * 6. the flows' ways are chosen in the grid, before any coordinate. A flow
+ *    forward runs along the rows of its slots and changes rows in the gaps
+ *    between columns. A split gateway's flows leave through its top or bottom
+ *    and a join's enter there, straight along the column, when no shape and
+ *    no other flow's leg is in the way. A flow back, to its own node or beside
+ *    another one between the same nodes runs along the channel below or above
+ *    its rows; a message flow runs to its pool's border and a data association
+ *    to the channel above its store. Their ends run straight along the column
+ *    too, else beside the shape through the gap, at a height of their own;
+ * 7. rows are as high as their shapes with the labels beside them (events
+ *    below, gateways above, on the other side where a line leaves there) and
+ *    the labels over their lines, channels as their tracks need;
+ * 8. columns are as wide as their shapes and labels, gaps as their tracks
+ *    (`channel.ts`) and flow labels need. A flow's label stands over its line
+ *    in the gap after its source, at the end of the gap that no other flow
+ *    shares, or over its run along a channel, never on a track.
  *
  * Pools are stacked in list order (processes, then black-box participants)
  * with equal width, lanes tile the pool in list order, and nodes without a
  * lane (converter output only) sit in an unlaned band at the bottom of their
- * pool; no lane is invented. Data stores sit in a band below the lane of
- * their first user by id, data associations run orthogonally to them, and
- * message flows run vertically and bend in the strip next to their source
- * pool, which holds their labels and grows with them; one that would cross a
- * shape of a pool between its ends takes the free corridor left of every
- * pool's first column.
+ * pool; no lane is invented. Message flows change their column in the strip
+ * between two pools, on tracks as in a gap, a label on a track of its own;
+ * those between pools that are not neighbours run outside, left of every
+ * pool.
  * Coordinates are integers; the layout depends on nothing but its input, in
  * which nodes, flows and data stores come sorted by id.
  */
+
+import { assignTracks, Places, type Net } from './channel.ts';
+import { activityWidth, headHeight, textBox } from './label.ts';
 
 export const L = {
   COL_GAP: 60,
@@ -49,8 +61,6 @@ export const L = {
   PAD_RIGHT: 50,
   PAD_TOP: 40,
   PAD_BOTTOM: 50,
-  BAND_GAP: 50,
-  DS_GAP: 30,
   POOL_HEADER: 30,
   LANE_HEADER: 30,
   POOL_GAP: 60,
@@ -59,14 +69,18 @@ export const L = {
   MIN_POOL_W: 600,
   ORIGIN_X: 150,
   ORIGIN_Y: 80,
-  LABEL_MAX_W: 90,
-  LABEL_LINE_H: 14,
   LABEL_GAP: 7,
   LABEL_MARGIN: 6,
-  CHAR_W: 6,
-  LOOP: 20,
-  /** Distance between loops that run side by side. */
+  /** Distance of a label from the line that passes it where its shape's both sides are taken. */
+  LABEL_BESIDE: 8,
+  /** Distance between lines that run side by side. */
   TRACK: 10,
+  /** Distance of the first line in a gap, channel or strip from what borders it. */
+  LEAD: 20,
+  /** Distance between the ends of different kinds of flows on one side of a shape. */
+  PORT: 10,
+  /** Distance between the ends of message flows on a pool's border. */
+  PLACE: 14,
   /** Distance between a flow's label and its line. */
   FLOW_LABEL_GAP: 4,
 } as const;
@@ -83,7 +97,7 @@ export const SIZE: Readonly<Record<ShapeKind | 'store', { w: number; h: number }
 export interface LayoutNode {
   id: string;
   kind: ShapeKind;
-  /** The external label's text (events and gateways), or `null`. */
+  /** Its text, beside it (events and gateways) or inside it (activities), or `null`. */
   label: string | null;
   /** The lane's id, or `null`. */
   lane: string | null;
@@ -112,10 +126,11 @@ export interface LayoutAssociation {
 }
 
 export interface LayoutProcess {
-  /** The pool's participant id (drawn only in a collaboration). */
+  /** The pool's participant id and name (drawn only in a collaboration). */
   participant: string;
-  /** Lane ids, top to bottom. */
-  lanes: string[];
+  label: string | null;
+  /** Top to bottom. */
+  lanes: { id: string; label: string | null }[];
   /** Sorted by id, as `flows` and `stores`. */
   nodes: LayoutNode[];
   flows: LayoutFlow[];
@@ -200,10 +215,6 @@ class Box {
     return this.y + this.h;
   }
 
-  moved(dx: number, dy: number): Box {
-    return new Box(this.x + dx, this.y + dy, this.w, this.h);
-  }
-
   bounds(): Bounds {
     return { x: this.x, y: this.y, width: this.w, height: this.h };
   }
@@ -217,33 +228,6 @@ function at<K, V>(map: ReadonlyMap<K, V>, key: K): V {
   const value = map.get(key);
   if (value === undefined) throw new Error('layout: missing entry');
   return value;
-}
-
-/**
- * The approximate box of an external label (bpmn-js draws 11px Arial in
- * lines of about 14px, at most 90px wide, and breaks a word that does not
- * fit, as diagram-js's text layout does).
- */
-export function textBox(text: string): { width: number; height: number } {
-  const perLine = Math.floor(L.LABEL_MAX_W / L.CHAR_W);
-  const words = text
-    .trim()
-    .split(/\s+/)
-    .flatMap((w) => w.match(new RegExp(`.{1,${perLine}}`, 'gsu')) ?? []);
-  const lines: string[] = [];
-  let line = '';
-  for (const w of words) {
-    const candidate = line === '' ? w : `${line} ${w}`;
-    if (line !== '' && candidate.length > perLine) {
-      lines.push(line);
-      line = w;
-    } else {
-      line = candidate;
-    }
-  }
-  if (line !== '') lines.push(line);
-  const width = Math.max(L.CHAR_W, ...lines.map((l) => l.length * L.CHAR_W));
-  return { width: Math.ceil(width), height: Math.max(1, lines.length) * L.LABEL_LINE_H };
 }
 
 function simplify(points: readonly Point[]): Point[] {
@@ -260,27 +244,15 @@ function simplify(points: readonly Point[]): Point[] {
   });
 }
 
-function labelBelow(b: Box, text: string): Bounds {
-  const t = textBox(text);
-  return {
-    x: Math.round(b.cx - t.width / 2),
-    y: Math.round(b.bottom + L.LABEL_GAP),
-    width: t.width,
-    height: t.height,
-  };
-}
-
-function labelAbove(b: Box, text: string): Bounds {
-  const t = textBox(text);
-  return {
-    x: Math.round(b.cx - t.width / 2),
-    y: Math.round(b.y - L.LABEL_GAP - t.height),
-    width: t.width,
-    height: t.height,
-  };
-}
-
 // ------------------------------------------------------------------- grid
+
+/** A flow node or a data store in its cell. */
+interface Placed {
+  id: string;
+  kind: ShapeKind | 'store';
+  label: string | null;
+  lane: string | null;
+}
 
 interface Dummy {
   dummy: true;
@@ -292,7 +264,7 @@ interface Dummy {
   rest: number;
 }
 
-type Item = LayoutNode | Dummy;
+type Item = Placed | Dummy;
 
 const isDummy = (it: Item): it is Dummy => 'dummy' in it;
 
@@ -313,17 +285,93 @@ interface Grid {
   height: number;
   bands: Band[];
   pos: Map<string, Box>;
+  /** Sequence flows and data associations. */
   routes: Map<string, Point[]>;
-  /** Flow labels by flow id. */
+  /** The labels beside shapes and flows, by their id. */
   labels: Map<string, Bounds>;
+  /** Message flows from their node to the height where they leave the pool, by {@link messageEnd}. */
+  ends: Map<string, Point[]>;
 }
 
-/** A back edge's loop: along which row (in the order of all rows, top to bottom), on which side, on which track there. */
-interface Loop {
-  edge: Edge;
-  side: 'below' | 'above';
-  row: number;
+type Side = 'left' | 'right' | 'top' | 'bottom';
+
+/** Where a line meets a shape: a side and the distance from its middle. */
+interface Attach {
+  node: Placed;
+  side: Side;
+  d: number;
+}
+
+/** An end that may leave its shape straight up or down, else through the gap beside its column. */
+interface End {
+  node: Placed;
+  /** Lines with one key may share this end. */
+  key: string;
+  /** Distances from the column's middle for the straight leg, by preference. */
+  dxs: readonly number[];
+  side: 'left' | 'right';
+  /** Distance from the row's middle beside the shape. */
+  dy: number;
+}
+
+/** A height or a position that is known once the grid's sizes are. */
+type Later = () => number;
+
+/** Part of a flow that runs up or down in a gap between two columns. */
+interface Step {
+  gap: number;
+  id: string;
+  /** The heights it joins: of a line from the left, to the right, or of a channel or border. */
+  near?: Later;
+  far?: Later;
+  reach?: Later;
+  /** The first stretch of the flows out of a node, the last of those into one. */
+  out?: string;
+  into?: string;
+  net?: Net;
+}
+
+/** A coordinate of a flow's way: a height, a column's position or a track's. */
+type Coord = Later | Step;
+
+/** A flow's way from its source on: heights and positions in turns. */
+interface Way {
+  start: Attach;
+  end: Attach;
+  coords: Coord[];
+}
+
+/** The part of a way between a shape and a height; `half` counts columns and gaps. */
+interface Leg {
+  start: Attach;
+  coords: Coord[];
+  half: number;
+}
+
+/** A stretch along a channel between two rows. */
+interface Run {
+  id: string;
+  /** The columns and gaps it covers. */
+  lo: number;
+  hi: number;
+  /** Whether it serves the row below its channel. */
+  up: boolean;
+  /** Height of the label on it, or 0. */
+  label: number;
   track: number;
+  y: number;
+}
+
+/** The key of a message flow's end at a node: which way it runs and to which border. */
+const messageEnd = (node: string, out: boolean, down: boolean): string =>
+  `${node}|${out ? 'out' : 'into'}|${down ? 'down' : 'up'}`;
+
+/** The height of a track with a label of this height on it. */
+const slotHeight = (label: number): number => label + L.TRACK;
+
+function sizeOf(n: Placed): { w: number; h: number } {
+  const { w, h } = SIZE[n.kind];
+  return { w: n.kind === 'activity' && n.label !== null ? activityWidth(n.label, w) : w, h };
 }
 
 /**
@@ -357,14 +405,18 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
  *
  * @throws {LayoutLimitError} when its long flows need more than {@link MAX_SLOTS} slots
  */
-function computeGrid(proc: LayoutProcess): Grid {
+function computeGrid(
+  proc: LayoutProcess,
+  messageEnds: readonly { node: string; out: boolean; down: boolean }[],
+): Grid {
   const laned = proc.lanes.length > 0;
   const unlaned = laned && proc.nodes.some((n) => n.lane === null);
-  const laneIds: (string | null)[] = laned ? [...proc.lanes, ...(unlaned ? [null] : [])] : [null];
-  const laneOf = (n: LayoutNode): string | null => (laned ? n.lane : null);
+  const laneIds: (string | null)[] = laned
+    ? [...proc.lanes.map((l) => l.id), ...(unlaned ? [null] : [])]
+    : [null];
+  const laneOf = (n: Placed): string | null => (laned ? n.lane : null);
   const nodes = proc.nodes;
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const shapeSize = (n: LayoutNode) => SIZE[n.kind];
 
   const edges: Edge[] = proc.flows
     .filter((f) => f.from !== f.to)
@@ -402,10 +454,25 @@ function computeGrid(proc: LayoutProcess): Grid {
       }
     }
   }
-  const fwd = edges.filter((e) => !back.has(e));
+  // a second flow between the same nodes would lie on the first: it goes around like one back
+  const twice = new Set<Edge>();
+  const pairs = new Set<string>();
+  for (const e of edges) {
+    const pair = `${e.from.id}|${e.to.id}`;
+    if (!back.has(e) && pairs.has(pair)) twice.add(e);
+    pairs.add(pair);
+  }
+  const fwd = edges.filter((e) => !back.has(e) && !twice.has(e));
+  const around: Edge[] = [
+    ...[...back].sort((a, b) => compare(a.flow.id, b.flow.id)),
+    ...twice,
+    ...proc.flows
+      .filter((f) => f.from === f.to)
+      .map((flow) => ({ flow, from: at(byId, flow.from), to: at(byId, flow.to) })),
+  ];
 
   // 2. longest-path layering
-  const layer = new Map<LayoutNode, number>(nodes.map((n) => [n, 0]));
+  const layer = new Map<Placed, number>(nodes.map((n) => [n, 0]));
   const indeg = new Map<LayoutNode, number>(nodes.map((n) => [n, 0]));
   for (const e of fwd) indeg.set(e.to, at(indeg, e.to) + 1);
   const order: LayoutNode[] = nodes.filter((n) => at(indeg, n) === 0);
@@ -413,7 +480,7 @@ function computeGrid(proc: LayoutProcess): Grid {
     const n = order[i];
     if (n === undefined) continue;
     for (const e of at(succ, n)) {
-      if (back.has(e)) continue;
+      if (back.has(e) || twice.has(e)) continue;
       layer.set(e.to, Math.max(at(layer, e.to), at(layer, n) + 1));
       indeg.set(e.to, at(indeg, e.to) - 1);
       if (at(indeg, e.to) === 0) order.push(e.to);
@@ -421,7 +488,7 @@ function computeGrid(proc: LayoutProcess): Grid {
   }
   const maxLayer = Math.max(0, ...nodes.map((n) => at(layer, n)));
   // the longest remaining path (in flows) from each node to an end
-  const rest = new Map<LayoutNode, number>();
+  const rest = new Map<Placed, number>();
   for (const n of [...order].reverse()) {
     let best = 0;
     for (const e of at(succ, n)) if (!back.has(e)) best = Math.max(best, 1 + (rest.get(e.to) ?? 0));
@@ -488,246 +555,169 @@ function computeGrid(proc: LayoutProcess): Grid {
     }
   }
 
-  // 5. row heights per lane and the label room of events and gateways between rows; every row
-  // in one order, top to bottom
-  const rowsOf = new Map<string | null, { h: number; above: number; below: number }[]>(
-    laneIds.map((id) => [id, []]),
-  );
+  // 5. data stores: cells of their own below the rows of the lane of their first user by id, as
+  // close to its column as one is free
+  const rowsIn = new Map<string | null, number>(laneIds.map((id) => [id, 1]));
   for (const it of items) {
-    const rows = at(rowsOf, laneOfItem(it));
-    const r = at(row, it);
-    while (rows.length <= r) rows.push({ h: L.MIN_ROW_H, above: 0, below: 0 });
-    const entry = rows[r];
-    if (!isDummy(it) && entry !== undefined) entry.h = Math.max(entry.h, shapeSize(it).h);
+    const lane = laneOfItem(it);
+    rowsIn.set(lane, Math.max(at(rowsIn, lane), at(row, it) + 1));
   }
-  for (const id of laneIds) {
-    const rows = at(rowsOf, id);
-    if (rows.length === 0) rows.push({ h: L.MIN_ROW_H, above: 0, below: 0 });
+  const flowRows = new Map(rowsIn);
+  const storeNodes = new Map<string, Placed>();
+  const taken = new Set<string>();
+  const wanted = proc.stores.map((store) => {
+    const first = [...store.users].sort(compare)[0];
+    const user = first === undefined ? undefined : at(byId, first);
+    const lane = laned ? (user === undefined ? (proc.lanes[0]?.id ?? null) : user.lane) : null;
+    const node: Placed = { id: store.id, kind: 'store', label: store.label, lane };
+    return { node, want: user === undefined ? 0 : at(layer, user) };
+  });
+  for (const { node, want } of wanted.sort(
+    (a, b) => a.want - b.want || compare(a.node.id, b.node.id),
+  )) {
+    for (let r = at(flowRows, node.lane); !layer.has(node); r++) {
+      for (let d = 0; d <= maxLayer && !layer.has(node); d++) {
+        const l = [want + d, want - d].find(
+          (c) => c >= 0 && c <= maxLayer && !taken.has(`${node.lane}|${r}|${c}`),
+        );
+        if (l === undefined) continue;
+        taken.add(`${node.lane}|${r}|${l}`);
+        layer.set(node, l);
+        row.set(node, r);
+        rowsIn.set(node.lane, Math.max(at(rowsIn, node.lane), r + 1));
+      }
+    }
+    items.push(node);
+    storeNodes.set(node.id, node);
   }
-  for (const n of nodes) {
-    if (n.label === null || n.kind === 'activity') continue;
-    const entry = at(rowsOf, laneOf(n))[at(row, n)];
-    if (entry === undefined) continue;
-    const over = L.LABEL_GAP + textBox(n.label).height - (entry.h - shapeSize(n).h) / 2;
-    if (n.kind === 'event') entry.below = Math.max(entry.below, over);
-    else entry.above = Math.max(entry.above, over);
-  }
-  const laneIndex = new Map(laneIds.map((id, i) => [id, i]));
-  const rowBase: number[] = [];
-  let rowCount = 0;
-  for (const id of laneIds) {
-    rowBase.push(rowCount);
-    rowCount += at(rowsOf, id).length;
+
+  // every row in one order, top to bottom
+  const rows: { h: number; above: number; below: number }[] = [];
+  const rowBase = new Map<string | null, number>();
+  for (const lane of laneIds) {
+    rowBase.set(lane, rows.length);
+    for (let r = 0; r < at(rowsIn, lane); r++) {
+      const h = r < at(flowRows, lane) ? L.MIN_ROW_H : SIZE.store.h;
+      rows.push({ h, above: 0, below: 0 });
+    }
   }
   /** An item's row in the order of all rows. */
-  const g = (it: Item): number => (rowBase[at(laneIndex, laneOfItem(it))] ?? 0) + at(row, it);
-
-  // 6. back edges loop below (or above) the rows they join, on the side whose legs cross fewer
-  // shapes of their columns; overlapping loops along one row and side get tracks of their own,
-  // and the rows make room for them
-  const nodesByLayer = new Map<number, LayoutNode[]>();
-  for (const n of nodes) push(nodesByLayer, at(layer, n), n);
-  const crossed = (
-    n: LayoutNode,
-    from: number,
-    to: number,
-    skip: readonly LayoutNode[],
-  ): number => {
-    let count = 0;
-    for (const m of nodesByLayer.get(at(layer, n)) ?? []) {
-      if (!skip.includes(m) && g(m) >= from && g(m) <= to) count++;
-    }
-    return count;
-  };
-  const loops: Loop[] = [];
-  const tracksAt = new Map<string, { lo: number; hi: number; track: number }[]>();
-  /** Tracks used below and above a row, by its index in the order of all rows. */
-  const tracksBelow = new Map<number, number>();
-  const tracksAbove = new Map<number, number>();
-  for (const edge of [...back].sort((a, b) => compare(a.flow.id, b.flow.id))) {
-    const gs = g(edge.from);
-    const gt = g(edge.to);
-    const lower = Math.max(gs, gt);
-    const upper = Math.min(gs, gt);
-    const skip = [edge.from, edge.to];
-    const below = crossed(edge.from, gs + 1, lower, skip) + crossed(edge.to, gt + 1, lower, skip);
-    const above = crossed(edge.from, upper, gs - 1, skip) + crossed(edge.to, upper, gt - 1, skip);
-    const side = above < below ? 'above' : 'below';
-    const anchor = side === 'below' ? lower : upper;
-    const lo = Math.min(at(layer, edge.from), at(layer, edge.to));
-    const hi = Math.max(at(layer, edge.from), at(layer, edge.to));
-    const key = `${side}|${anchor}`;
-    const used = tracksAt.get(key) ?? [];
-    const busy = new Set(used.filter((u) => u.hi > lo && u.lo < hi).map((u) => u.track));
-    let track = 0;
-    while (busy.has(track)) track++;
-    used.push({ lo, hi, track });
-    tracksAt.set(key, used);
-    const tracks = side === 'below' ? tracksBelow : tracksAbove;
-    tracks.set(anchor, Math.max(tracks.get(anchor) ?? 0, track + 1));
-    loops.push({ edge, side, row: anchor, track });
-  }
-
-  // 7. flow labels: each sits in the column gap after its source's column (a loop's after its
-  // target's), which no shape occupies, so that gap is wide enough for it; each lane keeps room
-  // above its first row's middle and below its last row's for the tallest label of a flow from
-  // or to it, so a label never leaves its lane
-  const gapW = Array.from({ length: maxLayer + 1 }, (_, l): number =>
-    l < maxLayer ? L.COL_GAP : 0,
-  );
-  const labelLayer = new Map<string, number>();
-  const labelRoom = new Map<string | null, number>(laneIds.map((id) => [id, 0]));
-  for (const f of proc.flows) {
-    if (f.label === null) continue;
-    const from = at(byId, f.from);
-    const to = at(byId, f.to);
-    const t = textBox(f.label);
-    const l = Math.min(at(layer, from), at(layer, to));
-    labelLayer.set(f.id, l);
-    // a self-loop's label sits right of the loop's leg in the gap
-    const lead = from === to ? L.LOOP + L.FLOW_LABEL_GAP : L.LABEL_MARGIN;
-    gapW[l] = Math.max(gapW[l] ?? 0, even(t.width + lead + L.LABEL_MARGIN));
-    const need = t.height + L.FLOW_LABEL_GAP + L.LABEL_MARGIN;
-    for (const n of [from, to]) labelRoom.set(laneOf(n), Math.max(at(labelRoom, laneOf(n)), need));
-  }
-
-  const colW = Array.from({ length: maxLayer + 1 }, () => SIZE.event.w);
-  for (const n of nodes) colW[at(layer, n)] = Math.max(colW[at(layer, n)] ?? 0, shapeSize(n).w);
-  const colX: number[] = [L.PAD_LEFT];
-  for (let l = 1; l <= maxLayer; l++) {
-    colX[l] = (colX[l - 1] ?? 0) + (colW[l - 1] ?? 0) + (gapW[l - 1] ?? 0);
-  }
-  const mainRight = (colX[maxLayer] ?? 0) + (colW[maxLayer] ?? 0);
-
-  // data stores: in the band of the lane of their first user by id
-  const storesByLane = new Map<string | null, { store: LayoutStore; anchor: LayoutNode | null }[]>(
-    laneIds.map((id) => [id, []]),
-  );
-  for (const store of proc.stores) {
-    const users = store.users.map((u) => at(byId, u)).sort((a, b) => compare(a.id, b.id));
-    const anchor = users[0] ?? null;
-    const lane = laned ? (anchor === null ? (proc.lanes[0] ?? null) : anchor.lane) : null;
-    at(storesByLane, lane).push({ store, anchor });
-  }
-
-  // vertical bands
-  const rowTop = new Map<string | null, number[]>();
-  const storeTop = new Map<string | null, number>();
-  const bands: Band[] = [];
-  let y = 0;
-  for (const lane of laneIds) {
-    const rows = at(rowsOf, lane);
-    const base = rowBase[at(laneIndex, lane)] ?? 0;
-    const room = at(labelRoom, lane);
-    const first = rows[0];
-    const lastRow = rows.at(-1);
-    const top = y;
-    const aboveFirst = tracksAbove.get(base) ?? 0;
-    let cy =
-      top +
-      Math.max(
-        L.PAD_TOP,
-        (first?.above ?? 0) + L.LABEL_MARGIN,
-        aboveFirst === 0 ? 0 : L.PAD_TOP + L.TRACK * (aboveFirst - 1),
-        room - (first?.h ?? L.MIN_ROW_H) / 2,
-      );
-    const tops: number[] = [];
-    rows.forEach((entry, r) => {
-      tops[r] = cy;
-      cy += entry.h;
-      const next = rows[r + 1];
-      if (next === undefined) return;
-      const tracks = (tracksBelow.get(base + r) ?? 0) + (tracksAbove.get(base + r + 1) ?? 0);
-      cy += Math.max(
-        L.ROW_GAP,
-        entry.below + next.above + L.LABEL_MARGIN,
-        L.ROW_GAP + L.TRACK * Math.max(0, tracks - 1),
-      );
-    });
-    rowTop.set(lane, tops);
-    const belowLast = tracksBelow.get(base + rows.length - 1) ?? 0;
-    const floor = Math.max(
-      (lastRow?.below ?? 0) + L.LABEL_MARGIN,
-      belowLast === 0 ? 0 : L.ROW_GAP + L.TRACK * (belowLast - 1),
-      room - (lastRow?.h ?? L.MIN_ROW_H) / 2,
-    );
-    const stores = at(storesByLane, lane);
-    if (stores.length > 0) {
-      cy += Math.max(L.BAND_GAP, floor);
-      storeTop.set(lane, cy);
-      cy += SIZE.store.h;
-      const labels = stores.map((s) =>
-        s.store.label === null ? 0 : textBox(s.store.label).height,
-      );
-      cy += Math.max(L.PAD_BOTTOM, L.LABEL_GAP + Math.max(0, ...labels) + L.LABEL_MARGIN);
-    } else {
-      cy += Math.max(L.PAD_BOTTOM, floor);
-    }
-    let h = Math.ceil(cy - top);
-    if (laned) h = Math.max(h, L.MIN_LANE_H);
-    bands.push({ lane, y: top, height: h });
-    y += h;
-  }
-  const height = even(y);
-  const lastBand = bands.at(-1);
-  if (lastBand !== undefined) lastBand.height += height - y; // the bands tile the pool body
-
-  // positions
-  const pos = new Map<string, Box>();
-  const center = new Map<Dummy, Point>();
-  const rowBox = (it: Item): { top: number; h: number } => {
-    const lane = laneOfItem(it);
-    const r = at(row, it);
-    return { top: at(rowTop, lane)[r] ?? 0, h: at(rowsOf, lane)[r]?.h ?? L.MIN_ROW_H };
-  };
+  const g = (it: Item): number => at(rowBase, laneOfItem(it)) + at(row, it);
+  /** The rows of each column's shapes, and the cells a long flow passes. */
+  const shapeRows = Array.from({ length: maxLayer + 1 }, (): number[] => []);
+  const lineAt = new Set<string>();
   for (const it of items) {
-    const l = layerOf(it);
-    const { top, h: rh } = rowBox(it);
-    const x = colX[l] ?? 0;
-    const w = colW[l] ?? 0;
-    if (isDummy(it)) {
-      center.set(it, { x: x + w / 2, y: top + rh / 2 });
-    } else {
-      const s = shapeSize(it);
-      pos.set(
-        it.id,
-        new Box(Math.round(x + (w - s.w) / 2), Math.round(top + (rh - s.h) / 2), s.w, s.h),
-      );
-    }
+    if (isDummy(it)) lineAt.add(`${it.layer}|${g(it)}`);
+    else shapeRows[layerOf(it)]?.push(g(it));
   }
-  let right = mainRight;
-  for (const lane of laneIds) {
-    const placed = at(storesByLane, lane)
-      .map(({ store, anchor }) => ({
-        store,
-        want: anchor === null ? L.PAD_LEFT + SIZE.store.w / 2 : at(pos, anchor.id).cx,
-      }))
-      .sort((a, b) => a.want - b.want || compare(a.store.id, b.store.id));
-    let prevRight = Number.NEGATIVE_INFINITY;
-    for (const { store, want } of placed) {
-      const x = Math.round(Math.max(want - SIZE.store.w / 2, prevRight + L.DS_GAP, L.PAD_LEFT));
-      pos.set(store.id, new Box(x, storeTop.get(lane) ?? 0, SIZE.store.w, SIZE.store.h));
-      prevRight = x + SIZE.store.w;
-      right = Math.max(right, prevRight);
-    }
-  }
-  // a self-loop's label right of the last column needs the room of that gap
-  const width = even(Math.max(right + L.PAD_RIGHT, mainRight + (gapW[maxLayer] ?? 0)));
 
-  // 8. routes
-  const columnClear = (l: number, y1: number, y2: number, exclude: LayoutNode): boolean => {
-    const lo = Math.min(y1, y2);
-    const hi = Math.max(y1, y2);
-    return !(nodesByLayer.get(l) ?? []).some((n) => {
-      if (n === exclude) return false;
-      const b = at(pos, n.id);
-      return b.bottom > lo && b.y < hi;
+  // 6. the flows' ways, still without coordinates. Row r lies at height 2r, the channel below it
+  // at 2r + 1; column l lies at 2l + 1, the gap before it at 2l.
+  // A straight leg along the middle of a column (or `dx` beside it) may pass empty cells and
+  // cross lines, but neither pass a shape nor meet another flow's leg there.
+  const legs = new Map<number, { dx: number; lo: number; hi: number; key: string }[]>();
+  const legSpan = (r: number, to: number): [number, number] =>
+    to > 2 * r ? [2 * r + 1, to] : [to, 2 * r - 1];
+  const legFree = (l: number, dx: number, r: number, to: number, key: string): boolean => {
+    const [lo, hi] = legSpan(r, to);
+    if (shapeRows[l]?.some((other) => 2 * other >= lo && 2 * other <= hi)) return false;
+    // where it ends on a row, it goes on along that row
+    if (to % 2 === 0 && lineAt.has(`${l}|${to / 2}`)) return false;
+    return !(legs.get(l) ?? []).some(
+      (c) => c.key !== key && Math.abs(c.dx - dx) < 8 && c.lo <= hi && lo <= c.hi,
+    );
+  };
+  /** The sides of a shape a leg uses: its label goes to the other one. */
+  const legSides = new Map<string, Set<Side>>();
+  const takeLeg = (n: Placed, dx: number, to: number, key: string): Side => {
+    const [lo, hi] = legSpan(g(n), to);
+    push(legs, at(layer, n), { dx, lo, hi, key });
+    const side = to > 2 * g(n) ? 'bottom' : 'top';
+    legSides.set(n.id, (legSides.get(n.id) ?? new Set()).add(side));
+    return side;
+  };
+
+  const steps: Step[] = [];
+  const addStep = (step: Step): Step => {
+    steps.push(step);
+    return step;
+  };
+  /** The middles of the rows and of the columns, once they are known (7. and 8.). */
+  const middleY: number[] = [];
+  const middleX: number[] = [];
+  const rowY =
+    (r: number, dy = 0): Later =>
+    () =>
+      (middleY[r] ?? 0) + dy;
+  const columnX =
+    (l: number, dx: number): Later =>
+    () =>
+      (middleX[l] ?? 0) + dx;
+  /** How many flows run along a row's middle at the left and at the right end of a gap. */
+  const uses = new Map<string, number>();
+  const use = (gap: number, end: 'left' | 'right', r: number): void => {
+    const key = `${gap}|${end}|${r}`;
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  };
+  const ways = new Map<string, Way>();
+
+  /** Leads from a shape to a height (a channel's or its pool's border): straight, or through a gap. */
+  const leave = (end: End, to: number, reach: Later): Leg => {
+    const l = at(layer, end.node);
+    const r = g(end.node);
+    const dx = end.dxs.find((d) => legFree(l, d, r, to, end.key));
+    if (dx !== undefined) {
+      const side = takeLeg(end.node, dx, to, end.key);
+      return {
+        start: { node: end.node, side, d: dx },
+        coords: [columnX(l, dx)],
+        half: 2 * l + 1,
+      };
+    }
+    const right = end.side === 'right';
+    const gap = right ? l + 1 : l;
+    if (end.dy === 0) use(gap, right ? 'left' : 'right', r);
+    const y = rowY(r, end.dy);
+    const step = addStep({
+      gap,
+      id: end.key,
+      ...(right ? { near: y, out: end.key } : { far: y, into: end.key }),
+      reach,
+    });
+    return {
+      start: { node: end.node, side: end.side, d: end.dy },
+      coords: [y, step],
+      half: 2 * gap,
+    };
+  };
+
+  const channels = new Map<string, Run[]>();
+  const laneOfRow = (r: number): number => laneIds.findLastIndex((id) => at(rowBase, id) <= r);
+  /** The channel above a row (`up`) or below it, and its height in the count of rows. */
+  const channelBy = (r: number, up: boolean): { key: string; height: number } => ({
+    key: `${laneOfRow(r)}|${up ? r : r + 1}`,
+    height: up ? 2 * r - 1 : 2 * r + 1,
+  });
+  /** Leads from one shape to another along a channel. */
+  const connect = (id: string, a: End, b: End, r: number, up: boolean, label = 0): void => {
+    const { key, height } = channelBy(r, up);
+    const run: Run = { id, lo: 0, hi: 0, up, label, track: 0, y: 0 };
+    const from = leave(a, height, () => run.y);
+    const to = leave(b, height, () => run.y);
+    run.lo = Math.min(from.half, to.half);
+    run.hi = Math.max(from.half, to.half);
+    push(channels, key, run);
+    const along = (): number => run.y;
+    ways.set(id, {
+      start: from.start,
+      end: to.start,
+      coords: [...from.coords, along, ...[...to.coords].reverse()],
     });
   };
-  /** The middle of the column gap before layer `l`, where edges bend. */
-  const gapBefore = (l: number): number => (colX[l] ?? 0) - (gapW[l - 1] ?? 0) / 2;
-  // A split leaves through its top or bottom and a join is entered there, never both on one
-  // gateway: a join's exit would run along its own entries.
+
+  // forward flows along the rows of their slots. A split leaves through its top or bottom and a
+  // join is entered there, never both on one gateway: a join's exit would run along its own
+  // entries.
   const outDegree = new Map<LayoutNode, number>();
   const inDegree = new Map<LayoutNode, number>();
   for (const e of edges) {
@@ -738,135 +728,376 @@ function computeGrid(proc: LayoutProcess): Grid {
     n.kind === 'gateway' && (outDegree.get(n) ?? 0) > 1 && (inDegree.get(n) ?? 0) <= 1;
   const isJoin = (n: LayoutNode): boolean =>
     n.kind === 'gateway' && (inDegree.get(n) ?? 0) > 1 && (outDegree.get(n) ?? 0) <= 1;
-  const routes = new Map<string, Point[]>();
+  /** Labels in a gap: over the row they stand at, at its left or right end; or over their run. */
+  const flowLabels: { id: string; text: string; gap: number; left?: number; right?: number }[] = [];
   for (const { edge, items: its } of chains) {
-    const pts: Point[] = [];
-    const nextCy = (it: Item): number => (isDummy(it) ? at(center, it).y : at(pos, it.id).cy);
-    const s = at(pos, edge.from.id);
-    const first = its[1];
-    const ny = first === undefined ? s.cy : nextCy(first);
-    if (
-      isSplit(edge.from) &&
-      ny !== s.cy &&
-      columnClear(at(layer, edge.from), s.cy, ny, edge.from)
-    ) {
-      pts.push({ x: s.cx, y: ny > s.cy ? s.bottom : s.y }, { x: s.cx, y: ny });
-    } else {
-      pts.push({ x: s.right, y: s.cy });
+    const { from, to, flow } = edge;
+    const out = `out ${from.id}`;
+    const into = `into ${to.id}`;
+    let r = g(from);
+    let start: Attach = { node: from, side: 'right', d: 0 };
+    let end: Attach = { node: to, side: 'left', d: 0 };
+    const coords: Coord[] = [];
+    const next = its[1];
+    const first = next === undefined ? r : g(next);
+    if (isSplit(from) && first !== r && legFree(at(layer, from), 0, r, 2 * first, out)) {
+      start = { node: from, side: takeLeg(from, 0, 2 * first, out), d: 0 };
+      coords.push(columnX(at(layer, from), 0));
+      r = first;
     }
-    for (let k = 1; k < its.length; k++) {
-      const it = its[k];
-      const cur = pts.at(-1);
-      if (it === undefined || cur === undefined) continue;
-      const l = layerOf(it);
-      if (!isDummy(it)) {
-        const t = at(pos, it.id);
-        if (isJoin(it) && cur.y !== t.cy && columnClear(l, cur.y, t.cy, it)) {
-          pts.push({ x: t.cx, y: cur.y }, { x: t.cx, y: cur.y > t.cy ? t.bottom : t.y });
+    coords.push(rowY(r));
+    its.slice(1).forEach((it, k) => {
+      const gap = layerOf(it);
+      const left = r;
+      const last = it === to;
+      if (g(it) !== r) {
+        if (last && isJoin(to) && legFree(gap, 0, g(to), 2 * r, into)) {
+          end = { node: to, side: takeLeg(to, 0, 2 * r, into), d: 0 };
+          coords.push(columnX(gap, 0));
         } else {
-          if (cur.y !== t.cy) pts.push({ x: gapBefore(l), y: cur.y }, { x: gapBefore(l), y: t.cy });
-          pts.push({ x: t.x, y: t.cy });
+          const step = addStep({
+            gap,
+            id: flow.id,
+            near: rowY(r),
+            far: rowY(g(it)),
+            ...(k === 0 && start.side === 'right' ? { out } : {}),
+            ...(last ? { into } : {}),
+          });
+          r = g(it);
+          coords.push(step, rowY(r));
         }
-      } else {
-        const d = at(center, it);
-        if (cur.y !== d.y) pts.push({ x: gapBefore(l), y: cur.y }, { x: gapBefore(l), y: d.y });
       }
-    }
-    routes.set(edge.flow.id, simplify(pts));
-  }
-  // back edges: along their row's track
-  const rowSpan = new Map<number, { top: number; bottom: number }>();
-  for (const lane of laneIds) {
-    const base = rowBase[at(laneIndex, lane)] ?? 0;
-    const tops = at(rowTop, lane);
-    at(rowsOf, lane).forEach((entry, r) => {
-      const top = tops[r] ?? 0;
-      rowSpan.set(base + r, { top, bottom: top + entry.h });
+      use(gap, 'left', left);
+      use(gap, 'right', r);
+      if (k === 0 && flow.label !== null) {
+        flowLabels.push({ id: flow.id, text: flow.label, gap, left, right: r });
+      }
     });
+    ways.set(flow.id, { start, end, coords });
   }
-  const loopY = new Map<string, number>();
-  for (const { edge, side, row: r, track } of loops) {
-    const src = at(pos, edge.from.id);
-    const t = at(pos, edge.to.id);
-    const span = at(rowSpan, r);
-    const ly =
-      side === 'below'
-        ? span.bottom + L.ROW_GAP / 2 + L.TRACK * track
-        : span.top - L.ROW_GAP / 2 - L.TRACK * track;
-    loopY.set(edge.flow.id, ly);
-    const [sy, ty] = side === 'below' ? [src.bottom, t.bottom] : [src.y, t.y];
-    routes.set(
-      edge.flow.id,
-      simplify([
-        { x: src.cx, y: sy },
-        { x: src.cx, y: ly },
-        { x: t.cx, y: ly },
-        { x: t.cx, y: ty },
-      ]),
-    );
+
+  // flows back, to their own node, or beside another one between the same nodes: below the lower
+  // or above the upper of their rows, on the side where more of their legs are straight
+  for (const { flow, from, to } of around) {
+    const self = from === to;
+    const a: End = {
+      node: from,
+      key: `out ${from.id}`,
+      dxs: self ? [] : [0],
+      side: 'right',
+      dy: 0,
+    };
+    const b: End = { node: to, key: `into ${to.id}`, dxs: [0], side: 'left', dy: 0 };
+    const sides = [
+      { r: Math.max(g(from), g(to)), up: false },
+      { r: Math.min(g(from), g(to)), up: true },
+    ].map((s) => {
+      const { height } = channelBy(s.r, s.up);
+      const straight = [a, b].filter((end) =>
+        end.dxs.some((d) => legFree(at(layer, end.node), d, g(end.node), height, end.key)),
+      );
+      return { ...s, straight: straight.length };
+    });
+    if (self && from.kind === 'event') sides.reverse(); // its label stands below it
+    const side = sides.reduce((best, s) => (s.straight > best.straight ? s : best));
+    const height = flow.label === null ? 0 : textBox(flow.label).height;
+    connect(flow.id, a, b, side.r, side.up, height);
+    if (flow.label !== null) {
+      const gap = Math.min(at(layer, from), at(layer, to)) + 1;
+      flowLabels.push({ id: flow.id, text: flow.label, gap });
+    }
   }
-  // a flow from a node to itself: out of its right side, around the side its label leaves free
-  for (const flow of proc.flows.filter((f) => f.from === f.to)) {
-    const n = at(byId, flow.from);
-    const b = at(pos, n.id);
-    const side = n.kind === 'event' ? b.y - L.LOOP : b.bottom + L.LOOP;
-    routes.set(
-      flow.id,
-      simplify([
-        { x: b.right, y: b.cy },
-        { x: b.right + L.LOOP, y: b.cy },
-        { x: b.right + L.LOOP, y: side },
-        { x: b.cx, y: side },
-        { x: b.cx, y: n.kind === 'event' ? b.y : b.bottom },
-      ]),
+
+  // message flows up to the pool's border
+  let poolHeight = 0;
+  const ends = new Map<string, Leg>();
+  for (const { node: id, out, down } of messageEnds) {
+    const key = messageEnd(id, out, down);
+    if (ends.has(key)) continue;
+    const node = at(byId, id);
+    const beside = out ? 20 : -20;
+    const end: End = {
+      node,
+      key: `message ${out ? 'out' : 'into'} ${id}`,
+      dxs: node.kind === 'activity' ? [0, beside, -beside] : [0],
+      side: out ? 'right' : 'left',
+      dy: L.PORT,
+    };
+    ends.set(
+      key,
+      leave(end, down ? 2 * rows.length - 1 : -1, () => (down ? poolHeight : 0)),
     );
   }
 
-  // 9. flow labels in their gap, next to the flow's line there: centred above the last line that
-  // crosses the gap, or below it when the flow comes down to it in the gap (so the labels of
-  // flows that leave one node for different rows stand at different rows); a loop's above its
-  // track below the rows, below its track above them; a self-loop's right of its leg, below the
-  // node's middle (an outgoing flow's label stands above it)
-  const labels = new Map<string, Bounds>();
-  const backOf = new Map(loops.map((lp) => [lp.edge.flow.id, lp]));
-  for (const f of proc.flows) {
-    if (f.label === null) continue;
-    const l = at(labelLayer, f.id);
-    const start = (colX[l] ?? 0) + (colW[l] ?? 0);
-    const end = start + (gapW[l] ?? 0);
-    const t = textBox(f.label);
-    let x = start + (end - start - t.width) / 2;
-    let y0: number;
-    let above: boolean;
-    const loop = backOf.get(f.id);
-    if (f.from === f.to) {
-      x = start + L.LOOP + L.FLOW_LABEL_GAP;
-      y0 = at(pos, f.from).cy;
-      above = false;
-    } else if (loop !== undefined) {
-      y0 = at(loopY, f.id);
-      above = loop.side === 'below';
+  // data associations: straight down to the store below, else along the channel above its row
+  for (const a of proc.associations) {
+    const node = at(byId, a.node);
+    const store = at(storeNodes, a.store);
+    const kind = a.read ? 'read' : 'write';
+    const sign = a.read ? -1 : 1;
+    const from: End = {
+      node,
+      key: `${kind} ${node.id}`,
+      dxs: [10 * sign, 18 * sign, 30 * sign],
+      side: 'right',
+      dy: a.read ? 3 * L.PORT : 2 * L.PORT,
+    };
+    const to: End = {
+      node: store,
+      key: `${kind} ${store.id}`,
+      dxs: [10 * sign, 18 * sign],
+      side: 'left',
+      dy: 8 * sign,
+    };
+    const l = at(layer, node);
+    const above = 2 * g(store) - 1;
+    const dx =
+      l === at(layer, store) && g(node) < g(store)
+        ? to.dxs.find((d) => legFree(l, d, g(node), above, from.key))
+        : undefined;
+    if (dx === undefined) {
+      connect(a.id, from, to, g(store), true);
     } else {
-      const pts = at(routes, f.id);
-      let crossing = -1;
-      pts.forEach((p, i) => {
-        const q = pts[i + 1];
-        if (q === undefined || p.y !== q.y) return;
-        if (Math.min(p.x, q.x) < end && Math.max(p.x, q.x) > start) crossing = i;
+      const side = takeLeg(node, dx, above, from.key);
+      ways.set(a.id, {
+        start: { node, side, d: dx },
+        end: { node: store, side: 'top', d: dx },
+        coords: [columnX(l, dx)],
       });
-      y0 = pts[crossing]?.y ?? at(pos, f.from).cy;
-      const line = y0;
-      above = !pts.some((p) => p.x > start && p.x < end && p.y < line);
     }
-    labels.set(f.id, {
-      x: Math.round(x),
-      y: Math.round(above ? y0 - L.FLOW_LABEL_GAP - t.height : y0 + L.FLOW_LABEL_GAP),
+  }
+
+  // 7. heights: rows with the labels beside their shapes and over their lines, and the channels
+  // between them with their tracks, each as high as the tallest label on it
+  const shapeLabels = new Map<string, { side: 'top' | 'bottom'; beside: boolean }>();
+  const shapes = [...nodes, ...storeNodes.values()];
+  for (const n of shapes) {
+    if (n.label === null || n.kind === 'activity') continue;
+    const used = legSides.get(n.id) ?? new Set<Side>();
+    const [usual, other] =
+      n.kind === 'gateway' ? (['top', 'bottom'] as const) : (['bottom', 'top'] as const);
+    const side = used.has(usual) && !used.has(other) ? other : usual;
+    shapeLabels.set(n.id, { side, beside: used.has(side) });
+    const entry = rows[g(n)];
+    if (entry === undefined) continue;
+    const over = L.LABEL_GAP + textBox(n.label).height - (entry.h - sizeOf(n).h) / 2;
+    if (side === 'top') entry.above = Math.max(entry.above, over);
+    else entry.below = Math.max(entry.below, over);
+  }
+  const zones = new Map<string, number>();
+  const stacks = new Map<string, number>();
+  const placed = flowLabels.map((f) => {
+    const box = textBox(f.text);
+    // over the end of its line that it shares with no other flow, the right one first
+    const shared = (end: 'left' | 'right'): boolean =>
+      (uses.get(`${f.gap}|${end}|${f[end] ?? 0}`) ?? 0) > 1;
+    const end: 'left' | 'right' =
+      f.right !== undefined && shared('right') && !shared('left') ? 'left' : 'right';
+    zones.set(`${f.gap}|${end}`, Math.max(zones.get(`${f.gap}|${end}`) ?? 0, box.width));
+    const r = f[end];
+    let up = L.FLOW_LABEL_GAP + box.height;
+    if (r !== undefined) {
+      const key = `${f.gap}|${end}|${r}`;
+      up += stacks.get(key) ?? 0;
+      stacks.set(key, up - L.FLOW_LABEL_GAP + 2);
+      const entry = rows[r];
+      if (entry !== undefined)
+        entry.above = Math.max(entry.above, up + L.LABEL_MARGIN - entry.h / 2);
+    }
+    return { ...f, ...box, end, r, up };
+  });
+
+  const trackHeights = new Map<string, number[]>();
+  for (const [key, runs] of channels) {
+    runs.sort(
+      (a, b) =>
+        Number(a.up) - Number(b.up) ||
+        (a.hi - a.lo - (b.hi - b.lo)) * (a.up ? -1 : 1) ||
+        compare(a.id, b.id),
+    );
+    const used: Run[][] = [];
+    for (const run of runs) {
+      let track = 0;
+      while (used[track]?.some((o) => o.lo <= run.hi && run.lo <= o.hi)) track++;
+      while (used.length <= track) used.push([]);
+      used[track]?.push(run);
+    }
+    trackHeights.set(
+      key,
+      used.map((on) => slotHeight(Math.max(...on.map((run) => run.label)))),
+    );
+    used.forEach((on, track) => {
+      for (const run of on) run.track = track;
+    });
+  }
+  const bands: Band[] = [];
+  let y = 0;
+  laneIds.forEach((lane, index) => {
+    const top = y;
+    const base = at(rowBase, lane);
+    const count = at(rowsIn, lane);
+    for (let r = base; r <= base + count; r++) {
+      const entry = r < base + count ? rows[r] : undefined;
+      const over = r > base ? (rows[r - 1]?.below ?? 0) : 0;
+      const under = entry?.above ?? 0;
+      const key = `${index}|${r}`;
+      const own = trackHeights.get(key) ?? [];
+      const tracks = own.reduce((sum, h) => sum + h, 0);
+      const need = over + under + (tracks === 0 ? L.LABEL_MARGIN : tracks + 2 * L.LEAD);
+      const least = entry === undefined ? L.PAD_BOTTOM : r === base ? L.PAD_TOP : L.ROW_GAP;
+      const space = Math.max(need, least);
+      let line = y + over + L.LEAD + Math.round((space - need) / 2);
+      const lines = own.map((h) => (line += h) - L.TRACK / 2);
+      for (const run of channels.get(key) ?? []) run.y = lines[run.track] ?? line;
+      y += space;
+      if (entry === undefined) continue;
+      middleY[r] = y + entry.h / 2;
+      y += entry.h;
+    }
+    const name = proc.lanes[index]?.label ?? null;
+    if (laned) y = Math.max(y, top + headHeight(name ?? '', L.MIN_LANE_H));
+    bands.push({ lane, y: top, height: y - top });
+  });
+  poolHeight = even(Math.max(y, proc.label === null ? 0 : headHeight(proc.label, y)));
+  const lastBand = bands.at(-1);
+  if (lastBand !== undefined) lastBand.height += poolHeight - y; // the bands tile the pool body
+
+  // 8. widths: columns with the labels beside their shapes, and the gaps between them with their
+  // tracks and, on either side of those, the labels over the rows
+  const byKey = new Map<string, Step[]>();
+  for (const s of steps) {
+    if (s.into !== undefined) push(byKey, `${s.gap}|${s.into}`, s);
+  }
+  const nets = new Map<string, Net>();
+  const inGap = Array.from({ length: maxLayer + 2 }, (): Net[] => []);
+  for (const s of steps) {
+    // flows into one node share its last stretch, else those out of one node their first
+    const joined = s.into !== undefined && (byKey.get(`${s.gap}|${s.into}`)?.length ?? 0) > 1;
+    const id = joined ? s.into : (s.out ?? s.into ?? s.id);
+    const key = `${s.gap}|${id ?? ''}`;
+    let net = nets.get(key);
+    if (net === undefined) {
+      const reachWith = id === s.out ? 'far' : 'near';
+      net = { id: key, near: [], far: [], reach: [], reachWith, track: 0 };
+      nets.set(key, net);
+      inGap[s.gap]?.push(net);
+    }
+    if (s.near !== undefined) net.near.push(s.near());
+    if (s.far !== undefined) net.far.push(s.far());
+    if (s.reach !== undefined) net.reach.push(s.reach());
+    s.net = net;
+  }
+  const lines = [...middleY, ...[...channels.values()].flat().map((run) => run.y)];
+  const columnW = Array.from({ length: maxLayer + 1 }, () => SIZE.event.w);
+  for (const n of shapes) {
+    const label = shapeLabels.get(n.id);
+    const text = label === undefined ? 0 : textBox(n.label ?? '').width;
+    const need = Math.max(sizeOf(n).w, label?.beside ? 2 * (text + L.LABEL_BESIDE) : text);
+    columnW[at(layer, n)] = Math.max(columnW[at(layer, n)] ?? 0, even(need));
+  }
+  const trackX = new Map<Net, { near: number; far: number }>();
+  const zoneAt = new Map<string, number>();
+  let x = 0;
+  inGap.forEach((own, gap) => {
+    const count = assignTracks(own, lines);
+    const zone = (end: 'left' | 'right'): number => zones.get(`${gap}|${end}`) ?? 0;
+    const [wl, wr] = [zone('left'), zone('right')];
+    const lead = count === 0 ? 0 : L.LEAD;
+    const left = Math.max(lead, wl === 0 ? 0 : wl + 2 * L.LABEL_MARGIN);
+    // the right end keeps clear of the arrowheads
+    const right = Math.max(lead, wr === 0 ? 0 : wr + 3 * L.LABEL_MARGIN);
+    const tracks = Math.max(0, count - 1) * L.TRACK;
+    const least = gap === 0 ? L.PAD_LEFT : gap > maxLayer ? L.PAD_RIGHT : L.COL_GAP;
+    const need = left + tracks + right;
+    const width = even(Math.max(least, need));
+    const first = x + left + Math.round((width - need) / 2);
+    for (const net of own) {
+      const near = first + net.track * L.TRACK;
+      trackX.set(net, {
+        near,
+        far: net.jog === undefined ? near : first + net.jog.track * L.TRACK,
+      });
+    }
+    zoneAt.set(`${gap}|left`, (x + first) / 2);
+    zoneAt.set(`${gap}|right`, (first + tracks + x + width - L.LABEL_MARGIN) / 2);
+    x += width;
+    const w = columnW[gap];
+    if (w === undefined) return;
+    middleX[gap] = x + w / 2;
+    x += w;
+  });
+
+  // 9. coordinates
+  const pos = new Map<string, Box>();
+  const labels = new Map<string, Bounds>();
+  for (const n of shapes) {
+    const s = sizeOf(n);
+    const cx = middleX[at(layer, n)] ?? 0;
+    const cy = middleY[g(n)] ?? 0;
+    const box = new Box(cx - s.w / 2, cy - s.h / 2, s.w, s.h);
+    pos.set(n.id, box);
+    const label = shapeLabels.get(n.id);
+    if (label === undefined) continue;
+    const t = textBox(n.label ?? '');
+    labels.set(n.id, {
+      x: Math.round(label.beside ? cx + L.LABEL_BESIDE : cx - t.width / 2),
+      y: label.side === 'top' ? box.y - L.LABEL_GAP - t.height : box.bottom + L.LABEL_GAP,
       width: t.width,
       height: t.height,
     });
   }
+  const runOf = new Map([...channels.values()].flat().map((run) => [run.id, run]));
+  for (const { id, gap, end, r, up, width, height: h } of placed) {
+    const line = r === undefined ? (runOf.get(id)?.y ?? 0) : (middleY[r] ?? 0);
+    labels.set(id, {
+      x: Math.round((zoneAt.get(`${gap}|${end}`) ?? 0) - width / 2),
+      y: Math.round(line - up),
+      width,
+      height: h,
+    });
+  }
 
-  return { width, height, bands, pos, routes, labels };
+  const attach = ({ node, side, d }: Attach): Point => {
+    const b = at(pos, node.id);
+    // a circle's or a diamond's border lies further in beside its middle
+    const inner =
+      node.kind === 'gateway'
+        ? Math.abs(d)
+        : node.kind === 'event'
+          ? Math.round(b.w / 2 - Math.sqrt((b.w / 2) ** 2 - d ** 2))
+          : 0;
+    if (side === 'left') return { x: b.x + inner, y: b.cy + d };
+    if (side === 'right') return { x: b.right - inner, y: b.cy + d };
+    return { x: b.cx + d, y: side === 'top' ? b.y + inner : b.bottom - inner };
+  };
+  /** The corners of a way from its first coordinate on, which run along and up in turns. */
+  const corners = (start: Attach, coords: readonly Coord[]): Point[] => {
+    const values = coords.flatMap((c) => {
+      if (typeof c === 'function') return [c()];
+      const { net } = c;
+      const tracks = net === undefined ? undefined : trackX.get(net);
+      if (net === undefined || tracks === undefined) throw new Error('layout: missing track');
+      return net.jog === undefined ? [tracks.near] : [tracks.near, net.jog.at, tracks.far];
+    });
+    const flat = start.side === 'left' || start.side === 'right';
+    const out: Point[] = [];
+    values.slice(1).forEach((v, i) => {
+      const u = values[i] ?? v;
+      out.push(flat === (i % 2 === 0) ? { x: v, y: u } : { x: u, y: v });
+    });
+    return out;
+  };
+  const routes = new Map<string, Point[]>();
+  for (const [id, { start, end, coords }] of ways) {
+    routes.set(id, simplify([attach(start), ...corners(start, coords), attach(end)]));
+  }
+  for (const a of proc.associations) if (a.read) at(routes, a.id).reverse();
+  const legsOut = new Map<string, Point[]>();
+  for (const [key, { start, coords }] of ends) {
+    legsOut.set(key, [attach(start), ...corners(start, coords)]);
+  }
+
+  return { width: even(x), height: poolHeight, bands, pos, routes, labels, ends: legsOut };
 }
 
 // ------------------------------------------------------------------- emit
@@ -879,231 +1110,265 @@ function computeGrid(proc: LayoutProcess): Grid {
 export function layoutSpec(input: LayoutInput): LayoutResult {
   const shapes = new Map<string, ShapeDi>();
   const edges = new Map<string, EdgeDi>();
-  const boxes = new Map<string, Box>();
-  const addShape = (id: string, b: Box, extra: Omit<ShapeDi, 'bounds'> = {}): void => {
-    shapes.set(id, { bounds: b.bounds(), ...extra });
-    boxes.set(id, b);
-  };
 
-  const grids = input.processes.map((proc) => ({ proc, grid: computeGrid(proc) }));
-  /** The pool (participant id) of every flow node and data store. */
-  const poolOf = new Map<string, string>();
-  const emit = (proc: LayoutProcess, grid: Grid, ox: number, oy: number): void => {
-    for (const s of proc.stores) poolOf.set(s.id, proc.participant);
-    for (const n of proc.nodes) {
-      poolOf.set(n.id, proc.participant);
-      const b = at(grid.pos, n.id).moved(ox, oy);
-      const label =
-        n.label === null || n.kind === 'activity'
-          ? undefined
-          : n.kind === 'gateway'
-            ? labelAbove(b, n.label)
-            : labelBelow(b, n.label);
-      addShape(n.id, b, label === undefined ? {} : { label });
-    }
-    for (const s of proc.stores) {
-      const b = at(grid.pos, s.id).moved(ox, oy);
-      addShape(s.id, b, s.label === null ? {} : { label: labelBelow(b, s.label) });
-    }
-    for (const f of proc.flows) {
-      const waypoints = at(grid.routes, f.id).map((p) => ({ x: p.x + ox, y: p.y + oy }));
-      const label = grid.labels.get(f.id);
-      edges.set(
-        f.id,
-        label === undefined
-          ? { waypoints }
-          : { waypoints, label: { ...label, x: label.x + ox, y: label.y + oy } },
-      );
-    }
-  };
-
-  // Pools top to bottom: the processes, then the black boxes. The strip below a pool is as high
-  // as the tallest label of a message flow that bends in it needs.
+  // Pools top to bottom: the processes, then the black boxes; strip i lies below pool i.
   const order = [...input.processes.map((p) => p.participant), ...input.blackBoxes];
   const indexOf = new Map(order.map((id, i) => [id, i]));
-  const stripOf = (mf: LayoutMessageFlow): number => {
+  const plans = input.messageFlows.map((mf) => {
     const from = at(indexOf, mf.fromPool);
-    return from < at(indexOf, mf.toPool) ? from : from - 1;
-  };
-  const stripH = order.map((): number => L.POOL_GAP);
-  if (input.collaboration) {
-    for (const mf of input.messageFlows) {
-      if (mf.label === null) continue;
-      const need = 2 * (textBox(mf.label).height + L.FLOW_LABEL_GAP + L.LABEL_MARGIN);
-      stripH[stripOf(mf)] = Math.max(stripH[stripOf(mf)] ?? 0, even(need));
-    }
-  }
+    const to = at(indexOf, mf.toPool);
+    return { mf, from, to, down: from < to, outside: Math.abs(from - to) > 1 };
+  });
+  const grids = input.processes.map((proc) => {
+    const ends = plans.flatMap(({ mf, down }) => [
+      ...(mf.fromPool === proc.participant && mf.from !== mf.fromPool
+        ? [{ node: mf.from, out: true, down }]
+        : []),
+      ...(mf.toPool === proc.participant && mf.to !== mf.toPool
+        ? [{ node: mf.to, out: false, down: !down }]
+        : []),
+    ]);
+    return { proc, grid: computeGrid(proc, ends) };
+  });
 
-  const pools = new Map<string, { index: number; box: Box }>();
-  if (!input.collaboration) {
-    const only = grids[0];
-    if (only !== undefined) emit(only.proc, only.grid, L.ORIGIN_X, L.ORIGIN_Y);
-  } else {
-    const contentW = Math.max(
-      0,
-      ...grids.map(({ proc, grid }) => grid.width + (proc.lanes.length > 0 ? L.LANE_HEADER : 0)),
-    );
-    const poolW = even(Math.max(L.MIN_POOL_W, L.POOL_HEADER + contentW));
-    let y = L.ORIGIN_Y;
-    let index = 0;
-    for (const { proc, grid } of grids) {
-      const x = L.ORIGIN_X;
-      const laneX = x + L.POOL_HEADER;
-      let gx = laneX;
+  // message flows between pools that are not neighbours run outside, left of every pool
+  const outside = plans.filter((p) => p.outside).length;
+  const originX = Math.max(L.ORIGIN_X, 2 * L.LEAD + L.TRACK * outside);
+  const contentX = grids.map(({ proc }) =>
+    input.collaboration
+      ? originX + L.POOL_HEADER + (proc.lanes.length > 0 ? L.LANE_HEADER : 0)
+      : originX,
+  );
+  // a message flow's end at a pool itself needs a free place on its border
+  const poolEnds = order.map(() => 0);
+  for (const { mf, from, to } of plans) {
+    if (mf.from === mf.fromPool) poolEnds[from] = (poolEnds[from] ?? 0) + 1;
+    if (mf.to === mf.toPool) poolEnds[to] = (poolEnds[to] ?? 0) + 1;
+  }
+  const poolW = even(
+    Math.max(
+      L.MIN_POOL_W,
+      L.POOL_HEADER + 2 * L.LEAD + 2 * L.PLACE * Math.max(0, ...poolEnds),
+      ...grids.map(({ grid }, i) => (contentX[i] ?? 0) - originX + grid.width),
+    ),
+  );
+
+  // message flows in the strips: where they come down from the pool above and from the one below
+  const strips = order.slice(1).map(() => ({ above: new Places(), below: new Places() }));
+  const nets = order.slice(1).map((): Net[] => []);
+  const straight = order.slice(1).map((): number[] => []);
+  const legOf = (mf: LayoutMessageFlow, out: boolean, down: boolean): Point[] | null => {
+    const id = out ? mf.from : mf.to;
+    if (id === (out ? mf.fromPool : mf.toPool)) return null;
+    const i = at(indexOf, out ? mf.fromPool : mf.toPool);
+    const leg = grids[i]?.grid.ends.get(messageEnd(id, out, down)) ?? [];
+    return leg.map((p) => ({ x: p.x + (contentX[i] ?? 0), y: p.y }));
+  };
+  const flows = plans.map((p) => {
+    const source = legOf(p.mf, true, p.down);
+    const target = legOf(p.mf, false, !p.down);
+    const first = p.down ? p.from : p.from - 1;
+    const last = p.down ? p.to - 1 : p.to;
+    const [sourceSide, targetSide] = p.down
+      ? (['above', 'below'] as const)
+      : (['below', 'above'] as const);
+    for (const [leg, strip, side] of [
+      [source, first, sourceSide],
+      [target, last, targetSide],
+    ] as const) {
+      const x = leg?.at(-1)?.x;
+      if (x !== undefined) strips[strip]?.[side].add(x);
+    }
+    return { ...p, source, target, first, last, sourceSide, targetSide };
+  });
+  const leftmost = originX + L.POOL_HEADER + L.TRACK;
+  /** A place on a pool's border, as close to `want` as no other flow ends there. */
+  const place = (want: number, borders: (Places | undefined)[]): number => {
+    for (let d = 0; d < poolW; d += L.PLACE) {
+      for (const x of [want + d, want - d]) {
+        const inside = x >= leftmost && x <= originX + poolW - L.TRACK;
+        if (inside && borders.every((border) => border?.free(x))) return x;
+      }
+    }
+    return want;
+  };
+  // First the flows between neighbours, whose ends at a pool lie straight above or below their
+  // other end; then the others, from the outermost line in, so that they enclose each other.
+  const legX = (f: (typeof flows)[number]): number => (f.source ?? f.target)?.at(-1)?.x ?? originX;
+  const around = flows
+    .filter((f) => f.outside)
+    .sort((a, b) => legX(b) - legX(a) || compare(a.mf.id, b.mf.id));
+  const outerX = originX - L.LEAD - L.TRACK * (outside - 1);
+  const outX = new Map(around.map((f, i) => [f, outerX + L.TRACK * i]));
+  const pairs = new Set<string>();
+  const drawn = [...flows.filter((f) => !f.outside), ...around].map((f) => {
+    const { mf, source, target, first, last, sourceSide, targetSide } = f;
+    const [a, b] = [strips[first], strips[last]];
+    let sx = source?.at(-1)?.x;
+    let tx = target?.at(-1)?.x;
+    if (f.outside) {
+      sx ??= place(leftmost, [a?.[sourceSide]]);
+      tx ??= place(leftmost, [b?.[targetSide]]);
+    } else {
+      sx ??= tx ?? place(Math.round(originX + poolW / 2), [a?.above, a?.below]);
+      if (source === null && target !== null) sx = place(sx, [a?.[sourceSide]]);
+      tx ??= source === null ? sx : place(sx, [a?.[targetSide]]);
+    }
+    if (source === null) a?.[sourceSide].add(sx);
+    if (target === null) b?.[targetSide].add(tx);
+    const box = mf.label === null ? null : textBox(mf.label);
+    const net = (strip: number, stubs: Pick<Net, 'near' | 'far'>, reach: number[]): Net => {
+      const made: Net = { id: mf.id, ...stubs, reach, reachWith: 'near', track: 0 };
+      nets[strip]?.push(made);
+      return made;
+    };
+    const stub = (side: 'above' | 'below', x: number): Pick<Net, 'near' | 'far'> =>
+      side === 'above' ? { near: [x], far: [] } : { near: [], far: [x] };
+    const out = outX.get(f);
+    const pair = `${mf.from}|${mf.to}`;
+    /** The net whose track holds the label, and the one in the target's strip of a flow outside. */
+    let one: Net | undefined;
+    let two: Net | undefined;
+    if (out !== undefined) {
+      one = net(first, stub(sourceSide, sx), [out]);
+      two = net(last, stub(targetSide, tx), [out]);
+    } else if (sx !== tx || pairs.has(pair)) {
+      one = net(first, f.down ? { near: [sx], far: [tx] } : { near: [tx], far: [sx] }, []);
+      one.split = sx === tx;
+    } else {
+      straight[first]?.push(sx);
+      if (box !== null) one = net(first, { near: [], far: [] }, [sx]);
+    }
+    if (one !== undefined) one.alone = box !== null;
+    pairs.add(pair);
+    return { ...f, sx, tx, box, one, two, out };
+  });
+
+  // heights: the strips with their tracks, then the pools
+  const labelOn = new Map<Net, number>();
+  for (const { one, box } of drawn) if (one !== undefined) labelOn.set(one, box?.height ?? 0);
+  const trackY = nets.map((own, i) => {
+    const count = assignTracks(own, straight[i] ?? []);
+    const heights = Array.from({ length: count }, () => slotHeight(0));
+    for (const n of own) {
+      heights[n.track] = Math.max(heights[n.track] ?? 0, slotHeight(labelOn.get(n) ?? 0));
+    }
+    const need = 2 * L.LEAD + heights.reduce((sum, h) => sum + h, 0);
+    const height = even(Math.max(L.POOL_GAP, need));
+    let y = L.LEAD + Math.round((height - need) / 2);
+    return { height, lines: heights.map((h) => (y += h) - L.TRACK / 2) };
+  });
+  const poolTop: number[] = [];
+  const poolH = [
+    ...grids.map(({ grid }) => grid.height),
+    ...input.blackBoxes.map(() => L.BLACKBOX_H),
+  ];
+  let y: number = L.ORIGIN_Y;
+  poolH.forEach((h, i) => {
+    poolTop[i] = y;
+    y += h + (trackY[i]?.height ?? 0);
+  });
+  const bottom = (i: number): number => (poolTop[i] ?? 0) + (poolH[i] ?? 0);
+
+  // shapes, flows and data associations
+  grids.forEach(({ proc, grid }, i) => {
+    const ox = contentX[i] ?? 0;
+    const oy = poolTop[i] ?? 0;
+    const moved = (b: Bounds): Bounds => ({ ...b, x: b.x + ox, y: b.y + oy });
+    if (input.collaboration) {
+      const bounds = { x: originX, y: oy, width: poolW, height: grid.height };
+      shapes.set(proc.participant, { bounds, horizontal: true });
       if (proc.lanes.length > 0) {
-        gx += L.LANE_HEADER;
         for (const band of grid.bands) {
           if (band.lane === null) continue;
-          const lb = new Box(laneX, y + band.y, poolW - L.POOL_HEADER, band.height);
-          addShape(band.lane, lb, { horizontal: true });
+          const lane = { x: L.POOL_HEADER - ox + originX, y: band.y, width: poolW - L.POOL_HEADER };
+          shapes.set(band.lane, {
+            bounds: moved({ ...lane, height: band.height }),
+            horizontal: true,
+          });
         }
       }
-      emit(proc, grid, gx, y);
-      const pb = new Box(x, y, poolW, grid.height);
-      pools.set(proc.participant, { index, box: pb });
-      addShape(proc.participant, pb, { horizontal: true });
-      y += grid.height + (stripH[index] ?? L.POOL_GAP);
-      index++;
     }
-    for (const id of input.blackBoxes) {
-      const pb = new Box(L.ORIGIN_X, y, poolW, L.BLACKBOX_H);
-      pools.set(id, { index, box: pb });
-      addShape(id, pb, { horizontal: true });
-      y += L.BLACKBOX_H + (stripH[index] ?? L.POOL_GAP);
-      index++;
+    for (const [id, box] of grid.pos) {
+      const label = grid.labels.get(id);
+      const bounds = moved(box.bounds());
+      shapes.set(id, label === undefined ? { bounds } : { bounds, label: moved(label) });
     }
-  }
-
-  // message flows: vertical, bending in the strip next to the source pool, where their labels
-  // sit; one that would cross a shape of a pool between its ends runs down the free corridor
-  // left of every pool's shapes
-  const poolBoxes: Box[][] = order.map(() => []);
-  for (const [id, pool] of poolOf) poolBoxes[at(indexOf, pool)]?.push(at(boxes, id));
-  const gapUse = new Map<string, number>();
-  const plans = input.messageFlows.map((mf) => {
-    const sp = at(pools, mf.fromPool);
-    const tp = at(pools, mf.toPool);
-    const down = sp.index < tp.index;
-    const gapKey = `${sp.index}${down ? '+' : '-'}`;
-    gapUse.set(gapKey, (gapUse.get(gapKey) ?? 0) + 1);
-    return { mf, sp, tp, down, gapKey, slot: at(gapUse, gapKey) - 1 };
+    for (const [id, route] of grid.routes) {
+      const waypoints = route.map((p) => ({ x: p.x + ox, y: p.y + oy }));
+      const label = grid.labels.get(id);
+      edges.set(id, label === undefined ? { waypoints } : { waypoints, label: moved(label) });
+    }
   });
-  let detours = 0;
-  for (const { mf, sp, tp, down, gapKey, slot } of plans) {
-    const fromNode = mf.from !== mf.fromPool;
-    const toNode = mf.to !== mf.toPool;
-    const sBox = fromNode ? at(boxes, mf.from) : sp.box;
-    const tBox = toNode ? at(boxes, mf.to) : tp.box;
-    const clampTo = (v: number, pool: Box): number =>
-      Math.min(Math.max(v, pool.x + L.POOL_HEADER + 20), pool.right - 20);
-    let sx: number;
-    let tx: number;
-    if (fromNode && toNode) {
-      sx = sBox.cx;
-      tx = tBox.cx;
-    } else if (fromNode) {
-      sx = sBox.cx;
-      tx = clampTo(sx, tp.box);
-    } else if (toNode) {
-      tx = tBox.cx;
-      sx = clampTo(tx, sp.box);
-    } else {
-      sx = tx = Math.round(sp.box.x + sp.box.w / 2);
-    }
-    const sy = down ? sBox.bottom : sBox.y;
-    const ty = down ? tBox.y : tBox.bottom;
-    const n = at(gapUse, gapKey);
-    const strip = stripH[down ? sp.index : sp.index - 1] ?? L.POOL_GAP;
-    const stripTop = down ? sp.box.bottom : sp.box.y - strip;
-    const spread = Math.min(10, (strip - 12) / Math.max(1, n - 1));
-    const gy = stripTop + strip / 2 + (slot - (n - 1) / 2) * spread;
-    const lo = Math.min(sp.index, tp.index);
-    const between = poolBoxes.slice(lo + 1, Math.max(sp.index, tp.index)).flat();
-    let pts: Point[];
-    let bendTo = tx;
-    if (between.some((b) => tx >= b.x - 4 && tx <= b.right + 4)) {
-      // between the lane headers and the first column: free in every pool
-      const corridor = L.ORIGIN_X + L.POOL_HEADER + L.LANE_HEADER + 4 + 4 * (detours % 4);
-      // close to the target pool, away from the flows that bend in the middle of that gap
-      const gy2 = down ? tp.box.y - 8 - 4 * (detours % 4) : tp.box.bottom + 8 + 4 * (detours % 4);
-      detours++;
-      if (!fromNode) sx = corridor;
-      if (!toNode) tx = corridor;
-      bendTo = corridor;
-      pts = [
-        { x: sx, y: sy },
-        { x: sx, y: gy },
-        { x: corridor, y: gy },
-        { x: corridor, y: gy2 },
-        { x: tx, y: gy2 },
-        { x: tx, y: ty },
-      ];
-    } else if (sx === tx) {
-      pts = [
-        { x: sx, y: sy },
-        { x: tx, y: ty },
-      ];
-    } else {
-      pts = [
-        { x: sx, y: sy },
-        { x: sx, y: gy },
-        { x: tx, y: gy },
-        { x: tx, y: ty },
-      ];
-    }
-    const edge: EdgeDi = { waypoints: simplify(pts) };
-    if (mf.label !== null) {
-      // in the strip, above the flow's bend there, never out of the strip
-      const t = textBox(mf.label);
-      const want = gy - L.FLOW_LABEL_GAP - t.height;
-      edge.label = {
-        x: Math.round((sx + bendTo) / 2 + 5),
-        y: Math.round(
-          Math.min(
-            Math.max(want, stripTop + L.LABEL_MARGIN),
-            stripTop + strip - L.LABEL_MARGIN - t.height,
-          ),
-        ),
-        width: t.width,
-        height: t.height,
-      };
-    }
-    edges.set(mf.id, edge);
-  }
+  input.blackBoxes.forEach((id, k) => {
+    const oy = poolTop[grids.length + k] ?? 0;
+    const bounds = { x: originX, y: oy, width: poolW, height: L.BLACKBOX_H };
+    shapes.set(id, { bounds, horizontal: true });
+  });
 
-  // data associations: orthogonal, from the activity's bottom or top into the data store
-  for (const { proc } of grids) {
-    for (const a of proc.associations) {
-      const d = at(boxes, a.store);
-      const n = at(boxes, a.node);
-      const ax = Math.round(n.x + n.w * (a.read ? 0.45 : 0.55));
-      const below = d.y >= n.bottom;
-      const above = d.bottom <= n.y;
-      let pts: Point[];
-      if (below || above) {
-        const ay = below ? n.bottom : n.y;
-        pts =
-          ax >= d.x && ax <= d.right
-            ? [
-                { x: ax, y: ay },
-                { x: ax, y: below ? d.y : d.bottom },
-              ]
-            : [
-                { x: ax, y: ay },
-                { x: ax, y: d.cy },
-                { x: ax < d.x ? d.x : d.right, y: d.cy },
-              ];
-      } else {
-        // beside each other (a data store in an unlaned band next to its user cannot be)
-        pts = [
-          { x: d.x >= n.right ? n.right : n.x, y: n.cy },
-          { x: d.x >= n.right ? d.x : d.right, y: n.cy },
-        ];
-      }
-      const ordered = simplify(a.read ? [...pts].reverse() : pts);
-      edges.set(a.id, { waypoints: ordered });
+  // message flows, then their labels, which look for a place that none of them crosses
+  const lineY = (strip: number, track: number): number =>
+    bottom(strip) + (trackY[strip]?.lines[track] ?? 0);
+  for (const { mf, source, target, from, to, down, first, last, sx, tx, one, two, out } of drawn) {
+    const absolute = (leg: Point[] | null, pool: number, x: number, below: boolean): Point[] =>
+      leg === null
+        ? [{ x, y: below ? bottom(pool) : (poolTop[pool] ?? 0) }]
+        : leg.map((p) => ({ x: p.x, y: p.y + (poolTop[pool] ?? 0) }));
+    const middle: Point[] = [];
+    if (out !== undefined && one !== undefined && two !== undefined) {
+      const [y1, y2] = [lineY(first, one.track), lineY(last, two.track)];
+      middle.push({ x: sx, y: y1 }, { x: out, y: y1 }, { x: out, y: y2 }, { x: tx, y: y2 });
+    } else if (one !== undefined && one.near.length > 0) {
+      const near = lineY(first, one.track);
+      const far = one.jog === undefined ? near : lineY(first, one.jog.track);
+      const [y1, y2] = down ? [near, far] : [far, near];
+      const jog =
+        one.jog === undefined
+          ? []
+          : [
+              { x: one.jog.at, y: y1 },
+              { x: one.jog.at, y: y2 },
+            ];
+      middle.push({ x: sx, y: y1 }, ...jog, { x: tx, y: y2 });
     }
+    const waypoints = simplify([
+      ...absolute(source, from, sx, down),
+      ...middle,
+      ...absolute(target, to, tx, !down).reverse(),
+    ]);
+    edges.set(mf.id, { waypoints });
   }
-
+  const uprights = input.messageFlows.flatMap((mf) => {
+    const { waypoints } = at(edges, mf.id);
+    return waypoints.slice(1).flatMap((q, i) => {
+      const p = waypoints[i];
+      return p === undefined || p.x !== q.x
+        ? []
+        : [{ x: p.x, lo: Math.min(p.y, q.y), hi: Math.max(p.y, q.y) }];
+    });
+  });
+  for (const { mf, box, one, first, sx, tx, out } of drawn) {
+    if (box === null || one === undefined) continue;
+    const top = lineY(first, one.track) - L.FLOW_LABEL_GAP - box.height;
+    const near = uprights.filter((u) => u.lo < top + box.height && u.hi > top);
+    const free = (x: number): boolean =>
+      !near.some((u) => u.x > x - L.FLOW_LABEL_GAP && u.x < x + box.width + L.FLOW_LABEL_GAP);
+    // over the middle of its run, or right of the flow where it runs straight
+    const run = Math.abs((out ?? tx) - sx);
+    const want =
+      run > box.width + 2 * L.LABEL_MARGIN
+        ? Math.round((sx + (out ?? tx) - box.width) / 2)
+        : Math.max(sx, out ?? tx) + L.LABEL_MARGIN;
+    let x = want;
+    for (let d = 0; d < L.MIN_POOL_W; d += L.LABEL_MARGIN) {
+      const found = [want + d, want - d].find(
+        (v) => v >= originX && v + box.width <= originX + poolW && free(v),
+      );
+      if (found === undefined) continue;
+      x = found;
+      break;
+    }
+    edges.set(mf.id, { ...at(edges, mf.id), label: { x, y: top, ...box } });
+  }
   return { shapes, edges };
 }

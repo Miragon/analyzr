@@ -171,10 +171,14 @@ describe('the generated texts', () => {
     const skill = flat(text(skillFile('interview-guide')));
     const scan = 'node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<notes file>"';
     expect(skill).toContain(
-      "After an interview (the workspace's `interviews/` holds a prepared transcript, a folder `src-…`), the guide carries your notes out of the workspace like a summary",
+      'When `groups` printed `scanNotes` true (the workspace holds a prepared transcript; never look for one yourself), the guide carries your notes out of the workspace like a summary',
     );
     expect(skill).toContain(scan);
     expect(skill.indexOf(scan)).toBeGreaterThan(skill.indexOf('## Step 4: Render the guide'));
+    // its own step before the command it unlocks (the live session: `not-scanned`)
+    expect(skill.indexOf(scan)).toBeLessThan(
+      skill.indexOf('node SCRIPTS/analyzr-interview.mjs guide'),
+    );
     for (const code of ['`not-scanned`', '`notes-character`', '`mask-token`', '`excerpt`']) {
       expect(skill, code).toContain(code);
     }
@@ -239,7 +243,14 @@ describe('the generated texts', () => {
     );
     expect(paragraph).toContain(
       // (round 10, R9-CONVERTER-KEYS-SYSTEM: a converter's folder's keys too)
-      'There, the specs you wrote and the system\'s keys in `keymap.json` also need a clean scan against the role file\'s names (`not-scanned`, `keys-not-scanned`), the keys of a converter\'s folder too (the scan leaves the specs its run record lists to the export): after `plan --write`, and again after every change of a spec or the key map, run `node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"`.',
+      "scan the folder first, after `plan --write` and again after every change of a spec or the key map: the specs you wrote and the system's keys in `keymap.json` need a clean scan against the role file's names, the keys of a converter's folder too (the scan leaves the specs its run record lists to the export). `bundle` refuses otherwise (`not-scanned`, `keys-not-scanned`)",
+    );
+    // its own step before the command it unlocks (the live session: `not-scanned`)
+    const scan =
+      'node SCRIPTS/transcript-prep.mjs scan --workspace "<workspace>" "<workspace>/specs/<spec folder>"';
+    expect(paragraph).toContain(scan);
+    expect(paragraph.indexOf(scan)).toBeLessThan(
+      paragraph.indexOf('node SCRIPTS/analyzr-spec.mjs bundle'),
     );
     expect(paragraph).toContain(
       'Schau bitte nach und sag mir, was ich ändern soll.“ and end the turn.',

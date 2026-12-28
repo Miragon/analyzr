@@ -67,6 +67,8 @@ export interface XmlDocument {
   root: XmlElement;
   /** Number of elements read (only the root with `rootOnly`). */
   elements: number;
+  /** Number of comments read (`<!-- … -->`, also outside the root element). */
+  comments: number;
   /** The document has a DOCTYPE declaration. */
   doctype: boolean;
   declaration: XmlDeclaration | null;
@@ -188,6 +190,7 @@ export function parseXml(text: string, options: ParseXmlOptions = {}): XmlDocume
   let declaration: XmlDeclaration | null = null;
   let doctype = false;
   let elements = 0;
+  let comments = 0;
   const stack: XmlElement[] = [];
 
   const expect = (s: string, at: number): void => {
@@ -224,6 +227,7 @@ export function parseXml(text: string, options: ParseXmlOptions = {}): XmlDocume
       i = end;
     } else if (text.startsWith('<!--', lt)) {
       i = skipPast('-->', lt + 4, 'comment');
+      comments++;
     } else if (text.startsWith('<![CDATA[', lt)) {
       const end = skipPast(']]>', lt + 9, 'CDATA section');
       if (stack.length === 0) throw new XmlSyntaxError('CDATA outside the root element', lt);
@@ -246,7 +250,7 @@ export function parseXml(text: string, options: ParseXmlOptions = {}): XmlDocume
       i = j + 1;
       if (stack.length === 0) {
         // Only comments, processing instructions and whitespace may follow.
-        trailer(text, i);
+        comments += trailer(text, i);
         break;
       }
     } else if (text.startsWith('<!', lt)) {
@@ -273,7 +277,7 @@ export function parseXml(text: string, options: ParseXmlOptions = {}): XmlDocume
       if (rootOnly) break;
       if (selfClosing) {
         if (stack.length === 0) {
-          trailer(text, i);
+          comments += trailer(text, i);
           break;
         }
       } else {
@@ -285,7 +289,7 @@ export function parseXml(text: string, options: ParseXmlOptions = {}): XmlDocume
   if (!rootOnly && stack.length > 0) {
     throw new XmlSyntaxError(`unclosed element <${stack.at(-1)?.name ?? ''}>`, len);
   }
-  return { root, elements, doctype, declaration };
+  return { root, elements, comments, doctype, declaration };
 }
 
 /** Offset after the DOCTYPE starting at `lt` (an internal subset in brackets, quotes respected). */
@@ -309,9 +313,13 @@ function doctypeEnd(text: string, lt: number): number {
   throw new XmlSyntaxError('unterminated DOCTYPE', lt);
 }
 
-/** Checks that only whitespace, comments and processing instructions follow the root. */
-function trailer(text: string, from: number): void {
+/**
+ * Checks that only whitespace, comments and processing instructions follow the root; returns the
+ * number of comments.
+ */
+function trailer(text: string, from: number): number {
   let i = from;
+  let comments = 0;
   while (i < text.length) {
     if (isSpace(text.charCodeAt(i))) {
       i++;
@@ -319,6 +327,7 @@ function trailer(text: string, from: number): void {
       const end = text.indexOf('-->', i + 4);
       if (end < 0) throw new XmlSyntaxError('unterminated comment', i);
       i = end + 3;
+      comments++;
     } else if (text.startsWith('<?', i)) {
       const end = text.indexOf('?>', i + 2);
       if (end < 0) throw new XmlSyntaxError('unterminated processing instruction', i);
@@ -327,6 +336,7 @@ function trailer(text: string, from: number): void {
       throw new XmlSyntaxError('content after the root element', i);
     }
   }
+  return comments;
 }
 
 function readStartTag(

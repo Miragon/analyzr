@@ -26,7 +26,7 @@
  */
 import { createHash } from 'node:crypto';
 import { constants, statSync } from 'node:fs';
-import { mkdir, open, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -51,6 +51,7 @@ import {
   type PlanOptions,
 } from '../keymap.ts';
 
+import { writeNewFile } from '../outputs.ts';
 import { keymapSystemValueDigest } from '../scan-record.ts';
 
 import {
@@ -754,7 +755,7 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
     const target = `${planned.key}.bpmn`;
     const absolute = path.join(outDir, ...target.split('/'));
     await mkdir(path.dirname(absolute), { recursive: true });
-    await writeFile(absolute, rendered.bytes);
+    await writeNewFile(absolute, rendered.bytes);
     const { source } = spec;
     const losses = sumLosses(recorded?.losses ?? [], rendered.losses);
     files.push({
@@ -822,11 +823,11 @@ export async function writeSpecBundle(options: SpecBundleOptions): Promise<SpecB
   let coverage: Coverage | null = null;
   if (options.inventory) {
     manifest.inventory = { path: INVENTORY_FILE };
-    await writeFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
+    await writeNewFile(path.join(outDir, INVENTORY_FILE), formatJson(options.inventory));
     coverage = coverageOf(options.inventory, names);
   }
   const written = formatJson(manifest);
-  await writeFile(path.join(outDir, MANIFEST_FILE), written);
+  await writeNewFile(path.join(outDir, MANIFEST_FILE), written);
   return {
     bundle: options.outDir,
     manifest,

@@ -29,44 +29,44 @@
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Process_rueckmeldung">
       <bpmndi:BPMNShape id="Activity_t-annehmen_di" bpmnElement="Activity_t-annehmen">
-        <dc:Bounds x="552" y="120" width="100" height="80" />
+        <dc:Bounds x="648" y="120" width="120" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Activity_t-erinnern_di" bpmnElement="Activity_t-erinnern">
-        <dc:Bounds x="296" y="120" width="100" height="80" />
+        <dc:Bounds x="340" y="120" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_e_di" bpmnElement="Event_e">
-        <dc:Bounds x="712" y="142" width="36" height="36" />
+        <dc:Bounds x="847" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="697" y="185" width="66" height="28" />
+          <dc:Bounds x="829" y="185" width="73" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_ev-antwort_di" bpmnElement="Event_ev-antwort">
-        <dc:Bounds x="456" y="142" width="36" height="36" />
+        <dc:Bounds x="526" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="450" y="185" width="48" height="28" />
+          <dc:Bounds x="501" y="185" width="87" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="Event_s_di" bpmnElement="Event_s">
-        <dc:Bounds x="200" y="142" width="36" height="36" />
+        <dc:Bounds x="222" y="142" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="182" y="185" width="72" height="14" />
+          <dc:Bounds x="200" y="185" width="80" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="Flow_ev-antwort_t-annehmen_di" bpmnElement="Flow_ev-antwort_t-annehmen">
-        <di:waypoint x="492" y="160" />
-        <di:waypoint x="552" y="160" />
+        <di:waypoint x="562" y="160" />
+        <di:waypoint x="648" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_s_t-erinnern_di" bpmnElement="Flow_s_t-erinnern">
-        <di:waypoint x="236" y="160" />
-        <di:waypoint x="296" y="160" />
+        <di:waypoint x="258" y="160" />
+        <di:waypoint x="340" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_t-annehmen_e_di" bpmnElement="Flow_t-annehmen_e">
-        <di:waypoint x="652" y="160" />
-        <di:waypoint x="712" y="160" />
+        <di:waypoint x="768" y="160" />
+        <di:waypoint x="847" y="160" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_t-erinnern_ev-antwort_di" bpmnElement="Flow_t-erinnern_ev-antwort">
-        <di:waypoint x="396" y="160" />
-        <di:waypoint x="456" y="160" />
+        <di:waypoint x="440" y="160" />
+        <di:waypoint x="526" y="160" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

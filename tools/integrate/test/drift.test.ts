@@ -276,22 +276,24 @@ describe('plugins/analyzr-integrate generated files', () => {
     expect(
       fresh.packages.map((p) => `${p.name}@${p.version} ${p.license} ${p.scripts.join(',')}`),
     ).toEqual([
-      // in moduleIds (and so listed) although tree-shaking dropped its code
-      '@asteasolutions/zod-to-openapi@9.1.0 MIT analyzr.mjs',
+      // in moduleIds (and so listed); tree-shaking dropped its code but for one `registry()`
+      // call, which rolldown writes without a module comment (in the contracts' routes.ts region)
+      '@asteasolutions/zod-to-openapi@9.3.0 MIT analyzr.mjs',
       // the runtime it generated into @analyzr/client (GENERATED_RUNTIMES)
       '@hey-api/openapi-ts@0.99.0 MIT analyzr.mjs',
-      'bpmn-moddle@10.3.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
+      'bpmn-moddle@10.4.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'camunda-bpmn-moddle@8.0.2 MIT normalize-bpmn.mjs',
-      'commander@15.0.0 MIT analyzr.mjs',
+      'commander@15.1.0 MIT analyzr.mjs',
       'min-dash@5.1.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'moddle@8.2.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
-      'moddle-xml@12.3.1 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
-      // its runtime helpers (`\0rolldown/runtime.js`)
-      'rolldown@1.2.12 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,analyzr.mjs,transcript-prep.mjs',
+      'moddle-xml@13.0.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
+      // its runtime helpers (`\0rolldown/runtime.js`), for yaml's CommonJS build; none in
+      // analyzr.mjs since zod-to-openapi resolves to its ES module build (plugin 0.1.13)
+      'rolldown@1.5.1 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
       'saxen@11.2.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'yaml@2.9.1 ISC analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
-      'zeebe-bpmn-moddle@2.0.0 MIT normalize-bpmn.mjs',
-      'zod@4.6.6 MIT analyzr.mjs',
+      'zeebe-bpmn-moddle@2.1.0 MIT normalize-bpmn.mjs',
+      'zod@4.6.7 MIT analyzr.mjs',
     ]);
     for (const p of fresh.packages) expect(p.texts.length, p.name).toBeGreaterThan(0);
     expect(fresh.files.get(`${PLUGIN_DIR}/${NOTICES_FILE}`)).toContain(
@@ -414,18 +416,23 @@ describe('plugins/analyzr-integrate generated files', () => {
     const code = (script: string): string =>
       fresh.files.get(`${PLUGIN_DIR}/scripts/${script}`) ?? '';
     // no path naming the folder at all, in any region
-    for (const script of ['analyzr-interview.mjs', 'analyzr-read.mjs', 'analyzr.mjs']) {
+    for (const script of ['analyzr-interview.mjs', 'analyzr.mjs']) {
       expect(code(script).match(TRANSCRIPTS_PATH), script).toBeNull();
     }
-    // the scripts that list an export: the fence's folder name (src/guards.ts' one constant,
-    // inlined), compared with a folded name where the path is decided and where the walk skips
-    for (const script of EXPORT_LISTERS) {
+    // the scripts that list an export, and analyzr-read, whose preview lists a bundle: the
+    // fence's folder name (src/guards.ts' one constant, inlined), compared with a folded name
+    // where the path is decided and where the walk skips
+    for (const [script, walk] of [
+      ...EXPORT_LISTERS.map((s) => [s, 'src/files.ts'] as const),
+      // (src/preview.ts, to which rolldown writes no module comment: it stands in the region before)
+      ['analyzr-read.mjs', 'src/outputs.ts'] as const,
+    ]) {
       const fence = linesMatching(code(script), TRANSCRIPTS_PATH).map((l) =>
         l.replace(/^(src\/[a-z]+\.ts): .*?(foldedName\([^"]*\) === "transcripts").*$/s, '$1: $2'),
       );
       expect(fence, script).toEqual([
         'src/guards.ts: foldedName(segment) === "transcripts"',
-        'src/files.ts: foldedName(e.name) === "transcripts"',
+        `${walk}: foldedName(e.name) === "transcripts"`,
       ]);
     }
     // every other script of the plugin is one of these or transcript-prep, which opens the folder
@@ -464,6 +471,18 @@ describe('plugins/analyzr-integrate generated files', () => {
     expect(code).toContain('function guardValues(');
     expect(code).not.toMatch(/seedCommand|@modelcontextprotocol|eval\/corpus|cli-main|main\.ts"/);
     expect(code).not.toContain('import.meta');
+  });
+
+  it('bundle one zod into analyzr.mjs, its ES module build, for zod-to-openapi too', () => {
+    const code = fresh.files.get(`${PLUGIN_DIR}/scripts/analyzr.mjs`) ?? '';
+    const zod = [...code.matchAll(/^\/\/#region (zod@[^\n]*)$/gm)].map((m) => m[1] ?? '');
+    expect(zod.length).toBeGreaterThan(0);
+    expect(new Set(zod.map((region) => region.slice(0, region.indexOf('/'))))).toEqual(
+      new Set([`zod@${fresh.packages.find((p) => p.name === 'zod')?.version}`]),
+    );
+    // zod's CommonJS build (`*.cjs`) would be a second zod, run at load: what zod-to-openapi's
+    // CommonJS `main` requires (`resolve.mainFields` in scripts/bundle.ts)
+    expect(zod.filter((region) => !region.endsWith('.js'))).toEqual([]);
   });
 });
 
@@ -519,6 +538,8 @@ describe('the bundled scripts, copied away from node_modules', () => {
     const workspace = path.join(dir, 'ws');
     const common = [SIGNAVIO_EXPORT, '--workspace', workspace, '--system', 'signavio'];
     await mkdir(workspace);
+    // (bundle writes only into a workspace, which this file marks)
+    await writeFile(path.join(workspace, 'analyzr-workspace.json'), '{}\n');
     await run(
       process.execPath,
       [script, 'plan', ...common, '--strip', 'Gemeinsame Dokumente', '--whole-system', '--write'],
@@ -577,7 +598,7 @@ describe('the bundled scripts, copied away from node_modules', () => {
     expect(bundled).toEqual(await node(source, ['validate', SPEC_FIXTURES], { cwd: dir }));
     expect(JSON.parse(bundled.stdout)).toMatchObject({ specs: GOLDENS.length });
     expect((await node(script, ['--help'], { cwd: dir })).stdout).toMatch(
-      /analyzr-integrate analyzr-spec 0\.1\.0\n$/,
+      /analyzr-integrate analyzr-spec 0\.1\.1\n$/,
     );
   }, 60_000);
 

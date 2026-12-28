@@ -116,6 +116,7 @@ describe('normalize-bpmn', () => {
 
   it('plan: writes keymap.json only with --write; bundle needs confirmed keys', async () => {
     const ws = await tempDir();
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
     const args = [
       SIGNAVIO_EXPORT,
       '--workspace',
@@ -176,6 +177,8 @@ describe('normalize-bpmn', () => {
     expect(JSON.parse(bundle.stdout)).toMatchObject({
       counts: { models: 6, export: 3, converted: 3, failed: 0, skipped: 1 },
       losses: { 'id-rewritten': 6 },
+      // reported per file and in all, and declared nowhere: the import reads no comments
+      totals: { commentsDropped: 3 },
       calls: { one: 1 },
       failed: { count: 0, items: [] },
       manifest: path.join(out, 'analyzr-import.json'),
@@ -344,8 +347,9 @@ describe('normalize-bpmn', () => {
 
   it('bundle: exits 1 when files failed, with a bundle of all others', async () => {
     const dir = await tempDir();
-    const exportPath = path.join(dir, 'export');
-    await mkdir(exportPath);
+    await writeFile(path.join(dir, 'analyzr-workspace.json'), WORKSPACE_JSON);
+    const exportPath = path.join(dir, 'exports', '2026-10-14-tool');
+    await mkdir(exportPath, { recursive: true });
     await writeFile(path.join(exportPath, 'ok.bpmn'), bpmn('<task id="T" />'));
     await writeFile(
       path.join(exportPath, 'dtd.bpmn'),
@@ -472,6 +476,7 @@ describe('output size for a landscape of 200 models', () => {
   it('stays short on stdout; the details go to --json-out', async () => {
     const exportPath = await largeExport(200);
     const ws = path.dirname(path.dirname(exportPath));
+    await writeFile(path.join(ws, 'analyzr-workspace.json'), WORKSPACE_JSON);
     const reports = path.join(ws, 'reports');
     const limit = 20 * 1024;
 
@@ -539,7 +544,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
   it('prints its usage and exits 2 on usage errors', async () => {
     expect(await cli('analyzr-spec', ['--help'])).toMatchObject({
       code: 0,
-      stdout: matching(/^Usage:[\s\S]*analyzr-integrate analyzr-spec 0\.1\.0\n$/),
+      stdout: matching(/^Usage:[\s\S]*analyzr-integrate analyzr-spec 0\.1\.1\n$/),
     });
     for (const [args, message] of [
       [[], /a command is required/],
@@ -572,7 +577,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
       errors: { count: number; items: string[] };
       warnings: { count: number; items: string[] };
     };
-    expect(result).toMatchObject({ specs: 9, valid: 7 });
+    expect(result).toMatchObject({ specs: 10, valid: 7 });
     expect(result.errors.items).toEqual([
       'collaboration.spec.yaml: source.externalId: a spec you write has no tool id or link: a picture shows none',
       'collaboration.spec.yaml: source.url: a spec you write has no tool id or link: a picture shows none',
@@ -581,6 +586,7 @@ describe('analyzr-spec (M6 S3c, from source; drift.test.ts runs the bundle)', ()
       'converter-loose.spec.yaml: derived: required in a spec you write: reconstructed (from a picture or PDF, with llmModel)',
       'converter-loose.spec.yaml: processes[0].nodes[2].lane: required, since the process has lanes',
       'converter-loose.spec.yaml: processes[0].flows[3]: flows into start "s"; a start has no incoming flow',
+      'separate-lines.spec.yaml: derived: required in a spec you write: reconstructed (from a picture or PDF, with llmModel)',
     ]);
     expect(result.warnings.items).toContain(
       'long-texts.spec.yaml: processes[0].nodes[1].name: cut to 200 characters (loss text-truncated)',

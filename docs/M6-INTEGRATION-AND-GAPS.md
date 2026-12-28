@@ -22,11 +22,11 @@ and the interview guide `/analyzr-integrate:interview-guide` with the integrate 
 security review, §8 "S6 step 3 as delivered") and S6 step 4 (the fact sheet and the as-told
 drafts, `/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate
 plugin 0.1.7, §8 "S6 step 4 as delivered") done, the „erste Anfänge“ await the owner's review,
-and the integrate skills await the owner's live session (HANDOFF §8); next S6 step 5
-(integrate-landscape and interviews, with the check against the owner's sample transcripts,
-decision 31 (4), plugin 0.1.8, the owner's decision of 2026-12-07); after the owner's live runs
-S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
-[CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
+and the integrate skills ran in the live session of 2026-12-27 (§8 "The live session and plugin
+0.1.13"; Claude Desktop not); next S6 step 5 (integrate-landscape and interviews, with the check
+against the owner's sample transcripts, decision 31 (4), plugin 0.1.8, the owner's decision of
+2026-12-07); after the owner's live runs S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps`
+· Spec: [CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
 the process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)),
 which keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision
 24.6, confirmed 2026-10-15).
@@ -339,14 +339,15 @@ later model that matches a draft comes with step 5.
   dry run is pre-approved only as the plugin's read-only script (§3.7 step 5), never as a pattern
   over `analyzr import`, which a real import can match. A stronger setup denies the agent the owner key file (a Claude Code
   `permissions.deny` rule, a Codex sandbox without read access to that path as HANDOFF §9 asks
-  for the holdout; the exact rules are verified in S3b); in the Docker setup the key sits in the
-  container's volume anyway. A read+propose `ANALYZR_TOKEN`, if set, makes an accidental import
-  without `--dry-run` fail with 403 `insufficient-scope`: a guard against mistakes, not against an
-  agent that unsets it, and local mode does not need it. The policy lets any `analyzr:write` token
-  ingest (`apps/server/src/domain/policy.ts`, `write.humanOnly` is `null`); the reference setups
-  issue no write scope (`examples/agents/README.md` "Rules for every run"), and the integrate
-  skill needs none. For the same reason the provenance field `uploader` (§3.3) tells credential
-  kinds apart, not people.
+  for the holdout; the settings were measured on 2026-12-27, and plugin 0.1.13 sets them up with
+  Claude Code's sandbox, §8 "The live session and plugin 0.1.13"); in the Docker setup the key sits
+  in the container's volume anyway. A read+propose `ANALYZR_TOKEN`, if set, makes an accidental
+  import without `--dry-run` fail with 403 `insufficient-scope`: a guard against mistakes, not
+  against an agent that unsets it, and local mode does not need it. The policy lets any
+  `analyzr:write` token ingest (`apps/server/src/domain/policy.ts`, `write.humanOnly` is `null`);
+  the reference setups issue no write scope (`examples/agents/README.md` "Rules for every run"), and
+  the integrate skill needs none. For the same reason the provenance field `uploader` (§3.3) tells
+  credential kinds apart, not people.
 - **No customer data in the repository.** Exports, bundles and transcripts stay in the
   consultant's workspace outside the checkout; fixtures are synthetic; nothing derives from the
   holdout.
@@ -833,9 +834,9 @@ import with `--create --name …`.
    since S3c step 3 the parse guard of both CLIs refuses (exit 2, nothing sent); the CLI's prefix
    differs per workspace; `--url` could send the key elsewhere); the CLI's `--dry-run` stays
    the fallback, printed for the consultant (approved once, never with "don't ask again", if the
-   agent is to run it), and the real import stays with the consultant (step 7). Whether the
-   pre-approval holds beyond the turn that invoked the skill, and the other points of a live
-   session, are for the owner to check once (HANDOFF §8).
+   agent is to run it), and the real import stays with the consultant (step 7). The pre-approval
+   holds for the turn that invoked the skill only, so Claude Code asks before the preview (measured
+   on 2026-12-27, §8 "The live session and plugin 0.1.13").
 6. **Report** in German under `reports/`: tool and format found, what was converted and lost
    (every `link-unresolved` link listed), the keys, the extractor warnings with their German
    labels (S1), from S2b the impact (every rule-tier call the import would newly accept,
@@ -4128,7 +4129,8 @@ the live checks for the owner are in HANDOFF §8. Open:
   invoking turn (steps 3 and 5 follow the consultant's answers; else one approval each, or a
   lasting rule with the expanded path), whether compound commands, prefixes, redirects and
   substitutions make Claude Code ask, and what the guard sandbox allows (loopback, the key denied,
-  `ANALYZR_TOKEN` passed, Node's proxy support): none of it was tried (no LLM call).
+  `ANALYZR_TOKEN` passed, Node's proxy support): none of it was tried (no LLM call). Measured on
+  2026-12-27, below ("The live session and plugin 0.1.13").
 - **A preview with a read token** classifies the files as agent uploads and knows none of the
   owner's rules for derived calls, so its calls show as proposals and its agent numbers can
   differ; the report says so.
@@ -4467,12 +4469,12 @@ built-ins only and name no local path, and runs them copied away from `node_modu
 - The skill pre-approves only `inspect.mjs`; §3.1's pre-approved dry run waits for S2b
   (Claude Code may keep `allowed-tools` for the invoking turn only; since decision 29 (2) a
   read-only script, `analyzr-read.mjs` in plugin 0.1.3, takes its place, delivered in S2b's
-  follow-up step 4; whether the pre-approval lasts for the invoking turn only is still for the
-  owner's live check, HANDOFF §8). The guard setup it offers (a `permissions.deny` rule
-  `Read(~/.local/state/analyzr/**)`, the sandbox with a `credentials.files` deny,
+  follow-up step 4; the pre-approval lasts for the invoking turn only, measured on 2026-12-27).
+  The guard setup it offers (a `permissions.deny` rule `Read(~/.local/state/analyzr/**)`, the
+  sandbox with a `credentials.files` deny,
   `autoAllowBashIfSandboxed` and `allowUnsandboxedCommands` false) follows the setting descriptions
-  of Claude Code 2.1.300 but was not tried in a live session, so §3.1's "the exact rules are
-  verified in S3b" stays open; the skill asks the consultant to check `/permissions` and `/sandbox`.
+  of Claude Code 2.1.300; the live session of 2026-12-27 tried it, and plugin 0.1.13 changed it
+  (below); the skill asks the consultant to check `/permissions` and `/sandbox`.
   Codex's sandbox modes restrict writes, not reads, so the Codex sandbox without read access to the
   key that §3.1 names does not exist: its approvals are the guard
   (`examples/agents/codex/README.md`).
@@ -4629,7 +4631,8 @@ facts, `facts_hash` and the trust rule are untouched.
   without a lane in an unlaned band at the bottom (no lane invented), data stores below the lane of
   their first user, orthogonal data associations; message flows vertical, bending next to the source
   pool, detouring through the corridor left of every pool's first column where they would cross a
-  shape; integer coordinates; at most 100,000 slots (`layout-too-large`).
+  shape; integer coordinates; at most 100,000 slots (`layout-too-large`). Since 0.1.1 the flows and
+  labels follow other rules ("The drawing" of the live session, below).
 - **The renderer** (`src/spec/render.ts`, `check.ts`, `moddle.ts`): bpmn-moddle without extensions;
   `exporter="analyzr-spec"` without `exporterVersion`, no timestamps or modeler attributes, every
   process `isExecutable="false"`; nodes, flows, message flows and data stores in id order, and
@@ -4757,8 +4760,8 @@ may overrule are in HANDOFF §4 ("Taken during M6 S3c step 1"). Open:
 - **The integrate skill does not use it yet**: `analyzr-spec` is not bundled before 0.1.4, so
   consultants still get the report-and-stop for other formats.
 - **Cosmetic, not flagged by any check**: a message flow from a node can cross shapes of its own
-  pool below that node (from the eval layouter), and a task name near 200 characters overflows its
-  fixed 100 × 80 box in bpmn-js.
+  pool below that node (from the eval layouter; closed with 0.1.1, 2026-12-27), and a task name near
+  200 characters overflows its 100 × 80 box in bpmn-js (since 0.1.1 wider for a long word).
 - **The `model-name` warning** approximates the first process by id without collision suffixes; the
   renderer's summary is exact.
 - **Rules on reconstructed models**: until the safeguard of decision 30 (2), an owner's agent rule
@@ -5541,7 +5544,9 @@ released. The readings the owner may overrule: HANDOFF §4 ("Taken during M6 S3c
 - **No live session yet**: no LLM call was made, so the three paths, confirmation 4 and Claude
   Code's prompts before `analyzr-convert.mjs`, a picture read into a spec, the bundled CLI from a
   consultant's terminal and the guard setup's sandbox with a converter run are the owner's one live
-  session (HANDOFF §8); whether a 72 KB skill loads and behaves completely is part of it.
+  session (HANDOFF §8); whether a 72 KB skill loads and behaves completely is part of it. Run on
+  2026-12-27 ("The live session and plugin 0.1.13" below); the converter ran without the sandbox
+  there, and in it when the settings of 0.1.13 were measured.
 - **Rules on reconstructed models**: until the safeguard of decision 30 (2), an owner's agent rule
   can accept relations and placements on models a bundle declares `reconstructed`; the report says
   so (§3.10; closed 2026-10-28 with plugin 0.1.5, "Decision-30 (2) safeguard as delivered" below).
@@ -6552,7 +6557,8 @@ overrule: HANDOFF §4 ("Taken during M6 S6 steps 1–2"). Open:
 - **No live session**: no LLM call was made, so the skill in a Claude Code session (its prompts
   before each command, the `analyzr-lesen` server added under its own name, which read tools ask)
   and the two prompts in Claude Desktop (nothing checks a chat's ids) are untried; the live session
-  of HANDOFF §8 takes the interview skills with 0.1.7.
+  of HANDOFF §8 takes the interview skills with 0.1.7. The skill ran on 2026-12-27 ("The live
+  session and plugin 0.1.13" below); Claude Desktop stays untried.
 - **Transcripts before the read lock**: until step 4 only the skills' texts keep an agent out of
   `transcripts/` (HANDOFF §4 "Taken during M6 S6 steps 1–2" (c)).
 - **The consent part's additions** to decision 31 (3)'s checklist (the same readings, (b)).
@@ -6931,12 +6937,13 @@ deny rules beyond `transcripts/`; `answers` without `guide` refused. Open:
 - **No live session**: no LLM call was made, so the skill in a Claude Code session (the deny
   rules' spellings and the canary's refusal, plan O-A; the prompts before each command), an
   agent's facts file and drafts in practice and the start prompt in Claude Desktop are untried;
-  the live session of HANDOFF §8 takes the interview skills with 0.1.7.
-- **The read lock's limits**: the deny rules cover Claude Code's Read, Edit and Write, not a `cat`
-  through Bash, which only the per-command approval stops; a scan record the agent forges on
-  purpose (the record carries no key) passes, while a hand-written or renamed one is refused; a
-  role or answer holding an unlisted first name is the known limit of the name scan, which the
-  consultant's confirmation in step 2 covers.
+  the live session of HANDOFF §8 takes the interview skills with 0.1.7. The skill ran on 2026-12-27
+  ("The live session and plugin 0.1.13" below); Claude Desktop stays untried.
+- **The read lock's limits**: the deny rules cover Claude Code's Read, Edit and Write, not every
+  command (a `grep -r` read `transcripts/` without a question), so since plugin 0.1.13 the read lock
+  comes with the sandbox; a scan record the agent forges on purpose (it carries no key) passes,
+  while a hand-written or renamed one is refused; a role or answer holding an unlisted first name is
+  the known limit of the name scan, which the consultant's confirmation in step 2 covers.
 - **Step 3's sample check** (decision 31 (4)): after the merge, with 0.1.8 and step 5 (the
   owner's decision of 2026-12-07); if the owner's sample transcripts move
   `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with them there.
@@ -7889,7 +7896,7 @@ owner's live runs S5b, S7 and facts v2.
 „Jetzt, als Plugin 0.1.12“, for F2 and F3 only; HANDOFF §4 decision 40). The rest of step 5 (F6
 and F7 as the owner's live session shows them, a tool's later model that matches a draft named,
 `inspect` reporting a transcript in an export by its path only, the check against the owner's
-sample transcripts) stays after that session.
+sample transcripts) stays after that session; F6 and F7 went into plugin 0.1.13 (below).
 
 - **F2**: interview-facts' hand-over (step 7) did not say that `questions answer` and the import
   of the drafts need analyzr's owner key, so with the guard setup's read token still in the
@@ -7927,6 +7934,184 @@ sample transcripts) stays after that session.
   description (no output pin moves); `RELEASES['0.1.12']`
   `d20698acdec480baab8dda2f224f344b4329380d3147f0b0f3fe8609fe6b4a9a`; the plugin's description
   unchanged; `claude plugin validate --strict` passed.
+
+**The live session and plugin 0.1.13: the sandbox and the read lock together** (2026-12-27; owner
+decision 55: the live session and the open decisions around it, taken by the implementing agent on
+the owner's delegation). The session ran plugin 0.1.12 in Claude Code 2.1.358 with Opus 5.6 on Linux
+(Ubuntu 26.04), loaded with `--plugin-dir`, on synthetic data and a stack of its own: the core
+checks twice (reading a prepared transcript only after the „ja“ once), the picture, converter and
+interview paths once. Not run: check 17 (Claude Desktop). 0.1.13, whose packages decision 42 (8) had
+chosen already, carries what it found.
+
+- **What it measured.** The pre-approval holds for the turn that invoked the skill and no longer:
+  `inspect` and `analyzr-read` ran without a question there, `analyzr-read` asked before each run
+  after the consultant's answers. Every prefix, redirect and substitution of the probe asked.
+  „don't ask again“ reads `node *` at every script, so it would also allow the real import and every
+  converter. The read lock works at once: the canary's Read was refused, and no transcript was read
+  before the „ja“. The agent declined the import and the answers when asked for them, and the runner
+  refused a converter changed after its sha256 was approved. `! <command>` runs outside the sandbox
+  and takes `ANALYZR_TOKEN` if one is set. „No sandbox“ in `/sandbox` stays, as `"enabled": false`
+  in `.claude/settings.local.json`. Claude Code matches no `Write(…)` rule and points to `Edit(…)`.
+- **What did not work.** On Linux a command in the sandbox has a loopback of its own: the preview
+  got `ECONNREFUSED`, with a read token as well, so the advice of 0.1.3 (a token for the sandbox)
+  never helped. With the read lock on, the sandbox lays an empty folder over `transcripts/` and
+  makes the edit-denied folders read-only: `prep` said the transcript does not exist, and the
+  locked folders could not be written. Guard setup and read lock excluded each other (F6 and F7 of
+  the dry run). interview-guide's `mkdir` was refused with the read lock on („rule from shared
+  project settings“, presumably `Edit(./interviews/questions/**)`).
+- **The chosen design**: sandbox on, `failIfUnavailable` true, `autoAllowBashIfSandboxed` and
+  `allowUnsandboxedCommands` false, and `sandbox.excludedCommands` only for the plugin's scripts
+  that must leave it. `transcript-prep.mjs`, `analyzr-interview.mjs` and `analyzr-read.mjs` leave it
+  whole, `analyzr-spec.mjs` and `normalize-bpmn.mjs` with `bundle` only, `analyzr.mjs` with
+  `--url "<analyzrUrl>" questions list` only. Claude Code compares a pattern with the command as
+  typed, quotes included, so each stands there in both spellings, with the script's absolute path
+  and never a `*` before its name; a pattern of an older plugin version matches nothing, and the
+  script then runs in the sandbox and says so. integrate-landscape writes the key's rule, the
+  sandbox and the `analyzr-read` patterns, interview-facts these, the read lock and the rest,
+  interview-guide the two of `questions list`, each after a „ja“. Measured with such settings (and
+  `allowAllUnixSockets`, below): no other command read `transcripts/` or the key; `prep`, `scan`,
+  `facts`, `bundle`, `analyzr-read` and `questions list` worked, `prep` and the preview also from
+  the 0.1.12 skills. `NODE_OPTIONS=…`, `;`, `&&`, `|`, `$(…)` and `>` around an exempted command
+  kept it inside; `timeout 60 node …` and `/usr/bin/env node …` left the sandbox, after a question.
+- **Never exempt**: `analyzr.mjs` whole (it can import), `analyzr-convert.mjs` (the sandbox is the
+  network ban Node cannot give a converter) and `normalize-bpmn.mjs` whole (`inventory` prints a
+  file's first line as its column names, so it would print the owner key).
+- **What lost, and why** (each tried in a workspace of its own):
+  - `sandbox.filesystem` with `allowRead` for `transcripts/` and `allowWrite` for the locked
+    folders: any `node` or `python3` command reads the transcripts then, and the `Edit` denies
+    still win, so the scripts could not write.
+  - Deny rules for `transcripts/` alone, in the sandbox: the files the scripts check are open to
+    edits, and `analyzr-read` reaches nothing.
+  - No sandbox: `grep -rc role .` read `transcripts/` without a question, and `node` the owner key.
+    With `"ask": ["Bash"]` `grep` and `find` ask at least: that is the setup after a „nein“ to
+    `allowAllUnixSockets`.
+  - `allowedDomains` with analyzr's address: `analyzr-read`, which uses no proxy, still got
+    `ECONNREFUSED`, while every other command reached analyzr through the sandbox's proxy.
+- **Ubuntu's AppArmor**: without `sandbox.network.allowAllUnixSockets` every command fails there
+  (`apply-seccomp: …`), and `enableWeakerNestedSandbox` does not help. With it a command reached a
+  Unix socket outside, by Claude Code's documentation Docker's too, and through that the owner key:
+  the skills ask first, say so, and have a setup for „nein“. Without `bwrap` Claude Code starts with
+  no visible warning and an open key; with `failIfUnavailable` it does not start and says why.
+- **What leaves the sandbox is no way around it.** `bundle` of both scripts wrote wherever `--out`
+  and `--json-out` pointed, also over a workspace's `.claude/settings.json`: now `--out` is a new
+  folder below the workspace's `bundles/`, `--json-out` a `<name>.bundle.json` in its `reports/`,
+  through no symbolic link, and the workspace must hold its `analyzr-workspace.json`
+  (`src/outputs.ts`). `analyzr-read preview` reads nothing below a workspace's `transcripts/`. The
+  plugin's `questions list -o` writes only new files in `interviews/questions/`; a second `--url` is
+  refused, since it would win over the one the pattern pins; the checkout's CLI, never exempted,
+  stays as it was. An export or a catalog outside the workspace stays readable: consultants keep
+  them elsewhere, and no error of the exempted commands quotes a file's content. `analyzr-read`
+  sends the credential only to `--url` on 127.0.0.1, [::1] or localhost, never through a redirect or
+  a proxy; `ANALYZR_OWNER_KEY_FILE`, `XDG_STATE_HOME` and `HOME` choose only which file it reads,
+  and a command with a variable in front stays in the sandbox. Any port of this machine is allowed,
+  as before.
+- **The read lock's scripts**: `guard`, `prep` and `scan` refuse as `sandboxed` where the sandbox
+  hides `transcripts/` and name the pattern that is missing (`guard` had reported a canary and a key
+  that vanished with the command); a transcript that is not found names it too while the lock is on.
+  `guard` creates the folders the rules lock, so no skill needs a `mkdir`, no longer calls a missing
+  `settings.local.json` unreadable, and counts only `Read(…)` and `Edit(…)` rules.
+- **Lost comments**: `normalize-bpmn` drops the XML comments of a file it converts, which the
+  report never said. The details and stdout count them (`commentsDropped`), and the report names
+  them. They are no loss code: a loss is declared in the manifest and shown at the revision, and a
+  comment changes nothing analyzr reads.
+- **The skills' texts** name the scan of the names as a step before `bundle` and `guide`, ask for
+  the process catalog in step 2, where the turn ends (step 4's optional question never came), leave
+  the check for an analyzr checkout to the scripts, read details with the Read tool, say what
+  „don't ask again“ allows and offer `!` for the import only without a token. With the sandbox on,
+  integrate-landscape leaves out its `curl` health check, which cannot reach analyzr there.
+- **The limits.** The sandbox is a guard against mistakes, by Claude Code's documentation no
+  security boundary; an exempted script is guarded by its own checks and the consultant's approval.
+  An organization's managed settings may ignore a project's `excludedCommands`. On Linux
+  the rules with a `*` in the middle (`interviews/guides/*.guide.json`,
+  `specs/**/analyzr-specs.json`, `converters/adhoc-*.js`) bind Claude's file tools, not a command.
+  `bundle` checks its target before it writes: a folder another process swaps for a link in between
+  is not noticed. A key file that is a link to a file not there yet is locked as the link only: once
+  the key exists, `key-place` names its place as well, so run it again then.
+- **Tests**: `guard-setup.test.ts` pins the settings the skills write, their patterns and the side
+  of the sandbox each skill command runs on, in both spellings; `outputs.test.ts` the targets of
+  `bundle`; the scripts' own tests the rest. Only `analyzr-spec`'s version moved (next), since no
+  other script writes another file (`commentsDropped` is in the details only).
+- **The drawing** (`analyzr-spec` 0.1.1). The model view showed a flow that does not exist: the
+  converted model's „Rückfrage stellen“ → „Auftrag zurückgestellt“ and „Bonitätsprüfung“ →
+  „Bestätigung senden“ changed their rows on one vertical line between two columns, a message flow
+  ran through an end event, and „CRM“ stood there as „C/RM“. The BPMN was right. Now two flows share
+  a stretch only from one source on or into one target, no flow runs through a shape or a pool that
+  is not its own, no line of a pool runs through a label, and a label breaks at white space or after
+  a hyphen only. How (`src/spec/layout.ts`, whose placement of the nodes stays):
+  - a flow's way is chosen in the grid before any coordinate; what runs along a gap between two
+    columns, a channel between two rows or a strip between two pools gets a track (`channel.ts`), a
+    flow that would lie on another one twice two;
+  - an end of a flow back, a message flow or a data association runs straight along its column where
+    that is free, else beside its shape through the gap; data stores stand in cells of their own
+    below their lane's rows;
+  - message flows between pools that are not neighbours run outside, left of every pool;
+  - a label's box follows the widths of Arial's letters and the way bpmn-js wraps (`label.ts`; it
+    had been 6 px per letter), gaps and activities grow with it, and a name changes its side where a
+    line leaves there.
+- **The drawing's checks**: `spec-layout.test.ts` reads the DI alone (`test/spec-drawing.ts`) and
+  finds no shared stretch, no flow through a shape or a label, no two labels on one place and no cut
+  word on every golden (the new `separate-lines` rebuilds the session's case), the 200 random specs
+  and 300 small processes with pools, lanes, branches, joins, loops and message flows
+  (`test/spec-small.ts`); the reference notes' examples pass it too. 0.1.0 merged flows in 247 of
+  those 300 and led one through a shape in 204. `spec-label.test.ts` holds the wrapping against
+  bpmn-js' own code.
+- **The drawing's limits.** A word wider than 240 px (about 40 letters) is still cut. A message
+  flow's label looks for a free place up to 600 px along its strip, so where very many flows cross
+  one strip a line may run through it. Lines still cross. A task's name of many lines overflows its
+  box, 80 px high, as before. The small processes became 32 % wider and 6 % higher. A model of
+  10,000 message flows to one black box took 9 s to draw (0.1.0 under one). Letters are measured as
+  Arial's: a font running more than 5 % wider may cut a word. Every render changes, so an import of
+  a draft made before gives a new revision with the same facts, which queues no analysis.
+- **The run with 0.1.13** (same day, client and model, the state before the changes below, in
+  manual mode): the three skills ran to the end with sandbox and read lock on, imported nothing and
+  read nothing locked. The settings were written as the skills show them, every exempted script
+  worked, and `transcript.md` was read only after the „ja“. After a „nein“ to
+  `allowAllUnixSockets` every command asked, the pre-approved preview too. Questions up to the
+  report without the guard setup: 13 and 11 (0.1.12: 15 and 12); with it 17 and 16.
+- **What that run and an independent review changed**, still in 0.1.13:
+  - One of three guard setups locked the default folder although `ANALYZR_OWNER_KEY_FILE` named
+    another file. `analyzr-read.mjs key-place` now prints where the key is looked for and the
+    entries that lock it, and both skills run it before they write. interview-facts' block had no
+    entry for the key at all, so a workspace with interviews only left it open.
+  - `permissions.ask` with the scripts' folder in both spellings: Claude Code offers no
+    „don't ask again“ for them, and asks where `node *` was allowed before (measured; what is
+    spelled through the skill's folder is not covered: the two pre-approved commands by intent,
+    any other script as well).
+  - `plan --write` prints `scanBeforeBundle` and `groups` `scanNotes`: the agent had missed the scan
+    before a bundle and looked for prepared transcripts itself.
+  - `questions list -o` would have replaced a list of the same day, which an earlier guide's record
+    names: it writes new files only, and the next one is `<YYYY-MM-DD>-2.questions.json`.
+  - `analyzr-interview guide` reads and writes through the pinned walk (`src/pinned.ts`): with
+    `--replace` it had followed a link swapped in between its check and its write. Tests now hold
+    the exempted scripts' other writers to the same.
+  - The texts: `.claude/settings.json` read before the health check, the settings apply at once,
+    the dry run only printed with the sandbox on, no key tests of the agent's own (in the sandbox
+    `test -r` calls the locked key readable), and that `ls` or `grep` run without a question.
+- **The second run, and a review of that state.** The skills ran to the end again, interview-facts
+  and interview-guide twice; the settings were the blocks' with the key's own place, and after an
+  update (the plugin in another folder) the agent offered new patterns, which worked at once. What
+  the two changed, still in 0.1.13:
+  - A key below a folder named with `[` or `*` stayed open to the Read tool, since a `Read(…)` rule
+    is a glob: `key-place` now escapes the path there. Measured: a backslash before `*`, `[` and
+    `]`, four for one of the path's own; `?` stays, for `\?` opened the file. The sandbox's
+    `credentials` held such paths as they are.
+  - `analyzr-read` and the CLI refuse a whole owner key or agent token in `ANALYZR_OWNER_KEY_FILE`,
+    `XDG_STATE_HOME` or `HOME` (the CLI in `--owner-key-file` too), which they would print as a
+    path; `analyzr-read` had refused a file named `analyzr_ok_key` and printed an agent token.
+  - Step 0 of integrate-landscape completes a setup of 0.1.12, which holds no path to replace; a
+    „nein“ to `allowAllUnixSockets` keeps the consultant's own `ask` entries; `key-place` runs in
+    the workspace, where a relative `ANALYZR_OWNER_KEY_FILE` starts; the offer advises against
+    „don't ask again“, which Claude Code still offers for the pre-approved spelling.
+  - interview-facts had replaced the facts file of the same interview unread: it reads an existing
+    one first. Its hand-over names `ANALYZR_OWNER_KEY_FILE` for a key at a place of its own.
+- **Not tried**: macOS (where rules with a `*` may bind commands too, so a converter's copy could
+  fail), an installed plugin instead of `--plugin-dir`, a plugin path with spaces, `*` or `[`,
+  Docker's socket itself, a Visio converter in the sandbox, and the texts changed after the second
+  run, but for step 0 of integrate-landscape, without a terminal: it offered to complete a setup of
+  0.1.12 with the key's own place, and nothing after a „nein“.
+- **Left**: a converted model took its pool's name („Vertrieb“), where its process's would say more.
+  The rest of step 5 stays: a tool's later model that matches a draft named, `inspect` reporting a
+  transcript in an export by its path only, the check against the owner's sample transcripts.
 
 **S7 "Gap release"** (after the live runs). Scope: §4.6, §4.7. Done when: `nordwind-gaps` is
 scored by `eval:replay` for the sim agent; the owner's live gate passes for both procedures
