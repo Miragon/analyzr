@@ -35,6 +35,7 @@ import {
   AnalysisActions,
   NetworkImpactView,
   NetworkPathsView,
+  useAnswers,
   type AnalysisResult,
 } from '@/components/network/network-analysis';
 import type {
@@ -77,7 +78,6 @@ import {
   filtersOf,
   hiddenText,
   answers,
-  impactMarks,
   impactQuery,
   isReadTooLarge,
   listParam,
@@ -86,7 +86,6 @@ import {
   networkQuery,
   nodeName,
   nothingFits,
-  pathMarks,
   pathsQuery,
   presentTypes,
   processCount,
@@ -628,17 +627,21 @@ export function NetworkPage() {
       go({ to: undefined, maxHops: undefined, include: undefined }, true);
     }
   }, [impactGone, missingTarget, go]);
-  /** What the drawing marks: the answer the panel shows, while it shows it (`resultOf`). */
+  /**
+   * What the drawing marks: the answer the panel shows, while it shows it (`resultOf`), by the
+   * answers' chunk, without which the panel shows none either.
+   */
   const impactData = impactQ.isError ? undefined : impactQ.data?.answer;
   const pathsData = pathsQ.isError ? undefined : pathsQ.data?.answer;
+  const { module: marks } = useAnswers(impactAsked !== null || pathsAsked !== null);
   const analysisMarks: NetworkAnalysisMarks | null = useMemo(() => {
-    if (edgeKey !== null) return null;
+    if (edgeKey !== null || marks === null) return null;
     if (impactAsked && impactData && !isReadTooLarge(impactData))
-      return answers(impactData, impactAsked) ? impactMarks(impactData) : null;
+      return answers(impactData, impactAsked) ? marks.impactMarks(impactData) : null;
     if (pathsAsked && pathsData && !isReadTooLarge(pathsData))
-      return answers(pathsData, pathsAsked) ? pathMarks(pathsData) : null;
+      return answers(pathsData, pathsAsked) ? marks.pathMarks(pathsData) : null;
     return null;
-  }, [edgeKey, impactAsked, impactData, pathsAsked, pathsData]);
+  }, [edgeKey, impactAsked, impactData, pathsAsked, pathsData, marks]);
   /** What „Status“ and „Art“ take off the drawing of what the panel shows: the panel says so. */
   const hidden =
     drawing && hiddenLines > 0 ? hiddenText(hiddenLines, edgeKey !== null, wide) : null;

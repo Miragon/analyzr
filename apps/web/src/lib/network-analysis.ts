@@ -1,13 +1,15 @@
+import type { NetworkAnalysisMarks, NetworkMark } from '@/components/network/network-canvas-types';
 import type {
   ImpactDirection,
   ImpactEntry,
   NetworkEdge,
   NetworkImpact,
+  NetworkPaths,
   PathHint,
 } from '@analyzr/client';
 
 import { isGenericName } from './generic-names';
-import { formatCount } from './network';
+import { formatCount, viaEdgeKey } from './network';
 
 /**
  * The impact and paths answers' texts and rules (M5 §4.8, S5), for the panel's answer views,
@@ -142,4 +144,43 @@ export function impactGroups(
     else groups.push({ distance: entry.distance, entries: [entry] });
   }
   return { groups, rest: Math.max(0, answer.reachedCount - listed.length) };
+}
+
+/** What an impact marks on the drawing: every process it lists, and their `via` edges. */
+export function impactMarks(answer: NetworkImpact): NetworkAnalysisMarks {
+  return {
+    kind: 'impact',
+    nodes: new Map(
+      answer.reached.map(
+        (e) => [e.ref, { distance: e.distance, look: e.certainty, target: false }] as const,
+      ),
+    ),
+    edges: new Set(answer.reached.map((e) => viaEdgeKey(answer.direction, e))),
+  };
+}
+
+/**
+ * What the paths mark on the drawing: the processes after the start, „gilt“ where a path through
+ * one needs no open relation, else open; the target, also without a path („Kein Weg“, §4.8); and
+ * the hops' edges.
+ */
+export function pathMarks(answer: NetworkPaths): NetworkAnalysisMarks {
+  const nodes = new Map<string, NetworkMark>();
+  for (const path of answer.paths)
+    for (const hop of path.hops) {
+      if (hop.to === answer.from.ref) continue;
+      const holds = !path.needsOpen || nodes.get(hop.to)?.look === 'holds';
+      nodes.set(hop.to, {
+        distance: null,
+        look: holds ? 'holds' : 'open',
+        target: hop.to === answer.to.ref,
+      });
+    }
+  if (!nodes.has(answer.to.ref))
+    nodes.set(answer.to.ref, { distance: null, look: null, target: true });
+  return {
+    kind: 'paths',
+    nodes,
+    edges: new Set(answer.paths.flatMap((p) => p.hops.map((h) => h.edgeKey))),
+  };
 }

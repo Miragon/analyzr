@@ -3,20 +3,25 @@ import type {
   ImpactEntry,
   NetworkEdge,
   NetworkImpact,
+  NetworkNode,
   NetworkPaths,
 } from '@analyzr/client';
 import { CircleCheckIcon, CircleDashedIcon, InfoIcon } from 'lucide-react';
-import { Fragment, useId, useMemo, type ReactNode } from 'react';
+import { Fragment, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/error-text';
+import { PickerList } from '@/components/picker-list';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { RELATION_STATUSES } from '@/lib/labels';
 import {
   ANALYSIS_TEXTS,
   CERTAINTY_LABEL,
   edgeTypeLabel,
   formatCount,
+  nodeTitle,
   readTooLargeText,
+  sortNodes,
   viaEdgeKey,
 } from '@/lib/network';
 import {
@@ -34,11 +39,16 @@ import { EDGE_TYPE_ICONS } from './edge-icons';
 import type { AnalysisResult } from './network-analysis';
 import { Section } from './network-panel';
 
+// eslint-disable-next-line react-refresh/only-export-components -- the page's marks, in this chunk
+export { impactMarks, pathMarks } from '@/lib/network-analysis';
+
 /**
  * The impact and paths answers in the panel (M5 §4.8), a chunk the map loads when one is asked
  * for (`network-analysis.tsx` frames them). Both render the REST answer as it comes, in its
  * order; the browser adds only what it reads from the network answer it holds (the name of a
  * row's message or signal, „über einen allgemeinen Namen“) and the names of the paths' processes.
+ * With them „Weg suchen“'s „Nach …“ and what an answer marks on the drawing, so opening the map
+ * loads neither.
  */
 
 /**
@@ -348,5 +358,86 @@ export function PathsAnswer({
         );
       }}
     </Body>
+  );
+}
+
+/**
+ * Options the „Nach …“ picker shows at once, within UX9's 60 controls (M5 §4.6): beside the
+ * drawing 20; beside „Liste“ three, as a full page of 40 rows is there too and the process
+ * view's lists fold while the picker is open (§9 "S5 as delivered" D10). The search narrows the
+ * rest.
+ */
+const TARGETS_SHOWN = { net: 20, list: 3 } as const;
+
+/**
+ * „Weg suchen“'s „Nach …“ picker over the network's other processes (search folded as „Prozess
+ * suchen …“ folds it). Here because it is needed once a process is selected, not to open the map.
+ */
+export function PathTargets({
+  node,
+  nodes,
+  shared,
+  list,
+  onPath,
+}: {
+  node: NetworkNode;
+  nodes: readonly NetworkNode[];
+  shared: ReadonlySet<string>;
+  list: boolean;
+  onPath: (to: string) => void;
+}) {
+  const [search, setSearch] = useState('');
+  const [picked, setPicked] = useState<string | null>(null);
+  // the targets whose own name fits the search first, as „Prozess suchen …“ lists its hits
+  const targets = useMemo(
+    () =>
+      sortNodes(
+        nodes.filter((n) => n.ref !== node.ref),
+        search,
+      ),
+    [nodes, node.ref, search],
+  );
+  // The arrow keys move the choice in the list (Radix checks the option they reach): Enter on an
+  // option or „Wege zeigen“ asks for the paths.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const option =
+      event.key === 'Enter' && event.target instanceof Element
+        ? event.target.closest('[role="radio"]')
+        : null;
+    const value = option?.getAttribute('data-value');
+    if (value) {
+      event.preventDefault();
+      onPath(value);
+    }
+  };
+  return (
+    <div className="contents" onKeyDown={onKeyDown}>
+      <PickerList
+        items={targets}
+        valueOf={(n) => n.ref}
+        searchText={(n) => [n.name, n.poolName ?? '', n.model.name ?? '', n.model.key].join(' ')}
+        render={(n) => <span className="min-w-0 truncate">{nodeTitle(n, shared)}</span>}
+        value={picked}
+        onChange={setPicked}
+        search={search}
+        onSearch={setSearch}
+        searchLabel={ANALYSIS_TEXTS.to}
+        placeholder="Prozess suchen …"
+        label="Ziel des Wegs"
+        emptyText="Kein anderer Prozess im Netz."
+        testId="network-path-target"
+        autoFocus
+        shown={list ? TARGETS_SHOWN.list : TARGETS_SHOWN.net}
+      />
+      <Button
+        size="sm"
+        className="self-start"
+        disabled={picked === null}
+        onClick={() => picked !== null && onPath(picked)}
+        data-testid="network-paths-go"
+      >
+        {ANALYSIS_TEXTS.go}
+      </Button>
+    </div>
   );
 }

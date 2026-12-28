@@ -18,8 +18,6 @@ import {
 import { compareNames } from '@analyzr/contracts/network-layout';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 
-import type { NetworkAnalysisMarks, NetworkMark } from '@/components/network/network-canvas-types';
-
 import { api, unwrapWithResponse } from './api';
 import {
   flagLine,
@@ -718,43 +716,4 @@ export function viaEdgeKey(
   const against = (entry.via.type === 'call') === (direction === 'dependents');
   const [from, to] = against ? [entry.ref, entry.via.from] : [entry.via.from, entry.ref];
   return `${entry.via.type}|${from}|${to}`;
-}
-
-/** What an impact marks on the drawing: every process it lists, and their `via` edges. */
-export function impactMarks(answer: NetworkImpact): NetworkAnalysisMarks {
-  return {
-    kind: 'impact',
-    nodes: new Map(
-      answer.reached.map(
-        (e) => [e.ref, { distance: e.distance, look: e.certainty, target: false }] as const,
-      ),
-    ),
-    edges: new Set(answer.reached.map((e) => viaEdgeKey(answer.direction, e))),
-  };
-}
-
-/**
- * What the paths mark on the drawing: the processes after the start, „gilt“ where a path through
- * one needs no open relation, else open; the target, also without a path („Kein Weg“, §4.8); and
- * the hops' edges.
- */
-export function pathMarks(answer: NetworkPaths): NetworkAnalysisMarks {
-  const nodes = new Map<string, NetworkMark>();
-  for (const path of answer.paths)
-    for (const hop of path.hops) {
-      if (hop.to === answer.from.ref) continue;
-      const holds = !path.needsOpen || nodes.get(hop.to)?.look === 'holds';
-      nodes.set(hop.to, {
-        distance: null,
-        look: holds ? 'holds' : 'open',
-        target: hop.to === answer.to.ref,
-      });
-    }
-  if (!nodes.has(answer.to.ref))
-    nodes.set(answer.to.ref, { distance: null, look: null, target: true });
-  return {
-    kind: 'paths',
-    nodes,
-    edges: new Set(answer.paths.flatMap((p) => p.hops.map((h) => h.edgeKey))),
-  };
 }

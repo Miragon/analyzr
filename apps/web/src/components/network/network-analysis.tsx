@@ -7,30 +7,14 @@ import type {
   NetworkReadTooLarge,
 } from '@analyzr/client';
 import { GitForkIcon, GitMergeIcon, RouteIcon } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ErrorText } from '@/components/error-text';
-import { PickerList } from '@/components/picker-list';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Spinner } from '@/components/ui/spinner';
-import {
-  ANALYSIS_TEXTS,
-  analysisKey,
-  impactTitle,
-  nodeTitle,
-  pathsTitle,
-  sortNodes,
-} from '@/lib/network';
+import { ANALYSIS_TEXTS, analysisKey, impactTitle, pathsTitle } from '@/lib/network';
 import { backOnEscape } from '@/lib/use-shortcuts';
 
 import { loadOnce } from './load-once';
@@ -54,16 +38,9 @@ export type AnalysisResult<T> =
   | { status: 'too-large'; totals: NetworkReadTooLarge['tooLarge'] }
   | { status: 'ok'; answer: T };
 
-/**
- * Options the „Nach …“ picker shows at once, within UX9's 60 controls (M5 §4.6): beside the
- * drawing 20; beside „Liste“ three, as a full page of 40 rows is there too and the process
- * view's lists fold while the picker is open (§9 "S5 as delivered" D10). The search narrows the
- * rest.
- */
-const TARGETS_SHOWN = { net: 20, list: 3 } as const;
-
-/** The answers' chunk, loaded once (`loadOnce`). */
-const { load: loadAnswers, useModule: useAnswers } = loadOnce(
+/** The answers' chunk, loaded once (`loadOnce`); the page takes the drawing's marks from it. */
+// eslint-disable-next-line react-refresh/only-export-components -- the chunk's hook, no component
+export const { useModule: useAnswers } = loadOnce(
   (): Promise<typeof AnswersModule> => import('./network-analysis-answers'),
 );
 
@@ -96,7 +73,7 @@ function Loading({ error }: { error: unknown }) {
 
 /**
  * „Was betrifft eine Änderung?“, „Wovon hängt der Prozess ab?“ and „Weg suchen“ with its „Nach …“
- * picker over the network's other processes (search folded as „Prozess suchen …“ folds it).
+ * picker (`PathTargets`, in the answers' chunk).
  */
 export function AnalysisActions({
   node,
@@ -119,47 +96,12 @@ export function AnalysisActions({
   onImpact: (direction: ImpactDirection) => void;
   onPath: (to: string) => void;
 }) {
-  const [search, setSearch] = useState('');
-  const [picked, setPicked] = useState<string | null>(null);
   const toggle = useRef<HTMLButtonElement>(null);
-  // the answers' chunk, so an answer shows as soon as it arrives
-  useEffect(() => {
-    loadAnswers().catch(() => undefined);
-  }, []);
-  // the targets whose own name fits the search first, as „Prozess suchen …“ lists its hits
-  const targets = useMemo(
-    () =>
-      sortNodes(
-        nodes.filter((n) => n.ref !== node.ref),
-        search,
-      ),
-    [nodes, node.ref, search],
-  );
+  // the answers' chunk, which holds „Nach …“ too, so both show as soon as they are asked for
+  const { module: answers, error } = useAnswers();
   const close = () => {
     setPicking(false);
-    setPicked(null);
     toggle.current?.focus();
-  };
-  // The arrow keys move the choice in the list (Radix checks the option they reach): Enter on an
-  // option or „Wege zeigen“ asks for the paths; Esc closes the list, neither the process view nor
-  // a phone's sheet, whose Escape would leave the focus in its inert content.
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!picking) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
-    const option =
-      event.key === 'Enter' && event.target instanceof Element
-        ? event.target.closest('[role="radio"]')
-        : null;
-    const value = option?.getAttribute('data-value');
-    if (value) {
-      event.preventDefault();
-      onPath(value);
-    }
   };
   const question = (direction: ImpactDirection, icon: ReactNode) => (
     <Button
@@ -174,6 +116,14 @@ export function AnalysisActions({
       {ANALYSIS_TEXTS[direction]}
     </Button>
   );
+  // Esc closes the list, also from the button „Weg suchen“: neither the process view nor a
+  // phone's sheet, whose Escape would leave the focus in its inert content.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!picking || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
   return (
     <div
       className="flex flex-col gap-1.5"
@@ -195,38 +145,17 @@ export function AnalysisActions({
         <RouteIcon data-icon="inline-start" />
         {ANALYSIS_TEXTS.paths}
       </Button>
-      {picking ? (
-        <>
-          <PickerList
-            items={targets}
-            valueOf={(n) => n.ref}
-            searchText={(n) =>
-              [n.name, n.poolName ?? '', n.model.name ?? '', n.model.key].join(' ')
-            }
-            render={(n) => <span className="min-w-0 truncate">{nodeTitle(n, shared)}</span>}
-            value={picked}
-            onChange={setPicked}
-            search={search}
-            onSearch={setSearch}
-            searchLabel={ANALYSIS_TEXTS.to}
-            placeholder="Prozess suchen …"
-            label="Ziel des Wegs"
-            emptyText="Kein anderer Prozess im Netz."
-            testId="network-path-target"
-            autoFocus
-            shown={list ? TARGETS_SHOWN.list : TARGETS_SHOWN.net}
-          />
-          <Button
-            size="sm"
-            className="self-start"
-            disabled={picked === null}
-            onClick={() => picked !== null && onPath(picked)}
-            data-testid="network-paths-go"
-          >
-            {ANALYSIS_TEXTS.go}
-          </Button>
-        </>
-      ) : null}
+      {!picking ? null : answers ? (
+        <answers.PathTargets
+          node={node}
+          nodes={nodes}
+          shared={shared}
+          list={list}
+          onPath={onPath}
+        />
+      ) : (
+        <Loading error={error} />
+      )}
     </div>
   );
 }

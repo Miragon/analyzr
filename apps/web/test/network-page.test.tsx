@@ -2773,6 +2773,13 @@ describe('impact and paths after the reviews (M5 §9 "S5 as delivered")', () => 
     await user.keyboard('{Escape}');
     expect(within(process).queryByRole('radiogroup')).toBeNull();
     expect(router.state.location.search['process']).toBe(ORDER.ref);
+    // and from „Weg suchen“ itself, which stands beside the list, not in it
+    await user.click(open);
+    act(() => open.focus());
+    await user.keyboard('{Escape}');
+    expect(within(process).queryByRole('radiogroup')).toBeNull();
+    expect(document.activeElement).toBe(open);
+    expect(router.state.location.search['process']).toBe(ORDER.ref);
     // Enter on an option asks for the paths to it
     await user.click(open);
     await user.tab();
