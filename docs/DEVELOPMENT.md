@@ -4010,10 +4010,11 @@ with 48 px of its neighbour, clear of the chevron), each badge its object's open
 all from `src/lib/project-counts.ts` `useProjectCounts` (the same numbers feed „Als Nächstes“ and
 „Offene Punkte“; the three badges never count one item: „Relationen“ `isReviewItem`,
 „Wertschöpfungskette“ `isOpenPlacement`, „Offene Fragen“ `totals.ask`, holds only there;
-while the head's candidates are missing, `candidatesUnavailable`, „Offene Fragen“ shows its count with „+“, also „0+“, and why as
-its title and to screen readers, since „Prozess ohne Verbindung“ is held back then, blind review
-15). **The chain's tab** (`chainTab`) waits for the first answer: a project without a chain, a 404
-that `valueChainQuery` (`src/lib/queries.ts`) reads as the data `null` and not as an error, never
+while the head's candidates are missing, `candidatesUnavailable`, „Offene Fragen“ shows its count
+with „+“, also „0+“, and why as its title and to screen readers, since „Prozess ohne Verbindung“ is
+held back then, blind review 15). **The chain's tab** (`chainTab`) waits for the first answer: a
+project without a chain, a 404 that `valueChainQuery` (`src/lib/queries.ts`) reads as the data
+`null` and not as an error, never
 shows it, not for a moment on a refetch either, and loses it when the chain is deleted; any other
 failure shows it, since the chain may be there, and so does a page of the chain itself (the step
 view). The first save of a new chain drops the known `null` (`value-chain-page.tsx` `onSaved`), so
@@ -4684,8 +4685,9 @@ of the filters, the list or the panel.
   head, +1.9 KB; 237.5 KB with S5 and `main`'s npm updates of 2026-12-27, 237.7 KB with S6
   and since decision 56) with no network module, elkjs or `network-layout` in its static closure;
   the map-only code 31.4 KB (32,142 B; 32,100 before decision 56, 30.8 KB before S6) of its own 32
-  KB budget (`NETWORK_BUDGET`: the page 14.5, the canvas 10.2, the chunk both share 5.9, the line ends
-  0.8; 25.1 at S4, 29.6 with S5, both of 30 KB; 32 since owner decision 55), no zod; diagram-js 73.3
+  KB budget (`NETWORK_BUDGET`: the page 14.5, the canvas 10.2, the chunk both share 5.9, the line
+  ends 0.8; 25.1 at S4, 29.6 with S5, both of 30 KB; 32 since owner decision 55), no zod;
+  diagram-js 73.3
   KB in the guard's measuring build, which groups it in one chunk (the shipped canvas reaches it
   through the `zoomscroll` chunk it shares with bpmn-js and the chain, 22.1 KB); the ELK worker one
   asset of 467.1 KB gzip (bound 480 KB), named by the canvas chunk only. apps/web's elkjs pin equals
