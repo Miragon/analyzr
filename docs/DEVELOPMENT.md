@@ -4841,12 +4841,13 @@ requires:
   properties;
 - `import type` for types (`verbatimModuleSyntax`).
 
-TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.76 supports `<6.1`.
+TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.77 supports `<6.1`.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
-than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.4
-since 2026-12-19) and, since owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.7`
+than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.6
+since 2026-12-28; Dependabot raises only the web's pin, so raise the override with it) and, since
+owner decision 2026-12-06, one zod v4 via `overrides` (`'zod@4': 4.6.7`
 since plugin 0.1.13, 4.6.6 before: 4.6.5 has GHSA-mrhx-c7xc-m3w5, an oversized collection exhausts
 memory, so every zod 4 is the patched one, the workspace's pins and the copy
 `eslint-plugin-react-hooks` pulls in alike; the value chain packages take zod as a peer since
@@ -4963,8 +4964,9 @@ warning, a generic attribute without namespace information that it drops, to std
 the attribute just as before, without printing); counting them as losses, a follow-up, needs the
 next `NORMALIZE_BPMN_VERSION`. `pnpm dedupe` leaves one copy of each: bpmn-js in the web reads with
 bpmn-moddle 10.4.0 and moddle-xml 13.0.0 too, the server's `@hono/zod-openapi` takes zod-to-openapi
-9.3.0, and tools/integrate's rolldown 1.5.1 is the one the web has built with since 2026-12-19 (Vite
-takes `~1.5.0`, so a lower pin there would lower the web's). radix-ui is 1.9.1 since
+9.3.0, and tools/integrate's rolldown 1.5.1 was the one the web built with from 2026-12-19 on, until Vite
+8.4.6 (2026-12-28) took 1.6.0 for the web alone; the plugin keeps 1.5.1 until its next version.
+radix-ui is 1.9.1 since
 2026-12-27 (1.8.4 since 2026-12-18): the Escape flake that kept it at 1.6.7 (with 1.8.1 on
 2026-12-06 and 2026-12-07) came from the tests: the toast store outlived a test, react-toast 1.3
 mounts a later test's stale toasts inside `startTransition`, after that test's dialog opened,
