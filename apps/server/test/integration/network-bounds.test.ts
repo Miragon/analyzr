@@ -5,7 +5,8 @@
  * bounds (every route answers, requests at once read once), and projects past each read bound,
  * which answer only the totals on every route and read no topology; `headTopology`'s rows grow
  * with the relations, the flows and the findings' refs, not with 50,000 more elements in a model
- * that has a flow to a black-box pool. Synthetic models only.
+ * that has a flow to a black-box pool; and over MCP (S7) the hub's and the totals' answers are
+ * REST's. Synthetic models only.
  */
 import {
   MAX_IMPORT_FILES,
@@ -36,6 +37,7 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import { importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeBpmn, type FakeElement } from '../support/fake-analysis.ts';
+import { mcpCaller } from '../support/mcp.ts';
 import {
   asJson,
   endsOf,
@@ -204,6 +206,38 @@ describe('a hub of 300 relations in and 300 out', () => {
       expect(answer, `${from} → ${to}`).toEqual(
         asJson({ seq: pure.seq, ...tracePaths(pure.graph, query) }),
       );
+    }
+  });
+
+  it('answers over MCP as REST does, past the paths’ cap', async () => {
+    const mcp = await mcpCaller(t, (await t.createToken(H, ['analyzr:read'])).secret);
+    try {
+      for (const direction of ['dependents', 'dependencies'] as const) {
+        const process = ref('Hub');
+        const answer = await mcp.call('impact_of', { projectId: H, process, direction, depth: 10 });
+        expect(answer.isError, answer.text.slice(0, 500)).toBe(false);
+        expect(answer.data, direction).toEqual(
+          await json(
+            await t.asOwner(
+              `${API}/network/impact?process=${enc(process)}&direction=${direction}&depth=10`,
+            ),
+          ),
+        );
+      }
+      const [from, to] = [ref('I000'), ref('O299')];
+      const traced = await mcp.call('trace_landscape_path', {
+        projectId: H,
+        from,
+        to,
+        maxHops: 10,
+      });
+      expect(traced.data).toEqual(
+        await json(
+          await t.asOwner(`${API}/network/paths?from=${enc(from)}&to=${enc(to)}&maxHops=10`),
+        ),
+      );
+    } finally {
+      await mcp.close();
     }
   });
 
@@ -491,6 +525,26 @@ describe('past a read bound', () => {
         logged.filter((q) => /"(fact|finding)"/.test(q)),
         path,
       ).toEqual([]);
+    }
+    // Over MCP the same totals and nothing else (S7): the output schema allows them.
+    const mcp = await mcpCaller(t, (await t.createToken(key, ['analyzr:read'])).secret);
+    try {
+      const nowhere = 'irgendwo/modell#Process_X';
+      const { lastSeq } = await json<Project>(await t.asOwner(API));
+      for (const [tool, args] of [
+        ['impact_of', { process: nowhere }],
+        ['trace_landscape_path', { from: nowhere, to: nowhere }],
+      ] as const) {
+        const answer = await mcp.call(tool, { projectId: key, ...args });
+        expect(answer.isError, answer.text).toBe(false);
+        expect(answer.data, tool).toEqual({
+          projectId: project.id,
+          seq: lastSeq,
+          tooLarge: totals,
+        });
+      }
+    } finally {
+      await mcp.close();
     }
   }
 

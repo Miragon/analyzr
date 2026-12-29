@@ -1,12 +1,12 @@
 # analyzr – Milestone M5 "Process network map"
 
-Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 merged as a pull request of its own after theirs (decisions 50 (1), 51 and 55 (5), §9 "S6 as delivered"); the look at the map and Q10 decided (decision 55, 2026-12-27, taken by the implementing agent on the owner's delegation; §9 "The look at the map", §13); the map a tab of its own since decision 56 (1) (2026-12-28, which amends Q2; §9 "The map as a tab as delivered"), the filter „Bereich“ from the models' folders on a branch of its own (decisions 56 (2) and 57, §9 "Bereich as delivered") · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB), 51 (2026-12-26: „Schritt“'s chunk within 3 KB and the legend's within 2 KB; S6's D3 and D9 confirmed; the step picker as built until the look at the map, decided on 2026-12-28 under 55), 55 (2026-12-27: the look at the map, `NETWORK_BUDGET` at 32 KB, Q10's answer), 56 (2026-12-28: „Netz als Reiter, Kette nur bei Bedarf“; the filter „Bereich“ as a second step), 57 (2026-12-28: „Bereich“ in every project with folders, `NETWORK_BUDGET` at 33 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
+Status: concept (2026-12-19), written on the owner's „mach weiter“ after the prototype; Q1 to Q6 decided (decision 42, 2026-12-19), S0 merged ([#54 docs: M5 process network map concept and owner decision 42 (M5 S0)](https://github.com/Miragon/analyzr/pull/54)); S1 merged ([#56 feat(relations): the process network core, with impact and paths, pure (M5 S1)](https://github.com/Miragon/analyzr/pull/56), decision 44 (1), §9 "S1 as delivered"); S2 merged ([#57 feat(contracts,eval): the process network's layout and eval:network, elkjs in a worker thread (M5 S2)](https://github.com/Miragon/analyzr/pull/57), decision 45 (1), §9 "S2 as delivered"); S3 to S5 merged as one pull request after the integrate plugin 0.1.13, with the plugin at 0.1.14 (decision 42 (4); decisions 45 (2), 46 (1) and 49 (1), §9 "S3 as delivered", "S4 as delivered" and "S5 as delivered"); Q9 decided (decision 46 (2)), Q11 and Q12 decided (decision 47: names on one line from zoom 0.3, `eval:network`'s seeds 1 to 16; §9 "S4 as delivered", "After decision 47"), Q13 and Q14 decided (decision 48: the open ends as a tag inside the box and one line up to zoom 0.85; §9 "After decision 48" and "After the review of decision 48"); Q7 decided (decision 49 (2): „Je Art, mit Antwortregel“, depth 3 by default); Q8 decided (decision 50 (2): „Ansichten als Link, ohne gespeicherte Positionen“, so no S8); S6 merged as a pull request of its own after theirs (decisions 50 (1), 51 and 55 (5), §9 "S6 as delivered"); the look at the map and Q10 decided (decision 55, 2026-12-27, taken by the implementing agent on the owner's delegation; §9 "The look at the map", §13); the map a tab of its own since decision 56 (1) (2026-12-28, which amends Q2; §9 "The map as a tab as delivered"), the filter „Bereich“ from the models' folders on a branch of its own (decisions 56 (2) and 57, §9 "Bereich as delivered"); S7 on a branch of its own after the live runs (decision 59, §9 "S7 as delivered") · Owner decisions: 22 (the process network map is the next milestone, OKF deferred; then paused), 24 (6) (M6 before M5, amended for M5 by 42 (4)), 41 (1) (resumed on 2026-12-18: a prototype first, then this concept with its open questions), 42 (the answers to Q1 to Q6), 43 (2) (S1 next), 44 (S1 merged, S2 next), 45 (S2 merged, S3 on a branch), 46 (S4 on a branch stacked on S3, no pull request before S3 to S5 are done and 0.1.13 is on `main`; Q9's answer), 47 (2026-12-22: Q11's and Q12's answers), 48 (2026-12-22: Q13's and Q14's answers), 49 (2026-12-23: S5 on a branch stacked on S4; Q7's answer), 50 (2026-12-23: S6 on a branch stacked on S5, HANDOFF's pull request beside it; Q8's answer; „über eine manuelle Relation“; the answers' chunk within 4 KB), 51 (2026-12-26: „Schritt“'s chunk within 3 KB and the legend's within 2 KB; S6's D3 and D9 confirmed; the step picker as built until the look at the map, decided on 2026-12-28 under 55), 55 (2026-12-27: the look at the map, `NETWORK_BUDGET` at 32 KB, Q10's answer), 56 (2026-12-28: „Netz als Reiter, Kette nur bei Bedarf“; the filter „Bereich“ as a second step), 57 (2026-12-28: „Bereich“ in every project with folders, `NETWORK_BUDGET` at 33 KB) · Branch: `dominikhorn93/m5-concept` for this document; every slice gets a feature branch of its own, and nothing lands on `main` without the owner's OK, then only as a squash-merged pull request (HANDOFF §9) · Spec: issue [#2 Process network map](https://github.com/Miragon/analyzr/issues/2) · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) (the value chain), [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) (the live-run freeze, §7) · Data: the public demo's `nordwind-handel` at event 253 (the prototype, §11)
 
 M5 draws the landscape bottom-up: one node per process, the relations of M2 and M3 between them
 as edges. It adds three things: a process-level read model over the stored relations, findings
 and in-model message flows (M4's placements join it as a filter); a read-only map in the web UI;
 and two analyses over it, impact („Was betrifft eine Änderung?“) and end-to-end paths, over REST
-and, after the owner's live runs, over MCP (`impact_of`, `trace_landscape_path`). It needs only
+and over MCP (`impact_of`, `trace_landscape_path`; S7). It needs only
 stored head state: no BPMN parse, no candidate pass, no LLM.
 
 Order: decision 22 made the map the next milestone and deferred OKF („okf brauchen wir erstmal
@@ -3622,6 +3622,45 @@ procedure changed. §4.3 to §4.9 say what it does; here why, and what was measu
 - Left as it is: a click on a neighbour in the „Umfeld“ of a process outside the area can lead back
   to the area's drawing, since that neighbour is on it. Not checked: a real phone, a screen reader,
   Firefox and Safari.
+
+### S7 as delivered
+
+2026-12-29, after the first live runs passed (decisions 58 and 59), on the branch
+`dominikhorn93/mcp-network`: `impact_of` and `trace_landscape_path` in
+`apps/server/src/mcp/server.ts`, over S3's use cases, so a tool's `structuredContent` and its text
+are REST's body.
+
+- **Deviations**
+  - **D1 Flat outputs.** REST answers a union, `NetworkImpact` or past a read bound
+    `NetworkReadTooLarge`; the SDK needs an object root. Each tool's output is one object with
+    every field of both, of which only `seq` is required, as `submit_analysis` does for its two
+    results. The descriptions say when only the totals come back.
+  - **D2 Numbers are numbers.** `depth` and `maxHops` refuse `"3"`: REST's query coerces text,
+    and a tool's arguments are JSON. Defaults and bounds are REST's constants.
+  - **D3 Two texts beside the tools.** Since decision 56 a project without a chain has no tab
+    „Wertschöpfungskette“. `get_value_chain`'s description and the prompt `draft_value_chain`
+    still sent a human there; both now name „Einstellungen → Wertschöpfungskette anlegen“, as the
+    tool's 404 does since decision 56, and the description adds that having no chain is the usual
+    case.
+- **The snapshot** `mcp-tools.json` gains the two tools (21 to 23) and D3's one description;
+  `mcp-prompts.json`, `MCP_INSTRUCTIONS`, REST, the contracts, the client, the procedures and
+  both plugins are unchanged. The live runs of decisions 58 and 59 ran without the two tools, which
+  no procedure names.
+- **Tests.** Every process of the event-253 fixture, both directions and two paths per process,
+  equal to REST with the default and with other arguments; the hub of 300 relations in and 300
+  out; the totals past each read bound; unknown processes and an element's ref as 404 problems,
+  foreign projects, malformed arguments; the client checks every answer against the output schema.
+- **After an independent review** (three reviewers, one of whom answered questions about
+  `nordwind-handel` with the tools alone; every finding checked by another agent). The answers were
+  right, the first descriptions were not: they let an agent read `via.from` as a relation's sender
+  (it is the process one hop nearer), take `truncated: false` for a complete list (neither the cap
+  of 500 nor `depth` sets it), an empty `openEnds` for "nothing is missing" (unresolved and dynamic
+  calls are findings, not relations), an open entry's last relation for the open one, and a `null`
+  hint for "not in the other direction either" (with `include=accepted` that search follows
+  accepted relations only). The descriptions now say each.
+- **Handed on.** The integrate plugin's interview skills list the read tools they may use
+  (`tools/integrate/skills/_shared/mcp-read-tools.md`); adding the two is a plugin release and is
+  left for the next one. `list_open_questions` stays M6 S7's.
 
 ## 10. Out of scope
 

@@ -48,9 +48,11 @@ const READ_TOOLS = [
   'get_relations',
   'get_value_chain',
   'get_value_chain_document',
+  'impact_of',
   'list_processes',
   'list_projects',
   'list_unplaced_processes',
+  'trace_landscape_path',
   'which_processes_use',
 ];
 const WRITE_TOOLS = [
@@ -524,6 +526,73 @@ describe.each<Negotiation>(['default', 'auto'])('every tool (%s negotiation)', (
     await expectInvalid(c, 'find_unlinked_events', { projectId: 'contract', kinds: ['timer'] });
   });
 
+  it('impact_of: the callers of a process, and what it depends on', async () => {
+    const callee = `${PAYMENT}#Process_PaymentCollection`;
+    const impact = await call(c, 'impact_of', { projectId: 'contract', process: callee });
+    expect(impact.isError, impact.text).toBe(false);
+    expect(impact.data).toMatchObject({
+      process: { ref: callee },
+      direction: 'dependents',
+      depth: 3,
+      include: 'open',
+      truncated: false,
+    });
+    expect(impact.data).not.toHaveProperty('tooLarge');
+    // A change of the called process affects its caller, over the accepted call.
+    expect(impact.data['reached']).toContainEqual(
+      expect.objectContaining({
+        ref: ORDER_PROCESS,
+        distance: 1,
+        certainty: 'holds',
+        via: expect.objectContaining({ from: callee, type: 'call' }) as unknown,
+      }),
+    );
+    const needs = await call(c, 'impact_of', {
+      projectId: 'contract',
+      process: ORDER_PROCESS,
+      direction: 'dependencies',
+      depth: 1,
+      include: 'accepted',
+    });
+    expect((needs.data['reached'] as { ref: string }[]).map((r) => r.ref)).toEqual([callee]);
+
+    await expectInvalid(c, 'impact_of', { projectId: 'contract' });
+    await expectInvalid(c, 'impact_of', { projectId: 'contract', process: 'no ref' });
+    for (const bad of [{ depth: 0 }, { depth: 11 }, { depth: 2.5 }, { depth: '3' }]) {
+      await expectInvalid(c, 'impact_of', { projectId: 'contract', process: callee, ...bad });
+    }
+    for (const bad of [{ direction: 'up' }, { include: 'all' }]) {
+      await expectInvalid(c, 'impact_of', { projectId: 'contract', process: callee, ...bad });
+    }
+    expect(
+      await problem(c, 'impact_of', { projectId: 'contract', process: `${ORDER}#Process_Nope` }),
+    ).toMatchObject({ code: 'not-found', status: 404 });
+  });
+
+  it('trace_landscape_path: a path along the call, and the hint against it', async () => {
+    const callee = `${PAYMENT}#Process_PaymentCollection`;
+    const there = { projectId: 'contract', from: ORDER_PROCESS, to: callee };
+    const found = await call(c, 'trace_landscape_path', { ...there, include: 'accepted' });
+    expect(found.isError, found.text).toBe(false);
+    expect(found.data).toMatchObject({ maxHops: 6, include: 'accepted', complete: true });
+    expect(found.data).not.toHaveProperty('tooLarge');
+    expect((found.data['paths'] as unknown[])[0]).toMatchObject({
+      hops: [{ from: ORDER_PROCESS, to: callee, type: 'call', strongestStatus: 'accepted' }],
+      needsOpen: false,
+    });
+    const back = { projectId: 'contract', from: callee, to: ORDER_PROCESS };
+    const none = await call(c, 'trace_landscape_path', { ...back, include: 'accepted' });
+    expect(none.data).toMatchObject({ paths: [], pathCount: 0, hint: 'reverse-exists' });
+
+    await expectInvalid(c, 'trace_landscape_path', { projectId: 'contract', from: callee });
+    for (const bad of [{ maxHops: 0 }, { maxHops: 11 }, { include: 'all' }, { to: 'no ref' }]) {
+      await expectInvalid(c, 'trace_landscape_path', { ...there, ...bad });
+    }
+    expect(
+      await problem(c, 'trace_landscape_path', { ...there, to: `${ORDER}#Process_Nope` }),
+    ).toMatchObject({ code: 'not-found', status: 404 });
+  });
+
   it('get_procedure: the procedure by id, 404 for unknown ids', async () => {
     const out = await call(c, 'get_procedure', {});
     expect(out.isError).toBe(false);
@@ -617,6 +686,8 @@ describe.each<Negotiation>(['default', 'auto'])('every tool (%s negotiation)', (
       ['get_relations', {}],
       ['which_processes_use', { kind: 'message', name: 'WareVersandbereit' }],
       ['find_unlinked_events', {}],
+      ['impact_of', { process: ORDER_PROCESS }],
+      ['trace_landscape_path', { from: ORDER_PROCESS, to: ORDER_PROCESS }],
       ['get_value_chain', {}],
       ['get_value_chain_document', {}],
       ['list_unplaced_processes', {}],

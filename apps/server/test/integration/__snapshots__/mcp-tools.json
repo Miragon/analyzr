@@ -3768,7 +3768,7 @@
     {
       "name": "get_value_chain",
       "title": "Get the value chain",
-      "description": "The project's value chain (Wertschöpfungskette) from its head revision: every step with kind (core, management, support, other), depth, rank, path, sub-steps, owner org units, link and placement counts; every non-obsolete placement (step → process) with status, endpoint state, tier and version, including placements on removed steps (stepLive false); the findings (process-without-step with its review state and the steps of its callers, step-without-process at the topmost step, unresolved-link); the stage of its placement pipeline (pipeline: waiting_for_agent … incorporated, the current task, review and held items, due processes) and the open processes an agent was unsure about (unsure, with the reason and whether their input is unchanged). Answers not-found while the project has no value chain: a human creates it on the value chain page of the analyzr web UI (tab Wertschöpfungskette, /projects/<project key>/value-chain) or with analyzr value-chain push.",
+      "description": "The project's value chain (Wertschöpfungskette) from its head revision: every step with kind (core, management, support, other), depth, rank, path, sub-steps, owner org units, link and placement counts; every non-obsolete placement (step → process) with status, endpoint state, tier and version, including placements on removed steps (stepLive false); the findings (process-without-step with its review state and the steps of its callers, step-without-process at the topmost step, unresolved-link); the stage of its placement pipeline (pipeline: waiting_for_agent … incorporated, the current task, review and held items, due processes) and the open processes an agent was unsure about (unsure, with the reason and whether their input is unchanged). Answers not-found while the project has no value chain, which is the usual case; if it is to have one, a human creates it on the value chain page of the analyzr web UI (Einstellungen → Wertschöpfungskette anlegen, /projects/<project key>/value-chain) or with analyzr value-chain push.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -4573,6 +4573,338 @@
         ],
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 500000
+      }
+    },
+    {
+      "name": "impact_of",
+      "title": "Impact of a process",
+      "description": "What a change of a process can affect (direction dependents, the default: the processes that call it and those its messages, signals, triggers and manual relations lead to), or what the process itself depends on (dependencies: the reverse). Walks the live relations and the message flows between the processes of one model, up to depth hops (default 3). reached lists at most 500 processes, nearest first; reachedCount is how many lie within depth (larger than the list: the farthest are missing from it), and a larger depth may reach more. Each has its distance, its certainty (holds: reached over accepted relations and message flows alone, with the distance on that way; open: every way within depth has at least one proposed or held relation or one whose endpoint changed, left out with include accepted) and via, its last hop: the process one hop nearer (from), the relation type and at most 3 relation ids (none for a message flow). via.from is not the relation's sender: a call points from the dependent process to the one it depends on, every other relation from the one depended on to the dependent. The open relation of an open entry can be an earlier hop. openEnds lists relations whose other end is missing, where the walk would go on (at most 100 of openEndCount). withheldByReplyRule counts the hops left out because a service that answers several processes does not connect them with each other. truncated: the walk ran out of its budget (reachedCount is then a minimum) or the list reached its size limit, not the caps above; ask with a smaller depth. Rejected relations never count. The answer follows the stored relations: one nobody has found yet is missing from it, and so are the calls and events among get_landscape's findings (a call to an expression or an unknown process id, a message nobody catches or throws). Past 5000 models or 50000 relations only the totals come back (tooLarge).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?:prj_[0-7][0-9A-HJKMNP-TV-Z]{25}|[a-z0-9]+(?:-[a-z0-9]+)*)$",
+            "description": "Project id (prj_…) or project key, e.g. \"nordwind-handel\".",
+            "example": "nordwind-handel"
+          },
+          "process": {
+            "description": "Process ref, e.g. \"vertrieb/auftragsabwicklung#Process_Auftrag\".",
+            "$ref": "#/$defs/Ref"
+          },
+          "direction": {
+            "default": "dependents",
+            "description": "dependents: what a change of the process can affect; dependencies: what it depends on.",
+            "$ref": "#/$defs/ImpactDirection"
+          },
+          "depth": {
+            "default": 3,
+            "description": "Hops to walk at most (1–10).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "include": {
+            "default": "open",
+            "description": "open: proposed and held relations and changed endpoints too; accepted: only accepted relations with unchanged endpoints and message flows.",
+            "$ref": "#/$defs/NetworkInclude"
+          }
+        },
+        "required": [
+          "projectId",
+          "process"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+          "Ref": {
+            "type": "string",
+            "maxLength": 456,
+            "pattern": "^([a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)#([A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*)$",
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "example": "vertrieb/auftragsabwicklung#Event_WareVersandbereit"
+          },
+          "ImpactDirection": {
+            "type": "string",
+            "enum": [
+              "dependents",
+              "dependencies"
+            ],
+            "description": "„Betroffene“ or „Abhängigkeiten“."
+          },
+          "NetworkInclude": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted"
+            ],
+            "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "process": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/$defs/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "ref",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "direction": {
+            "$ref": "#/$defs/ImpactDirection"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "include": {
+            "$ref": "#/$defs/NetworkInclude"
+          },
+          "reached": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ImpactEntry"
+            }
+          },
+          "reachedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "openEnds": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ImpactOpenEnd"
+            }
+          },
+          "openEndCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "withheldByReplyRule": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "projectId": {
+            "$ref": "#/$defs/ProjectId"
+          },
+          "tooLarge": {
+            "type": "object",
+            "properties": {
+              "models": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "relations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "models",
+              "relations"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "seq"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "$defs": {
+          "Ref": {
+            "type": "string",
+            "maxLength": 456,
+            "pattern": "^([a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)#([A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*)$",
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "example": "vertrieb/auftragsabwicklung#Event_WareVersandbereit"
+          },
+          "ImpactDirection": {
+            "type": "string",
+            "enum": [
+              "dependents",
+              "dependencies"
+            ],
+            "description": "„Betroffene“ or „Abhängigkeiten“."
+          },
+          "NetworkInclude": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted"
+            ],
+            "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too."
+          },
+          "ImpactEntry": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/$defs/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "distance": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10
+              },
+              "certainty": {
+                "$ref": "#/$defs/ImpactCertainty"
+              },
+              "via": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "$ref": "#/$defs/Ref"
+                  },
+                  "type": {
+                    "$ref": "#/$defs/NetworkEdgeType"
+                  },
+                  "relationIds": {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/RelationId"
+                    }
+                  }
+                },
+                "required": [
+                  "from",
+                  "type",
+                  "relationIds"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "ref",
+              "name",
+              "distance",
+              "certainty",
+              "via"
+            ],
+            "additionalProperties": false,
+            "description": "A process an impact reaches."
+          },
+          "ImpactCertainty": {
+            "type": "string",
+            "enum": [
+              "holds",
+              "open"
+            ],
+            "description": "`holds`: reached over „gilt“; `open`: only with open relations."
+          },
+          "NetworkEdgeType": {
+            "type": "string",
+            "enum": [
+              "call",
+              "message",
+              "signal",
+              "trigger",
+              "manual",
+              "flow"
+            ],
+            "description": "A relation type, or `flow` (a message flow „Im Modell“)."
+          },
+          "RelationId": {
+            "type": "string",
+            "pattern": "^rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "description": "Relation id (`rel_` + ULID).",
+            "example": "rel_01J9Z3N4X5Q6R7S8T9V0W1X2Y3"
+          },
+          "ImpactOpenEnd": {
+            "type": "object",
+            "properties": {
+              "relationId": {
+                "$ref": "#/$defs/RelationId"
+              },
+              "type": {
+                "$ref": "#/$defs/RelationType"
+              },
+              "status": {
+                "$ref": "#/$defs/NetworkStatus"
+              },
+              "atProcess": {
+                "$ref": "#/$defs/Ref"
+              }
+            },
+            "required": [
+              "relationId",
+              "type",
+              "status",
+              "atProcess"
+            ],
+            "additionalProperties": false,
+            "description": "A live relation with a gone end where the walk would go on („Endpunkt fehlt“)."
+          },
+          "RelationType": {
+            "type": "string",
+            "enum": [
+              "call",
+              "message",
+              "signal",
+              "trigger",
+              "manual"
+            ],
+            "description": "Type of a relation between two processes."
+          },
+          "NetworkStatus": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "accepted",
+              "rejected",
+              "held"
+            ],
+            "description": "A relation status but `obsolete`."
+          },
+          "ProjectId": {
+            "type": "string",
+            "pattern": "^prj_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "description": "Project id (`prj_` + ULID).",
+            "example": "prj_01J9Z3N4X5Q6R7S8T9V0W1X2Y3"
+          }
+        }
       },
       "annotations": {
         "readOnlyHint": true,
@@ -6920,6 +7252,307 @@
       },
       "annotations": {
         "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "anthropic/maxResultSizeChars": 500000
+      }
+    },
+    {
+      "name": "trace_landscape_path",
+      "title": "Trace a path through the landscape",
+      "description": "The end-to-end paths from one process to another along the arrows of the live relations and the message flows between the processes of one model: at most 10, the shortest first, none longer than maxHops hops (default 6). A call leads into the called process and never on to its other callers; a service that answers several processes does not connect them with each other. Each hop has its type, strongestStatus (modelled: a message flow inside the model) and relation ids; needsOpen marks a path with a hop that no accepted, unchanged relation or message flow carries (include accepted leaves such paths out). pathCount counts every path found, a minimum while complete is false (the search ran out of its budget). Without a path, hint names the first of these that exists within maxHops: exists-with-open (only with include accepted: a path over open relations; ask with include open), reverse-exists (a path from the target to the start, over the relations include allows), rejected-only (a path that needs rejected relations); null: none of these, or the search ran out of its budget (complete is then false). Rejected relations never count. The answer follows the stored relations: one nobody has found yet is missing from it, and so are the calls and events among get_landscape's findings (a call to an expression or an unknown process id, a message nobody catches or throws). Past 5000 models or 50000 relations only the totals come back (tooLarge).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^(?:prj_[0-7][0-9A-HJKMNP-TV-Z]{25}|[a-z0-9]+(?:-[a-z0-9]+)*)$",
+            "description": "Project id (prj_…) or project key, e.g. \"nordwind-handel\".",
+            "example": "nordwind-handel"
+          },
+          "from": {
+            "description": "Process ref of the start.",
+            "$ref": "#/$defs/Ref"
+          },
+          "to": {
+            "description": "Process ref of the target, another process than from: a path visits no process twice, so from a process to itself none is found, even where a loop exists.",
+            "$ref": "#/$defs/Ref"
+          },
+          "maxHops": {
+            "default": 6,
+            "description": "Hops of a path at most (1–10).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "include": {
+            "default": "open",
+            "description": "open: proposed and held relations and changed endpoints too; accepted: only accepted relations with unchanged endpoints and message flows.",
+            "$ref": "#/$defs/NetworkInclude"
+          }
+        },
+        "required": [
+          "projectId",
+          "from",
+          "to"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+          "Ref": {
+            "type": "string",
+            "maxLength": 456,
+            "pattern": "^([a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)#([A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*)$",
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "example": "vertrieb/auftragsabwicklung#Event_WareVersandbereit"
+          },
+          "NetworkInclude": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted"
+            ],
+            "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too."
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "from": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/$defs/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "ref",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "to": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "$ref": "#/$defs/Ref"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "ref",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "maxHops": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "include": {
+            "$ref": "#/$defs/NetworkInclude"
+          },
+          "paths": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/NetworkPath"
+            }
+          },
+          "pathCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PathHint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projectId": {
+            "$ref": "#/$defs/ProjectId"
+          },
+          "tooLarge": {
+            "type": "object",
+            "properties": {
+              "models": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "relations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "models",
+              "relations"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "seq"
+        ],
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "$defs": {
+          "Ref": {
+            "type": "string",
+            "maxLength": 456,
+            "pattern": "^([a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)#([A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*)$",
+            "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
+            "example": "vertrieb/auftragsabwicklung#Event_WareVersandbereit"
+          },
+          "NetworkInclude": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted"
+            ],
+            "description": "`accepted`: accepted relations with endpoint state `ok` and in-model flows („gilt“); `open`: proposed and held relations and changed ends too."
+          },
+          "NetworkPath": {
+            "type": "object",
+            "properties": {
+              "hops": {
+                "minItems": 1,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/NetworkHop"
+                }
+              },
+              "needsOpen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "hops",
+              "needsOpen"
+            ],
+            "additionalProperties": false,
+            "description": "A simple path between two processes."
+          },
+          "NetworkHop": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/Ref"
+              },
+              "to": {
+                "$ref": "#/$defs/Ref"
+              },
+              "type": {
+                "$ref": "#/$defs/NetworkEdgeType"
+              },
+              "edgeKey": {
+                "type": "string",
+                "maxLength": 921
+              },
+              "strongestStatus": {
+                "$ref": "#/$defs/HopStatus"
+              },
+              "relationIds": {
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/RelationId"
+                }
+              },
+              "relationCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "type",
+              "edgeKey",
+              "strongestStatus",
+              "relationIds",
+              "relationCount"
+            ],
+            "additionalProperties": false,
+            "description": "One hop of a path, along an edge’s arrow."
+          },
+          "NetworkEdgeType": {
+            "type": "string",
+            "enum": [
+              "call",
+              "message",
+              "signal",
+              "trigger",
+              "manual",
+              "flow"
+            ],
+            "description": "A relation type, or `flow` (a message flow „Im Modell“)."
+          },
+          "HopStatus": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "proposed",
+              "held",
+              "modelled"
+            ],
+            "description": "The strongest status among a hop’s relations; `modelled` for an in-model flow."
+          },
+          "RelationId": {
+            "type": "string",
+            "pattern": "^rel_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "description": "Relation id (`rel_` + ULID).",
+            "example": "rel_01J9Z3N4X5Q6R7S8T9V0W1X2Y3"
+          },
+          "PathHint": {
+            "type": "string",
+            "enum": [
+              "exists-with-open",
+              "reverse-exists",
+              "rejected-only"
+            ],
+            "description": "Why no path was found: one over open relations only (with `include=accepted`), one from the target to the start, or one over rejected relations only."
+          },
+          "ProjectId": {
+            "type": "string",
+            "pattern": "^prj_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "description": "Project id (`prj_` + ULID).",
+            "example": "prj_01J9Z3N4X5Q6R7S8T9V0W1X2Y3"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false

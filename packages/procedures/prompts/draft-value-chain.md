@@ -59,4 +59,4 @@ Lay it out like this: steps 160 × 60, core steps in one row about 200 apart, su
 
 ## Output
 
-Return the whole file as one `.vc.json` code block (JSON), then a short German list of what a reviewer should check: steps you were unsure about and processes without an obvious step. Remind the human that they import and save it themselves: on the value chain page of the project (tab Wertschöpfungskette) choose Bearbeiten → Importieren (or „Wertschöpfungskette anlegen“ → Importieren when the project has no chain yet), check the drawing and save.
+Return the whole file as one `.vc.json` code block (JSON), then a short German list of what a reviewer should check: steps you were unsure about and processes without an obvious step. Remind the human that they import and save it themselves: in the analyzr web UI, open the project's tab Wertschöpfungskette and choose Bearbeiten → Importieren; a project without a chain has no such tab, there it is Einstellungen → Wertschöpfungskette anlegen → Importieren. Then check the drawing and save.

@@ -4,15 +4,28 @@ import {
   ClaimAnalysisBody,
   ClaimedAnalysis,
   ClaimResult,
+  DEFAULT_IMPACT_DEPTH,
+  DEFAULT_MAX_HOPS,
   DEFAULT_PAGE_LIMIT,
   Landscape,
   MAX_CLAIM,
+  MAX_IMPACT_DEPTH,
+  MAX_IMPACT_OPEN_ENDS,
   MAX_LIVE_STEPS_PER_PROCESS,
+  MAX_NETWORK_MODELS,
+  MAX_NETWORK_RELATIONS,
   MAX_PAGE_LIMIT,
+  MAX_PATHS,
+  MAX_PATH_HOPS,
   MAX_PLACEMENT_ITEMS,
+  MAX_REACHED,
   MAX_VALUE_CHAIN_REV,
   ModelKey,
   ModelStage,
+  NetworkImpact,
+  NetworkImpactQuery,
+  NetworkPaths,
+  NetworkReadTooLarge,
   Placement,
   PlacementId,
   PlacementSubmissionResult,
@@ -164,6 +177,35 @@ const SubmitAnalysisOut = z.object({
   skipped: PlacementSubmissionResult.shape.skipped.optional(),
   followUp: z.boolean().optional(),
 });
+
+/**
+ * Past a read bound of the process network, `impact_of` and `trace_landscape_path` answer only
+ * `seq` and these two, as REST's `NetworkReadTooLarge` does. The SDK needs an object root, not a
+ * union, so the answers below are one flat object each, whose other fields are then missing.
+ */
+const NETWORK_TOTALS = {
+  projectId: NetworkReadTooLarge.shape.projectId.optional(),
+  tooLarge: NetworkReadTooLarge.shape.tooLarge.optional(),
+};
+/** The output of `impact_of`: the body of `GET …/network/impact`. */
+const ImpactOut = z.object({
+  ...NetworkImpact.partial().shape,
+  seq: NetworkImpact.shape.seq,
+  ...NETWORK_TOTALS,
+});
+/** The output of `trace_landscape_path`: the body of `GET …/network/paths`. */
+const PathsOut = z.object({
+  ...NetworkPaths.partial().shape,
+  seq: NetworkPaths.shape.seq,
+  ...NETWORK_TOTALS,
+});
+const networkInclude = NetworkImpactQuery.shape.include.describe(
+  'open: proposed and held relations and changed endpoints too; accepted: only accepted relations with unchanged endpoints and message flows.',
+);
+/** What both network tools say of the relations they walk and of a project too large for them. */
+const NETWORK_WALKS =
+  "Rejected relations never count. The answer follows the stored relations: one nobody has found yet is missing from it, and so are the calls and events among get_landscape's findings (a call to an expression or an unknown process id, a message nobody catches or throws).";
+const NETWORK_TOO_LARGE = `Past ${MAX_NETWORK_MODELS} models or ${MAX_NETWORK_RELATIONS} relations only the totals come back (tooLarge).`;
 
 type ToolResult = {
   content: { type: 'text'; text: string }[];
@@ -419,6 +461,76 @@ export function createMcpServer(ctx: McpContext): McpServer {
   );
 
   server.registerTool(
+    'impact_of',
+    {
+      title: 'Impact of a process',
+      description: [
+        'What a change of a process can affect (direction dependents, the default: the processes that call it and those its messages, signals, triggers and manual relations lead to), or what the process itself depends on (dependencies: the reverse).',
+        `Walks the live relations and the message flows between the processes of one model, up to depth hops (default ${DEFAULT_IMPACT_DEPTH}).`,
+        `reached lists at most ${MAX_REACHED} processes, nearest first; reachedCount is how many lie within depth (larger than the list: the farthest are missing from it), and a larger depth may reach more.`,
+        'Each has its distance, its certainty (holds: reached over accepted relations and message flows alone, with the distance on that way; open: every way within depth has at least one proposed or held relation or one whose endpoint changed, left out with include accepted) and via, its last hop: the process one hop nearer (from), the relation type and at most 3 relation ids (none for a message flow).',
+        "via.from is not the relation's sender: a call points from the dependent process to the one it depends on, every other relation from the one depended on to the dependent. The open relation of an open entry can be an earlier hop.",
+        `openEnds lists relations whose other end is missing, where the walk would go on (at most ${MAX_IMPACT_OPEN_ENDS} of openEndCount). withheldByReplyRule counts the hops left out because a service that answers several processes does not connect them with each other. truncated: the walk ran out of its budget (reachedCount is then a minimum) or the list reached its size limit, not the caps above; ask with a smaller depth.`,
+        NETWORK_WALKS,
+        NETWORK_TOO_LARGE,
+      ].join(' '),
+      inputSchema: z.object({
+        projectId,
+        process: Ref.describe('Process ref, e.g. "vertrieb/auftragsabwicklung#Process_Auftrag".'),
+        direction: NetworkImpactQuery.shape.direction.describe(
+          'dependents: what a change of the process can affect; dependencies: what it depends on.',
+        ),
+        depth: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_IMPACT_DEPTH)
+          .default(DEFAULT_IMPACT_DEPTH)
+          .describe(`Hops to walk at most (1–${MAX_IMPACT_DEPTH}).`),
+        include: networkInclude,
+      }),
+      outputSchema: ImpactOut,
+      annotations: READ_ONLY,
+      _meta: RESULT_META,
+    },
+    ({ projectId: project, ...query }) => run(() => uc.getNetworkImpact(actor, project, query)),
+  );
+
+  server.registerTool(
+    'trace_landscape_path',
+    {
+      title: 'Trace a path through the landscape',
+      description: [
+        `The end-to-end paths from one process to another along the arrows of the live relations and the message flows between the processes of one model: at most ${MAX_PATHS}, the shortest first, none longer than maxHops hops (default ${DEFAULT_MAX_HOPS}).`,
+        'A call leads into the called process and never on to its other callers; a service that answers several processes does not connect them with each other. Each hop has its type, strongestStatus (modelled: a message flow inside the model) and relation ids; needsOpen marks a path with a hop that no accepted, unchanged relation or message flow carries (include accepted leaves such paths out).',
+        'pathCount counts every path found, a minimum while complete is false (the search ran out of its budget).',
+        'Without a path, hint names the first of these that exists within maxHops: exists-with-open (only with include accepted: a path over open relations; ask with include open), reverse-exists (a path from the target to the start, over the relations include allows), rejected-only (a path that needs rejected relations); null: none of these, or the search ran out of its budget (complete is then false).',
+        NETWORK_WALKS,
+        NETWORK_TOO_LARGE,
+      ].join(' '),
+      inputSchema: z.object({
+        projectId,
+        from: Ref.describe('Process ref of the start.'),
+        to: Ref.describe(
+          'Process ref of the target, another process than from: a path visits no process twice, so from a process to itself none is found, even where a loop exists.',
+        ),
+        maxHops: z
+          .number()
+          .int()
+          .min(1)
+          .max(MAX_PATH_HOPS)
+          .default(DEFAULT_MAX_HOPS)
+          .describe(`Hops of a path at most (1–${MAX_PATH_HOPS}).`),
+        include: networkInclude,
+      }),
+      outputSchema: PathsOut,
+      annotations: READ_ONLY,
+      _meta: RESULT_META,
+    },
+    ({ projectId: project, ...query }) => run(() => uc.traceNetworkPaths(actor, project, query)),
+  );
+
+  server.registerTool(
     'get_procedure',
     {
       title: 'Get procedure',
@@ -599,7 +711,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Get the value chain',
       description:
-        "The project's value chain (Wertschöpfungskette) from its head revision: every step with kind (core, management, support, other), depth, rank, path, sub-steps, owner org units, link and placement counts; every non-obsolete placement (step → process) with status, endpoint state, tier and version, including placements on removed steps (stepLive false); the findings (process-without-step with its review state and the steps of its callers, step-without-process at the topmost step, unresolved-link); the stage of its placement pipeline (pipeline: waiting_for_agent … incorporated, the current task, review and held items, due processes) and the open processes an agent was unsure about (unsure, with the reason and whether their input is unchanged). Answers not-found while the project has no value chain: a human creates it on the value chain page of the analyzr web UI (tab Wertschöpfungskette, /projects/<project key>/value-chain) or with analyzr value-chain push.",
+        "The project's value chain (Wertschöpfungskette) from its head revision: every step with kind (core, management, support, other), depth, rank, path, sub-steps, owner org units, link and placement counts; every non-obsolete placement (step → process) with status, endpoint state, tier and version, including placements on removed steps (stepLive false); the findings (process-without-step with its review state and the steps of its callers, step-without-process at the topmost step, unresolved-link); the stage of its placement pipeline (pipeline: waiting_for_agent … incorporated, the current task, review and held items, due processes) and the open processes an agent was unsure about (unsure, with the reason and whether their input is unchanged). Answers not-found while the project has no value chain, which is the usual case; if it is to have one, a human creates it on the value chain page of the analyzr web UI (Einstellungen → Wertschöpfungskette anlegen, /projects/<project key>/value-chain) or with analyzr value-chain push.",
       inputSchema: z.object({ projectId }),
       // A plain object root (a named schema would become a `$ref` root).
       outputSchema: z.object(ValueChainDetail.shape),
