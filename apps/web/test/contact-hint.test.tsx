@@ -2,11 +2,11 @@
  * The hint on likely contact data in agents' texts (M6 S7 step 4): the
  * component's words per kind, and every place that shows an agent's text (the
  * open-question card with „Warum?“ closed and open, „Zur Information“, the
- * review details with their history, the placement card, the customer export's
- * count). Texts from analyzr's code and from humans never get one, whatever
- * they hold.
+ * review details with their history, „Kein Zusammenhang laut Agent“, the
+ * placement card, „Ohne Schritt“, the customer export's count). Texts from analyzr's code and from humans never get one,
+ * whatever they hold.
  */
-import type { OpenQuestion, Placement, Relation, RelationAssertion } from '@analyzr/client';
+import type { NoLink, OpenQuestion, Placement, Relation, RelationAssertion } from '@analyzr/client';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -14,10 +14,13 @@ import { describe, expect, it } from 'vitest';
 import { ContactHint } from '../src/components/contact-hint';
 import CustomerExportDialog from '../src/components/open-questions/customer-export-dialog';
 import { InfoItem, QuestionItem } from '../src/components/open-questions/question-item';
+import { NoLinkList } from '../src/components/review/no-link-list';
 import { ReviewDetails } from '../src/components/review/review-details';
 import { PlacementCard } from '../src/components/value-chain/placement-card';
+import { UnplacedList } from '../src/components/value-chain/unplaced-list';
 import type { OpenQuestionFilters } from '../src/lib/open-questions';
 import { bareResolver } from '../src/lib/refs';
+import type { UnplacedItem } from '../src/lib/value-chain';
 import {
   assertion,
   noLink,
@@ -308,6 +311,75 @@ describe('the review details', () => {
     expect(screen.getByTestId('hold-answer-latest').textContent).toContain(MAIL);
     expect(hints(screen.getByTestId('agent-no-links'))).toEqual([PHONE_HINT]);
     expect(hints()).toEqual([PHONE_HINT]);
+  });
+});
+
+describe('„Kein Zusammenhang laut Agent“', () => {
+  it('shows it at each reason with contact data, also on a pair without a relation', async () => {
+    const item = (id: string, reason: string): NoLink => ({
+      ...noLink({ id, reason }),
+      type: 'message',
+      from: 'a/order#Send',
+      to: 'b/billing#Catch',
+    });
+    await renderWithRouter(
+      <NoLinkList
+        items={[
+          item('nlk_1', `no-evidence: Laut ${MAIL} nicht verbunden.`),
+          item('nlk_2', 'no-evidence: Die Ereignisse betreffen verschiedene Vorgänge.'),
+          item('nlk_3', `generic-name: Beide nennen ${PHONE}.`),
+        ]}
+        resolve={bareResolver}
+        filtered={false}
+      />,
+    );
+    await screen.findAllByTestId('contact-hint');
+    expect(screen.getAllByTestId('no-link-item').map((i) => hints(i))).toEqual([
+      [EMAIL_HINT],
+      [],
+      [PHONE_HINT],
+    ]);
+  });
+});
+
+describe('„Ohne Schritt“', () => {
+  it('shows it at the agent’s reason, none at a process’s name', async () => {
+    const item = (process: string, reason: string | null, name = process): UnplacedItem => ({
+      process,
+      name,
+      modelKey: 'a/order',
+      hints: [],
+      unsure:
+        reason === null
+          ? null
+          : {
+              process,
+              name,
+              reason,
+              by: 'agent:sim',
+              at: '2026-10-09T08:30:00.000Z',
+              current: true,
+            },
+    });
+    await renderWithRouter(
+      <UnplacedList
+        project="demo"
+        items={[
+          item('a/order#P_1', `Laut ${MAIL} zwei Schritte möglich.`),
+          item('a/order#P_2', 'Passt zu zwei Schritten.', `Post an ${MAIL}`),
+          item('a/order#P_3', null, `Anruf bei ${PHONE}`),
+        ]}
+        steps={[]}
+        canReview={false}
+        onSelectStep={() => undefined}
+      />,
+    );
+    await screen.findAllByTestId('contact-hint');
+    expect(screen.getAllByTestId('unplaced-process').map((i) => hints(i))).toEqual([
+      [EMAIL_HINT],
+      [],
+      [],
+    ]);
   });
 });
 

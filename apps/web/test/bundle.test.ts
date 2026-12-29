@@ -223,8 +223,9 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * before it): its two parameters in the URL rules and the crumb back to the step view. 237.7 KB
  * (243,398 B) with Vite 8.4.6, the tab „Prozessnetz“ and the chain's tab only where there is a chain (decision
  * 56): the tab row's rules and signs came in, the line and the toolbar button they replace went.
- * 238.7 KB (244,450 B, +280 B) with the hint on contact data in agents' texts (M6 S7 step 4): the
- * review details and their history ask for it, the check and its words are a lazy chunk.
+ * 238.8 KB (244,488 B, +318 B) with the hint on contact data in agents' texts (M6 S7 step 4): the
+ * review details, their history and „Kein Zusammenhang laut Agent“ ask for it, the check and its
+ * words are a lazy chunk.
  */
 const ENTRY_CEILING = 240 * 1024;
 
