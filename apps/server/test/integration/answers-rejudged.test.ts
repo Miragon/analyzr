@@ -806,18 +806,34 @@ describe('answers to open questions', () => {
   });
 });
 
-describe('a revoked auto-acceptance', () => {
+describe('an auto-acceptance and its revocation', () => {
+  const RULE = {
+    name: 'Sichere Vorschläge',
+    kind: 'relation',
+    tier: 'key',
+    minConfidence: 0.9,
+    enabled: true,
+  };
+
+  it('keeps the proposal it rests on when an agent repeats it after a note: that records nothing', async () => {
+    const f = await Fixture.create('auto-repeated');
+    const agent = await f.agent();
+    await json(await post(owner, `${f.base}/auto-accept-rules`, RULE), 201);
+    const sure = link(MESSAGE, { confidence: 0.95 });
+    await f.judged(agent, [sure], [TRIGGER]);
+    await f.note(MESSAGE, 'Nur bei Paketversand.');
+    await json(await post(owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    const result = await f.submit(agent, await f.claim(agent, SENDER), [sure]);
+    expect(result.items.map((i) => i.result)).toEqual(['suppressed']);
+    expect(result).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 0 });
+    expect((await f.relation(MESSAGE))?.status).toBe('accepted');
+  });
+
   it('has the pair judged again when a human noted it meanwhile', async () => {
     const f = await Fixture.create('revoked');
     const agent = await f.agent();
     await json<SaveAutoAcceptRuleResult>(
-      await post(owner, `${f.base}/auto-accept-rules`, {
-        name: 'Sichere Vorschläge',
-        kind: 'relation',
-        tier: 'key',
-        minConfidence: 0.9,
-        enabled: true,
-      }),
+      await post(owner, `${f.base}/auto-accept-rules`, RULE),
       201,
     );
     await f.judged(agent, [link(MESSAGE, { confidence: 0.95 })], [TRIGGER]);

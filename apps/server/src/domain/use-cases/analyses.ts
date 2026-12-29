@@ -1027,6 +1027,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
         // 1. Relation items.
         const items: SubmissionItemResult[] = [];
         const seen = new Set<string>();
+        // Those with a judgement of the caller now: a suppressed item records none.
+        const judgedLinks = new Set<string>();
         const recorded: RelationTrigger[] = [];
         for (const [index, item] of body.relations.entries()) {
           const valid = validateProposal(
@@ -1064,6 +1066,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
           seen.add(key);
           const { effect, relation, assertion } = await applyProposal(ctx, valid.value);
           if (assertion) recorded.push({ relation, assertion });
+          if (effect !== 'suppressed') judgedLinks.add(key);
           items.push({ index, result: effect, relationId: relation.id, status: null });
         }
 
@@ -1132,7 +1135,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
         const notes = lastHumanNotes(relations.values(), histories);
         let deferred = false;
-        const answered = (key: string): boolean => seen.has(key) || judgedNoLinks.has(key);
+        const answered = (key: string): boolean => judgedLinks.has(key) || judgedNoLinks.has(key);
         const stale = (j: Parameters<typeof staleFor>[3]) =>
           staleFor(task.modelKey, task.factsHash, procedure, j);
         let withdrawn = 0;

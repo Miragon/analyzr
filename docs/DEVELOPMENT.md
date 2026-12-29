@@ -6892,7 +6892,7 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   the API, an answer in the model view's section, the CSV filled in and taken back) and
   `demo.spec.ts` (neither button on the demo).
 - M6 S5b "Answers re-judged": server `test/integration/answers-rejudged.test.ts` (real PostgreSQL,
-  fake analysis, 32 tests: exactly the noted pair assigned again and the others `judged`; a no-link
+  fake analysis, 33 tests: exactly the noted pair assigned again and the others `judged`; a no-link
   still listed as an objection; every origin of a disagreement queued; judgements that missed the
   note withdrawn by another model's analysis; a second note; notes during a lease, with the
   follow-up, the partner's claim and the withdrawal left out; a noted relation kept while the
