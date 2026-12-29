@@ -55,6 +55,7 @@ import {
   currentlyJudged,
   heldAssignment,
   isAssignedRelation,
+  isCurrent,
   lastHumanNotes,
   linkJudgements,
   livePipelineProposals,
@@ -66,6 +67,7 @@ import {
   relationPair,
   sawNotes,
   settles,
+  shownHumanNotes,
   staleFor,
   type PartnerTask,
 } from '../judgements.ts';
@@ -1000,7 +1002,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         // The human notes this claim showed, by pair (M6 S5b): a judgement whose own claim
         // missed one rests on less than this submission's.
         const origins: Map<string, SubmissionOrigin> = await tx.submissions.origins(project.id);
-        const shown = lastHumanNotes(relations.values(), histories, task.claimedSeq ?? 0);
+        const shown = shownHumanNotes(relations.values(), histories, task.claimedSeq);
         const missedNote = (id: string | null, key: string): boolean =>
           !sawNotes(
             (id === null ? undefined : origins.get(id))?.claimedSeq ?? null,
@@ -1122,8 +1124,27 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    A judgement on a pair this submission judged on a note it missed is stale, too
         //    (M6 S5b). A relation noted since this claim keeps its proposals: the verdict missed
         //    the note, and without them the relation would leave the review list with it; the
-        //    follow-up below judges the pair with the note.
+        //    follow-up below judges the pair with the note. So does a noted relation nobody
+        //    judged on what is known now (a partner has the pair, or the agent left it out):
+        //    obsolete, its note would reach no claim. Whoever judges the pair then withdraws
+        //    what is not current on it.
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
+        const notes = lastHumanNotes(relations.values(), histories);
+        const touching = await tx.noLinks.listLive(
+          project.id,
+          { touchingModelKey: task.modelKey },
+          procedure,
+        );
+        const judgedNow = () =>
+          currentlyJudged(
+            [...relations.values()].filter((r) => touches(r, task.modelKey)),
+            touching,
+            histories,
+            origins,
+            heads,
+            procedure,
+          );
+        const settled = notes.size === 0 ? new Set<string>() : judgedNow();
         let deferred = false;
         const answered = (key: string, relation: RelationRecord | undefined): boolean =>
           judgedNoLinks.has(key) ||
@@ -1141,15 +1162,19 @@ export function analysisUseCases(deps: UseCaseDeps) {
           let current = relation;
           for (const stance of livePipelineProposals(histories.get(relation.id) ?? [])) {
             if (stance.submissionId === submissionId) continue;
+            const basis = {
+              from: relation.fromRef,
+              to: relation.toRef,
+              fromHash: stance.fromHash,
+              toHash: stance.toHash,
+              procedure: stance.declared?.procedure ?? null,
+            };
             const superseded =
-              stale({
-                from: relation.fromRef,
-                to: relation.toRef,
-                fromHash: stance.fromHash,
-                toHash: stance.toHash,
-                procedure: stance.declared?.procedure ?? null,
-              }) ||
-              (missedNote(stance.submissionId, key) && answered(key, relation));
+              stale(basis) ||
+              (notes.has(key) &&
+                (missedNote(stance.submissionId, key) ||
+                  !isCurrent(basis, basis.procedure, heads, procedure)) &&
+                answered(key, relation));
             const replaced =
               stance.principalId === actor.principalId &&
               stance.submissionId !== null &&
@@ -1158,6 +1183,14 @@ export function analysisUseCases(deps: UseCaseDeps) {
             if (!superseded && !replaced) continue;
             if (noted.has(key)) {
               deferred = true;
+              continue;
+            }
+            if (
+              notes.has(key) &&
+              relation.status === 'proposed' &&
+              !judgedNoLinks.has(key) &&
+              !settled.has(key)
+            ) {
               continue;
             }
             current = await withdrawStance(
@@ -1172,11 +1205,6 @@ export function analysisUseCases(deps: UseCaseDeps) {
             withdrawn++;
           }
         }
-        const touching = await tx.noLinks.listLive(
-          project.id,
-          { touchingModelKey: task.modelKey },
-          procedure,
-        );
         const supersededNoLinks: StoredNoLink[] = [];
         const replacedNoLinks: StoredNoLink[] = [];
         for (const n of touching) {
@@ -1202,18 +1230,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         }
 
         // 4. The assigned pairs this submission left without a judgement.
-        const covered = new Set([
-          ...seen,
-          ...judgedNoLinks,
-          ...currentlyJudged(
-            [...relations.values()].filter((r) => touches(r, task.modelKey)),
-            touching,
-            histories,
-            origins,
-            heads,
-            procedure,
-          ),
-        ]);
+        const covered = new Set([...seen, ...judgedNoLinks, ...judgedNow()]);
         const unjudged = (task.assignment ?? []).filter((p) => !covered.has(pairKey(p)));
 
         const byId = new Map([...relations.values()].map((r) => [r.id, r]));

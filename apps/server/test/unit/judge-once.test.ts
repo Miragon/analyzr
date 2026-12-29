@@ -1,7 +1,8 @@
 /**
  * Judge each pair once, the pure parts (CONCEPT §3): currency and staleness
- * of a judgement's basis, the human notes in it (M6 S5b), who judges a candidate or relation pair at a claim, the
- * no-link item checks, and how `judged` and `skip` render in the claim input.
+ * of a judgement's basis, the human notes in it (M6 S5b), who judges a
+ * candidate or relation pair at a claim, the no-link item checks, and how
+ * `judged` and `skip` render in the claim input.
  */
 import {
   ClaimInput,
@@ -26,12 +27,14 @@ import {
   pairKey,
   planClaim,
   sawNotes,
+  shownHumanNotes,
   staleFor,
   type Judgement,
   type PartnerTask,
 } from '../../src/domain/judgements.ts';
 import { validateNoLink } from '../../src/domain/no-links.ts';
 import type {
+  AssertionRecord,
   PairAssessment,
   PairQuery,
   RelationRecord,
@@ -86,15 +89,33 @@ describe('the human notes in the basis (M6 S5b)', () => {
       endpointState: 'ok',
       ...extra,
     }) as RelationRecord;
-  const key = (id: string) => pairKey({ type: 'message', from: `a/x#${id}`, to: 'b/y#C' });
-  const history = (...entries: [kind: 'proposal' | 'note' | 'decision', seq: number][]) =>
-    entries.map(([kind, seq]) => ({ kind, seq }));
+  const at = (id: string) => ({
+    type: 'message' as const,
+    from: `a/x#${id}` as Ref,
+    to: 'b/y#C' as Ref,
+  });
+  const key = (id: string) => pairKey(at(id));
+  /** One agent's proposals and withdrawals, a human's notes and decisions, by seq. */
+  const history = (...entries: [kind: AssertionRecord['kind'], seq: number][]) =>
+    entries.map(([kind, seq]) => {
+      const human = kind === 'note' || kind === 'decision';
+      return {
+        kind,
+        seq,
+        verdict: kind === 'decision' ? 'hold' : null,
+        sourceKind: human ? 'human' : 'agent',
+        principalId: human ? YOU : ME,
+        tier: null,
+        confidence: null,
+      } as unknown as AssertionRecord;
+    });
   const histories = new Map([
     ['noted', history(['proposal', 1], ['note', 5], ['note', 3], ['decision', 9])],
     ['plain', history(['proposal', 2], ['decision', 8])],
     ['manual', history(['decision', 1], ['note', 7])],
-    ['gone', history(['proposal', 1], ['note', 7])],
+    ['gone', history(['proposal', 1], ['note', 7], ['withdrawal', 8])],
     ['settled', history(['decision', 1], ['note', 7])],
+    ['back', history(['proposal', 1], ['note', 3], ['withdrawal', 6], ['proposal', 9])],
   ]);
   const relations = [
     relation('noted', { status: 'held' }),
@@ -103,33 +124,46 @@ describe('the human notes in the basis (M6 S5b)', () => {
     relation('gone', { status: 'obsolete' }),
     relation('settled', { status: 'accepted' }),
   ];
+  const back = relation('back');
 
   it('are the last note per pair, not decisions, nor notes no agent sees', () => {
     expect(lastHumanNotes(relations, histories)).toEqual(
       new Map([
-        [key('noted'), 5],
-        [key('settled'), 7],
+        [key('noted'), { seq: 5, hidden: [] }],
+        [key('settled'), { seq: 7, hidden: [] }],
       ]),
     );
-    // What a claim at seq 4 showed.
-    expect(lastHumanNotes(relations, histories, 4)).toEqual(new Map([[key('noted'), 3]]));
+    // While the relation was obsolete, no claim listed it.
+    expect(lastHumanNotes([back], histories)).toEqual(
+      new Map([[key('back'), { seq: 3, hidden: [[6, 9]] }]]),
+    );
   });
 
-  it('were seen by a claim that is not older than the last of them', () => {
-    expect(sawNotes(5, 5)).toBe(true);
-    expect(sawNotes(4, 5)).toBe(false);
+  it('were shown by a claim that is not older, unless the relation was obsolete then', () => {
+    const note = { seq: 3, hidden: [[6, 9]] } as const;
+    const seen = [2, 3, 5, 6, 8, 9, 20].filter((claimedSeq) => sawNotes(claimedSeq, note));
+    expect(seen).toEqual([3, 5, 9, 20]);
     expect(sawNotes(4, undefined)).toBe(true);
     // A submitted task without a recorded claim: it matters only where a note exists.
     expect(sawNotes(null, undefined)).toBe(true);
-    expect(sawNotes(null, 1)).toBe(false);
+    expect(sawNotes(null, { seq: 1, hidden: [] })).toBe(false);
+  });
+
+  it('are for one claim what it showed, whatever came later', () => {
+    const shown = (claimedSeq: number | null) => [
+      ...shownHumanNotes([...relations, back], histories, claimedSeq),
+    ];
+    expect(shown(null)).toEqual([]);
+    expect(shown(4)).toEqual([
+      [key('noted'), { seq: 3, hidden: [] }],
+      [key('back'), { seq: 3, hidden: [] }],
+    ]);
+    // `gone` had its note and its proposal at 7; `back` was obsolete.
+    expect(shown(7).map(([k]) => k)).toEqual([key('noted'), key('gone'), key('settled')]);
+    expect(shown(9).map(([k]) => k)).toEqual([key('noted'), key('settled'), key('back')]);
   });
 
   it('leave a claim the pairs it still judges on everything known', () => {
-    const at = (id: string) => ({
-      type: 'message' as const,
-      from: `a/x#${id}` as Ref,
-      to: 'b/y#C' as Ref,
-    });
     const notes = lastHumanNotes(relations, histories);
     const assignment = [at('noted'), at('plain')];
     expect(heldAssignment(assignment, 5, notes)).toEqual(assignment);
@@ -140,6 +174,7 @@ describe('the human notes in the basis (M6 S5b)', () => {
   it('name the relations noted since a claim that agents still judge', () => {
     expect([...notedSince(relations, histories, 4).keys()]).toEqual([key('noted')]);
     expect([...notedSince(relations, histories, 5).keys()]).toEqual([]);
+    expect([...notedSince([back], histories, 7).keys()]).toEqual([key('back')]);
   });
 
   it('outdate a judgement without making its no-link stale on the facts', () => {

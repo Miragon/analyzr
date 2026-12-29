@@ -60,6 +60,7 @@ import {
   linkJudgements,
   noLinkJudgement,
   pairKey,
+  type HumanNote,
 } from '../judgements.ts';
 import { actionRationale, copyTexts, linkPlan, linkSteps } from '../open-questions/actions.ts';
 import {
@@ -275,7 +276,7 @@ export interface LoadedOpenQuestionInput extends OpenQuestionInput {
    */
   current: ReadonlySet<string>;
   /** The last human note per pair ({@link lastHumanNotes}). */
-  notes: ReadonlyMap<string, number>;
+  notes: ReadonlyMap<string, HumanNote>;
   /** The origin of every stored submission. */
   origins: ReadonlyMap<SubmissionId, SubmissionOrigin>;
   named: (modelKey: string) => readonly TypedPair[];

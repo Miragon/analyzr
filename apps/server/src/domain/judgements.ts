@@ -9,8 +9,8 @@
  * endpoint models as the judging agent saw them plus the declared procedure,
  * and the pair's human notes its claim showed (M6 S5b, owner decision 17):
  * it is current while both hashes equal the heads, the procedure is the one
- * claims name now, and no human note on the pair's relation is newer than
- * the claim whose submission made it ({@link sawNotes}).
+ * claims name now, and the claim whose submission made it showed the last
+ * human note on the pair's relation ({@link sawNotes}).
  */
 import {
   parseRef,
@@ -32,7 +32,7 @@ import type {
   SubmissionOrigin,
 } from './ports.ts';
 import { naturalKey } from './relation-state.ts';
-import { currentStances, sameProcedure } from './status.ts';
+import { currentStances, recomputeStatus, sameProcedure } from './status.ts';
 
 export type LinkType = TypedPair['type'];
 
@@ -66,7 +66,7 @@ export interface Judgement {
   fromHash: string | null;
   toHash: string | null;
   procedure: DeclaredProcedure | null;
-  /** A human note on the pair is newer than the claim behind it ({@link sawNotes}). */
+  /** The claim behind it did not show the pair's last human note ({@link sawNotes}). */
   unseenNote: boolean;
   /** Current on the facts and the procedure ({@link isCurrent}), without an unseen note. */
   current: boolean;
@@ -97,40 +97,88 @@ export function isCurrent(
   );
 }
 
+/** The last human note on a pair, as {@link lastHumanNotes} finds it. */
+export interface HumanNote {
+  seq: number;
+  /**
+   * Since then the relation was obsolete in these seq ranges (from
+   * inclusive, to exclusive): a claim lists no obsolete relation, so one in
+   * between did not show the note.
+   */
+  hidden: readonly (readonly [from: number, to: number])[];
+}
+
+/** The last note of a relation's history up to `upTo`, `null` without one. */
+function lastNote(history: readonly AssertionRecord[], upTo: number): HumanNote | null {
+  if (!history.some((a) => a.kind === 'note')) return null;
+  const known = history.filter((a) => a.seq <= upTo).sort((a, b) => a.seq - b.seq);
+  const note = known.findLast((a) => a.kind === 'note');
+  if (!note) return null;
+  const hidden: [number, number][] = [];
+  let since: number | null = null;
+  for (const [i, a] of known.entries()) {
+    if (a.seq < note.seq) continue;
+    const obsolete = recomputeStatus(known.slice(0, i + 1)).status === 'obsolete';
+    if (obsolete) since ??= a.seq;
+    else if (since !== null) {
+      hidden.push([since, a.seq]);
+      since = null;
+    }
+  }
+  if (since !== null) hidden.push([since, Number.POSITIVE_INFINITY]);
+  return { seq: note.seq, hidden };
+}
+
 /**
- * The highest seq of a human note per pair (M6 S5b): the human input a
- * judgement's claim must have shown. Notes only: a decision settles the
+ * The last human note per pair (M6 S5b): the human input a judgement's claim
+ * must have shown ({@link sawNotes}). Notes only: a decision settles the
  * pair or holds it, agents write no notes, and an auto-acceptance or its
  * revocation is none. Not on an obsolete relation, whose notes no claim
  * shows, nor on a `manual` one, which agents never judge (precedent:
  * `lastNonAgentSeqs` for placements).
- *
- * @param upTo only the notes a claim with this `claimed_seq` shows
  */
 export function lastHumanNotes(
   relations: Iterable<Pick<RelationRecord, 'id' | 'type' | 'fromRef' | 'toRef' | 'status'>>,
-  histories: ReadonlyMap<string, readonly Pick<AssertionRecord, 'kind' | 'seq'>[]>,
-  upTo = Number.POSITIVE_INFINITY,
-): Map<string, number> {
-  const out = new Map<string, number>();
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
+): Map<string, HumanNote> {
+  const out = new Map<string, HumanNote>();
   for (const r of relations) {
     if (r.type === 'manual' || r.status === 'obsolete') continue;
-    let last = 0;
-    for (const a of histories.get(r.id) ?? []) {
-      if (a.kind === 'note' && a.seq <= upTo) last = Math.max(last, a.seq);
-    }
-    if (last > 0) out.set(relationKey(r), last);
+    const note = lastNote(histories.get(r.id) ?? [], Number.POSITIVE_INFINITY);
+    if (note) out.set(relationKey(r), note);
   }
   return out;
 }
 
 /**
- * Whether a claim saw every human note on a pair: the last one
- * ({@link lastHumanNotes}, none: nothing to see) is not newer than the claim
- * (`analysis_task.claimed_seq`). A task without a recorded claim saw none.
+ * The {@link lastHumanNotes} a claim with this `claimed_seq` showed, on what
+ * was known then.
  */
-export const sawNotes = (claimedSeq: number | null, note: number | undefined): boolean =>
-  (note ?? 0) <= (claimedSeq ?? 0);
+export function shownHumanNotes(
+  relations: Iterable<Pick<RelationRecord, 'id' | 'type' | 'fromRef' | 'toRef'>>,
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
+  claimedSeq: number | null,
+): Map<string, HumanNote> {
+  const out = new Map<string, HumanNote>();
+  for (const r of relations) {
+    if (r.type === 'manual') continue;
+    const note = lastNote(histories.get(r.id) ?? [], claimedSeq ?? 0);
+    if (note && sawNotes(claimedSeq, note)) out.set(relationKey(r), note);
+  }
+  return out;
+}
+
+/**
+ * Whether a claim (`analysis_task.claimed_seq`) showed the last human note
+ * on a pair (none: nothing to see): it is not older than the note, and the
+ * relation was not obsolete at the time. A task without a recorded claim
+ * showed none.
+ */
+export function sawNotes(claimedSeq: number | null, note: HumanNote | undefined): boolean {
+  if (note === undefined) return true;
+  const seq = claimedSeq ?? 0;
+  return seq >= note.seq && !note.hidden.some(([from, to]) => from <= seq && seq < to);
+}
 
 /**
  * Stale on the side of `modelKey`: a judgement touching the model whose
@@ -273,7 +321,7 @@ export function currentlyJudged(
 export function noLinkJudgement(
   n: StoredNoLink,
   origins: ReadonlyMap<string, SubmissionOrigin>,
-  notes: ReadonlyMap<string, number>,
+  notes: ReadonlyMap<string, HumanNote>,
 ): Judgement {
   const pair = { type: n.type, from: n.fromRef, to: n.toRef };
   const unseenNote = !sawNotes(
@@ -348,12 +396,12 @@ export function relationPair(
 }
 
 /**
- * The relations agents still judge ({@link isAssignedRelation}) that a human
- * noted since a claim, by pair key: its submission missed those notes.
+ * The relations agents still judge ({@link isAssignedRelation}) whose last
+ * human note a claim did not show, by pair key: its submission missed it.
  */
 export function notedSince(
   relations: Iterable<RelationRecord>,
-  histories: ReadonlyMap<string, readonly Pick<AssertionRecord, 'kind' | 'seq'>[]>,
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
   claimedSeq: number | null,
 ): Map<string, RelationRecord> {
   const assigned = new Map(
@@ -385,7 +433,7 @@ export const isAssigned = (c: Pick<Candidate, 'basis'>): boolean => ASSIGNED_BAS
 export function heldAssignment(
   assignment: readonly TypedPair[] | null,
   claimedSeq: number | null,
-  notes: ReadonlyMap<string, number>,
+  notes: ReadonlyMap<string, HumanNote>,
 ): TypedPair[] {
   return (assignment ?? []).filter((p) => sawNotes(claimedSeq, notes.get(pairKey(p))));
 }

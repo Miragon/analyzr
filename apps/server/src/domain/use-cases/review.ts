@@ -30,7 +30,7 @@ import { autoAcceptRelations } from '../auto-accept/apply.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints, type HeadFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
-import { modelOf } from '../judgements.ts';
+import { modelOf, settles } from '../judgements.ts';
 import { requeueNotedRelations } from '../rejudge.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type { AssertionRecord, RelationRecord, StoredAssertion, Tx } from '../ports.ts';
@@ -354,6 +354,10 @@ export function reviewUseCases(deps: UseCaseDeps) {
             fps,
             decisionFields(body),
           );
+          // A note on a settled pair queued nothing; held again, agents judge the pair with it.
+          if (settles(relation) && stored.status === 'held') {
+            await requeueNotedRelations(tx, actor, project.id, [stored], deps.expectedProcedure());
+          }
           return { relation: await view(tx, project.id, stored), corrected: null };
         }
 

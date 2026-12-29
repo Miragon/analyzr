@@ -429,6 +429,73 @@ describe('a note while an agent works', () => {
   });
 });
 
+describe('a note on a relation that could leave the list', () => {
+  /** The receiver with another fact: every judgement on it is stale. */
+  const RECEIVER_CHANGED = RECEIVER_XML.replace('Empfang', 'Wareneingang');
+
+  it('keeps it until the pair is judged with the note, also when the partner submits first', async () => {
+    const f = await Fixture.create('partner-first');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    await f.note(TRIGGER, 'Doch, das gehört zusammen.');
+    expect((await t.putModel(f.key, RECEIVER, RECEIVER_CHANGED)).status).toBe(200);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued', [RECEIVER]: 'queued' });
+    // The receiver leaves both pairs to the sender's queued task. Its submission withdraws the
+    // outdated no-link, but not the proposal: obsolete, its note would reach no claim.
+    const partner = await f.claim(agent, RECEIVER);
+    expect(partner.input.skip?.map(keyOf).sort()).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)]);
+    const left = await f.submit(agent, partner, []);
+    expect(left).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 1 });
+    expect((await f.relation(TRIGGER))?.status).toBe('proposed');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    // Whoever judges the pair with the note settles it, the other agent's old proposal included.
+    const other = await f.agent();
+    const origin = await f.claim(other, SENDER);
+    expect(await f.assignment(origin)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)]);
+    expect(notesOf(origin.input, TRIGGER)).toEqual(['Doch, das gehört zusammen.']);
+    const result = await f.submit(other, origin, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect(result.withdrawn).toBe(1);
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+    expect(await f.open()).toEqual({});
+  });
+
+  it('has a relation that came back judged once more: the claim before it did not list it', async () => {
+    const f = await Fixture.create('came-back');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    await f.note(TRIGGER, 'Nein, das startet jemand von Hand.');
+    const { id } = (await f.relation(TRIGGER)) ?? { id: '' };
+    const gone = await agent(`${f.base}/relations/${id}/proposal`, { method: 'DELETE' });
+    expect(gone.status, await gone.clone().text()).toBe(200);
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+    const blind = await f.claim(agent, SENDER);
+    expect(await f.assignment(blind)).toEqual([keyOf(TRIGGER)]);
+    expect(blind.input.relations.map(keyOf)).toEqual([keyOf(MESSAGE)]);
+    await f.submit(agent, blind, [link(TRIGGER)]);
+    // Newer than the note, but made without it.
+    expect((await f.queuedBy()).at(-1)).toBe(`${SENDER}: human note`);
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(TRIGGER)]);
+    expect(notesOf(again.input, TRIGGER)).toEqual(['Nein, das startet jemand von Hand.']);
+    await f.submit(agent, again, [link(TRIGGER)]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    expect(await f.open()).toEqual({});
+    expect(await f.pairsToJudge()).toBe(0);
+  });
+
+  it('has a pair judged with it that was noted while accepted and is held again', async () => {
+    const f = await Fixture.create('held-again');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    await f.decide(TRIGGER, { verdict: 'accept' });
+    await f.note(TRIGGER, 'Laut Fachbereich nur in Ausnahmen.');
+    expect(await f.open()).toEqual({});
+    await f.decide(TRIGGER, { verdict: 'hold', note: 'Wann genau?' });
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(1);
+  });
+});
+
 describe('a note that queues nothing', () => {
   it('is one on a settled or a never judged pair', async () => {
     const f = await Fixture.create('note-nothing');
