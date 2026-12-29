@@ -25,12 +25,12 @@ plugin 0.1.7, §8 "S6 step 4 as delivered") done, the „erste Anfänge“ await
 and the integrate skills ran in the live session of 2026-12-27 (§8 "The live session and plugin
 0.1.13"; Claude Desktop not); next S6 step 5 (integrate-landscape and interviews, with the check
 against the owner's sample transcripts, decision 31 (4), plugin 0.1.8, the owner's decision of
-2026-12-07); after the live runs of 2026-12-29 S5b (built, decision 60, §8 "S5b as delivered"), then
-S7 and facts v2 · Branch: `feat/integration-and-gaps`
-· Spec: [CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
-the process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)),
-which keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision
-24.6, confirmed 2026-10-15).
+2026-12-07); after the live runs of 2026-12-29 S5b (merged as `b0d1dd0`, decision 61, §8 "S5b as
+delivered"), then S7 and facts v2 · Branch: `feat/integration-and-gaps` · Spec:
+[CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused: the
+process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)), which
+keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision 24.6,
+confirmed 2026-10-15).
 
 M6 makes analyzr usable on customer landscapes that live in other tools. Part A builds the
 toolkit around analyzr (CLI, an import bundle, a second Claude Code plugin with interactive
