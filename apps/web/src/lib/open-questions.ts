@@ -501,13 +501,20 @@ export function exportContactCount(
   ).length;
 }
 
-/** What the export dialog says about {@link exportContactCount}; `null` without any. */
-export function exportContactText(count: number): string | null {
+/**
+ * What the export dialog says about {@link exportContactCount}, `null` without any, and where the
+ * hints stand: on the tab's cards, which show the agents' questions only under their „Art“. So it
+ * names that when the checkbox adds them (`withAgents`); a list already showing them needs no
+ * detour.
+ */
+export function exportContactText(count: number, withAgents: boolean): string | null {
   if (count === 0) return null;
+  const agents = OPEN_QUESTION_KINDS['agent-question'].label;
   return (
     `${count === 1 ? 'Eine der Fragen enthält' : `${count} der Fragen enthalten`} im Text eines ` +
     'Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer oder IBAN). Prüf das, bevor ' +
-    'du die Datei weitergibst: Der Hinweis steht auf der Karte in „Offene Fragen“.'
+    'du die Datei weitergibst: Der Hinweis steht auf der Karte in „Offene Fragen“.' +
+    (withAgents ? ` Fragen der Agenten findest du dort unter der Art „${agents}“.` : '')
   );
 }
 

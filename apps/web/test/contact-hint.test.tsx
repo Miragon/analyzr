@@ -3,7 +3,8 @@
  * component's words per kind, and every place that shows an agent's text (the
  * open-question card with „Warum?“ closed and open, „Zur Information“, the
  * review details with their history, „Kein Zusammenhang laut Agent“, the
- * placement card, „Ohne Schritt“, the customer export's count). Texts from analyzr's code and from humans never get one,
+ * placement card, „Ohne Schritt“, the customer export's count and where it
+ * sends the reader). Texts from analyzr's code and from humans never get one,
  * whatever they hold.
  */
 import type { NoLink, OpenQuestion, Placement, Relation, RelationAssertion } from '@analyzr/client';
@@ -468,10 +469,12 @@ describe('the placement card', () => {
 describe('the customer export’s dialog', () => {
   const LIST = 'GET /api/v1/projects/demo/open-questions';
   const line = () => screen.getByTestId('customer-export-contacts');
-  const text = (questions: string) =>
+  /** With both kinds in the choice, the line also says where the agents' questions are. */
+  const text = (questions: string, withAgents = false) =>
     `${questions} im Text eines Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer ` +
     'oder IBAN). Prüf das, bevor du die Datei weitergibst: Der Hinweis steht auf der Karte in ' +
-    '„Offene Fragen“.';
+    '„Offene Fragen“.' +
+    (withAgents ? ' Fragen der Agenten findest du dort unter der Art „Frage eines Agenten“.' : '');
   const open = (filters: OpenQuestionFilters = {}, agentQuestions = 1) =>
     renderWithRouter(
       <CustomerExportDialog
@@ -501,7 +504,7 @@ describe('the customer export’s dialog', () => {
     expect(download).toHaveProperty('disabled', false);
     const box = screen.getByRole('checkbox', { name: /Auch Fragen der Agenten/ });
     await userEvent.setup().click(box);
-    expect(line().textContent).toBe(text('3 der Fragen enthalten'));
+    expect(line().textContent).toBe(text('3 der Fragen enthalten', true));
     await userEvent.setup().click(box);
     expect(line().textContent).toBe(text('2 der Fragen enthalten'));
   });

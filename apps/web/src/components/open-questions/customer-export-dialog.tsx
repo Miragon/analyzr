@@ -89,9 +89,9 @@ async function downloadExport(
  * Agenten (n)“ off by default (shown only when there are any); while „Art“
  * shows the agents' questions, those; only open items, as the list shows
  * them. Before the download it says how many of these questions carry an
- * agent's text with likely contact data (M6 S7 step 4), from the tab's list,
- * which „Übersicht“ loads with the dialog; it never keeps anyone from
- * downloading. The file name is the server's (`offene-fragen-<p>.csv` by default).
+ * agent's text with likely contact data (M6 S7 step 4) and where their hints
+ * stand, from the tab's list, which „Übersicht“ loads with the dialog; it
+ * never keeps anyone from downloading. The file name is the server's (`offene-fragen-<p>.csv` by default).
  * Opened from the tab and from „Exportieren“ on „Übersicht“ (lazily, as
  * this module); every role may export. Opened without a Radix trigger, so
  * `returnFocus` names where the focus goes when it closes.
@@ -261,7 +261,7 @@ function ExportContacts({
 }) {
   const questions = useQuery(openQuestionsQuery(project));
   const found = questions.data
-    ? exportContactText(exportContactCount(questions.data.items, filters, withAgents))
+    ? exportContactText(exportContactCount(questions.data.items, filters, withAgents), withAgents)
     : null;
   const unknown = questions.data
     ? null
