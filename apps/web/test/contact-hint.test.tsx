@@ -19,7 +19,11 @@ import { NoLinkList } from '../src/components/review/no-link-list';
 import { ReviewDetails } from '../src/components/review/review-details';
 import { PlacementCard } from '../src/components/value-chain/placement-card';
 import { UnplacedList } from '../src/components/value-chain/unplaced-list';
-import type { OpenQuestionFilters } from '../src/lib/open-questions';
+import {
+  exportContactText,
+  exportContacts,
+  type OpenQuestionFilters,
+} from '../src/lib/open-questions';
 import { bareResolver } from '../src/lib/refs';
 import type { UnplacedItem } from '../src/lib/value-chain';
 import {
@@ -530,9 +534,7 @@ describe('the customer export’s dialog', () => {
     `${questions} im Text eines Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer ` +
     'oder IBAN). Prüf das, bevor du die Datei weitergibst: Der Hinweis steht auf der Karte in ' +
     '„Offene Fragen“.' +
-    (withAgents
-      ? ' Fragen der Agenten findest du dort unter den Arten „Frage eines Agenten“ und „Angabe fehlt“.'
-      : '');
+    (withAgents ? ' Fragen der Agenten findest du dort unter der Art „Frage eines Agenten“.' : '');
   const open = (filters: OpenQuestionFilters = {}, agentQuestions = 1) =>
     renderWithRouter(
       <CustomerExportDialog
@@ -565,6 +567,26 @@ describe('the customer export’s dialog', () => {
     expect(line().textContent).toBe(text('3 der Fragen enthalten', true));
     await userEvent.setup().click(box);
     expect(line().textContent).toBe(text('2 der Fragen enthalten'));
+  });
+
+  it('names only the kinds of the agents’ questions that have a hint', () => {
+    const missing = openQuestion({
+      ...asked,
+      id: 'q-000000000000000c',
+      kind: 'missing-info',
+      source: 'gap',
+      group: 'agent',
+      detail: `Frag ${MAIL}.`,
+    });
+    const said = (items: OpenQuestion[], withAgents = true) =>
+      exportContactText(exportContacts(items, {}, withAgents), withAgents);
+    expect(said([unsure, missing])).toMatch(/ dort unter der Art „Angabe fehlt“\.$/);
+    expect(said([missing, asked])).toMatch(
+      / dort unter den Arten „Angabe fehlt“ und „Frage eines Agenten“\.$/,
+    );
+    // Ticked, but the agents' questions have none: nothing to look up elsewhere.
+    expect(said([unsure, { ...missing, detail: 'Nichts.' }])).toMatch(/„Offene Fragen“\.$/);
+    expect(said([missing], false)).toBeNull();
   });
 
   it('counts under the list’s filters, and the agents’ questions while „Art“ shows them', async () => {

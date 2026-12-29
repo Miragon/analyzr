@@ -1337,8 +1337,8 @@ export const apiRoutes = withDemoReadOnly({
       'addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor ' +
       'on an interactive client: agent tokens get 403 `human-decision-required` with ' +
       '`reviewUrl`. Where another question took over the one the id names (an unsure ' +
-      "verdict, a hold or an agent's question on a placement the process's own, a finding an " +
-      "agent's no-link), the note is recorded on that " +
+      "verdict, a hold or an agent's question on a placement the process's own, any item what " +
+      "an agent's no-link or reported gap asks as well), the note is recorded on that " +
       'one, the `question` of the answer (`unchanged` when a note for that id says the same ' +
       'already). An id that names no current open question (its source changed, which ' +
       `changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,

@@ -8329,8 +8329,11 @@ only on request. No new table, no migration. Choices made:
   unnamed start or end event (`unknown-trigger`, `ambiguous-name`), „Partner der Nachricht fehlt“
   where that offers to enter the name (`ambiguous-name`) and the card of a coded no-link. Where the
   unsure card stands in for „Prozess ohne Dokumentation“ (step 3), a `missing-documentation` gap
-  joins that card, and a note sent to it goes under the documentation's question, so it returns with
-  it. One with a live outside mark of its own stays an item.
+  joins that card. One with a live outside mark of its own stays an item.
+- **A note for a joined gap** (or no-link) is recorded under the card's id and keeps the gap's own
+  question, element and version. So the card shows it, also once the gap is gone; the gap shows it
+  when the card goes first; two gaps on one card answered alike are two answers; and step 7 can
+  tell what was answered. An outside mark stays with the card it was set on.
 - A joined gap ends with its card, unless what took the card off the list does not answer it: a
   `possible-duplicate` asks on its own while no call to the copies is open (R1b also hides copies
   nobody calls) until a person decided one, and an `unknown-call-target` after a link of another
@@ -8369,13 +8372,14 @@ and reports stay byte-identical, and no input hash covers them, so nothing becam
   single route and from a sheet, no longer refused as `not-found` or `unknown`: solved once for every
   merge (`places` of `buildOpenQuestions`), since the coded no-links (`mergeCodedNoLinks`) and
   „Prozess ohne Schritt“ beside a hold or an agent's question lost them alike. A row is stored under
-  one id: on a finding or a black box under that item's own, which outlasts the agent's no-link; on
-  a placement under that item's own too, as the placement's note, which agents read; on an unsure
-  item under the replaced question's, so it returns with that question once the verdict lapses. A
-  note on the unsure item itself is stored under the documentation question's id where that gave
-  way, else under that of „Prozess ohne Schritt“. An outside mark (an S5a sheet) stands on the item
-  that asks, on a placement as a note. A note for a replaced id is `unchanged` when any note for that
-  id says the same, so a sheet can be read in twice.
+  one id: on a finding or a black box under that item's own, which mostly outlasts the agent's part
+  (step 2 says what happens when it does not); on a placement under that item's own too, as the
+  placement's note, which agents read; on an unsure item under the replaced question's, so it
+  returns with that question once the verdict lapses. A note on the unsure item itself is stored
+  under the documentation question's id where that gave way, else under that of „Prozess ohne
+  Schritt“. An outside mark (an S5a sheet) stands on the item that asks, on a placement as a note. A
+  note for a replaced id is `unchanged` when any note for that id says the same, so a sheet can be
+  read in twice.
 - **Limits:** no released procedure asks for the kinds (step 7), and the simulation agent names
   none. The CLI's table shows the reason through the question's text, the suggested step only in
   `--format json` and the exports. A suggested step is not compared with the chain's steps: an
@@ -8404,7 +8408,8 @@ or stored value changes, and nothing blocks.
 - **Before a text leaves:** the customer export's dialog counts the questions its current choice
   holds with such a text, and says so while it still checks or cannot. It names where the hints
   stand: on the cards in „Offene Fragen“, and with „Auch Fragen der Agenten“ also that the tab shows
-  those only under the „Art“ „Frage eines Agenten“. `analyzr questions --format md|csv` prints the
+  those only under their „Art“, of which it names the ones with a hint („Frage eines Agenten“,
+  „Angabe fehlt“). `analyzr questions --format md|csv` prints the
   count and the ids on stderr, never the data and never into the file.
 - **Calibration:** no hit in the eight recordings on `nordwind-handel`: 1,195 rationales,
   questions, reasons and summaries, and 636 evidence entries (4,748 strings with the refs, step ids

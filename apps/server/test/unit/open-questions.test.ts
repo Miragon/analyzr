@@ -1553,7 +1553,7 @@ function stored(
 
 /** Where an answer to each of these items goes: to the item itself. */
 const placesOf = (items: readonly OpenQuestion[]): Map<string, AnswerPlace> =>
-  new Map(items.map((q) => [q.id, { sentTo: q.id, question: q, noteUnder: q }]));
+  new Map(items.map((q) => [q.id, { sentTo: q.id, question: q, noteUnder: q, given: q.answers }]));
 
 /** A withdrawal of a stored mark. */
 const withdrawal = (seq: number) => ({ seq, principalId: HUMAN, handle: 'owner', createdAt: AT });

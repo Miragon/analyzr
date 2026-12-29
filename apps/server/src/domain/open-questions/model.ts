@@ -52,6 +52,7 @@ import type { ChainStructure } from '../value-chain/structure.ts';
 import type { UnsureWhy } from '../value-chain/unsure.ts';
 import {
   isLiveMark,
+  markable,
   toOpenQuestionAnswer,
   type AnswerPlace,
   type AskedQuestion,
@@ -251,12 +252,17 @@ export interface Draft {
   /** Source `gap`: what the agent reported missing (S7). */
   gap?: GapKind;
   /**
-   * The ids of the items merged into this one (coded no-links and gaps by
+   * The questions merged into this one (coded no-links and gaps by
    * `mergeCodedNoLinks`, the process's own question by
    * `oneQuestionPerProcess`): their notes and withdrawn marks show among its
    * answers, and an answer sent to one of them is recorded on it.
    */
-  merged?: readonly string[];
+  merged?: readonly AskedQuestion[];
+  /**
+   * Notes that answer this very question, recorded on the item it had joined
+   * then: it shows them when it stands on its own again.
+   */
+  given?: readonly OpenQuestionAnswer[];
   /**
    * The process's own questions an unsure item stands in for while the
    * verdict is current (`oneQuestionPerProcess`), the documentation's first.
@@ -822,10 +828,14 @@ export function finish(
   actionsOf: (item: OpenQuestion, index: OpenQuestionIndex) => OpenQuestion['actions'] = () => [],
 ): OpenQuestion {
   const id = openQuestionId(draft.kind, draft.subject, draft.version);
-  const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? []).map((q) => q.id)].flatMap(
-    (m) => index.answersOf(m).filter((a) => !isLiveMark(a)),
+  const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? [])].flatMap((q) =>
+    index.answersOf(q.id).filter((a) => !isLiveMark(a)),
   );
-  const answers = [...index.answersOf(id), ...merged].sort((a, b) => a.seq - b.seq);
+  const answers = [
+    ...new Map(
+      [...index.answersOf(id), ...merged, ...(draft.given ?? [])].map((a) => [a.id, a]),
+    ).values(),
+  ].sort((a, b) => a.seq - b.seq);
   const item: OpenQuestion = {
     id,
     kind: draft.kind,
@@ -852,15 +862,39 @@ export function finish(
 
 /**
  * Where an answer goes for every id that reaches the item: its own and those
- * of {@link Draft.merged} and {@link Draft.standsFor}.
+ * of {@link Draft.merged} and {@link Draft.standsFor}. A note for a merged
+ * question keeps that question, under the id the item's own note would have,
+ * so it stays on the item when the agent's part goes; on a relation or
+ * placement it becomes the note there and answers the item's question.
+ *
+ * @param givenTo the notes that answer a question, on whichever item they were recorded
  */
-export function answerPlaces(draft: Draft, question: OpenQuestion): AnswerPlace[] {
-  const { id } = question;
+export function answerPlaces(
+  draft: Draft,
+  question: OpenQuestion,
+  givenTo: (asked: AskedQuestion) => readonly OpenQuestionAnswer[],
+): AnswerPlace[] {
   const { merged = [], standsFor = [] } = draft;
+  const own = standsFor[0] ?? question;
+  const notes = question.answers.filter((a) => a.role === 'note');
   return [
-    { sentTo: id, question, noteUnder: standsFor[0] ?? question },
-    ...merged.map((sentTo) => ({ sentTo, question, noteUnder: standsFor[0] ?? question })),
-    ...standsFor.map((asked) => ({ sentTo: asked.id, question, noteUnder: asked })),
+    { sentTo: question.id, question, noteUnder: own, given: notes },
+    ...merged.map((asked): AnswerPlace => {
+      const at = { sentTo: asked.id, question };
+      return markable(question.subject)
+        ? { ...at, noteUnder: { ...asked, id: own.id }, given: givenTo(asked) }
+        : {
+            ...at,
+            noteUnder: own,
+            given: notes.filter((a) => a.questionId === asked.id || a.questionId === own.id),
+          };
+    }),
+    ...standsFor.map((asked) => ({
+      sentTo: asked.id,
+      question,
+      noteUnder: asked,
+      given: notes.filter((a) => a.questionId === asked.id),
+    })),
   ];
 }
 

@@ -8,6 +8,7 @@ import {
   AGENT_WORDS,
   isVerbatimSource,
   type OpenQuestion,
+  type OpenQuestionAnswer,
   type OpenQuestionFilter,
   type OpenQuestionKind,
   type OpenQuestionPage,
@@ -15,6 +16,8 @@ import {
 } from '@analyzr/contracts';
 
 import { encodeCursor } from '../cursor.ts';
+import type { StoredOpenQuestionAnswer } from '../ports.ts';
+import { askedText, subjectVersion } from '../subject-answers.ts';
 import {
   actionsFor,
   answeredGap,
@@ -24,7 +27,13 @@ import {
   resolvedCopies,
 } from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
-import { isLiveMark, type AnswerPlace } from './answers.ts';
+import {
+  answerRole,
+  isLiveMark,
+  toOpenQuestionAnswer,
+  type AnswerPlace,
+  type AskedQuestion,
+} from './answers.ts';
 import { gapQuestions, missingInfoQuestions } from './gap-questions.ts';
 import {
   OpenQuestionIndex,
@@ -105,12 +114,14 @@ export function buildOpenQuestions(
   );
   const byId = new Map<string, OpenQuestion>();
   const places = new Map<string, AnswerPlace>();
+  const givenTo = notesByQuestion(ix);
   for (const d of drafts) {
     if (resolved(ix, d)) continue;
-    const q = finish(ix, d, actionsFor);
+    const joins = d.source === 'gap' || d.source === 'no-link';
+    const q = finish(ix, joins ? { ...d, given: givenTo(askedBy(d)) } : d, actionsFor);
     if (byId.has(q.id)) continue;
     byId.set(q.id, q);
-    for (const place of answerPlaces(d, q)) places.set(place.sentTo, place);
+    for (const place of answerPlaces(d, q, givenTo)) places.set(place.sentTo, place);
   }
   return {
     index: ix,
@@ -167,10 +178,8 @@ export function oneQuestionPerProcess(ix: OpenQuestionIndex, drafts: readonly Dr
     const asked = [
       ...replaced.filter(documentation),
       ...replaced.filter((x) => !documentation(x)),
-    ].map((x) => ({ id: draftId(x), kind: x.kind, text: x.text }));
-    return d.kind === 'placement-unsure'
-      ? { ...d, standsFor: asked }
-      : { ...d, merged: asked.map((q) => q.id) };
+    ].map(askedBy);
+    return d.kind === 'placement-unsure' ? { ...d, standsFor: asked } : { ...d, merged: asked };
   });
 }
 
@@ -192,6 +201,41 @@ function outlives(ix: OpenQuestionIndex, gap: Draft, item: Draft): boolean {
 
 /** The draft's id, to look up what was recorded under it. */
 const draftId = (d: Draft): string => openQuestionId(d.kind, d.subject, d.version);
+
+/** What the draft asks, as an answer's row keeps it. */
+const askedBy = (d: Draft): AskedQuestion => ({
+  id: draftId(d),
+  kind: d.kind,
+  text: d.text,
+  subject: d.subject,
+});
+
+/**
+ * The notes that answer a question, oldest first: recorded under its id, or
+ * on an item it had joined, where the row keeps the question itself (kind,
+ * text, subject and its version). So a gap or no-link shows them again once
+ * that item is gone.
+ */
+function notesByQuestion(ix: OpenQuestionIndex): (asked: AskedQuestion) => OpenQuestionAnswer[] {
+  const key = (kind: string, type: string, id: string, text: string) =>
+    JSON.stringify([kind, type, id, text]);
+  const rows = new Map<string, StoredOpenQuestionAnswer[]>();
+  for (const a of ix.input.answers) {
+    if (a.questionKind === null || a.questionText === null || answerRole(a) !== 'note') continue;
+    const k = key(a.questionKind, a.subjectType, a.subjectId, a.questionText);
+    rows.set(k, [...(rows.get(k) ?? []), a]);
+  }
+  return (asked) => {
+    const { type, id } = asked.subject;
+    const found = rows.get(key(asked.kind, type, id, askedText(asked))) ?? [];
+    const version = found.length === 0 ? null : subjectVersion(ix, asked.subject);
+    const own = ix.answersOf(asked.id).filter((a) => a.role === 'note');
+    const elsewhere = found
+      .filter((a) => a.questionId !== asked.id && version !== null && a.subjectVersion === version)
+      .map(toOpenQuestionAnswer);
+    return [...own, ...elsewhere].sort((a, b) => a.seq - b.seq);
+  };
+}
 
 /**
  * The item that asks already what an agent's coded no-link or reported gap
@@ -330,7 +374,7 @@ export function mergeCodedNoLinks(ix: OpenQuestionIndex, drafts: readonly Draft[
       detail: [d.detail ?? null, ...reasons.map((r) => `${by}${r}`)]
         .filter((p) => p !== null)
         .join('\n'),
-      merged: [...(d.merged ?? []), ...merged.map(draftId)],
+      merged: [...(d.merged ?? []), ...merged.map(askedBy)],
     };
   });
 }

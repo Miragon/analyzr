@@ -21,7 +21,7 @@ import { downloadBlob } from '@/lib/download';
 import {
   attachmentName,
   cardGroup,
-  exportContactCount,
+  exportContacts,
   exportContactText,
   exportGroups,
   exportQuery,
@@ -266,7 +266,7 @@ function ExportContacts({
 }) {
   const questions = useQuery(openQuestionsQuery(project));
   const found = questions.data
-    ? exportContactText(exportContactCount(questions.data.items, filters, withAgents), withAgents)
+    ? exportContactText(exportContacts(questions.data.items, filters, withAgents), withAgents)
     : null;
   const unknown = questions.data
     ? null

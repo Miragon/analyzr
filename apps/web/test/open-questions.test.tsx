@@ -770,8 +770,7 @@ describe('tab „Offene Fragen“', () => {
     const box = await screen.findByTestId('customer-export-dialog');
     const line = within(box).getByTestId('customer-export-contacts');
     const card = 'Der Hinweis steht auf der Karte in „Offene Fragen“.';
-    const byKind =
-      'Fragen der Agenten findest du dort unter den Arten „Frage eines Agenten“ und „Angabe fehlt“.';
+    const byKind = 'Fragen der Agenten findest du dort unter der Art „Frage eines Agenten“.';
     await waitFor(() => expect(line.textContent).toContain('Eine der Fragen enthält'));
     expect(line.textContent.endsWith(card)).toBe(true);
     await user.click(within(box).getByRole('checkbox', { name: /Auch Fragen der Agenten/ }));

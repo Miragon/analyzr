@@ -255,7 +255,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // M6 S7 step 2: `questions` and the interview guide count what agents found missing among the agents'
   // questions („Angabe fehlt“), its skill says so; analyzr.mjs and analyzr-interview.mjs bundle the
   // contracts of `gaps`.
-  '0.1.19': 'ee71cd24f9d713ae6d1ad29b6c84d007f8531005077d2f83ce68c5bb1b755879',
+  '0.1.19': 'b8e43f9446cd06e6cb247179a34da4f638639e8014e198e3e1b7dc7c868a8df8',
 };
 
 async function pluginFiles(): Promise<string[]> {

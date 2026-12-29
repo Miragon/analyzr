@@ -11,6 +11,7 @@
  */
 import type {
   AnalysisSubmission,
+  AnswerOpenQuestionResult,
   ClaimedPlacementAnalysis,
   ClaimedRelationsAnalysis,
   CreatedAgentToken,
@@ -26,6 +27,7 @@ import { libraryAnalysis } from '../../src/analysis.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeBpmn } from '../support/fake-analysis.ts';
+import { keptOf, keptQuestions } from '../support/kept-questions.ts';
 import { mcpCaller } from '../support/mcp.ts';
 import { N, NOTIZ } from '../support/open-questions-synthetic.ts';
 import {
@@ -53,13 +55,13 @@ const TASK = `${BESCHEID}#Task_Pruefen`;
 const RECEIVED = `${ARCHIV}#Start_Versandt`;
 const PAIR = { type: 'message', from: SENT, to: RECEIVED } as const;
 
-const bescheid = (doc = 'Erstellt Bescheide.') =>
+const bescheid = (doc: string | null = 'Erstellt Bescheide.') =>
   fakeBpmn({
     processes: [
       {
         id: 'P_Bescheid',
         name: 'Bescheid',
-        doc,
+        ...(doc === null ? {} : { doc }),
         elements: [
           { kind: 'msg_throw', id: 'Event_Versandt', name: 'Bescheid versandt', ref: 'Bescheid' },
           { kind: 'task', id: 'Task_Pruefen', name: 'Antrag prüfen' },
@@ -309,6 +311,37 @@ describe('gaps over time', () => {
     expect(await f.asked()).toHaveLength(1);
     expect((await t.putModel(f.key, BESCHEID, bescheid('Prüft und erstellt.'))).status).toBe(200);
     expect(await f.asked()).toEqual([]);
+  });
+
+  it('keep their question in a note given on the card they joined, and show it alone again', async () => {
+    const f = await Fixture.create('gap-joined-note');
+    const report = () => f.submit({ gaps: [gap(P_BESCHEID, 'missing-documentation')] });
+    await report();
+    // Documented, so nothing else asks it: the gap has an item, and the sheet its id.
+    const [alone] = await f.missing();
+    if (!alone) throw new Error('no item');
+    const put = async (xml: string) =>
+      expect((await t.putModel(f.key, BESCHEID, xml)).status).toBe(200);
+    await put(bescheid(null));
+    await report();
+    expect(await f.missing()).toEqual([]);
+    const answered = await json<AnswerOpenQuestionResult>(
+      await post(owner, `${f.base}/open-questions/${alone.id}/answers`, { text: 'Bescheide.' }),
+      201,
+    );
+    const card = answered.question;
+    expect([card.kind, card.answers.map((a) => a.text)]).toEqual([
+      'undocumented-process',
+      ['Bescheide.'],
+    ]);
+    // Under the card's id, with the gap's question, not the card's.
+    expect(await keptQuestions(database.db, f.key)).toEqual([
+      { ...(await keptOf(database.db, f.key, alone)), question_id: card.id },
+    ]);
+    await put(bescheid());
+    await report();
+    const [again] = await f.missing();
+    expect([again?.id, again?.answers.map((a) => a.text)]).toEqual([alone.id, ['Bescheide.']]);
   });
 
   it('end with the deletion of their model', async () => {

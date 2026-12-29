@@ -20,10 +20,6 @@ const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort
 
 // ------------------------------------------------------------------- gaps
 
-/** Whether a message flow's end is no element of a process: a pool without one (a black box). */
-const isBox = (ix: OpenQuestionIndex, ref: string): boolean =>
-  ix.factsAt(ref).length === 0 && ix.processOf(ref) === undefined;
-
 /** The question about a pool without a process; it has no name in the facts, only its model. */
 function boxQuestion(kind: GapKind, model: string): string {
   switch (kind) {
@@ -39,7 +35,7 @@ function boxQuestion(kind: GapKind, model: string): string {
 
 /** The question of a gap kind at its subject (German, from code). */
 function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): string {
-  if (isBox(ix, subject)) return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
+  if (ix.isBlackBox(subject)) return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
   const name = quoteDe(ix.elementName(subject));
   const process = ix.processes.get(subject);
   switch (kind) {
@@ -78,7 +74,7 @@ export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
       source: 'gap',
       gap: gap.kind,
       subject: { type: process ? 'process' : 'ref', id: ref },
-      subjectLabel: isBox(ix, ref)
+      subjectLabel: ix.isBlackBox(ref)
         ? `Pool in ${quoteDe(ix.modelTitle(gap.modelKey))}`
         : quoteDe(ix.elementName(ref)),
       version: `gap:${gap.kind}|${ix.factVersion([ref])}`,

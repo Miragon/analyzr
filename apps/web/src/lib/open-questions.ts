@@ -515,39 +515,42 @@ export function agentQuestionCount(
 }
 
 /**
- * How many of the questions the export holds (the same filters and groups, open items) carry an
- * agent's text with likely contact data (M6 S7 step 4): the export dialog says it before the
- * download.
+ * The questions the export holds (the same filters and groups, open items) that carry an agent's
+ * text with likely contact data (M6 S7 step 4): the export dialog says it before the download.
  */
-export function exportContactCount(
+export function exportContacts(
   items: readonly OpenQuestion[],
   filters: OpenQuestionFilters,
   withAgents: boolean,
-): number {
+): OpenQuestion[] {
   const groups = exportGroups(filters, withAgents);
   return filterOpenQuestions(items, { ...filters, state: 'open' }).filter(
     (q) => groups.includes(q.group) && personalDataWarnings(agentText(q)).length > 0,
-  ).length;
+  );
 }
 
 /**
- * What the export dialog says about {@link exportContactCount}, `null` without any, and where the
+ * What the export dialog says about {@link exportContacts}, `null` without any, and where the
  * hints stand: on the tab's cards, which show the agents' questions and what they found missing
- * only under their „Art“. So it names both when the checkbox adds them (`withAgents`); a list
- * already showing them needs no detour.
+ * only under their „Art“. So it names the kinds among them that have a hint when the checkbox adds
+ * them (`withAgents`); a list already showing them needs no detour.
  */
-export function exportContactText(count: number, withAgents: boolean): string | null {
+export function exportContactText(
+  found: readonly Pick<OpenQuestion, 'kind' | 'group'>[],
+  withAgents: boolean,
+): string | null {
+  const count = found.length;
   if (count === 0) return null;
-  const [asked, missing] = (['agent-question', 'missing-info'] as const).map(
-    (kind) => OPEN_QUESTION_KINDS[kind].label,
-  );
+  const agents = withAgents ? found.filter((q) => q.group === 'agent') : [];
+  const kinds = [...new Set(agents.map((q) => `„${OPEN_QUESTION_KINDS[q.kind].label}“`))].sort();
   return (
     `${count === 1 ? 'Eine der Fragen enthält' : `${count} der Fragen enthalten`} im Text eines ` +
     'Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer oder IBAN). Prüf das, bevor ' +
     'du die Datei weitergibst: Der Hinweis steht auf der Karte in „Offene Fragen“.' +
-    (withAgents
-      ? ` Fragen der Agenten findest du dort unter den Arten „${asked}“ und „${missing}“.`
-      : '')
+    (kinds.length === 0
+      ? ''
+      : ` Fragen der Agenten findest du dort unter ${kinds.length === 1 ? 'der Art' : 'den Arten'} ` +
+        `${kinds.join(' und ')}.`)
   );
 }
 

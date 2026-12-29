@@ -11,11 +11,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { ReportedGap } from '../../src/domain/gaps.ts';
 import { linkPlan, linkSteps } from '../../src/domain/open-questions/actions.ts';
+import { checkSheet } from '../../src/domain/open-questions/answers.ts';
 import { detailText } from '../../src/domain/open-questions/export.ts';
 import { gapQuestions } from '../../src/domain/open-questions/gap-questions.ts';
 import { openQuestionId, type OpenQuestionInput } from '../../src/domain/open-questions/model.ts';
 import { buildOpenQuestions, openQuestions } from '../../src/domain/open-questions/read-model.ts';
 import type { RelationRecord, StoredOpenQuestionAnswer } from '../../src/domain/ports.ts';
+import { subjectVersion } from '../../src/domain/subject-answers.ts';
 import { AT, PROJECT, assertion, relationId } from '../support/open-questions.ts';
 import {
   A,
@@ -311,8 +313,8 @@ describe('a gap an item asks already joins it', () => {
     const { before, after } = joined(unclear, g, 'placement-unsure', N);
     expect(after?.detail).toBe(`${before?.detail}\nDas fehlt.`);
     expect(after?.actions).toEqual(before?.actions);
-    // Both ask what the process does: a note sent to the gap goes under the documentation's
-    // question, as one on the unsure item, so it returns with it once the verdict lapses.
+    // Both ask what the process does: a note sent to the gap keeps the gap's question under the
+    // documentation's id, as one on the unsure item, so it returns there once the verdict lapses.
     const documentation = openQuestions(input).find(
       (q) => q.kind === 'undocumented-process' && q.subject.id === N,
     );
@@ -323,8 +325,9 @@ describe('a gap an item asks already joins it', () => {
     expect(place?.question.id).toBe(after?.id);
     expect(place?.noteUnder).toEqual({
       id: documentation?.id,
-      kind: 'undocumented-process',
-      text: documentation?.text,
+      kind: 'missing-info',
+      text: own.text,
+      subject: { type: 'process', id: N },
     });
   });
 
@@ -426,6 +429,123 @@ describe('a gap an item asks already joins it', () => {
       answers: [answer({ kind: 'outside-landscape', text: null, answerText: null })],
     });
     expect(marked.find((q) => q.id === alone.id)?.state).toBe('answered');
+  });
+});
+
+describe('an answer to a gap that joined a card', () => {
+  /** The note as the use case stores it: what the place says, with its subject's version. */
+  const answerTo = (input: OpenQuestionInput, g: ReportedGap, text: string, n = 1) => {
+    const { index, places } = buildOpenQuestions({ ...input, gaps: [g] });
+    const [own] = gapQuestions(index);
+    const id = own ? openQuestionId(own.kind, own.subject, own.version) : '';
+    const place = places.get(id);
+    if (!own || !place) throw new Error('no place for the gap');
+    const asked = place.noteUnder;
+    const row: StoredOpenQuestionAnswer = {
+      id: `oqa_${String(n).padStart(26, '0')}`,
+      projectId: PROJECT,
+      questionId: asked.id,
+      questionKind: asked.kind,
+      questionText: asked.text,
+      subjectType: asked.subject.type,
+      subjectId: asked.subject.id,
+      subjectVersion: subjectVersion(index, asked.subject),
+      kind: 'answer',
+      text,
+      answerText: text,
+      noteAssertionId: null,
+      sourceKind: 'human',
+      principalId: HUMAN,
+      seq: 500 + n,
+      handle: 'owner',
+      createdAt: AT,
+      withdrawal: null,
+    };
+    return { own, id, card: place.question, row };
+  };
+  const texts = (q: OpenQuestion | undefined) => q?.answers.map((a) => a.text);
+
+  it('keeps the gap’s question and element, under the id of the card', async () => {
+    const input = await landscape();
+    // The card may be about another element: the other copy, the process of an unnamed start.
+    for (const g of [gap(FREI, 'possible-duplicate'), gap(START_LEER, 'ambiguous-name')]) {
+      const { own, card, row } = answerTo(input, g, 'Ja.');
+      expect(card.kind).not.toBe('missing-info');
+      expect(card.subject.id).not.toBe(g.subject);
+      expect(row).toMatchObject({
+        questionId: card.id,
+        questionKind: 'missing-info',
+        questionText: own.text,
+        subjectId: g.subject,
+      });
+      expect(row.subjectVersion).not.toBeNull();
+      const after = openQuestions({ ...input, gaps: [g], answers: [row] });
+      expect(texts(after.find((q) => q.id === card.id))).toEqual(['Ja.']);
+      // The agent's gap goes, the card and the person's note on it stay.
+      const without = openQuestions({ ...input, answers: [row] });
+      expect(texts(without.find((q) => q.id === card.id))).toEqual(['Ja.']);
+    }
+  });
+
+  it('shows on the gap once the card is gone', async () => {
+    const input = await landscape();
+    const coded = { ...input, noLinks: [noLink(9, TASK, N, 'collaboration: Extern.')] };
+    const cases: [
+      string,
+      OpenQuestionInput,
+      ReportedGap,
+      (i: OpenQuestionInput) => OpenQuestionInput,
+    ][] = [
+      [
+        'no call to the copies',
+        input,
+        gap(FREI, 'possible-duplicate'),
+        (i) => unlinked(i, CALL_FREIGABE),
+      ],
+      [
+        'a message from the call',
+        unlinked(input, CALL),
+        gap(CALL, 'unknown-call-target'),
+        (i) => related(i, CALL, R),
+      ],
+      [
+        'the no-link withdrawn',
+        coded,
+        gap(TASK, 'external-party-unclear'),
+        (i) => ({ ...i, noLinks: [] }),
+      ],
+    ];
+    for (const [name, on, g, gone] of cases) {
+      const { id, card, row } = answerTo(on, g, 'Das weiß der Einkauf.');
+      const after = openQuestions(gone({ ...on, gaps: [g], answers: [row] }));
+      expect(
+        after.some((q) => q.id === card.id),
+        name,
+      ).toBe(false);
+      expect(texts(after.find((q) => q.id === id)), name).toEqual(['Das weiß der Einkauf.']);
+      // Not once the element changed since: then it answers another question.
+      const stale = { ...row, subjectVersion: 'f'.repeat(64) };
+      const changed = openQuestions(gone({ ...on, gaps: [g], answers: [stale] }));
+      expect(texts(changed.find((q) => q.id === id)), name).toEqual([]);
+    }
+  });
+
+  it('counts per gap: the same words for two gaps on one card are two answers', async () => {
+    const input = await landscape();
+    const [name, trigger] = [gap(START_LEER, 'ambiguous-name'), gap(P, 'unknown-trigger')];
+    const both = { ...input, gaps: [name, trigger] };
+    const { index } = buildOpenQuestions(both);
+    const ids = gapQuestions(index).map((d) => openQuestionId(d.kind, d.subject, d.version));
+    const sheet = ids.map((id) => ({ id, text: 'Der Vertrieb.', kind: '' }));
+    const first = checkSheet(sheet, buildOpenQuestions(both).places);
+    expect(first.counts).toMatchObject({ recorded: 2, unchanged: 0 });
+    expect(new Set(first.record.map(({ draft }) => draft.question.id)).size).toBe(1);
+    const one = answerTo(input, name, 'Der Vertrieb.').row;
+    const second = checkSheet(sheet, buildOpenQuestions({ ...both, answers: [one] }).places);
+    expect(second.counts).toMatchObject({ recorded: 1, unchanged: 1 });
+    const other = answerTo(input, trigger, 'Der Vertrieb.', 2).row;
+    const third = checkSheet(sheet, buildOpenQuestions({ ...both, answers: [one, other] }).places);
+    expect(third.counts).toMatchObject({ recorded: 0, unchanged: 2 });
   });
 });
 
