@@ -464,6 +464,62 @@ describe('the placement card', () => {
     expect(hints()).toEqual([PHONE_HINT]);
     expect(hints(screen.getByTestId('placement-details'))).toEqual([PHONE_HINT]);
   });
+
+  it('shows none for a human’s hold: its note, question and answer', async () => {
+    const hold = {
+      kind: 'decision' as const,
+      verdict: 'hold' as const,
+      sourceKind: 'human' as const,
+      handle: 'owner',
+      rationale: `Ruf ${PHONE} an.`,
+      question: `Weiß ${MAIL} das?`,
+    };
+    await show(
+      { ...base, status: 'held', provenance: { ...prov, ...hold, assertionId: 'pas_2' } },
+      [
+        placementAssertion({ id: 'pas_1', seq: 1, evidence: [`Konto ${IBAN}`] }),
+        placementAssertion({ id: 'pas_2', seq: 2, ...hold }),
+        placementAssertion({
+          id: 'pas_3',
+          seq: 3,
+          kind: 'note',
+          sourceKind: 'human',
+          handle: 'owner',
+          rationale: `Ja, ${MAIL}.`,
+        }),
+      ],
+    );
+    await userEvent.setup().click(await screen.findByText('Details'));
+    // the agent's evidence has its hint (under „Belege“ and in „Verlauf“), so the hold's texts
+    // above were passed over
+    await screen.findAllByTestId('contact-hint');
+    expect(screen.getByTestId('placement-question').textContent).toContain(MAIL);
+    expect((await screen.findByTestId('placement-answer')).textContent).toContain(MAIL);
+    expect(hints(screen.getByTestId('placement-question'))).toEqual([]);
+    expect(hints()).toEqual([IBAN_HINT, IBAN_HINT]);
+    expect(hints(screen.getByTestId('placement-details'))).toEqual([IBAN_HINT, IBAN_HINT]);
+  });
+
+  it.each(['rule', 'human'] as const)(
+    'shows none at the evidence of a proposal by a %s, only at an agent’s earlier one',
+    async (sourceKind) => {
+      const by = {
+        sourceKind,
+        handle: sourceKind === 'human' ? 'owner' : 'rule:analyzr',
+        rationale: `Der Schritt nennt ${MAIL}.`,
+      };
+      const evidence = [`Handbuch, Konto ${IBAN}`];
+      await show({ ...base, provenance: { ...prov, ...by, assertionId: 'pas_2' } }, [
+        placementAssertion({ id: 'pas_1', seq: 1, rationale: `Passt laut ${PHONE}.` }),
+        placementAssertion({ id: 'pas_2', seq: 2, ...by, evidence }),
+      ]);
+      await userEvent.setup().click(await screen.findByText('Details'));
+      // the agent's earlier proposal has its hint, so the evidence above was passed over
+      await screen.findAllByTestId('contact-hint');
+      expect(screen.getAllByRole('list', { name: 'Belege' })[0]?.textContent).toBe(evidence[0]);
+      expect(hints()).toEqual([PHONE_HINT]);
+    },
+  );
 });
 
 describe('the customer export’s dialog', () => {

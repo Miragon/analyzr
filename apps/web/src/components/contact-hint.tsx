@@ -17,9 +17,9 @@ const ContactHintText = lazy(() =>
 
 /**
  * The hint on likely contact data in an agent's text (M6 S7 step 4): „Enthält vermutlich eine
- * E-Mail-Adresse. …“, nothing without a match. For agents' texts only: a human saw the hint
- * while typing, and analyzr's own texts name what the models say. Checked when the text is shown,
- * so texts stored earlier are covered; it warns and never blocks.
+ * E-Mail-Adresse. …“, nothing without a match. For agents' texts only: callers leave out what a
+ * human wrote and analyzr's own texts, which quote the models. Checked when the text is shown, so
+ * texts stored earlier are covered; it warns and never blocks.
  */
 export function ContactHint({
   text,
