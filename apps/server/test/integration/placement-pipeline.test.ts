@@ -654,12 +654,18 @@ describe('claim and submit', () => {
       ],
       {
         unsure: [
-          { process: C, reason: 'Kein Schritt für Aktenführung.' },
+          {
+            process: C,
+            reason: 'Kein Schritt für Aktenführung.',
+            kind: 'no-fitting-step',
+            suggestedStep: ' Aktenführung ',
+          },
           { process: C, reason: '' },
           { process: C, reason: 'x'.repeat(1001) },
           { process: C, reason: 'Steuer\u0001zeichen' },
           { process: C, reason: 'noch einmal' },
-          { process: 'kein ref', reason: 'x' },
+          // A refused or repeated item says nothing about its kind.
+          { process: 'kein ref', reason: 'x', kind: 'frei erfunden' },
           { process: D, reason: 'x' },
           { process: E, reason: 'x' },
           { process: A, reason: 'x' },
@@ -695,6 +701,7 @@ describe('claim and submit', () => {
       'invalid:also-placed',
     ]);
     expect(result.unsure.counts).toEqual({ stored: 1, duplicate: 1, invalid: 7 });
+    for (const i of result.unsure.items) expect(i).not.toHaveProperty('warnings');
     // B had only an invalid item, E only an invalid unsure item: no verdict, offered again.
     expect(result.skipped).toEqual({ count: 0, processes: [] });
     expect(result).toMatchObject({
@@ -706,6 +713,10 @@ describe('claim and submit', () => {
     expect((await f.rows()).map((r) => [r.processRef, r.outcome, r.reason, r.taskId])).toEqual([
       [A, 'proposed', null, c.taskId],
       [C, 'unsure', 'Kein Schritt für Aktenführung.', c.taskId],
+    ]);
+    expect((await f.rows()).map((r) => [r.unsureKind, r.suggestedStep])).toEqual([
+      [null, null],
+      ['no-fitting-step', 'Aktenführung'],
     ]);
     // The basis of the pipeline proposal: the claim's structure and the model's facts.
     const placed = await f.placementOn('step-pruefung', A);
@@ -746,6 +757,8 @@ describe('claim and submit', () => {
       expect.objectContaining({
         process: C,
         reason: 'Kein Schritt für Aktenführung.',
+        kind: 'no-fitting-step',
+        suggestedStep: 'Aktenführung',
         current: true,
       }),
     ]);
@@ -754,6 +767,8 @@ describe('claim and submit', () => {
     expect(unplaced.find((u) => u.process === C)?.judged).toMatchObject({
       outcome: 'unsure',
       reason: 'Kein Schritt für Aktenführung.',
+      kind: 'no-fitting-step',
+      suggestedStep: 'Aktenführung',
       by: expect.stringMatching(/^agent:/) as unknown,
     });
     expect(unplaced.find((u) => u.process === B)).not.toHaveProperty('judged');
@@ -772,8 +787,17 @@ describe('claim and submit', () => {
   it('offers an unsure process again with its reason once its input changed', async () => {
     await f.put('m/c', [{ id: 'P_C', name: 'Akte führen', doc: 'Führt die Studierendenakte.' }]);
     const next = await only(f.agent, f.key);
-    expect(next.input.processes.map((p) => [p.process, p.unsure?.reason])).toEqual([
-      [C, 'Kein Schritt für Aktenführung.'],
+    expect(next.input.processes.map((p) => [p.process, p.unsure])).toEqual([
+      [
+        C,
+        {
+          reason: 'Kein Schritt für Aktenführung.',
+          kind: 'no-fitting-step',
+          suggestedStep: 'Aktenführung',
+          by: expect.stringMatching(/^agent:/) as unknown,
+          at: expect.any(String) as unknown,
+        },
+      ],
     ]);
     expect(next.input.processes[0]?.doc).toBe('Führt die Studierendenakte.');
     await submitPlacement(
@@ -781,6 +805,117 @@ describe('claim and submit', () => {
       next.taskId,
       placementSubmission(next, [item('step-ausgabe', C)]),
     );
+    // A verdict without a doubt keeps neither the reason nor the kind nor the step.
+    expect((await f.rows()).find((r) => r.processRef === C)).toMatchObject({
+      outcome: 'proposed',
+      reason: null,
+      unsureKind: null,
+      suggestedStep: null,
+    });
+  });
+});
+
+// ------------------------------------------------------- why an agent is unsure (M6 S7)
+
+describe('why an agent is unsure (M6 S7)', () => {
+  const at = (n: number) => `u/p${n}#P_${n}`;
+  let f: Fixture;
+
+  beforeAll(async () => {
+    f = await Fixture.create(
+      'pl-unsure',
+      Object.fromEntries(
+        [1, 2, 3, 4, 5, 6, 7].map((n) => [`u/p${n}`, [{ id: `P_${n}`, name: `Prozess ${n}` }]]),
+      ),
+    );
+  });
+
+  it('never loses a verdict to a wrong kind or suggested step, and names what it left out', async () => {
+    const c = await only(f.agent, f.key);
+    const result = await submitPlacement(
+      f.agent,
+      c.taskId,
+      placementSubmission(c, [], {
+        unsure: [
+          { process: at(1), reason: 'Unklar.' },
+          { process: at(2), reason: 'Unklar.', kind: 'process-unclear' },
+          { process: at(3), reason: 'Unklar.', kind: 'weiss-nicht', suggestedStep: 'Archiv' },
+          { process: at(4), reason: 'Unklar.', kind: 'several-steps', suggestedStep: 'Archiv' },
+          {
+            process: at(5),
+            reason: 'Unklar.',
+            kind: 'no-fitting-step',
+            suggestedStep: 'x'.repeat(201),
+          },
+          {
+            process: at(6),
+            reason: 'Unklar.',
+            kind: 'no-fitting-step',
+            suggestedStep: 'Ar\u0000chiv',
+          },
+          {
+            process: at(7),
+            reason: 'Unklar.',
+            kind: 'no-fitting-step',
+            suggestedStep: 'x'.repeat(200),
+          },
+        ],
+      }),
+    );
+    expect(result.unsure).toEqual({
+      items: [
+        { index: 0, result: 'stored' },
+        { index: 1, result: 'stored' },
+        {
+          index: 2,
+          result: 'stored',
+          warnings: ['kind-not-allowed', 'suggested-step-not-allowed'],
+        },
+        { index: 3, result: 'stored', warnings: ['suggested-step-not-allowed'] },
+        { index: 4, result: 'stored', warnings: ['suggested-step-too-long'] },
+        { index: 5, result: 'stored', warnings: ['suggested-step-control-characters'] },
+        { index: 6, result: 'stored' },
+      ],
+      counts: { stored: 7, duplicate: 0, invalid: 0 },
+    });
+    expect((await f.rows()).map((r) => [r.outcome, r.unsureKind, r.suggestedStep])).toEqual([
+      ['unsure', null, null],
+      ['unsure', 'process-unclear', null],
+      ['unsure', null, null],
+      ['unsure', 'several-steps', null],
+      ['unsure', 'no-fitting-step', null],
+      ['unsure', 'no-fitting-step', null],
+      ['unsure', 'no-fitting-step', 'x'.repeat(200)],
+    ]);
+    const detail = await f.detail();
+    // A verdict without a kind reads as it always did.
+    expect(detail.unsure.find((u) => u.process === at(1))).toEqual({
+      process: at(1),
+      name: 'Prozess 1',
+      reason: 'Unklar.',
+      by: expect.stringMatching(/^agent:/) as unknown,
+      at: expect.any(String) as unknown,
+      current: true,
+    });
+    // No verdict, whatever its kind, makes a process due again.
+    expect(detail.pipeline).toMatchObject({ due: 0, unsure: 7 });
+    expect(result.followUp).toBe(false);
+    expect(await f.requeue()).toEqual({ outcome: 'nothing-due', taskId: null });
+  });
+
+  it('clears all three when the agent places the process ad hoc', async () => {
+    await json(
+      await post(f.agent, chainPath(f.key, '/placements'), {
+        kind: 'propose',
+        placements: [item('step-lehre', at(7))],
+      }),
+    );
+    expect((await f.rows()).find((r) => r.processRef === at(7))).toMatchObject({
+      outcome: 'proposed',
+      reason: null,
+      unsureKind: null,
+      suggestedStep: null,
+    });
   });
 });
 
@@ -2275,13 +2410,27 @@ describe('over MCP', () => {
       procedure: c.procedure,
       llmModel: 'sim-1',
       placements: [item('step-lehre', P1)],
-      unsure: [{ process: P2, reason: 'Kein passender Schritt.' }],
+      unsure: [
+        {
+          process: P2,
+          reason: 'Kein passender Schritt.',
+          kind: 'no-fitting-step',
+          suggestedStep: 'Weiterbildung',
+        },
+        { process: 'q/fremd#P_Fremd', reason: 'x', kind: 'x' },
+      ],
     });
     expect(submitted.isError, submitted.text).toBe(false);
     expect(submitted.data).toMatchObject({
       kind: 'placement',
       placements: { counts: { applied: 1 } },
-      unsure: { counts: { stored: 1 } },
+      unsure: {
+        items: [
+          { index: 0, result: 'stored' },
+          { index: 1, result: 'invalid:outside-task-input' },
+        ],
+        counts: { stored: 1 },
+      },
       skipped: { count: 0 },
       followUp: false,
     });
@@ -2297,7 +2446,12 @@ describe('over MCP', () => {
       unsure: 1,
     });
     expect(detail.data['unsure']).toEqual([
-      expect.objectContaining({ process: P2, current: true }),
+      expect.objectContaining({
+        process: P2,
+        kind: 'no-fitting-step',
+        suggestedStep: 'Weiterbildung',
+        current: true,
+      }),
     ]);
     const unplaced = await call('list_unplaced_processes', { projectId: f.key });
     expect(
@@ -2306,6 +2460,8 @@ describe('over MCP', () => {
       )?.judged,
     ).toMatchObject({
       outcome: 'unsure',
+      kind: 'no-fitting-step',
+      suggestedStep: 'Weiterbildung',
     });
     const procedure = await call('get_procedure', { id: 'placements' });
     expect(procedure.data).toMatchObject({ id: 'analyzr-placements' });
