@@ -1,5 +1,7 @@
 import { exportOpenQuestions, type OpenQuestionExportFormat } from '@analyzr/client';
-import { FileDownIcon } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { cn } from 'cn';
+import { FileDownIcon, TriangleAlertIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -19,10 +21,13 @@ import { downloadBlob } from '@/lib/download';
 import {
   attachmentName,
   cardGroup,
+  exportContactCount,
+  exportContactText,
   exportGroups,
   exportQuery,
   type OpenQuestionFilters,
 } from '@/lib/open-questions';
+import { openQuestionsQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
 const EXTENSIONS: Record<OpenQuestionExportFormat, string> = { markdown: 'md', csv: 'csv' };
@@ -83,7 +88,10 @@ async function downloadExport(
  * questions „Zu klären“ under the list's filters, and „Auch Fragen der
  * Agenten (n)“ off by default (shown only when there are any); while „Art“
  * shows the agents' questions, those; only open items, as the list shows
- * them. The file name is the server's (`offene-fragen-<p>.csv` by default).
+ * them. Before the download it says how many of these questions carry an
+ * agent's text with likely contact data (M6 S7 step 4), from the tab's list,
+ * which „Übersicht“ loads with the dialog; it never keeps anyone from
+ * downloading. The file name is the server's (`offene-fragen-<p>.csv` by default).
  * Opened from the tab and from „Exportieren“ on „Übersicht“ (lazily, as
  * this module); every role may export. Opened without a Radix trigger, so
  * `returnFocus` names where the focus goes when it closes.
@@ -149,13 +157,15 @@ function ExportForm({
   onClose: () => void;
 }) {
   const id = useId();
+  const contactsId = `${id}-contacts`;
   const [format, setFormat] = useState<OpenQuestionExportFormat>('markdown');
   const [withAgents, setWithAgents] = useState(false);
   const agents = cardGroup(filters) === 'agent';
+  const included = withAgents && agentQuestions > 0;
 
   function download() {
     setBusy(true);
-    downloadExport(project, format, filters, withAgents && agentQuestions > 0)
+    downloadExport(project, format, filters, included)
       .then(onClose)
       .catch((error: unknown) =>
         toast({
@@ -213,6 +223,7 @@ function ExportForm({
           </Label>
         </div>
       ) : null}
+      <ExportContacts project={project} filters={filters} withAgents={included} id={contactsId} />
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
           Abbrechen
@@ -221,6 +232,7 @@ function ExportForm({
           type="button"
           disabled={busy}
           onClick={download}
+          aria-describedby={contactsId}
           data-testid="customer-export-download"
         >
           {busy ? <Spinner data-icon="inline-start" /> : <FileDownIcon data-icon="inline-start" />}
@@ -228,5 +240,56 @@ function ExportForm({
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+/**
+ * The exported questions with likely contact data in an agent's text, for the current choice. The
+ * list is the tab's; while it loads or when it cannot be loaded, the line says so, so silence
+ * always means that the check found nothing.
+ */
+function ExportContacts({
+  project,
+  filters,
+  withAgents,
+  id,
+}: {
+  project: string;
+  filters: OpenQuestionFilters;
+  withAgents: boolean;
+  id: string;
+}) {
+  const questions = useQuery(openQuestionsQuery(project));
+  const found = questions.data
+    ? exportContactText(exportContactCount(questions.data.items, filters, withAgents))
+    : null;
+  const unknown = questions.data
+    ? null
+    : questions.isError
+      ? 'Ob Texte von Agenten Kontaktdaten enthalten, ließ sich nicht prüfen.'
+      : 'Die Texte der Agenten werden noch auf Kontaktdaten geprüft …';
+  return (
+    <p
+      id={id}
+      role="status"
+      // Empty, it takes no room in the dialog's grid and stays the live region of the next count.
+      className={cn(
+        found
+          ? 'flex items-start gap-1.5 text-sm text-foreground'
+          : unknown
+            ? 'text-sm text-muted-foreground'
+            : 'sr-only',
+      )}
+      data-testid="customer-export-contacts"
+    >
+      {found ? (
+        <>
+          <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <span>{found}</span>
+        </>
+      ) : (
+        unknown
+      )}
+    </p>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { useId, useState, type ReactNode } from 'react';
 
 import { ToneBadge } from '@/components/badges';
+import { ContactHint } from '@/components/contact-hint';
 import { PlainText } from '@/components/review/plain-text';
 import { Principal } from '@/components/review/provenance';
 import { Button } from '@/components/ui/button';
@@ -25,6 +26,7 @@ import { ANSWER_TARGET_LABELS, answersSummaryText } from '@/lib/open-question-an
 import {
   OPEN_QUESTION_KINDS,
   OPEN_QUESTION_STATES,
+  agentText,
   askWhoText,
   handleName,
   isVerbatim,
@@ -269,7 +271,8 @@ function History({ q, compact }: { q: OpenQuestion; compact: boolean }) {
  * closed; a hold's label; whom to ask (step owners, lanes); the latest note,
  * and everything recorded under „Verlauf“; for reviewers (`actor`) at most
  * three actions (the primary, one beside it or „Weitere Aktionen“). No ids,
- * no event numbers, no source label. Human and agent texts are plain text.
+ * no event numbers, no source label. Human and agent texts are plain text;
+ * likely contact data in an agent's shows as a hint ({@link ContactHint}).
  * `compact` is the model view's „Fragen“.
  */
 export function QuestionItem({
@@ -374,6 +377,8 @@ export function QuestionItem({
         </div>
         <Why q={q} showRaiser={showRaiser} />
       </div>
+      {/* On the card itself, not behind the closed „Warum?“ that may hold the text. */}
+      <ContactHint text={agentText(q)} />
 
       {q.label !== null || hint ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -489,7 +494,8 @@ export function DoneItem({
 /**
  * An informational item in „Zur Information“ (decision 24.8: shown,
  * read-only; UX2b): one line with the subject and, for an agent's summary,
- * „Zusammenfassung des Agenten anzeigen“ closed, the text as plain text.
+ * „Zusammenfassung des Agenten anzeigen“ closed, the text as plain text; the
+ * hint on contact data in it shows while it is closed, too.
  */
 export function InfoItem({
   q,
@@ -528,6 +534,7 @@ export function InfoItem({
       ) : (
         <PlainText as="span" text={q.text} className="text-muted-foreground" />
       )}
+      <ContactHint text={agentText(q)} className="basis-full" />
     </li>
   );
 }

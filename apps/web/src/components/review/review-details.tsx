@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 
 import { AutoAcceptMark } from '@/components/auto-accept-mark';
 import { EndpointStateBadge, StatusBadge, TypeLabel } from '@/components/badges';
+import { ContactHint } from '@/components/contact-hint';
 import { AutoAcceptProvenance } from '@/components/rules/auto-accept-provenance';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Badge } from '@/components/ui/badge';
@@ -103,7 +104,7 @@ function RelationTechnical({
  * its revision are in one closed „Verlauf (n)“, where an entry shown above
  * keeps only its title, who and when; the relation id, version, client,
  * procedure and model behind „Technische Angaben“. All agent text is plain
- * text.
+ * text, with the hint on likely contact data below it ({@link ContactHint}).
  */
 export function ReviewDetails({
   project,
@@ -119,6 +120,7 @@ export function ReviewDetails({
   const evidence = proposal ? evidenceItems(proposal.evidence, modelKeys) : [];
   const fallback = provenanceOf(relation);
   const question = proposal?.question ?? null;
+  const byAgent = proposal?.sourceKind === 'agent';
   const held = relation.status === 'held';
   const holdQuestion = held && relation.provenance?.question ? relation.provenance.question : null;
   const holdNote = held && relation.provenance?.rationale ? relation.provenance.rationale : null;
@@ -178,6 +180,7 @@ export function ReviewDetails({
           <div className="min-w-0">
             <p className="font-medium">Frage des Agenten</p>
             <PlainText text={question} />
+            {byAgent ? <ContactHint text={question} className="mt-1" /> : null}
           </div>
         </div>
       ) : null}
@@ -209,6 +212,7 @@ export function ReviewDetails({
                   ) : (
                     <p className="text-muted-foreground">Ohne Begründung.</p>
                   )}
+                  <ContactHint text={n.reason} />
                 </li>
               ))}
             </ul>
@@ -255,7 +259,10 @@ export function ReviewDetails({
         {assertions === undefined ? (
           <Skeleton className="h-10 w-full" />
         ) : proposal?.rationale ? (
-          <PlainText className="text-sm" text={proposal.rationale} />
+          <>
+            <PlainText className="text-sm" text={proposal.rationale} />
+            {byAgent ? <ContactHint text={proposal.rationale} /> : null}
+          </>
         ) : (
           <p className="text-sm text-muted-foreground">
             Keine Begründung angegeben
@@ -298,6 +305,7 @@ export function ReviewDetails({
               </li>
             ))}
           </ul>
+          {byAgent ? <ContactHint text={proposal?.evidence.join('\n')} /> : null}
         </Section>
       ) : null}
 
