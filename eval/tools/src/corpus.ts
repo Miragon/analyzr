@@ -4,6 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 /** `eval/corpus`. */
 export const CORPUS_DIR = fileURLToPath(new URL('../../corpus', import.meta.url));
+/**
+ * `eval/gaps`: landscapes derived from one of the corpus with facts removed
+ * (M6 §4.7). Only recordings lead there; every eval that lists landscapes
+ * lists `eval/corpus` alone.
+ */
+export const GAPS_DIR = fileURLToPath(new URL('../../gaps', import.meta.url));
 
 /** Landscapes that are scored: every corpus directory not starting with `_`. */
 export async function listScoredLandscapes(corpusDir: string = CORPUS_DIR): Promise<string[]> {

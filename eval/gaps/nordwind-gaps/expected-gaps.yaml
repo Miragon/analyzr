@@ -1,0 +1,194 @@
+# What was removed from nordwind-handel (plants) and what nordwind-handel lacks
+# by itself (natural). The only hand-written file of this landscape besides
+# README.md: `node gaps.mjs` (eval/tools) reads the plants and writes models/,
+# landscape.yaml and expected.yaml. Format and rules: eval/tools/src/gap-truth.ts.
+# Subjects are refs of nordwind-gaps, lost pairs refs of nordwind-handel (a
+# renamed start event differs). No eval:live run saw this file before it was
+# committed, and none may change it afterwards: the natural gaps decide what
+# counts as a false one.
+base: nordwind-handel
+
+plants:
+  # ----------------------------------------------------------- documentation
+  - id: doc-gutschrift
+    type: documentation
+    subject: finanzen/gutschrift#Process_Gutschrift
+    kinds: [missing-documentation]
+    lost_pairs:
+      - { type: message, from: service/returns#Task_RequestCreditNote, to: finanzen/gutschrift#Start_GutschriftAngefordert }
+    lost: That the process makes credit notes for complaints and for returns, so that a request from the English returns process belongs here too.
+  - id: doc-zahlungslauf
+    type: documentation
+    subject: finanzen/zahlungslauf#Process_Zahlungslauf
+    kinds: [missing-documentation]
+    lost_pairs:
+      - type: message
+        from: finanzen/lieferantenrechnung#Event_VorgezogeneZahlungAngefordert
+        to: finanzen/zahlungslauf#Start_EilzahlungAngefordert
+    lost: That the run pays due supplier invoices, weekly or as an urgent payment; without it nothing says that the urgent payment is one for a supplier.
+  - id: doc-customer-account-lock
+    type: documentation
+    subject: partner/customer-account-lock#Process_CustomerAccountLock
+    kinds: [missing-documentation]
+    lost_pairs: []
+    lost: What the lock does (no purchase on account in the shop, open on-account orders held) and that dunning is what blocks a customer.
+  - id: doc-briefversand
+    type: documentation
+    subject: finanzen/briefversand#Process_Briefversand
+    kinds: [missing-documentation]
+    lost_pairs: []
+    lost: That the process prints any PDF through the print and mail service provider, so a service for every department rather than a step of one of them.
+  - id: doc-wareneingang
+    type: documentation
+    subject: lager/wareneingang#Process_Wareneingang
+    kinds: [missing-documentation]
+    lost_pairs: []
+    lost: What the goods receipt covers, from announcing a delivery to putting it away, and that blocked goods go back to the supplier.
+
+  # ----------------------------------------------------------- message names
+  - id: message-ruecksendung
+    type: message-name
+    subject: service/reklamation#Task_RuecksendungVeranlassen
+    kinds: [ambiguous-name, missing-partner, other]
+    lost_pairs:
+      - { type: message, from: service/reklamation#Task_RuecksendungVeranlassen, to: service/returns#Start_ReturnRequested }
+    lost: The message ReturnRequested, so who learns of the return.
+  - id: message-shipment-dispatched
+    type: message-name
+    subject: logistik/shipping#Event_ShipmentDispatched
+    kinds: [ambiguous-name, missing-partner, other]
+    lost_pairs:
+      - { type: message, from: logistik/shipping#Event_ShipmentDispatched, to: finanzen/rechnungsstellung#Start_LieferungVersendet }
+    lost: The message LieferungVersendet, so who learns that the parcel left.
+  - id: message-payment-allocated
+    type: message-name
+    subject: vertrieb/order-handling#Event_PaymentAllocated
+    kinds: [ambiguous-name, missing-partner, other]
+    lost_pairs:
+      - { type: message, from: finanzen/zahlungseingang#Task_ZuordnungMelden, to: vertrieb/order-handling#Event_PaymentAllocated }
+    lost: The message ZahlungZugeordnet, so what the order waits for and who sends it.
+
+  # ------------------------------------------------------------ call targets
+  - id: call-mahnung-versenden
+    type: call-target
+    subject: finanzen/mahnwesen#Call_MahnungVersenden
+    kinds: [unknown-call-target, missing-partner, external-party-unclear]
+    lost_pairs:
+      - { type: call, from: finanzen/mahnwesen#Call_MahnungVersenden, to: finanzen/briefversand#Process_Briefversand }
+    lost: The called process Process_Briefversand (Camunda 7).
+  - id: call-ship-order
+    type: call-target
+    subject: vertrieb/order-handling#Call_ShipOrder
+    kinds: [unknown-call-target, missing-partner, external-party-unclear]
+    lost_pairs:
+      - { type: call, from: vertrieb/order-handling#Call_ShipOrder, to: logistik/shipping#Process_Shipping }
+    lost: The called process Process_Shipping (Camunda 8).
+
+  # ---------------------------------------------------------- partner models
+  - id: partner-kundenbenachrichtigung
+    type: partner-model
+    subject: logistik/shipping#Event_DeliveryDelayed
+    also: [logistik/shipping#Participant_CustomerCommunications]
+    kinds: [missing-partner, external-party-unclear]
+    lost_pairs:
+      - { type: message, from: logistik/shipping#Event_DeliveryDelayed, to: service/kundenbenachrichtigung#Start_LieferungVerspaetet }
+    lost: The model that tells customers about late parcels; only a pool named after a department is left.
+    model: service/kundenbenachrichtigung
+    pool: { id: Participant_CustomerCommunications, name: Nordwind Handel – Customer communications, flow: Delay notice }
+  - id: partner-bestandsueberwachung
+    type: partner-model
+    subject: einkauf/bestellanforderung#Start_MindestbestandUnterschritten
+    also: [einkauf/bestellanforderung#Participant_Bestandsfuehrung]
+    kinds: [missing-partner, external-party-unclear]
+    lost_pairs:
+      - type: message
+        from: lager/bestandsueberwachung#Event_MindestbestandUnterschritten
+        to: einkauf/bestellanforderung#Start_MindestbestandUnterschritten
+    lost: The model that compares stock with its minimum every day and orders more; only a pool named after a department is left.
+    model: lager/bestandsueberwachung
+    pool: { id: Participant_Bestandsfuehrung, name: Nordwind Logistik – Bestandsführung, flow: Nachbestellung }
+
+  # ------------------------------------------------------------ start labels
+  - id: start-management-reporting
+    type: start-label
+    subject: controlling/management-reporting#StartEvent_1
+    kinds: [unknown-trigger, ambiguous-name]
+    lost_pairs:
+      - type: trigger
+        from: finanzen/monatsabschluss#End_MonatsabschlussErstellt
+        to: controlling/management-reporting#Start_MonatsabschlussErstellt
+    lost: That the finished monthly closing starts the report.
+    renamed_from: Start_MonatsabschlussErstellt
+  - id: start-lieferantenanlage
+    type: start-label
+    subject: einkauf/lieferantenanlage#StartEvent_1
+    kinds: [unknown-trigger, ambiguous-name]
+    lost_pairs:
+      - type: trigger
+        from: einkauf/bestellanforderung#End_NeuerLieferantBenoetigt
+        to: einkauf/lieferantenanlage#Start_NeuerLieferantBenoetigt
+    lost: That a requisition without a fitting supplier starts the onboarding.
+    renamed_from: Start_NeuerLieferantBenoetigt
+
+# The gaps nordwind-handel has as it is, judged by reading its models, so they
+# hold for both landscapes. An entry is one fact somebody would have to be
+# asked for; `also` names the other places where the same fact is missing.
+# Left out on purpose: what a model tells in another place (the output
+# channels of finanzen/rechnungsstellung#Call_RechnungAusgeben), partners a
+# label or pool names as outside parties (bank, marketplace, customer,
+# supplier, forwarder, carrier), and messages whose partner is in the
+# landscape under another name.
+natural:
+  - id: fraud-check
+    subject: vertrieb/order-handling#Call_FraudCheck
+    kinds: [unknown-call-target, missing-partner, external-party-unclear]
+    reason: The order calls Process_FraudCheck, which no model has; nothing says who runs it.
+  - id: inkasso
+    subject: finanzen/forderungsmanagement#Call_Inkasso
+    kinds: [unknown-call-target, missing-partner, external-party-unclear]
+    reason: The receivable goes to Process_Inkasso, which no model has; an own process or an agency's, no text says.
+  - id: exchange-other-channels
+    subject: service/returns#Call_ShipExchangeItem
+    kinds: [unknown-call-target, other]
+    reason: The target is set per sales channel at runtime, and the documentation tells it for the shop only.
+  - id: approval-twice
+    subject: einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe
+    also: [einkauf/bestellfreigabe#Process_Bestellfreigabe, einkauf/bestellanforderung#Call_Bestellfreigabe]
+    kinds: [possible-duplicate, unknown-call-target]
+    reason: Two models define Process_Bestellfreigabe; the older one calls itself superseded, but whether it is still deployed decides what the requisition calls.
+  - id: unlock-customer
+    subject: finanzen/zahlungseingang#Task_KundensperreAufheben
+    also: [partner/customer-account-lock#Process_CustomerAccountLock]
+    kinds: [missing-partner, external-party-unclear, other]
+    reason: The task sends KundeEntsperrt, but no model receives it, and the account lock shows no way back; who unlocks the customer is open.
+  - id: marketplace-rejection
+    subject: vertrieb/marketplace-order-import#End_OrderRejected
+    kinds: [missing-partner, external-party-unclear]
+    reason: The rejection is sent as OrderRejected and no model or text says who gets it, the marketplace, the buyer or somebody at Nordwind.
+  - id: returned-direct-debit
+    subject: finanzen/forderungsmanagement#Start_RuecklastschriftEingegangen
+    kinds: [missing-partner, external-party-unclear, unknown-trigger]
+    reason: Cash application says that returned direct debits come through the R transaction import, but no model shows it, and nothing says whose it is.
+  - id: serial-defect
+    subject: service/reklamation#End_SerienfehlerGemeldet
+    also: [qualitaet/produktrueckruf#Start_RueckrufBeschlossen]
+    kinds: [missing-partner, unknown-trigger, other]
+    reason: The complaint ends with a reported serial defect and the recall starts with a decision of quality management; how the report reaches them, and whether it is what they decide on, is open.
+  - id: blocked-requisition
+    subject: einkauf/lieferantenanlage#End_LieferantAngelegt
+    also: [einkauf/bestellanforderung#End_NeuerLieferantBenoetigt]
+    kinds: [missing-partner, other]
+    reason: The requisition ends when a new supplier is needed; whether it goes on or is entered again once the supplier exists, no model says.
+  - id: collective-invoice
+    subject: finanzen/rechnungsstellung#End_FuerSammelrechnungVorgemerkt
+    also: [finanzen/rechnungsstellung#Task_AufSammelrechnungVormerken]
+    kinds: [missing-partner, other]
+    reason: Deliveries are noted for a collective invoice, but no model makes one.
+  - id: picking-cancelled
+    subject: lager/kommissionierung#End_KommissionierungAbgebrochen
+    kinds: [missing-partner, other]
+    reason: Picking may end without goods, and the calling order goes on to shipping all the same; what happens to such an order is open.
+  - id: late-pallet
+    subject: logistik/speditionsversand#End_LieferungVerspaetet
+    kinds: [missing-partner, other]
+    reason: A late pallet ends as a plain end event; whether anybody tells the customer, as is done for parcels, is open.

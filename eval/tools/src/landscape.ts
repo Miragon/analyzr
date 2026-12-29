@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { extractFacts as extractValidatorFacts } from '../lib/facts.mjs';
 import { createModdle } from '../lib/moddle.mjs';
 import { loadModels, type CorpusModel } from './corpus.ts';
+import { loadGapTruth } from './gap-truth.ts';
 
 export const LINK_TYPES = ['call', 'message', 'signal', 'trigger'] as const;
 export const EXPECT_VALUES = ['must_link', 'must_not_link', 'may_link'] as const;
@@ -131,27 +132,34 @@ export async function loadLandscapeMeta(dir: string): Promise<LandscapeMeta> {
 /**
  * Loads `landscape.yaml` ({@link loadLandscapeMeta}), `expected.yaml` and the
  * models, and extracts the facts ({@link extractLandscapeFacts}). Shared by
- * eval:candidates, eval:replay and eval:placements.
+ * eval:candidates, eval:replay and eval:placements. A gap landscape
+ * (eval/gaps) may have calls without a target, only where one was removed.
  */
 export async function loadLandscape(dir: string): Promise<LoadedLandscape> {
   const meta = await loadLandscapeMeta(dir);
   const expected = Expected.parse(await readYamlFile(path.join(dir, 'expected.yaml')));
-  const { facts, models } = await extractLandscapeFacts(meta.name, await loadModels(dir));
+  const emptied = ((await loadGapTruth(dir))?.plants ?? []).filter((p) => p.type === 'call-target').map((p) => p.subject);
+  const { facts, models } = await extractLandscapeFacts(meta.name, await loadModels(dir), new Set(emptied));
   return { meta, expected, facts, models };
 }
 
 /**
  * The facts of a landscape's models (@analyzr/bpmn-facts; an extraction
- * warning is an error, named after `name`), and each model with its engine.
+ * warning is an error, named after `name`, but for the missing target of a
+ * call in `emptiedCalls`), and each model with its engine.
  */
 export async function extractLandscapeFacts(
   name: string,
   corpusModels: readonly CorpusModel[],
+  emptiedCalls: ReadonlySet<string> = new Set(),
 ): Promise<{ facts: ProjectFacts; models: LoadedModel[] }> {
   const extracted = await Promise.all(corpusModels.map((m) => extractFacts(m.xml, { modelKey: m.key })));
   for (const r of extracted) {
-    if (r.warnings.length > 0) {
-      throw new Error(`${name}/${r.modelKey}: extraction warnings: ${r.warnings.map((w) => w.message).join('; ')}`);
+    const unexpected = r.warnings.filter(
+      (w) => !(w.code === 'call-without-target' && emptiedCalls.has(`${r.modelKey}#${w.elementId ?? ''}`)),
+    );
+    if (unexpected.length > 0) {
+      throw new Error(`${name}/${r.modelKey}: extraction warnings: ${unexpected.map((w) => w.message).join('; ')}`);
     }
   }
   const facts: ProjectFacts = {
