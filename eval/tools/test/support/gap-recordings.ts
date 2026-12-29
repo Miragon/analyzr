@@ -12,11 +12,11 @@ export const PROCEDURE = { id: 'analyzr-relations', version: '9.0.0' };
 
 export interface Said {
   /** `[kind, subject]` or `[kind, subject, outcome]`, outcome `stored` by default. */
-  gaps?: Array<readonly [GapKind, string] | readonly [GapKind, string, string]>;
-  /** `[from, to, reason]`. */
-  noLinks?: Array<readonly [string, string, string]>;
-  /** `[type, from, to]`. */
-  relations?: Array<readonly ['call' | 'message' | 'signal' | 'trigger', string, string]>;
+  gaps?: Array<readonly [GapKind, string, string?]>;
+  /** `[from, to, reason]` or `[from, to, reason, outcome]`, outcome `stored` by default. */
+  noLinks?: Array<readonly [string, string, string, string?]>;
+  /** `[type, from, to]` or `[type, from, to, outcome]`, outcome `applied` by default. */
+  relations?: Array<readonly ['call' | 'message' | 'signal' | 'trigger', string, string, string?]>;
   /** The line was not submitted, so it has no answer. */
   dryRun?: boolean;
 }
@@ -30,9 +30,22 @@ export interface Run {
   tasks: Array<readonly [string, Said]>;
 }
 
+/** How many outcomes begin with a word (`invalid:` for every reason). */
+const countOf = (outcomes: readonly string[], word: string): number => outcomes.filter((o) => o.startsWith(word)).length;
+
+/** The server's answer to the no-links or gaps; {@link parseRecording} checks the outcomes against the contract. */
+const answerTo = (outcomes: readonly string[]) => ({
+  items: outcomes.map((result, index) => ({ index, result: result as 'stored' })),
+  counts: {
+    stored: countOf(outcomes, 'stored'),
+    duplicate: countOf(outcomes, 'duplicate'),
+    invalid: countOf(outcomes, 'invalid:'),
+  },
+});
+
 function lineOf(run: Run, modelKey: string, said: Said): RelationRecordingLine {
   const { gaps, noLinks = [], relations = [] } = said;
-  const count = (of: string) => (gaps ?? []).filter(([, , outcome = 'stored']) => outcome.startsWith(of)).length;
+  const proposed = relations.map(([, , , outcome = 'applied']) => outcome);
   return {
     format: 'analyzr-recording/1',
     landscape: run.landscape,
@@ -54,21 +67,21 @@ function lineOf(run: Run, modelKey: string, said: Said): RelationRecordingLine {
           outcome: 'submitted',
           result: {
             replayed: false,
-            counts: { applied: relations.length, duplicate: 0, suppressed: 0, reopened: 0, invalid: 0 },
-            withdrawn: 0,
-            items: relations.map((_, index) => ({ index, result: 'applied', status: 'proposed' })),
-            noLinks: {
-              items: noLinks.map((_, index) => ({ index, result: 'stored' })),
-              counts: { stored: noLinks.length, duplicate: 0, invalid: 0 },
+            counts: {
+              applied: countOf(proposed, 'applied'),
+              duplicate: countOf(proposed, 'duplicate'),
+              suppressed: 0,
+              reopened: 0,
+              invalid: countOf(proposed, 'invalid:'),
             },
-            ...(gaps === undefined
-              ? {}
-              : {
-                  gaps: {
-                    items: gaps.map(([, , outcome = 'stored'], index) => ({ index, result: outcome as 'stored' })),
-                    counts: { stored: count('stored'), duplicate: count('duplicate'), invalid: count('invalid:') },
-                  },
-                }),
+            withdrawn: 0,
+            items: proposed.map((result, index) => ({
+              index,
+              result: result as 'applied',
+              status: result.startsWith('invalid:') ? null : 'proposed',
+            })),
+            noLinks: answerTo(noLinks.map(([, , , outcome = 'stored']) => outcome)),
+            ...(gaps === undefined ? {} : { gaps: answerTo(gaps.map(([, , outcome = 'stored']) => outcome)) }),
           },
         }),
   };

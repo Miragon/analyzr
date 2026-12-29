@@ -43,7 +43,7 @@ import { ProjectKey } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
 import { CORPUS_DIR, GAPS_DIR } from './corpus.ts';
-import { formatGapGate } from './gap-gate.ts';
+import { formatGapGate, type GapThresholds } from './gap-gate.ts';
 import { gapReport, gapScoreLine } from './gap-report.ts';
 import {
   isHoldout,
@@ -111,6 +111,8 @@ export interface LiveIo {
    */
   cwd: string;
   fetch: typeof globalThis.fetch;
+  /** The limits of the gap gate, for tests; `GAP_THRESHOLDS` without it. */
+  gapThresholds?: GapThresholds;
 }
 
 export const processIo: LiveIo = {
@@ -373,6 +375,7 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
       return known;
     },
     landscape,
+    io.gapThresholds,
   );
   const gapScores = gaps?.scores.filter((s) => builtPaths.has(s.file)) ?? [];
   const gapGates = gaps?.gate.filter((g) => g.files.some((f) => builtPaths.has(f))) ?? [];

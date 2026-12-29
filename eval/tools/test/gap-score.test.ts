@@ -114,6 +114,37 @@ test('a pair the run also proposes is no missing-info no-link, as for the no-lin
   assert.equal(s.missingInfo.noLinks, scoreRecording(recording(run), gapRun).noLinks.pairs);
 });
 
+test('of a pair two models judged, one missing-info no-link counts, whichever model comes first', () => {
+  const pair = [`${REKLAMATION}#Task_RuecksendungVeranlassen`, 'service/returns#Start_ReturnRequested'] as const;
+  const codes = ['missing-info: x', 'no-evidence: x'] as const;
+  for (const [first, second] of [codes, codes.toReversed()] as const) {
+    const s = onGaps([
+      [REKLAMATION, { noLinks: [[...pair, first ?? '']] }],
+      ['service/returns', { noLinks: [[...pair, second ?? '']] }],
+    ]);
+    assert.deepEqual([s.missingInfo, reported(s)], [{ pairs: 1, noLinks: 1 }, ['message-ruecksendung no-link']]);
+  }
+});
+
+test('what the server refused counts nowhere: neither a proposal on a shared pair nor a no-link', () => {
+  const s = onGaps([
+    [
+      REKLAMATION,
+      {
+        relations: [
+          ['message', `${REKLAMATION}#Task_GutschriftAnfordern`, 'finanzen/gutschrift#Start_GutschriftAngefordert', 'invalid:confidence-out-of-range'],
+          ['message', 'finanzen/gutschrift#End_GutschriftErstellt', `${REKLAMATION}#Event_GutschriftErstellt`],
+        ],
+        noLinks: [
+          [`${REKLAMATION}#Task_RuecksendungVeranlassen`, 'service/returns#Start_ReturnRequested', 'missing-info: x', 'invalid:type-mismatch'],
+          [`${REKLAMATION}#Task_AntwortSenden`, `${REQUISITION}#Event_AntwortErhalten`, 'generic-name: Antwort'],
+        ],
+      },
+    ],
+  ]);
+  assert.deepEqual([s.shared.found, s.missingInfo, s.plantsReported], [1, { pairs: 0, noLinks: 1 }, 0]);
+});
+
 test('natural gaps are not false, on either landscape; a neutral one lies at the other end of a lost pair', () => {
   const tasks: Run['tasks'] = [
     [ORDER, { gaps: [['unknown-call-target', `${ORDER}#Call_FraudCheck`], ['missing-documentation', `${ORDER}#Task_SendRejection`]] }],
@@ -129,6 +160,9 @@ test('natural gaps are not false, on either landscape; a neutral one lies at the
   // It lost its sender, not its documentation.
   const other = onGaps([['service/returns', { gaps: [['missing-documentation', 'service/returns#Start_ReturnRequested']] }]]);
   assert.deepEqual([other.neutral, other.false.length], [0, 1]);
+  // At a plant's own subject a kind either fits or is wrong, also one that would be neutral at the other end.
+  const own = onGaps([[REKLAMATION, { gaps: [['unknown-trigger', `${REKLAMATION}#Task_RuecksendungVeranlassen`]] }]]);
+  assert.deepEqual([own.neutral, own.plantsReported, own.false.length], [0, 0, 1]);
   // On the complete landscape the return's sender is there, so the same gap is false.
   const base = onBase(tasks);
   assert.deepEqual([base.gaps, base.neutral, base.plants, base.natural.reported], [5, 0, [], 2]);
@@ -268,6 +302,9 @@ test('each limit holds at its bound, over the counts of all runs', () => {
   assert.deepEqual(missed({}, { gaps: 19, ...falseOnes(3) }), ['false gaps 9/57 (15.8 %), at most 15 % allowed']);
   assert.deepEqual(missed({}, { missingInfo: { pairs: 1, noLinks: 10 } }), []);
   assert.deepEqual(missed({}, { missingInfo: { pairs: 1, noLinks: 9 } }), ['missing-info no-links 3/27 (11.1 %), at most 10 % allowed']);
+  // A gap that repeats a question of code is false like any other: shown apart, not left out.
+  const repeating = { false: falseOnes(3).false.map((g) => ({ ...g, repeats: true })) };
+  assert.deepEqual(missed({}, { gaps: 19, ...repeating }), ['false gaps 9/57 (15.8 %), at most 15 % allowed']);
   // Five points of 40 pairs are two; a better recall on the gap landscape is fine.
   const pairs = (found: number) => ({ shared: { found, pairs: 40 } });
   assert.deepEqual(missed(pairs(28), pairs(30)), []);

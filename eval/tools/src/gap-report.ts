@@ -10,7 +10,15 @@
 import path from 'node:path';
 
 import { listGapDirs, loadGapTruth } from './gap-truth.ts';
-import { formatDrop, formatMeasure, gapGateLabel, gapGates, type GapGate, type GapThresholds } from './gap-gate.ts';
+import {
+  GAP_THRESHOLDS,
+  formatDrop,
+  formatMeasure,
+  gapGateLabel,
+  gapGates,
+  type GapGate,
+  type GapThresholds,
+} from './gap-gate.ts';
 import { gapLandscapeOf, scoreGaps, speaksOfGaps, type GapScore } from './gap-score.ts';
 import { loadLandscapeMeta, type LandscapeRun } from './landscape.ts';
 import { MIN_LIVE_RUNS, SIM_AGENT } from './live-gate.ts';
@@ -26,13 +34,15 @@ export interface GapReport {
  * The gap report over relations recordings; `null` when no procedure version
  * among them knows gaps, or the landscapes are a holdout's. `runOf` gives the
  * run on a landscape (the caller has most of them already); with `landscape`
- * only the gap landscape it is, or is the base of, counts.
+ * only the gap landscape it is, or is the base of, counts. The gate has the
+ * limits of {@link GAP_THRESHOLDS} unless a test sets others.
  */
 export async function gapReport(
   files: readonly RecordingFile[],
   dirs: { corpusDir: string; gapsDir: string },
   runOf: (landscape: string) => Promise<LandscapeRun>,
   landscape?: string,
+  thresholds: GapThresholds = GAP_THRESHOLDS,
 ): Promise<GapReport | null> {
   const scores: GapScore[] = [];
   for (const dir of await listGapDirs(dirs.gapsDir)) {
@@ -49,7 +59,7 @@ export async function gapReport(
       if (versions.has(f.procedure)) scores.push(scoreGaps(f, await runOf(f.landscape), gapLandscape));
     }
   }
-  return scores.length === 0 ? null : { scores, gate: gapGates(scores) };
+  return scores.length === 0 ? null : { scores, gate: gapGates(scores, thresholds) };
 }
 
 const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;

@@ -1,8 +1,8 @@
 // Tests for eval:live on a gap landscape (src/live.ts, M6 §4.7) against a
 // fake server: a project seeded from nordwind-gaps under a neutral key is
 // recorded, scored and judged like any other; the gap score and the gap gate
-// count the runs on both landscapes; an open gate never sets the exit code;
-// a run on a landscape without a gap truth shows nothing about gaps, a holdout
+// count the runs on both landscapes; an open gate never sets the exit code, a
+// confirmed one that fails does; a run on a landscape without a gap truth shows nothing about gaps, a holdout
 // included.
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -14,6 +14,7 @@ import { AnalysisSubmission, type AnalysisTask, type GapKind, type Revision } fr
 import { getProcedure } from '@analyzr/procedures';
 
 import { CORPUS_DIR, GAPS_DIR } from '../src/corpus.ts';
+import { GAP_THRESHOLDS, type GapThresholds } from '../src/gap-gate.ts';
 import { runLive, type LiveIo } from '../src/live.ts';
 import { parseRecording } from '../src/recordings.ts';
 
@@ -103,7 +104,7 @@ function fakeServer(agent: string, gaps: Array<[GapKind, string]>, model = ORDER
   };
 }
 
-async function live(argv: string[], fetch: typeof globalThis.fetch, cwd: string) {
+async function live(argv: string[], fetch: typeof globalThis.fetch, cwd: string, gapThresholds?: GapThresholds) {
   const out: string[] = [];
   const err: string[] = [];
   const io: LiveIo = {
@@ -112,6 +113,7 @@ async function live(argv: string[], fetch: typeof globalThis.fetch, cwd: string)
     env: { ANALYZR_TOKEN: TOKEN, ANALYZR_URL: 'http://analyzr.test' },
     cwd,
     fetch,
+    ...(gapThresholds === undefined ? {} : { gapThresholds }),
   };
   const code = await runLive(['--project', PROJECT, '--out', 'rec', ...argv], io);
   return { code, out: out.join(''), err: err.join('') };
@@ -156,6 +158,27 @@ test('eval:live records a run on nordwind-gaps and shows its gap score and the o
     const unknown = await live(['--landscape', 'atlantis'], fakeServer('cc-12', []), dir);
     assert.equal(unknown.code, 2);
     assert.match(unknown.err, /no landscape atlantis in .*corpus or .*gaps/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('eval:live exits 1 on a missed limit of a confirmed gap gate, and 0 while a confirmed one only lacks runs', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-live-gaps-'));
+  try {
+    const argv = ['--landscape', 'nordwind-handel', '--no-write'];
+    const confirmed = { ...GAP_THRESHOLDS, confirmed: true };
+    const failed = await live(argv, fakeServer('cc-1', [NATURAL, FALSE]), dir, confirmed);
+    assert.equal(failed.err, '');
+    // Nothing else can have failed.
+    assert.match(failed.out, /^live gate .*: INCOMPLETE; 1 run/m);
+    assert.match(failed.out, /^gap gate .*: FAIL; 0 and 1 runs; .*false 1\/2 \(50\.0 %\)/m);
+    assert.equal(failed.code, 1);
+    const lacking = await live(argv, fakeServer('cc-1', [NATURAL]), dir, confirmed);
+    assert.match(lacking.out, /^gap gate .*: INCOMPLETE; 0 and 1 runs/m);
+    assert.equal(lacking.code, 0, lacking.err);
+    // The same run while the limits are open.
+    assert.equal((await live(argv, fakeServer('cc-1', [NATURAL, FALSE]), dir)).code, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

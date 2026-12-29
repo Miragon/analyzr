@@ -14,6 +14,7 @@
 //   falseGaps        base           gaps neither planted nor        gaps that count
 //                                   natural
 //   missingInfo      base           pairs no-linked `missing-info`  pairs no-linked
+//                                   in at least one task
 //   recallDrop       both           shared required pairs proposed on the base minus on the
 //                                   gap landscape, each over shared pairs × runs
 //

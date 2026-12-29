@@ -9,7 +9,8 @@
 // newest of it, as „Offene Fragen“ asks them; for a line without an answer
 // (dry run) kind and subject are checked here. Each is, by its subject and
 // kind,
-// - planted: names a plant (its subject, or a ref listed as `also`);
+// - planted: names a plant (its subject, or a ref listed as `also`, such as
+//   the pool of a removed partner or the process of an unlabelled start);
 // - natural: names a gap the base has by itself;
 // - neutral: says at the other end of a pair that lost its evidence that its
 //   partner is missing, on the gap landscape only: so it is, but nothing was
@@ -18,7 +19,8 @@
 //   included.
 // A plant is reported by such a gap, or by a no-link coded `missing-info`
 // with an end on its subject; where the subject is a process, with an end
-// anywhere inside it, since pairs end at elements, not at processes.
+// anywhere inside it, since pairs end at elements, not at processes. A pair
+// two tasks judged counts as `missing-info` when one of them said so.
 import {
   GAP_KINDS,
   isPlacementLine,
@@ -81,7 +83,7 @@ export interface GapScore {
   natural: { listed: number; reported: number };
   neutral: number;
   false: GapRow[];
-  /** Distinct pairs no-linked with `missing-info`, among the distinct pairs no-linked and never proposed. */
+  /** Distinct pairs no-linked with `missing-info` (in one task at least), among the distinct pairs no-linked and never proposed. */
   missingInfo: { pairs: number; noLinks: number };
   /** Shared required pairs proposed (without the rule tier's calls). */
   shared: { found: number; pairs: number };
@@ -171,16 +173,19 @@ export function scoreGaps(rec: RecordingFile, run: LandscapeRun, gapLandscape: G
       if (invalidProposal(item, answered, known) === null) proposed.add(pairKey(item.from, item.to));
     }
   }
-  // The code of each pair's newest no-link, over the no-links ReplayScore counts.
-  const noLinks = new Map<string, { from: string; to: string; code: string | null }>();
+  // The pairs no-linked, over the no-links ReplayScore counts. The tasks of both models may judge a
+  // pair, and the lines stand by model, not by time: one `missing-info` among its no-links counts.
+  const noLinks = new Map<string, { from: string; to: string; missing: boolean }>();
   for (const line of lines) {
     for (const [i, n] of line.submission.noLinks.entries()) {
       if (line.result?.noLinks?.items.find((x) => x.index === i)?.result.startsWith('invalid:')) continue;
       const key = pairKey(n.from, n.to);
-      if (!proposed.has(key)) noLinks.set(key, { from: n.from, to: n.to, code: noLinkCode(n.reason ?? '') });
+      if (proposed.has(key)) continue;
+      const missing = noLinkCode(n.reason ?? '') === MISSING_INFO || (noLinks.get(key)?.missing ?? false);
+      noLinks.set(key, { from: n.from, to: n.to, missing });
     }
   }
-  const missing = [...noLinks.values()].filter((n) => n.code === MISSING_INFO);
+  const missing = [...noLinks.values()].filter((n) => n.missing);
   /** The refs a missing-info no-link speaks about: its ends and their processes. */
   const missingAt = new Set(missing.flatMap((n) => [n.from, n.to]));
   const missingIn = new Set([...missingAt].map((ref) => processOf.get(ref) ?? ref));
