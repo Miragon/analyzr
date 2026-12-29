@@ -1,3 +1,4 @@
+import { suggestedStepText } from '@analyzr/contracts/open-question-labels';
 import { Link } from '@tanstack/react-router';
 import { LocateIcon, MapPinIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -88,8 +89,7 @@ export function UnplacedList({
               ) : null}
               {u.unsure?.suggestedStep ? (
                 <p className="text-xs text-muted-foreground" data-testid="unsure-suggested-step">
-                  Vorschlag des Agenten für einen neuen Schritt: „
-                  <PlainText as="span" text={u.unsure.suggestedStep} />“
+                  <PlainText as="span" text={suggestedStepText(u.unsure.suggestedStep)} />
                 </p>
               ) : null}
               <ContactHint

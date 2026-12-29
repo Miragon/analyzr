@@ -1403,6 +1403,16 @@ describe('groups and totals (UX2a)', () => {
     expect(md).toContain(
       'Laut Agent: Kein Schritt passt eindeutig.  \nVorschlag des Agenten für einen neuen Schritt: „Forderungen“',
     );
+    // Its own quotation marks turn single between ours: no escape sequence, here or in the exports.
+    const quoted = asked('no-fitting-step', '„Forderungen“ verwalten');
+    const LINE = 'Vorschlag des Agenten für einen neuen Schritt: „‚Forderungen‘ verwalten“';
+    expect(quoted.detail).toBe(`Kein Schritt passt eindeutig.\n${LINE}`);
+    expect(
+      renderOpenQuestionsMarkdown([quoted], { projectName: 'P', asOf: AT, filter: {} }),
+    ).toContain(LINE);
+    expect(renderOpenQuestionsCsv([quoted])).toContain(LINE);
+    // What would hide or turn the text around stays visible, as in every quoted name.
+    expect(asked('no-fitting-step', 'Ablage\u202e').detail).toContain('„Ablage\\u202e“');
     // The kind is no part of the item's identity: its notes stay with the input asked about.
     for (const q of [missing, suggested, asked('process-unclear')]) {
       expect({ id: q.id, subject: q.subject }).toEqual({ id: before.id, subject: before.subject });

@@ -25,6 +25,36 @@ describe('unsureWhyOf', () => {
     });
   });
 
+  it('keeps the words of a step in quotation marks, without one pair around them', () => {
+    const kept = (suggestedStep: string) => unsureWhyOf({ kind: 'no-fitting-step', suggestedStep });
+    for (const [open, close] of ['„“', '„”', '„"', '“”', '""', '»«', '«»', '‚‘', '‘’', "''"]) {
+      expect(kept(` ${open} ${STEP}${close}\n`), `${open}${close}`).toEqual({
+        why: { unsureKind: 'no-fitting-step', suggestedStep: STEP },
+        warnings: [],
+      });
+    }
+    for (const step of [
+      // Quoted words within the name, or two quotes that are no pair.
+      '„Forderungen“ verwalten',
+      'Forderungen „eintreiben“',
+      '„Angebot“ und „Auftrag“',
+      '"Angebot" und "Auftrag"',
+      '„Forderungen',
+      '„',
+    ]) {
+      expect(kept(step).why.suggestedStep).toBe(step);
+    }
+    // One pair only, and nothing between it is no step.
+    expect(kept('„„Forderungen“ verwalten“').why.suggestedStep).toBe('„Forderungen“ verwalten');
+    expect(kept('„ “')).toEqual({
+      why: { unsureKind: 'no-fitting-step', suggestedStep: null },
+      warnings: [],
+    });
+    // The length counts without them.
+    const longest = 'x'.repeat(MAX_SUGGESTED_STEP_CHARS);
+    expect(kept(`„${longest}“`).why.suggestedStep).toBe(longest);
+  });
+
   it('takes a missing, empty or null value as none given', () => {
     for (const item of [
       {},

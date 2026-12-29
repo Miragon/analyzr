@@ -17,11 +17,43 @@ export const NO_DOUBT: Pick<PlacementInputRecord, 'reason'> & UnsureWhy = {
   suggestedStep: null,
 };
 
+/** Quotation marks an agent may put around a name, opening and closing. */
+const QUOTE_PAIRS: readonly (readonly [string, string])[] = [
+  ['„', '“'],
+  ['„', '”'],
+  ['„', '"'],
+  ['“', '”'],
+  ['"', '"'],
+  ['»', '«'],
+  ['«', '»'],
+  ['‚', '‘'],
+  ['‚', '’'],
+  ['‘', '’'],
+  ["'", "'"],
+];
+
+/** The text without one pair of quotation marks around the whole of it. */
+function unquoted(text: string): string {
+  const pair = QUOTE_PAIRS.some(([open, close]) => {
+    if (text.length < 2 || !text.startsWith(open) || !text.endsWith(close)) return false;
+    // `„A“ und „B“` starts and ends with marks that belong to two quotes.
+    let depth = 0;
+    for (const ch of text.slice(1, -1)) {
+      if (ch === close) depth--;
+      else if (ch === open) depth++;
+      if (depth < 0) return false;
+    }
+    return depth === 0;
+  });
+  return pair ? text.slice(1, -1).trim() : text;
+}
+
 /**
  * What the verdict of an unsure item keeps of its kind and suggested step,
  * and a warning for each value it leaves out (`UNSURE_WARNINGS`, in that
  * order). A typing error in either costs the value, never the verdict. White
- * space around both is ignored; a blank value counts as none given.
+ * space around both is ignored, and one pair of quotation marks around the
+ * step (it is shown in „…“); a blank value counts as none given.
  */
 export function unsureWhyOf(item: {
   kind?: string | null | undefined;
@@ -33,7 +65,7 @@ export function unsureWhyOf(item: {
   const unsureKind = known.success ? known.data : null;
   if (kind !== '' && unsureKind === null) warnings.push('kind-not-allowed');
   let suggestedStep: string | null = null;
-  const step = item.suggestedStep?.trim() ?? '';
+  const step = unquoted(item.suggestedStep?.trim() ?? '');
   if (step !== '') {
     if (unsureKind !== 'no-fitting-step') warnings.push('suggested-step-not-allowed');
     else if (step.length > MAX_SUGGESTED_STEP_CHARS) warnings.push('suggested-step-too-long');

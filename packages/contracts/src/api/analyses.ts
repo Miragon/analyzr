@@ -1138,7 +1138,8 @@ export type UnsureOutcome = z.infer<typeof UnsureOutcome>;
  * verdict and its reason stand:
  * - `kind-not-allowed`: the kind is none of `UNSURE_KINDS`, stored without one;
  * - `suggested-step-not-allowed`: a `suggestedStep` without the kind `no-fitting-step`;
- * - `suggested-step-too-long`: over `MAX_SUGGESTED_STEP_CHARS` characters after trimming;
+ * - `suggested-step-too-long`: over `MAX_SUGGESTED_STEP_CHARS` characters, white space and one
+ *   pair of quotation marks around it not counted;
  * - `suggested-step-control-characters`: control characters, line breaks included (a step's
  *   name is one line).
  */

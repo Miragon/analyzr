@@ -19,6 +19,7 @@ import type {
   OpenQuestionSource,
   OpenQuestionState,
 } from './api/open-questions.ts';
+import { innerQuotesDe } from './quotes.ts';
 
 /** German label of each kind. */
 export const OPEN_QUESTION_KIND_LABELS: Readonly<Record<OpenQuestionKind, string>> = {
@@ -137,6 +138,14 @@ export function isVerbatimSource(source: OpenQuestionSource): boolean {
 
 /** The attribution before an agent's verbatim reason: „Laut Agent: …“. */
 export const AGENT_WORDS = 'Laut Agent';
+
+/** Before the step an unsure agent misses (M6 S7): its suggestion, never a step of the chain. */
+export const SUGGESTED_STEP_WORDS = 'Vorschlag des Agenten für einen neuen Schritt';
+
+/** The line that names that step where the web shows it; a card quotes it on the server. */
+export function suggestedStepText(step: string): string {
+  return `${SUGGESTED_STEP_WORDS}: „${innerQuotesDe(step)}“`;
+}
 
 /**
  * An item's texts in an agent's own words, never analyzr's or a human's: an

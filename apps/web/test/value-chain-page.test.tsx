@@ -1439,6 +1439,13 @@ describe('value chain page: the placement agent (M4 §3.2)', () => {
           { ...doubt!, process: 'v/a#P_A', name: 'A', kind: 'process-unclear', current: false },
           { ...doubt!, process: 'v/b#P_B', name: 'B', kind: 'several-steps' },
           { ...doubt!, process: 'v/c#P_C', name: 'C' },
+          {
+            ...doubt!,
+            process: 'v/d#P_D',
+            name: 'D',
+            kind: 'no-fitting-step',
+            suggestedStep: '„Forderungen“ verwalten',
+          },
         ],
       },
     });
@@ -1453,6 +1460,9 @@ describe('value chain page: the placement agent (M4 §3.2)', () => {
     expect(line('v/foerder#P_Antrag', 'unsure-suggested-step')).toBe(
       'Vorschlag des Agenten für einen neuen Schritt: „<b>Förder</b>mittel“',
     );
+    expect(line('v/d#P_D', 'unsure-suggested-step')).toBe(
+      'Vorschlag des Agenten für einen neuen Schritt: „‚Forderungen‘ verwalten“',
+    );
     expect(section.querySelector('b')).toBeNull();
     expect(line('v/a#P_A')).toBe(
       `Agent unsicher (Prozess unklar): ${REASON} (Eingaben geändert, der Agent prüft erneut)`,
@@ -1460,7 +1470,7 @@ describe('value chain page: the placement agent (M4 §3.2)', () => {
     expect(line('v/b#P_B')).toBe(`Agent unsicher (mehrere Schritte passen): ${REASON}`);
     // A verdict without a kind reads as before.
     expect(line('v/c#P_C')).toBe(`Agent unsicher: ${REASON}`);
-    expect(screen.getAllByTestId('unsure-suggested-step')).toHaveLength(1);
+    expect(screen.getAllByTestId('unsure-suggested-step')).toHaveLength(2);
   });
 
   it.each([

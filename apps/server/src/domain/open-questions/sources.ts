@@ -7,6 +7,7 @@
  */
 import {
   OUTSIDE_STEP,
+  SUGGESTED_STEP_WORDS,
   parseRef,
   type FindingKind,
   type OpenQuestionKind,
@@ -510,7 +511,7 @@ export function unsureQuestions(ix: OpenQuestionIndex): Draft[] {
     detail:
       u.suggestedStep === null
         ? u.reason
-        : `${u.reason}\nVorschlag des Agenten für einen neuen Schritt: ${quoteDe(u.suggestedStep)}`,
+        : `${u.reason}\n${SUGGESTED_STEP_WORDS}: ${quoteDe(u.suggestedStep)}`,
     refs: [u.process],
     raisedBy: { sourceKind: 'agent', handle: u.handle, seq: u.seq },
     anchors: { processes: [u.process] },
