@@ -594,7 +594,7 @@ test('the model view’s „Fragen“ lists the open questions „Zu klären“ 
 
 // A hold's note is its answer: the dialog says „Antwort“ throughout.
 const AGENTS_SENTENCE =
-  'Hat ein Agent die Relation schon beurteilt, wird sie mit der Antwort neu geprüft.';
+  'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Antwort neu, sobald du den Agenten startest.';
 const UNDO_REASON = 'Rückgängig gemacht';
 
 /** The cells of a CSV as the export writes it (`;`, every field quoted, CRLF), after the BOM. */

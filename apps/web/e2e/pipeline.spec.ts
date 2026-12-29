@@ -24,8 +24,8 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  *    changed shows "Endpunkt geändert", the model waits for the agent again;
  *    an agent repeating the unchanged rejected pair over MCP gets
  *    `suppressed`; deciding over MCP is `human-decision-required` with a
- *    reviewUrl that opens the review screen; the agent's second run reopens
- *    the changed pair, while accepted and held relations keep their status.
+ *    reviewUrl that opens the review screen; the agent's second run judges
+ *    the answered pair again (M6 S5b) and reopens the changed one, while accepted and held relations keep their status.
  *
  * With ANALYZR_SCREENSHOTS_DIR set it writes m2-08 … m2-12 there. Skips itself
  * when no server answers.
@@ -38,6 +38,8 @@ const SHOTS = process.env['ANALYZR_SCREENSHOTS_DIR'];
 const AGENT = 'agent-sim';
 /** The model the modeler changes in step 4. */
 const CHANGED_MODEL = 'finanzen/zahlungslauf';
+/** The model whose analysis judged the pair step 3 holds and answers. */
+const NOTED_MODEL = 'finanzen/forderungsmanagement';
 
 /** The pairs the flow decides (all proposed by the agent in step 2). */
 const PAIRS = {
@@ -450,8 +452,10 @@ test('reject with a reason (twice) and hold with a question; answer it in the he
   await dialog.getByRole('button', { name: 'Antwort speichern (nicht änderbar)' }).click();
   await expect(page.getByTestId('toast').filter({ hasText: 'Antwort gespeichert' })).toBeVisible();
   await expect(item.getByTestId('held-answer')).toContainText('nur Zuordnungen');
-  // the answer is a note: the status stays held
+  // the answer is a note: the status stays held, and the model whose analysis judged the pair
+  // waits for the agent, to judge it again with the answer (M6 S5b)
   expect((await relationOf(ids.hold)).status).toBe('held');
+  expect(await stageOf(NOTED_MODEL)).toBe('waiting_for_agent');
 });
 
 test('correct: the dynamic call goes to the letter channel instead', async ({ page }) => {
@@ -594,9 +598,9 @@ test('decision memory: a changed model reopens its rejection, an unchanged one s
     PAIRS.rejectReopened[1].slice(0, PAIRS.rejectReopened[1].indexOf('#')),
   );
 
-  // the agent's second run: one task, the changed pair reopened
+  // the agent's second run: the noted pair's model and the changed one, its pair reopened
   const report = await runSimAgent();
-  expect(report.tasks.map((t) => t.modelKey)).toEqual([CHANGED_MODEL]);
+  expect(report.tasks.map((t) => t.modelKey).sort()).toEqual([NOTED_MODEL, CHANGED_MODEL]);
   expect(report.totals.outcomes.reopened).toBe(1);
   expect(report.totals.outcomes.invalid).toBe(0);
   expect(await relationOf(ids.rejectReopened)).toMatchObject({

@@ -79,14 +79,15 @@ export const ANSWER_TARGET_LABELS: Readonly<Record<OpenQuestionAnswerTarget, str
 /**
  * The sentence about agents, where it applies (a note on a relation, M6
  * §4.5): with S5b the note queues the pair, but only where an agent judged
- * it, which the page does not know.
+ * it in an analysis (not with a proposal of its own), which the page does not
+ * know. Agents „beurteilen“, people „prüfen“, and someone starts the agent.
  */
 export const AGENTS_SENTENCE =
-  'Hat ein Agent die Relation schon beurteilt, wird sie mit der Notiz neu geprüft.';
+  'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Notiz neu, sobald du den Agenten startest.';
 
 /** {@link AGENTS_SENTENCE} for a hold's answer (UX2b review: „Antwort“ throughout). */
 export const AGENTS_SENTENCE_ANSWER =
-  'Hat ein Agent die Relation schon beurteilt, wird sie mit der Antwort neu geprüft.';
+  'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Antwort neu, sobald du den Agenten startest.';
 
 /** Notes are append-only (M6 §7: no erasure path): the save button says so (UX4). */
 export const NOTE_SAVE_LABEL = 'Notiz speichern (nicht änderbar)';
@@ -119,6 +120,13 @@ export const NOTE_KEEPS_OPEN = 'Die Frage bleibt offen; erledigt wird sie durch 
 export const NOTE_UNTIL_IMPORT =
   'Die Frage bleibt offen, bis das Modell mit der Ergänzung neu importiert ist.';
 
+/**
+ * An agent's question is the question of one judgement: the note has the
+ * agent judge again (M6 S5b), and what it then asks is a new question.
+ */
+export const NOTE_UNTIL_JUDGED =
+  'Die Frage bleibt offen, bis du entscheidest oder der Agent neu beurteilt hat; fragt er weiter, kann sie als neue Frage ohne die Notiz erscheinen.';
+
 /** Whether an item has an action besides the note that can end it (items without `actions` count as having one). */
 export function endsByAction(question: {
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
@@ -126,10 +134,15 @@ export function endsByAction(question: {
   return question.actions === undefined || question.actions.some((a) => a.type !== 'note');
 }
 
-/** What a note leaves: the item open until its action, or for a note-only item the next import, ends it. */
+/**
+ * What a note leaves: the item open until its action, for an agent's question
+ * also its next judgement, or for a note-only item the next import, ends it.
+ */
 export function noteKeepsOpen(question: {
+  kind?: OpenQuestion['kind'];
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
 }): string {
+  if (question.kind === 'agent-question') return NOTE_UNTIL_JUDGED;
   return endsByAction(question) ? NOTE_KEEPS_OPEN : NOTE_UNTIL_IMPORT;
 }
 
@@ -161,7 +174,8 @@ function amendEntryLabel(actions: readonly NoteAction[] | undefined): string | n
  * until the reviewer decides the hold; every other note stays with the
  * question and goes into the export, and where the item can be amended, the
  * dialog names the entry that writes the missing value into the model. A
- * note never ends the item: its action does, or, for an item whose only
+ * note itself never ends the item: its action does, an agent's question also
+ * its next judgement, or, for an item whose only
  * action is the note, the model's next import.
  */
 export function noteEffectText(
@@ -182,8 +196,9 @@ export function noteEffectText(
       return held
         ? 'Die Antwort wird an der Platzierung gespeichert. Die Platzierung bleibt vorgemerkt, ' +
             'bis du sie entscheidest; solange bekommt kein Agent den Prozess.'
-        : 'Die Notiz wird an der Platzierung gespeichert. Ist der Prozess noch auf keinem Schritt ' +
-            'angenommen oder vorgemerkt, prüft ihn der Platzierungsagent mit der Notiz neu. ' +
+        : 'Die Notiz wird an der Platzierung gespeichert. Ist der Prozess noch nirgends angenommen ' +
+            '(auch nicht „Außerhalb der Kette“) oder vorgemerkt, beurteilt ihn der ' +
+            'Platzierungsagent mit der Notiz neu, sobald du den Agenten startest. ' +
             keepsOpen;
     case 'step':
     case 'value-chain':

@@ -162,12 +162,12 @@ export function answerEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): 
   switch (question.subject.type) {
     case 'relation':
       return held
-        ? 'if an agent judged the pair, it is queued to be judged again with the note; the hold stays until a human decides it'
-        : 'if an agent judged the pair, it is queued to be judged again with the note';
+        ? 'if an agent judged the pair in an analysis, it is queued to be judged again with the note; the hold stays until a human decides it'
+        : 'if an agent judged the pair in an analysis, it is queued to be judged again with the note';
     case 'placement':
       return held
         ? 'the placement stays held, so no agent gets the process: decide the hold in the review screen of the web UI'
-        : 'unless a step holds the process already, the placement task is queued to judge it again with the note';
+        : 'unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note';
     case 'step':
     case 'value-chain':
       return 'no agent sees it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
@@ -238,12 +238,17 @@ export function actionCommand(
  */
 export function resolvedBy(
   project: string,
-  q: Pick<OpenQuestion, 'id' | 'subject' | 'state' | 'actions'>,
+  q: Pick<OpenQuestion, 'id' | 'kind' | 'subject' | 'state' | 'actions'>,
 ): string | null {
   const primary = q.actions.find((a) => a.primary);
   if (q.state === 'answered' || primary === undefined || primary.type === 'note') return null;
   const how = actionCommand(project, q, primary);
-  return `a note leaves the question open; its action „${oneLine(primary.label)}“: ${how === 'the web UI' ? 'in the web UI' : how}`;
+  // An agent's question ends with its judgement, which the note has made again (M6 S5b).
+  const until =
+    q.kind === 'agent-question'
+      ? 'the question stays open until an agent judged again (what it asks then may be a new question) or you decide'
+      : 'a note leaves the question open';
+  return `${until}; its action „${oneLine(primary.label)}“: ${how === 'the web UI' ? 'in the web UI' : how}`;
 }
 
 /** One note as text: what happened, the question, the effect, what resolves it, any warning. */

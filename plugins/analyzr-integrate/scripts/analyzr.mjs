@@ -12218,7 +12218,7 @@ withDemoReadOnly({
 		operationId: "answerOpenQuestion",
 		tags: ["open-questions"],
 		summary: "Add a note to an open question (humans only)",
-		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by \`addRelationNote\`, which has agents judge the pair again (a hold stays until a human decides it); on a placement a human note as by \`addPlacementNote\` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
+		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by \`addRelationNote\`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by \`addPlacementNote\` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
 		request: {
 			params: openQuestionParams,
 			body: jsonBody(AnswerOpenQuestionBody)
@@ -12355,7 +12355,7 @@ withDemoReadOnly({
 		operationId: "addRelationNote",
 		tags: ["review"],
 		summary: "Add a note to a relation, e.g. the answer to a held question (humans only)",
-		description: "The note never changes the status or the version, and the next claim of either model shows it. It joins the basis of the pair's agent judgements (M6 S5b): one whose claim did not show it is no longer current, and the model whose analysis made it is queued in the same transaction (a claimed task gets a follow-up), so agents judge that pair again, the others not. Nothing is queued on a pair no agent judged, an accepted one, a rejected one with unchanged ends, or an obsolete or manual relation.",
+		description: "The note never changes the status or the version, and the next claim of either model shows it. It joins the basis of the pair's agent judgements from analyses (M6 S5b; an ad-hoc proposal has none): one whose claim did not show it is no longer current, and the model whose analysis made it is queued in the same transaction (a claimed task gets a follow-up), so agents judge that pair again, the others not. Nothing is queued on a pair no agent judged, an accepted one, a rejected one with unchanged ends, one with a missing end, or an obsolete or manual relation; a judgement another version of a model or of the procedure outdated already waits for its own trigger.",
 		request: {
 			params: relationParams,
 			body: jsonBody(NoteBody)
@@ -12690,7 +12690,7 @@ withDemoReadOnly({
 		operationId: "submitAnalysis",
 		tags: ["analyses"],
 		summary: "Submit the result of a claimed task (idempotent by submissionId)",
-		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome, the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
+		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome, the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
 		request: {
 			params: analysisParams,
 			body: jsonBody(SubmitAnalysisBody)
@@ -12904,7 +12904,7 @@ withDemoReadOnly({
 		operationId: "revokeAutoAccepted",
 		tags: ["auto-accept"],
 		summary: "Revoke auto-acceptances by rule, agent, kind or ids (`?dryRun=true` first)",
-		description: "Each acceptance still in force is withdrawn (a human withdrawal under the decision’s principal): its item returns to `proposed` while a live proposal remains, else it turns `obsolete` and the agents judge it again. Items a human decided since are never touched. The real call needs `expectedCount` equal to the fresh count (409 `conflict`; 422 `validation-failed` with `reason` `expected-count-required` without it).",
+		description: "Each acceptance still in force is withdrawn (a human withdrawal under the decision’s principal): its item returns to `proposed` while a live proposal remains, else it turns `obsolete` and the agents judge it again, as they do one a human noted since they judged it. Items a human decided since are never touched. The real call needs `expectedCount` equal to the fresh count (409 `conflict`; 422 `validation-failed` with `reason` `expected-count-required` without it).",
 		request: {
 			params: projectParams,
 			query: AutoAcceptDryRunQuery,
@@ -15384,8 +15384,8 @@ function storedAs(target, subjectId) {
 function answerEffect(question) {
 	const held = question.kind === "held";
 	switch (question.subject.type) {
-		case "relation": return held ? "if an agent judged the pair, it is queued to be judged again with the note; the hold stays until a human decides it" : "if an agent judged the pair, it is queued to be judged again with the note";
-		case "placement": return held ? "the placement stays held, so no agent gets the process: decide the hold in the review screen of the web UI" : "unless a step holds the process already, the placement task is queued to judge it again with the note";
+		case "relation": return held ? "if an agent judged the pair in an analysis, it is queued to be judged again with the note; the hold stays until a human decides it" : "if an agent judged the pair in an analysis, it is queued to be judged again with the note";
+		case "placement": return held ? "the placement stays held, so no agent gets the process: decide the hold in the review screen of the web UI" : "unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note";
 		case "step":
 		case "value-chain": return "no agent sees it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model";
 		case "ref":
@@ -15421,7 +15421,7 @@ function resolvedBy(project, q) {
 	const primary = q.actions.find((a) => a.primary);
 	if (q.state === "answered" || primary === void 0 || primary.type === "note") return null;
 	const how = actionCommand(project, q, primary);
-	return `a note leaves the question open; its action „${oneLine(primary.label)}“: ${how === "the web UI" ? "in the web UI" : how}`;
+	return `${q.kind === "agent-question" ? "the question stays open until an agent judged again (what it asks then may be a new question) or you decide" : "a note leaves the question open"}; its action „${oneLine(primary.label)}“: ${how === "the web UI" ? "in the web UI" : how}`;
 }
 function formatAnswer(project, r) {
 	const { answer, question } = r;
