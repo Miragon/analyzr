@@ -25,7 +25,8 @@ plugin 0.1.7, §8 "S6 step 4 as delivered") done, the „erste Anfänge“ await
 and the integrate skills ran in the live session of 2026-12-27 (§8 "The live session and plugin
 0.1.13"; Claude Desktop not); next S6 step 5 (integrate-landscape and interviews, with the check
 against the owner's sample transcripts, decision 31 (4), plugin 0.1.8, the owner's decision of
-2026-12-07); after the owner's live runs S5b, S7 and facts v2 · Branch: `feat/integration-and-gaps`
+2026-12-07); after the live runs of 2026-12-29 S5b (built, decision 60, §8 "S5b as delivered"), then
+S7 and facts v2 · Branch: `feat/integration-and-gaps`
 · Spec: [CONCEPT.md](CONCEPT.md) §1–§7 · Previous: [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) · Paused:
 the process network map (decision 22, issue [#2](https://github.com/Miragon/analyzr/issues/2)),
 which keeps the name M5. M6 goes ahead of it; that amends decision 22's "next milestone" (decision
@@ -6022,6 +6023,47 @@ decision 25 it is about notes alone: outside marks queue nothing before S7 (from
 note or an outside mark joins the bases and queues with this slice's mechanism, §4.6), and model
 amendments need no S5b, since they re-queue through `facts_hash` (decision 17).
 
+**S5b as delivered** (2026-12-29, owner decision 60 (2); no new live runs, no procedure or MCP text
+changed; the integrate plugin moves to 0.1.15, since `analyzr.mjs` bundles the CLI's texts and the
+route descriptions).
+
+- **The basis.** A judgement is current while both `facts_hash` and the procedure hold (`isCurrent`,
+  unchanged) and its claim saw the pair's last human note: `claimed_seq` of the task its submission
+  belongs to, at or after the note's `seq`. The second half is computed in TypeScript only
+  (`domain/judgements.ts`: `lastHumanNotes`, `sawNotes`, `Judgement.unseenNote`), kept apart from
+  the first: the currency SQL reads for no-links stays facts and procedure, so a no-link a note
+  outdated is still shown as an objection and still stops the bulk accept until the pair is judged
+  again. Otherwise an answer would have made accepting a disputed pair easier. No column is added
+  and no relation version moves. A task without a recorded claim counts as having seen no note.
+- **What a note queues** (`domain/rejudge.ts`, event reason `human note`): the origin model of every
+  judgement of the pair that is current on facts and procedure and missed the note, once per model;
+  a task already queued stays, a claimed one gets `requeue_after`. Nothing on a pair no agent
+  judged, an accepted one, a rejected one with unchanged ends, or an obsolete or `manual` relation.
+  It runs in the note's transaction for the note route, an answer, a sheet (once, after all rows)
+  and the note of an action. A revoked auto-acceptance opens its pair again and does the same.
+- **The claim** assigns the pair again and shows the note; the other pairs stay in `judged`. A
+  partner's claim that has not seen the note no longer keeps the pair, so this claim takes it.
+  `pairsToJudge` in the summary and the dry runs of imports and amendments count the same way.
+- **The submission.** A repeat of the same verdict with the note is `applied` or `stored`, not
+  `duplicate`, and it replaces the judgements of the pair that missed the note, whoever made them.
+  Written during the lease, a note is not lost: the submission leaves the noted relation's
+  judgements in place, and a follow-up is queued when the pair was judged without it.
+- **Placements.** A note on a proposal whose process is still open queues the chain's task
+  (`queueNotedPlacements`; a claimed one gets a follow-up). A held, accepted or rejected placement
+  and one on a removed step queue nothing. Found on the way: when the agent followed a note to
+  another step, its own withdrawal of the noted proposal changed the process's input, and the
+  process was due again at once; a verdict now rests on the input its own submission leaves.
+- **At the update.** Migration 0025 lists every project with a human note on a relation in
+  `pending_start_step`; the next start queues what those notes affect, one transaction per project,
+  and deletes the row. It covers relations only: a process a note made due is offered by the chain's
+  next task, as before.
+- **Texts.** The note dialog, `analyzr questions answer` and the route descriptions say that a pair
+  or process an agent judged is judged again, no longer that nothing is queued.
+
+**Consequences to know.** One note turns its origin model to „Wartet auf Agent“, also while that
+model still has proposals to review, and every note on a judged open pair costs an agent run of that
+model (usually this one pair). The answers' responses do not say what was queued; the stage does.
+
 **S5c-1 "Actions"** (decision 25; live-run neutral; may land before the live runs). Scope: §4.8
 a and b: `OpenQuestionAction` and `OpenQuestion.actions` in the contracts with the labels in
 `@analyzr/contracts/open-question-labels`; the pure `actionsFor` (`open-questions/actions.ts`,
@@ -8236,7 +8278,8 @@ specs (S3c, §3.7 step 2); only an automated vision pipeline stays out.
    the same mechanism (§4.6). May it change these rules, and may it land before your live runs?
    It changes nothing in fresh live-run projects but touches the judge-once core.
    Recommendation: yes to the change, after the live runs. S5a (recording and showing answers)
-   does not wait for this.
+   does not wait for this. **Decided 2026-12-29: yes (decision 60 (2))**, after the live runs passed
+   (§8 "S5b as delivered").
 6. **Erasure of customer data.** M6 puts customer models and free texts into the append-only
    store, and nothing erases them: model deletion is soft and no route deletes a project (§7
    "Privacy"). Options: one database (compose project) per customer engagement in local mode,

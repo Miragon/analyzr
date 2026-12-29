@@ -639,7 +639,8 @@ ansehen“ to decide one by one; every no-link of the run is behind the foot lin
 Zusammenhang laut Agent (n)“. Accept, reject, hold and correct as in
 [Review in the web UI](DEVELOPMENT.md#review-in-the-web-ui-m2). Reviewing does not affect the eval:
 `eval:live` reads the stored submissions, and the scores compare them with `expected.yaml`, not with
-your decisions. Before the run is complete, do not review ([step 4](#4-watch-progress)).
+your decisions. A note on a judged pair queues an agent task again (M6 S5b): record the run before
+you write any. Before the run is complete, do not review ([step 4](#4-watch-progress)).
 
 ## 8. Clean up
 

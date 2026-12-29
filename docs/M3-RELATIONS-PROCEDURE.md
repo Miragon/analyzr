@@ -283,7 +283,8 @@ Scope:
 
 1. **Basis of agent judgements.** Pipeline proposals and, new, stored no-links record the
    `facts_hash` of both endpoint models as the agent saw them at its claim plus the declared
-   procedure; a judgement is current while both models and the procedure are unchanged. Migrations
+   procedure; a judgement is current while both models and the procedure are unchanged (since M6
+   S5b also only while its claim saw the pair's last human note). Migrations
    0004 (generated: basis columns, `analysis_task.claimed_seq`, `assignment`, `requeue_after`, the
    tables `no_link` and `no_link_withdrawal`) and 0005 (append-only triggers, `claimed_seq`
    backfill).
