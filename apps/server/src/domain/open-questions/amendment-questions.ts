@@ -17,7 +17,7 @@ import {
   formatRef,
   type AmendmentNameFamily,
 } from '@analyzr/contracts';
-import { quoteDe } from '@analyzr/relations';
+import { quoteDe, quoteValueDe } from '@analyzr/relations';
 
 import type { AmendmentInfo, Draft, ModelAmendments, OpenQuestionIndex } from './model.ts';
 
@@ -25,7 +25,7 @@ const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 
 
 /** `„value“`, or „(leer)“ for no value. */
 function shown(value: string | null | undefined): string {
-  return value === null || value === undefined || value === '' ? '(leer)' : quoteDe(value);
+  return value === null || value === undefined || value === '' ? '(leer)' : quoteValueDe(value);
 }
 
 /** The ref a conflict is shown at: the endpoint the form was opened from, else the element. */

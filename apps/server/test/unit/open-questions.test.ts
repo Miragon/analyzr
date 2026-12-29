@@ -604,6 +604,33 @@ describe('every source of §4.1 on a synthetic landscape', () => {
       expect(`${q.text} ${q.detail ?? ''}`).not.toContain('Wertschöpfungskette');
   });
 
+  it('writes German quotation marks in a name as single ones, and keeps the ids', async () => {
+    const quoted = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS}>
+  <bpmn:process id="P_Express" name="Auftrag „Express“" isExecutable="false">
+    <bpmn:startEvent id="Start_X" name="Auftrag da"/>
+    <bpmn:callActivity id="Call_X" name="„Eil“ prüfen" calledElement="Prüfung „Eil“"/>
+    <bpmn:endEvent id="End_X" name="Auftrag erledigt"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+    const items = openQuestions(await synthetic([{ key: 'x/express', bytes: quoted }])).filter(
+      (q) => q.subject.id.startsWith('x/express#'),
+    );
+    // The ids of before the change: what was recorded under them stays with its question.
+    expect(items.map((q) => [q.id, q.text]).sort()).toEqual([
+      [
+        'q-78d29f394e624cdf',
+        'Auf welchen Schritt der Wertschöpfungskette gehört „Auftrag ‚Express‘“?',
+      ],
+      ['q-b63b4168dedaed80', 'Was leistet „Auftrag ‚Express‘“?'],
+      ['q-c63999c892a4ff64', 'Welchen Prozess ruft „‚Eil‘ prüfen“ auf?'],
+    ]);
+    for (const q of items) expect(`${q.subjectLabel}${q.text}${q.detail}`).not.toContain('\\u');
+    expect(items.find((q) => q.kind === 'call-target-unknown')?.detail).toBe(
+      'Das eingetragene Ziel „Prüfung ‚Eil‘“ gibt es in keinem Modell.',
+    );
+  });
+
   it('keeps ids across reads and changes them with their source', async () => {
     const input = await synthetic();
     const items = openQuestions(input);

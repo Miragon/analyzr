@@ -1034,6 +1034,13 @@ describe('the change list', () => {
     expect(renderChangeListMarkdown([], { ...header, since: 40 })).toContain(
       'Filter: neu seit Ereignis 40.',
     );
+    // A value is carried over by hand: its quotation marks are never turned into others.
+    const [, name] = entries;
+    if (!name) throw new Error('no entry');
+    const quoted = { ...name, amendment: { ...name.amendment, after: 'Auftrag „Express“ da' } };
+    expect(renderChangeListMarkdown([quoted], header)).toContain(
+      '- Nachher: „Auftrag „Express\\\\u201c da“',
+    );
   });
 
   it('renders CSV with a byte order mark, quoted and formula-safe cells', () => {

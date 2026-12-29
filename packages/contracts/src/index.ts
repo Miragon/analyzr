@@ -37,6 +37,7 @@ export * from './open-question-labels.ts';
 export * from './amendment-labels.ts';
 export * from './open-question-csv.ts';
 export * from './personal-data.ts';
+export * from './quotes.ts';
 export * from './api/routes.ts';
 export * from './openapi.ts';
 export * from './zod-utils.ts';
