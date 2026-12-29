@@ -245,6 +245,41 @@ describe('analyzr seed', () => {
     expect(text.out()).toContain('Agent token "seed"');
   });
 
+  it('seeds a gap landscape of eval/gaps under a neutral key; nothing sent says that it is one', async () => {
+    const run = 'nordwind-handel-cc-11';
+    const sent: string[] = [];
+    const api = fakeApi({
+      [`GET /api/v1/projects/${run}`]: () => problem(404, 'not-found', 'no such project'),
+      'POST /api/v1/projects': async (req) => {
+        const body = (await req.json()) as { key: string; name: string };
+        sent.push(body.key, body.name);
+        return json({ ...PROJECT, ...body }, 201);
+      },
+      [`POST /api/v1/projects/${run}/imports`]: async (req) => {
+        const files = (await req.formData()).getAll('files') as File[];
+        for (const f of files) sent.push(f.name, await f.text());
+        return json({
+          files: files.map((f) => ({
+            path: f.name,
+            modelKey: null,
+            outcome: 'created',
+            problem: null,
+          })),
+        });
+      },
+      [`GET /api/v1/projects/${run}/landscape`]: () => json(LANDSCAPE),
+    });
+    const t = testIo({ ANALYZR_OWNER_KEY_FILE: keyFile }, api.fetch);
+    const gaps = path.join(DEFAULT_CORPUS, '../gaps');
+    const argv = ['seed', 'nordwind-gaps', '--corpus', gaps, '--project', run, '--json'];
+    expect(await runCli(argv, t.io)).toBe(0);
+    expect(t.err()).toBe('');
+    // The name an agent reads is what a run on nordwind-handel shows.
+    expect(sent.slice(0, 2)).toEqual([run, `Nordwind Handel GmbH (${run})`]);
+    expect(sent).toHaveLength(2 + 2 * 29);
+    expect(sent.filter((s) => /nordwind-gaps|eval\/gaps|expected-gaps/i.test(s))).toEqual([]);
+  });
+
   it('refuses an existing --project before importing or issuing a token', async () => {
     const imported: string[] = [];
     const api = fakeApi({

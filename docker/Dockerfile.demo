@@ -57,7 +57,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
       --filter "@analyzr/server..." --filter "@analyzr/cli..." \
       --filter "@analyzr/agent-sim..." --filter "@analyzr/demo..."
 RUN rm -rf eval/corpus/*/expected.yaml eval/corpus/*/README.md eval/corpus/*/spec \
-           eval/recordings eval/reports \
+           eval/gaps eval/recordings eval/reports \
     && find eval/value-chains -type f ! -name value-chain.vc.json -delete \
     && test -z "$(find eval/corpus eval/value-chains \( -name 'expected*' -o -name '*.md' -o -name '*.mjs' -o -name '*.jsonl' -o -name spec \) -print)"
 
