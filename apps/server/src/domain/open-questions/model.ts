@@ -18,6 +18,7 @@ import {
   type ExtractWarning,
   type Fact,
   type Finding,
+  type MessageFlowInfo,
   type ModelAmendmentId,
   type ModelId,
   type OpenQuestion,
@@ -429,11 +430,28 @@ export class OpenQuestionIndex {
     return this.processOfRef.get(end) ?? this.poolProcess.get(end);
   }
 
+  /**
+   * Whether a message flow end is a black box (a pool without a process), as
+   * far as facts v1 tell: neither an element with a fact, nor a flow node the
+   * facts name ({@link processOfRef}), nor a participant some process fact
+   * names ({@link poolProcess}).
+   */
+  isBlackBox(end: string): boolean {
+    return (
+      this.factsAt(end).length === 0 && !this.processOfRef.has(end) && !this.poolProcess.has(end)
+    );
+  }
+
+  /** The message flows of a ref's file with an end at it. */
+  messageFlowsAt(ref: string): MessageFlowInfo[] {
+    const model = this.input.projectFacts.models.find((m) => m.modelKey === this.modelOf(ref));
+    return (model?.messageFlows ?? []).filter((f) => f.from === ref || f.to === ref);
+  }
+
   /** The message flows of a black box's file that end at it, as seen from their other end. */
   boxFlows(box: string): BoxFlow[] {
-    const model = this.input.projectFacts.models.find((m) => m.modelKey === this.modelOf(box));
     const out: BoxFlow[] = [];
-    for (const flow of model?.messageFlows ?? []) {
+    for (const flow of this.messageFlowsAt(box)) {
       for (const [end, other, outgoing] of [
         [flow.to, flow.from, true],
         [flow.from, flow.to, false],
@@ -461,6 +479,17 @@ export class OpenQuestionIndex {
       return `${ref}=${fps.length === 0 ? '-' : fps.join('+')}`;
     });
     return [facts.join(','), ...extras].join('|');
+  }
+
+  /**
+   * {@link factVersion} of a black box, which has no fact of its own (S5c-1):
+   * the facts at its message flows' other ends, the box and its flows' ends
+   * and names, in any order.
+   */
+  boxVersion(box: string, flows: readonly MessageFlowInfo[]): string {
+    const inside = flows.map((f) => (f.to === box ? f.from : f.to)).filter((r) => r !== box);
+    const keys = flows.map((f) => `${f.from}>${f.to}:${f.name ?? ''}:${f.messageName ?? ''}`);
+    return this.factVersion(inside, [`box=${box}`, ...keys.sort(byCodePoint)]);
   }
 
   /** The model key of a ref. */

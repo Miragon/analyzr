@@ -8,12 +8,7 @@
  * extractor warnings and was checked on synthetic fixtures, since no corpus
  * model draws a warning. Pure.
  */
-import {
-  parseRef,
-  type ExtractWarning,
-  type Fact,
-  type OpenQuestionKind,
-} from '@analyzr/contracts';
+import type { ExtractWarning, Fact, MessageFlowInfo, OpenQuestionKind } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
 import { isAssigned } from '../judgements.ts';
@@ -63,43 +58,35 @@ function rule(ix: OpenQuestionIndex, modelKey: string) {
  * file, at a pool without a process as far as facts v1 tell. Facts v1 have no
  * participant facts, so such an end is one that is neither an element with a
  * fact, nor a flow node the facts name (a lane member, an enclosing
- * subprocess, a boundary host, a data store's reader or writer:
- * `OpenQuestionIndex.processOfRef`), nor a participant some process fact
- * names (`attrs.participantId`). A collapsed subprocess or an intermediate
- * none event outside any lane still lands here, so the question calls the
- * end a pool only as the likely case. One question per end, listing its
- * flows. Since UX2a it is named by where it is, never by its id (the pool's
- * own name needs facts v2): „Pool in „<the pool it talks to>““, or the
- * model's name when it talks to several; with the first partner element
- * when the model has more than one such pool. The question names its
- * messages; the detail lists the flows.
+ * subprocess, a boundary host, a data store's reader or writer), nor a
+ * participant some process fact names (`OpenQuestionIndex.isBlackBox`). A
+ * collapsed subprocess or an intermediate none event outside any lane still
+ * lands here, so the question calls the end a pool only as the likely case.
+ * One question per end, listing its flows. Since UX2a it is named by where
+ * it is, never by its id (the pool's own name needs facts v2): „Pool in
+ * „<the pool it talks to>““, or the model's name when it talks to several;
+ * with the first partner element when the model has more than one such pool.
+ * The question names its messages; the detail lists the flows.
  */
 function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
   const out: Draft[] = [];
   for (const model of ix.input.projectFacts.models) {
-    const elements = new Set(model.facts.map((f) => f.elementId));
-    const pools = new Set(
-      model.facts.flatMap((f) =>
-        f.kind === 'process' && f.attrs.participantId !== undefined ? [f.attrs.participantId] : [],
-      ),
-    );
     const boxes = new Map<
       string,
-      { flow: string | null; inside: string; outgoing: boolean; key: string }[]
+      { flow: string | null; inside: string; outgoing: boolean; info: MessageFlowInfo }[]
     >();
     for (const flow of model.messageFlows) {
       for (const [end, other, outgoing] of [
         [flow.to, flow.from, true],
         [flow.from, flow.to, false],
       ] as const) {
-        const id = parseRef(end).elementId;
-        if (elements.has(id) || pools.has(id) || ix.processOfRef.has(end)) continue;
+        if (!ix.isBlackBox(end)) continue;
         const list = boxes.get(end) ?? [];
         list.push({
           flow: flow.name ?? flow.messageName,
           inside: other,
           outgoing,
-          key: `${flow.from}>${flow.to}:${flow.name ?? ''}:${flow.messageName ?? ''}`,
+          info: flow,
         });
         boxes.set(end, list);
       }
@@ -137,10 +124,10 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
         subject: { type: 'ref', id: box },
         subjectLabel: label,
         // What it asks about (S5c-1): the inside ends' facts, the box and its flows' ends and names.
-        version: ix.factVersion(inside, [
-          `box=${box}`,
-          ...flows.map((f) => f.key).sort(byCodePoint),
-        ]),
+        version: ix.boxVersion(
+          box,
+          flows.map((f) => f.info),
+        ),
         modelKeys: [model.modelKey],
         text:
           'Externer Partner oder fehlendes Modell?' +
