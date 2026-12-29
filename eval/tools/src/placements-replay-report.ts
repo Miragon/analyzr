@@ -72,6 +72,10 @@ const counts = (r: Record<string, number>): string =>
     .map(([k, v]) => `${k} ${v}`)
     .join(', ') || 'none';
 
+/** `4 unsure`, and per kind where the agent named one (M6 S7): `4 unsure (no-fitting-step 2)`. */
+const unsureCount = (s: Pick<PlacementReplayScore, 'unsure' | 'unsureKinds'>): string =>
+  `${s.unsure} unsure${s.unsureKinds ? ` (${counts(s.unsureKinds)})` : ''}`;
+
 /** `1 task`, `2 tasks`. */
 const tasks = (n: number, what = 'task'): string => `${n} ${what}${n === 1 ? '' : 's'}`;
 
@@ -96,7 +100,7 @@ export function placementScoreLine(
     `${s.file}: ${tasks(s.tasks.lines)}, ${n.proposals} placements; precision ${formatRatio(n.precision)}, ` +
     `recall ${formatRatio(n.recall)}, recall@1 ${formatRatio(n.recallAt1)}${baseline}, ` +
     `area recall@1 ${formatRatio(n.areaRecallAt1)}, F1 ${formatRatio(n.f1)}; trap rate ${formatRatio(n.trapRate)} ` +
-    `(${n.trapsHighConfidence} at ≥ ${HIGH_CONFIDENCE}); ${s.unsure} unsure, ${s.skipped} skipped, ${s.invalid} invalid`
+    `(${n.trapsHighConfidence} at ≥ ${HIGH_CONFIDENCE}); ${unsureCount(s)}, ${s.skipped} skipped, ${s.invalid} invalid`
   );
 }
 
@@ -239,7 +243,7 @@ function section(s: PlacementReplayScore, b: PlacementBaselines | undefined): st
       `${s.tasks.dryRun} dry run, ${s.tasks.failed} failed, ${s.tasks.followUps} queued a follow-up) on chain ` +
       `${s.valueChain.revs.map((r) => `r${r}`).join(', ')} (the golden chain) · ${s.items.total} placement items ` +
       `(outcomes: ${counts(s.items.outcomes)}${s.invalid > 0 ? `; invalid: ${counts(s.items.invalid)}` : ''}) · ` +
-      `${s.questions} with a question, ${s.outside} on \`@outside\` · ${s.unsure} unsure, ${s.skipped} skipped, ` +
+      `${s.questions} with a question, ${s.outside} on \`@outside\` · ${unsureCount(s)}, ${s.skipped} skipped, ` +
       `${s.processes} processes.`,
   );
   parts.push(

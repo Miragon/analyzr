@@ -19,7 +19,7 @@
 // a holdout landscape; the scores here are full, for the live gate.
 import path from 'node:path';
 
-import { isPlacementLine, type PlacementRecordingLine } from '@analyzr/contracts';
+import { UNSURE_KINDS, UnsureKind, isPlacementLine, type PlacementRecordingLine } from '@analyzr/contracts';
 
 import { placementWhatIf, type PlacementWhatIf } from './auto-accept-whatif.ts';
 import { CORPUS_DIR } from './corpus.ts';
@@ -130,6 +130,12 @@ export interface PlacementReplayScore {
   outside: number;
   /** Stored unsure verdicts. */
   unsure: number;
+  /**
+   * The stored unsure verdicts per kind (M6 S7), in the order of
+   * `UNSURE_KINDS`; one without a kind the server took is in none. Left out
+   * where no verdict has one, so a report over earlier recordings stays as it is.
+   */
+  unsureKinds?: Record<string, number>;
   /** Input processes the server counted as skipped (no verdict). */
   skipped: number;
   /** Invalid placement and unsure items. */
@@ -224,6 +230,7 @@ export function scorePlacementRecording(
   let skipped = 0;
   let invalidUnsure = 0;
   const unsureProcesses = new Set<string>();
+  const kinds: Record<string, number> = {};
   for (const line of lines) {
     skipped += line.result?.skipped.count ?? 0;
     for (const [i, item] of line.submission.placements.entries()) {
@@ -243,6 +250,8 @@ export function scorePlacementRecording(
       if (answered === 'stored') {
         unsure++;
         unsureProcesses.add(item.process);
+        const kind = UnsureKind.safeParse(item.kind?.trim());
+        if (kind.success) bump(kinds, kind.data);
       } else if (answered?.startsWith('invalid:')) invalidUnsure++;
     }
   }
@@ -269,6 +278,9 @@ export function scorePlacementRecording(
     questions,
     outside,
     unsure,
+    ...(Object.keys(kinds).length === 0
+      ? {}
+      : { unsureKinds: Object.fromEntries(UNSURE_KINDS.flatMap((k) => (kinds[k] ? [[k, kinds[k]]] : []))) }),
     skipped,
     invalid: Object.values(invalid).reduce((a, b) => a + b, 0) + invalidUnsure,
     numbers: numbersOf(system),

@@ -191,7 +191,50 @@ test('eval:live records placement tasks, scores them on the golden chain and app
     'format', 'kind', 'landscape', 'valueChain', 'agent', 'procedure', 'llmModel', 'submission', 'outcome', 'result',
   ]);
   assert.deepEqual(line.result?.skipped, { count: 0 });
-  assert.equal(line.submission.unsure.length, 1);
+  assert.deepEqual(line.submission.unsure, [{ process: 'x/unbekannt#P', reason: 'Kein Schritt passt.' }]);
+  assert.deepEqual(line.result?.unsure.items, [{ index: 0, result: 'invalid:outside-task-input' }]);
+
+  // Why the agent was unsure and what the server left out: only where there is one (M6 S7).
+  const { submission: sent } = one;
+  assert.ok('kind' in sent.result);
+  const why = placementLineOf(
+    {
+      ...one,
+      submission: {
+        ...sent,
+        payload: {
+          ...(sent.payload as object),
+          unsure: [
+            { process: 'x/a#P', reason: 'r', kind: 'no-fitting-step', suggestedStep: 'Fördermittel' },
+            { process: 'x/b#P', reason: 'r', kind: 'weiss-nicht', suggestedStep: null },
+            { process: 'x/c#P', reason: 'r', kind: null },
+          ],
+        },
+        result: {
+          ...sent.result,
+          unsure: {
+            items: [
+              { index: 0, result: 'stored' },
+              { index: 1, result: 'stored', warnings: ['kind-not-allowed'] },
+              { index: 2, result: 'stored' },
+            ],
+            counts: { stored: 3, duplicate: 0, invalid: 0 },
+          },
+        },
+      },
+    },
+    { landscape: LANDSCAPE },
+  );
+  assert.equal(
+    JSON.stringify(why.submission.unsure),
+    '[{"process":"x/a#P","reason":"r","kind":"no-fitting-step","suggestedStep":"Fördermittel"},' +
+      '{"process":"x/b#P","reason":"r","kind":"weiss-nicht"},{"process":"x/c#P","reason":"r"}]',
+  );
+  assert.equal(
+    JSON.stringify(why.result?.unsure.items),
+    '[{"index":0,"result":"stored"},{"index":1,"result":"stored","warnings":["kind-not-allowed"]},' +
+      '{"index":2,"result":"stored"}]',
+  );
 
   const dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-live-placements-'));
   try {

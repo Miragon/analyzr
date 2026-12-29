@@ -251,7 +251,13 @@ export function placementLineOf(stored: StoredPlacementAnalysis, options: LineOp
         evidence: p.evidence,
         question: p.question,
       })),
-      unsure: (body.unsure ?? []).map((u) => ({ process: u.process, reason: u.reason })),
+      // The kind and the suggested step as sent, only where they were (M6 S7; `null` is none).
+      unsure: (body.unsure ?? []).map((u) => ({
+        process: u.process,
+        reason: u.reason,
+        ...(u.kind == null ? {} : { kind: u.kind }),
+        ...(u.suggestedStep == null ? {} : { suggestedStep: u.suggestedStep }),
+      })),
       summary: body.summary,
       costUsd: body.costUsd,
     },
@@ -268,7 +274,11 @@ export function placementLineOf(stored: StoredPlacementAnalysis, options: LineOp
       withdrawn: result.withdrawn,
       items: placements.items.map((i) => ({ index: i.index, result: i.result, status: i.status })),
       unsure: {
-        items: unsure.items.map((i) => ({ index: i.index, result: i.result })),
+        items: unsure.items.map((i) => ({
+          index: i.index,
+          result: i.result,
+          ...(i.warnings === undefined ? {} : { warnings: i.warnings }),
+        })),
         counts: { stored: unsure.counts.stored, duplicate: unsure.counts.duplicate, invalid: unsure.counts.invalid },
       },
       skipped: { count: result.skipped.count },

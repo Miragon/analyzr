@@ -123,7 +123,12 @@ export function recordedPlacementResult(
       ...(ids ? { placementId: i.placementId } : {}),
     })),
     unsure: {
-      items: result.unsure.items.map((i) => ({ index: i.index, result: i.result })),
+      items: result.unsure.items.map((i) => ({
+        index: i.index,
+        result: i.result,
+        // Only where the server left something out (M6 S7), so earlier lines stay as they are.
+        ...(i.warnings === undefined ? {} : { warnings: i.warnings }),
+      })),
       counts: {
         stored: result.unsure.counts.stored,
         duplicate: result.unsure.counts.duplicate,
@@ -170,7 +175,13 @@ export function placementRecordingLine(
         evidence: p.evidence,
         question: p.question,
       })),
-      unsure: task.decision.unsure.map((u) => ({ process: u.process, reason: u.reason })),
+      // The kind and the suggested step as sent, only where they were (M6 S7).
+      unsure: task.decision.unsure.map((u) => ({
+        process: u.process,
+        reason: u.reason,
+        ...(u.kind === undefined ? {} : { kind: u.kind }),
+        ...(u.suggestedStep === undefined ? {} : { suggestedStep: u.suggestedStep }),
+      })),
       summary: task.decision.summary,
       costUsd: 0,
     },

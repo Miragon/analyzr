@@ -326,6 +326,44 @@ describe('placementRecordingLine', () => {
     });
   });
 
+  it('records why the agent was unsure and what the server left out only where there is one (M6 S7)', () => {
+    const t = placementTask();
+    // The policy names no kind: its lines are the ones from before.
+    const plain = placementRecordingLine(t, { input: 'summary', ids: false });
+    expect(plain.submission.unsure.map((u) => Object.keys(u))).toEqual(
+      t.decision.unsure.map(() => ['process', 'reason']),
+    );
+    expect(plain.result?.unsure.items.map((i) => Object.keys(i))).toEqual(
+      t.decision.unsure.map(() => ['index', 'result']),
+    );
+    const [first, second] = t.decision.unsure;
+    if (!first || !second || !t.result) throw new Error('two unsure verdicts expected');
+    const unsure = [
+      { ...first, suggestedStep: 'Fördermittel', kind: 'no-fitting-step' },
+      { ...second, kind: 'weiss-nicht' },
+    ];
+    const items = [
+      { index: 0, result: 'stored' as const },
+      { index: 1, result: 'stored' as const, warnings: ['kind-not-allowed' as const] },
+    ];
+    const line = placementRecordingLine(
+      {
+        ...t,
+        decision: { ...t.decision, unsure },
+        result: { ...t.result, unsure: { ...t.result.unsure, items } },
+      },
+      { input: 'summary', ids: false },
+    );
+    expect(PlacementRecordingLine.parse(line)).toEqual(line);
+    // As sent, also what the server did not take: the result says so.
+    expect(line.submission.unsure).toEqual(unsure);
+    expect(line.submission.unsure.map((u) => Object.keys(u))).toEqual([
+      ['process', 'reason', 'kind', 'suggestedStep'],
+      ['process', 'reason', 'kind'],
+    ]);
+    expect(line.result?.unsure.items).toEqual(items);
+  });
+
   it('leaves server ids out and summarizes the input on request', () => {
     const t = placementTask();
     const line = placementRecordingLine(t, { input: 'summary', ids: false });
