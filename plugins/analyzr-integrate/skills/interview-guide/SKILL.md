@@ -1,6 +1,6 @@
 ---
 name: interview-guide
-description: "Turn analyzr's open questions into a German interview guide per contact group: read the open questions from the consultant's workspace (the CLI's JSON list, else the web's Markdown or CSV export), group them by whom to ask (step owners, else lanes) in analyzr's order (the most open decisions first), optionally add what the landscape already says from analyzr's read-only MCP tools, and write the guide with every question verbatim and its id (q-…), so every answer maps back to its question. The guide addresses the interviewees with „du“ and opens with a consent checklist. Never writes to analyzr."
+description: "Turn analyzr's open questions into a German interview guide per contact group: read the open questions from the consultant's workspace (the CLI's JSON list, else the web's Markdown or CSV export) or, without such a file, over analyzr's read-only MCP tools, group them by whom to ask (step owners, else lanes) in analyzr's order (the most open decisions first), optionally add what the landscape already says from analyzr's read-only MCP tools, and write the guide with every question verbatim and its id (q-…), so every answer maps back to its question. The guide addresses the interviewees with „du“ and opens with a consent checklist. Never writes to analyzr."
 argument-hint: "[<questions file>] [--workspace <dir>]"
 disable-model-invocation: true
 ---
@@ -109,7 +109,7 @@ analyzr checkout:
 The guide is made from a file in `interviews/questions/`, best the CLI's JSON list (every field:
 the models, how much each question unlocks, the next action), else the web's Markdown export
 (the server's groups, question and reason apart), else its CSV (question and reason in one cell,
-step owners and lanes joined into one contact).
+step owners and lanes joined into one contact). Without a file, the questions come over MCP.
 
 - A file the consultant names (the argument, or in the chat): never one below `transcripts/`
   (say „Das liegt unter `transcripts/`; den Ordner öffne ich nie.“ and stop). Unless it already
@@ -140,10 +140,90 @@ step owners and lanes joined into one contact).
     "node <S>/analyzr.mjs --url \"<analyzrUrl>\" questions list *"
   ]
   ```
-- When it fails, or with `cli` `null`: „Exportier die offenen Fragen bitte im Web:
+- When it fails, or with `cli` `null`, and the `analyzr-lesen` tools are connected in this session
+  ("Landscape over MCP" in step 3): read them with `list_open_questions` (`projectId` the project
+  key, `state` `"open"`, `group` `["ask", "agent"]`), page after page with `cursor` until
+  `nextCursor` is `null`, and go on with "Without a questions file" below instead of steps 2 to 4.
+- When that is not possible either: „Exportier die offenen Fragen bitte im Web:
   „Offene Fragen“ › „Für den Kunden exportieren …“ › „Zum Lesen (Markdown)“,
   und leg die Datei im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.md` ab, mit dem
   Tag des Exports im Namen. Dann mache ich weiter.“ End the turn.
+
+### Without a questions file
+
+The scripts read only a file, and you never write one into `interviews/questions/`: so you group
+the questions and write the guide yourself, from what `list_open_questions` returned.
+
+1. **Who the guide is for.** Ask as step 2 does, with its additions that apply. A question's group
+   is its `askWho.stepOwners` („Organisationseinheit Lager“), else its `askWho.lanes` („Lanes
+   Disposition, Versand“), else „Ohne Ansprechpartner“ (never its `folder`); the groups stand in
+   the order of their first question, that one last. The questions with `group` `agent` count apart
+   (`leftOut.agent`), and those of the kinds `extractor-loss`, `unjudged` and `amendment-conflict`
+   are the technical ones no guide asks. Add in the same message: „Ich lese die Fragen direkt aus
+   analyzr und schreibe den Leitfaden selbst. Kein Skript prüft ihn dann, und
+   `/analyzr-integrate:interview-facts` kann die Antworten nicht den Fragen zuordnen, du trägst sie
+   später von Hand ein. Willst du beides, exportier die Fragen im Web:
+   „Offene Fragen“ › „Für den Kunden exportieren …“ › „Zum Lesen (Markdown)“,
+   und leg die Datei im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.md` ab, mit dem
+   Tag des Exports im Namen.“ End the turn; with the file, go on with step 2.
+2. **The guide.** Write it to `<workspace>/interviews/guides/<YYYY-MM-DD>-<slug>.md` (today; the
+   first group's label in lowercase ASCII letters, digits and `-`), never over a file that exists
+   (`-2`, `-3` …), in exactly this structure:
+
+   ````markdown
+   # Interviewleitfaden: <Ansprechpartner>
+
+   <Projekt> · offene Fragen aus analyzr vom <Datum der Datei> · <Anzahl> Fragen in der Reihenfolge von „Offene Fragen“ (die mit der größten Wirkung zuerst)
+
+   ## Vor dem Gespräch
+
+   - [ ] Einverständnis eingeholt: Aufzeichnung oder Mitschrift, Auswertung mit einem KI-Assistenten (Namen vorher ersetzt), Ergebnis in analyzr ohne Namen
+   - [ ] Gesprächspartner nur mit ihrer Rolle notiert, ohne Namen
+
+   Ohne Einverständnis zur Aufzeichnung: nur eine Mitschrift. Ohne Einverständnis zur Auswertung mit einem KI-Assistenten: Transkript und Mitschrift nicht unter `transcripts/` ablegen und keinem KI-Assistenten geben; die Antworten dann von Hand in analyzr eintragen.
+
+   ## Einstieg
+
+   „Danke, dass du dir die Zeit nimmst. Wir möchten verstehen, wie die Abläufe in deinem Bereich heute tatsächlich laufen, auch dort, wo noch nichts aufgeschrieben ist. Es gibt keine falschen Antworten.“
+
+   ## Fragen
+
+   ### F1. <Frage, wörtlich>
+
+   `q-…` · <Art>
+
+   - Warum wir fragen: <Begründung, wörtlich>
+   - Betrifft: <Betrifft, wörtlich>
+   - Notiz zur Vormerkung: <Notiz zur Vormerkung, wörtlich>
+   - Vormerkung: <Vormerkung, wörtlich>
+   - Was die Landkarte schon sagt: <höchstens zwei Sätze>
+   - Bisher notiert (<Datum>): <letzte Notiz, wörtlich>
+   - Nachfragen:
+     - <bis zu drei Nachfragen>
+   - Notizen:
+
+   ## Abläufe ohne Modell
+
+   „Welche Abläufe in deinem Bereich haben wir noch nicht angesprochen? Wie beginnen sie, wer ist beteiligt, und wie enden sie?“
+
+   Die Landkarte kennt in diesem Bereich: „<Prozess>“, „<Prozess>“
+
+   ## Abschluss
+
+   „Dürfen wir uns melden, wenn beim Zusammenfassen noch etwas offen ist? Wir schicken dir die Zusammenfassung zum Gegenlesen.“
+
+   Nach dem Gespräch: Transkript (VTT oder Text) oder Mitschrift im Workspace unter `transcripts/` ablegen, ohne Namen im Dateinamen; die Aufnahme selbst bleibt in Teams, Zoom oder Webex. Solange Namen darin stehen, geht es an keinen KI-Assistenten.
+   ````
+
+   It holds the questions of the chosen groups in the tool's order (the first 15 where step 2 says
+   so), every text verbatim, every id unchanged: `text` is the question, `detail` „Warum wir fragen“
+   (after „Laut Agent: “ when `source` is `unsure`, `no-link` or `gap`), `subjectLabel` „Betrifft“,
+   `context` „Notiz zur Vormerkung“, `label` „Vormerkung“, the last of `answers` with `role` `note`
+   „Bisher notiert“. Leave out a line without a value, „<Art>“ (the tool names kinds by id only),
+   „Was die Landkarte schon sagt“, „Nachfragen“ and „Die Landkarte kennt in diesem Bereich“: your own
+   words go into a guide only through the checks of step 4.
+3. **Hand over** as step 5 says, from what you wrote, without „und die Antworten als CSV“. Name each
+   question whose text holds an e-mail address, a phone number or an IBAN (`F<n>`), never the value.
 
 ## Step 2: Who the guide is for (confirmation 1)
 
@@ -195,10 +275,13 @@ Fragen selbst über die Landkarte sagen.“ and go on with step 4.
 
 **Landscape over MCP.**
 Only analyzr's read-only MCP tools, and only these: `list_processes`, `get_process`,
-`which_processes_use`, `find_unlinked_events`, `get_value_chain` and `get_landscape` (only for a
-project of at most 40 models). They read the landscape and change nothing. They come from an MCP
-server of their own, `analyzr-lesen` (tools `mcp__analyzr-lesen__<tool>`), whose token can only
-read: the consultant creates it in a terminal
+`which_processes_use`, `find_unlinked_events`, `get_value_chain`, `get_landscape` (only for a
+project of at most 40 models), `impact_of` (what a change of a process can affect, or what it
+depends on), `trace_landscape_path` (the paths from one process to another) and
+`list_open_questions` (the open questions with their notes; people answer them in the web). They
+read the landscape and change nothing. They come from an MCP server of their own,
+`analyzr-lesen` (tools `mcp__analyzr-lesen__<tool>`), whose token can only read: the consultant
+creates it in a terminal
 (`<cli> --url "<analyzrUrl>" token create -p <project> -n interviews -s analyzr:read`) and runs
 the `claude mcp add` line it prints there with the server name `analyzr-lesen` instead of
 `analyzr`, never in the chat. Never use the tools of another analyzr server (`mcp__analyzr__…`):

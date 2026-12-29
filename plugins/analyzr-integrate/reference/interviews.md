@@ -40,6 +40,12 @@ never re-sorted, also across several groups: analyzr lists the questions first, 
 chain's findings, each by how many open decisions they unlock; `--max` keeps the first ones of
 that order, and the warning `group-cut` names a chosen group it leaves without a question.
 
+Without a file (no CLI and no export), the skill reads the questions with the MCP tool
+`list_open_questions` and writes the guide itself, in the structure below. No script checks that
+guide, it holds none of the agent's notes from the landscape, and it has no record
+`<name>.guide.json`: `analyzr-interview.mjs facts` takes no answers for it, so the consultant enters
+them in „Offene Fragen“ by hand.
+
 ## The guide
 
 `analyzr-interview.mjs groups` prints each contact group with its slug (its label as ASCII,
