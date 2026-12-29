@@ -33,11 +33,11 @@ allowBuilds:
 # packages.
 overrides:
   vite: 8.4.6
-  hono: 4.13.27
+  hono: 4.13.28
   '@hono/node-server': 2.1.13
   'zod@4': 4.6.7
   # `pnpm audit` fixes in transitive packages (2026-12-07, semver 2026-12-21,
-  # parse5 and postcss-selector-parser 2026-12-27).
+  # postcss-selector-parser 2026-12-27, esbuild 2026-12-29).
   # Each is the newest patch, at least three days old (Dependabot's patch
   # cool-down), of the first release line that fixes the advisories, keyed by
   # major so that a parent moving to the next major is not held back. Remove an
@@ -61,11 +61,6 @@ overrides:
   'ip-address@10': 10.7.7
   'fast-uri@3': 3.1.9
   'systeminformation@5': 5.33.31
-  # seroval 1.6.8 (GHSA-f86p-h4j2-7qgj, GHSA-9wx9-5pv9-3349: code and script
-  # injection through serialized output): @tanstack/router-core takes ^1.6.7
-  # for its SSR serializer, which analyzr's single-page web bundle leaves out;
-  # seroval-plugins 1.6.8 takes it as a peer (^1.0).
-  'seroval@1': 1.6.12
   # semver 6.3.1 and 7.8.4 (GHSA-rfgr-cjwv-66j6, since 2026-12-15: quadratic
   # CPU when parsing a range with a long run of `v` or `=`): @babel/core and
   # its helpers (eslint-plugin-react-hooks, shadcn's CLI) take ^6.3.1;
@@ -74,13 +69,14 @@ overrides:
   # semver 7 already resolve 7.8.6 (dependency-cruiser pins it).
   'semver@6': 6.3.2
   'semver@7': 7.8.6
-  # parse5 8.0.1 (GHSA-wp8c-jm64-5g84, since 2026-11-19: two low surrogates in a
-  # row crash the parser): jsdom, the web tests' DOM, takes ^8.0.1; 8.1 is the
-  # first line with the fix and takes entities 9.
-  'parse5@8': 8.1.1
   # postcss-selector-parser 7.1.6 (GHSA-67xj-gfww-g738, since 2026-12-22:
   # quadratic CPU on a crafted selector): shadcn's CLI takes ^7.1.6.
   'postcss-selector-parser@7': 7.1.8
+  # esbuild 0.18.20 (GHSA-67mh-4wv8-2f99: any website may read what its
+  # development server serves): drizzle-kit's loader, @esbuild-kit/core-utils,
+  # takes ~0.18.20, but drizzle-kit never loads it; 0.25.12 is the esbuild
+  # drizzle-kit itself uses.
+  'esbuild@0.18': 0.25.12
 
 # Exact versions only: `pnpm add` writes "1.2.3", never "^1.2.3".
 saveExact: true

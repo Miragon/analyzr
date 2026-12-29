@@ -2644,7 +2644,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### `lucide-react@1.95.0`
+### `lucide-react@1.96.0`
 
 LICENSE:
 
@@ -3381,7 +3381,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `@tanstack/history@1.162.5`, `@tanstack/query-core@5.108.9`, `@tanstack/react-query@5.108.9`, `@tanstack/react-router@1.171.0`, `@tanstack/router-core@1.172.0`
+### `@tanstack/history@1.162.6`, `@tanstack/query-core@5.108.10`, `@tanstack/react-query@5.108.10`, `@tanstack/react-router@1.172.1`, `@tanstack/router-core@1.173.1`
 
 LICENSE:
 
@@ -4609,7 +4609,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `hono@4.13.27`
+### `hono@4.13.28`
 
 LICENSE:
 
@@ -6477,7 +6477,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### `seroval@1.6.12`, `seroval-plugins@1.6.8`
+### `seroval@1.9.11`, `seroval-plugins@1.9.4`
 
 LICENSE:
 

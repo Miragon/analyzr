@@ -243,6 +243,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // M6 S5b: a note has agents judge again. analyzr.mjs: the effect `questions answer` prints; the
   // route descriptions are bundled with the contracts. No command, skill or other script changed.
   '0.1.15': '11ce5a72b098c5cf3840d20925e6411aa01a8bc03d12815826f519824503da12',
+  // rolldown 1.6.0 (Dependabot's #85): analyzr.mjs names two inner constants the other way round;
+  // the notices with its version. No command, text, skill or other script changed.
+  '0.1.16': '9aaac7caa4e48ad44d1d12f2e3e05c221f2dc11d9952edcc860f5506da92b462',
 };
 
 async function pluginFiles(): Promise<string[]> {

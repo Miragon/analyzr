@@ -90,7 +90,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` with the eight read tools, the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
 | `packages/procedures`: the procedures `analyzr-relations@0.2.1` (`relations.md`, status `released`, M3; judge each pair once; since 0.2.1 the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a derived caller's proposed call) and `analyzr-placements@0.1.0` (`placements.md`, `released`, `kind: placement`, M4 S5), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations and no-links), tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
 | `plugins/analyzr`: Claude Code plugin `analyzr` (0.3.1 with `analyzr-relations@0.2.1`, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0, the installed Claude Code for 0.3.1); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
-| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.15; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09); 0.1.12 for F2 and F3 of the dry run of 2026-12-07: interview-facts' hand-over says `unset ANALYZR_TOKEN`, a process's source names its model in the converter skeleton and every spec example, texts only, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12); 0.1.13 for owner decisions 42 (8) and 55: newer versions of the packages the scripts bundle and of the rolldown that writes them ("Dependencies" under [Conventions](#conventions)), and what the live session of 2026-12-27 found: the guard setup and the read lock working together in Claude Code's sandbox, only the scripts that must leave it exempted and those bounded, `guard` creating the locked folders, the lost XML comments counted, shorter ways through the skills, drawings that show no flow that does not exist (`analyzr-spec` 0.1.1) ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "The live session and plugin 0.1.13"); 0.1.14 for M5 S3 to S5: the bundled `analyzr.mjs` with the contracts of the process network's three reads, nothing else, [Process network over REST](#process-network-over-rest-m5-s3)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 1,091 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 10 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines; since 0.1.13 the settings the skills write, the side of the sandbox each of their commands runs on, and where an exempted script may write), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; the three skills of 0.1.12, and twice those of 0.1.13 before its last texts, run in Claude Code 2.1.358 on Linux with `--plugin-dir` on 2026-12-27, by the implementing agent on the owner's delegation (decision 55); not tried: macOS, an installed plugin, Codex, and the start prompts in Claude Desktop (check 17 of [HANDOFF.md](HANDOFF.md) §8, open) |
+| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.16; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09); 0.1.12 for F2 and F3 of the dry run of 2026-12-07: interview-facts' hand-over says `unset ANALYZR_TOKEN`, a process's source names its model in the converter skeleton and every spec example, texts only, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12); 0.1.13 for owner decisions 42 (8) and 55: newer versions of the packages the scripts bundle and of the rolldown that writes them ("Dependencies" under [Conventions](#conventions)), and what the live session of 2026-12-27 found: the guard setup and the read lock working together in Claude Code's sandbox, only the scripts that must leave it exempted and those bounded, `guard` creating the locked folders, the lost XML comments counted, shorter ways through the skills, drawings that show no flow that does not exist (`analyzr-spec` 0.1.1) ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "The live session and plugin 0.1.13"); 0.1.14 for M5 S3 to S5: the bundled `analyzr.mjs` with the contracts of the process network's three reads, nothing else, [Process network over REST](#process-network-over-rest-m5-s3)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 1,091 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 10 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines; since 0.1.13 the settings the skills write, the side of the sandbox each of their commands runs on, and where an exempted script may write), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; the three skills of 0.1.12, and twice those of 0.1.13 before its last texts, run in Claude Code 2.1.358 on Linux with `--plugin-dir` on 2026-12-27, by the implementing agent on the owner's delegation (decision 55); not tried: macOS, an installed plugin, Codex, and the start prompts in Claude Desktop (check 17 of [HANDOFF.md](HANDOFF.md) §8, open) |
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
@@ -2379,7 +2379,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.15, M6 S5b) and moves with every
+version lives in its own `.claude-plugin/plugin.json` (0.1.16, rolldown 1.6.0) and moves with every
 change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a sha256 over
 the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned
 (no `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
@@ -2566,34 +2566,34 @@ plan's header and before the counts.
 
 `tools/integrate` (`@analyzr/integrate`, private) holds the sources (`src/`, the entries in
 `src/cli/`) and the tests. `pnpm --filter @analyzr/integrate generate` (`scripts/generate.ts`,
-`scripts/bundle.ts`) bundles each entry with rolldown 1.5.1 (`tools/integrate`'s own exact pin;
-since plugin 0.1.13 it is the one rolldown the workspace locks, for Vite's web build too), into one
-unminified ES module that imports Node built-ins only (a marketplace install has no
-`node_modules`; a package without an `exports` map resolves to its ES module build, `module`, before
-its CommonJS `main`), its region comments naming `src/…` or `<package>@<version>/<file>`, and writes
-the plugin's `THIRD-PARTY-NOTICES.md` from the modules each bundle contains (bpmn-moddle,
-camunda-bpmn-moddle, min-dash, moddle, moddle-xml, saxen, zeebe-bpmn-moddle, all MIT;
-`analyzr-read.mjs` holds none: only its sources and the zod-free `@analyzr/contracts/paths` and
-`/impact-merge`, so the notices did not change with it). After a change of `src/` or of a bundled
-dependency, also of the contracts' `paths.ts` or `impact-merge.ts` (an `ImportImpact` change that
-reaches the merge, M6 S2b's follow-up step 1): run it, commit the result, and move the plugin
-version with its `RELEASES` row (the drift test fails until then). A change to the model bytes
-`normalize-bpmn` writes or to the derivation it declares (`derived`, `losses`) also needs a new
-`NORMALIZE_BPMN_VERSION` (`src/version.ts`) with its row in `CONVERTER_OUTPUTS`
-(`test/bundle.test.ts`), since bundles declare the converter's version and owners' rules for
-derived calls match it exactly (M6 S2c-3); a purely informational value moves with the plugin
-version only (0.1.3 declares `exporterVersion` as `source.systemVersion` tidied as analyzr stores
-it, `tidyDeclared` in `src/declared.ts`, pinned against the contracts' own by a test: one version
-with and without spaces around it now gives that version instead of none, and one over 100
-characters none instead of a refused bundle; `NORMALIZE_BPMN_VERSION` stayed 0.1.0). Since plugin
-0.1.13 it is 0.1.1, by the updates of moddle-xml and zeebe-bpmn-moddle ("Dependencies" names the
-models it converts differently; `test/normalize.test.ts` pins one with all of them, since the golden
-export holds none). The synthetic Signavio-style export
+`scripts/bundle.ts`) bundles each entry with rolldown 1.6.0 (`tools/integrate`'s own exact pin,
+1.5.1 until plugin 0.1.15; since plugin 0.1.13 it is the one rolldown the workspace locks, for
+Vite's web build too), into one unminified ES module that imports Node built-ins only (a marketplace
+install has no `node_modules`; a package without an `exports` map resolves to its ES module build,
+`module`, before its CommonJS `main`), its region comments naming `src/…` or
+`<package>@<version>/<file>`, and writes the plugin's `THIRD-PARTY-NOTICES.md` from the modules each
+bundle contains (bpmn-moddle, camunda-bpmn-moddle, min-dash, moddle, moddle-xml, saxen,
+zeebe-bpmn-moddle, all MIT; `analyzr-read.mjs` holds none: only its sources and the zod-free
+`@analyzr/contracts/paths` and `/impact-merge`, so the notices did not change with it). After a
+change of `src/` or of a bundled dependency, also of the contracts' `paths.ts` or `impact-merge.ts`
+(an `ImportImpact` change that reaches the merge, M6 S2b's follow-up step 1): run it, commit the
+result, and move the plugin version with its `RELEASES` row (the drift test fails until then). A
+change to the model bytes `normalize-bpmn` writes or to the derivation it declares (`derived`,
+`losses`) also needs a new `NORMALIZE_BPMN_VERSION` (`src/version.ts`) with its row in
+`CONVERTER_OUTPUTS` (`test/bundle.test.ts`), since bundles declare the converter's version and
+owners' rules for derived calls match it exactly (M6 S2c-3); a purely informational value moves with
+the plugin version only (0.1.3 declares `exporterVersion` as `source.systemVersion` tidied as
+analyzr stores it, `tidyDeclared` in `src/declared.ts`, pinned against the contracts' own by a test:
+one version with and without spaces around it now gives that version instead of none, and one over
+100 characters none instead of a refused bundle; `NORMALIZE_BPMN_VERSION` stayed 0.1.0). Since
+plugin 0.1.13 it is 0.1.1, by the updates of moddle-xml and zeebe-bpmn-moddle ("Dependencies" names
+the models it converts differently; `test/normalize.test.ts` pins one with all of them, since the
+golden export holds none). The synthetic Signavio-style export
 `test/fixtures/signavio/2026-10-14-signavio/` (hand-written, unverified, never from a customer or
-the holdout; its `README.md` lists its quirks and deliberate defects)
-and its golden bundle `test/fixtures/signavio/bundle/` (rewritten with `ANALYZR_UPDATE_GOLDEN=1
-pnpm --filter @analyzr/integrate test`) are what the CLI and web tests import. Prettier skips the
-fixtures and the bundled scripts (`.prettierignore`).
+the holdout; its `README.md` lists its quirks and deliberate defects) and its golden bundle
+`test/fixtures/signavio/bundle/` (rewritten with `ANALYZR_UPDATE_GOLDEN=1 pnpm --filter
+@analyzr/integrate test`) are what the CLI and web tests import. Prettier skips the fixtures and the
+bundled scripts (`.prettierignore`).
 
 Since plugin 0.1.4 (M6 S3c step 4) `ENTRIES` in `scripts/bundle.ts` names six scripts: the five
 entries of `src/cli/` and `analyzr.mjs` from `../../apps/cli/src/plugin-main.ts` (its banner says
@@ -4964,138 +4964,141 @@ and `@hono/node-server` (4.13.27 and 2.1.13 since 2026-12-19, for ten advisories
 constrained parameter or a mid-path wildcard, which `test/unit/demo-mode.test.ts` pins, there is
 no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute root, and
 @hono/zod-openapi refuses a Content-Type with several media types with 415; since 2.1.13 a path
-with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json). Since 2026-12-07 the `overrides` also lift transitive packages past
-the advisories `pnpm audit` reported, nine packages in ten entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
-@hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10':
-10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI),
-`'seroval@1': 1.6.12` (@tanstack/router-core's SSR serializer, not in the web bundle) and, since
-2026-12-21, `'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks,
-shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`) and, since
-2026-12-27, `'parse5@8': 8.1.1` (jsdom, the web tests' DOM) and `'postcss-selector-parser@7': 7.1.8`
-(shadcn's CLI). Each is the newest patch, at
+with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json; hono 4.13.28 since
+2026-12-29, the last fixes of its major 4, while Dependabot's hono 5 changes only the server's pin,
+which the override outvotes, so its green run tested 4.13.27). Since 2026-12-07 the `overrides` also
+lift transitive packages past the advisories `pnpm audit` reported, eight packages in nine entries:
+`'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI, @hey-api/openapi-ts; testcontainers
+until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10': 10.7.7`,
+`'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI), since 2026-12-21,
+`'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks, shadcn's CLI) and
+`'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`) and, since 2026-12-27,
+`'postcss-selector-parser@7': 7.1.8` (shadcn's CLI), and since 2026-12-29 `'esbuild@0.18': 0.25.12`
+(`@esbuild-kit/core-utils`, below). Two entries are gone since 2026-12-29, as their parents ask for
+a fixed version now: `'seroval@1'` (@tanstack/react-router 1.172 takes `^1.8.3`, which the entry's
+1.6.12 would have undercut) and `'parse5@8'` (jsdom 31 takes `^8.1.1`). Each is the newest patch, at
 least three days old, of the first release line with the fix, keyed by major so a parent's next
 major is not held back; the advisories and the parents' ranges are in the comments of
-`pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own.
-`pnpm audit` still reports a moderate advisory in build tooling whose fix needs a major the
-parent does not accept: esbuild 0.18.20 (GHSA-67mh-4wv8-2f99, esbuild's dev server;
-`@esbuild-kit/core-utils` takes `~0.18.20`, and drizzle-kit 0.31.11 declares
-`@esbuild-kit/esm-loader` but its code never loads it). minimatch 9.0.9 and glob 10.5.0 and
+`pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own. `pnpm
+audit` reports nothing since 2026-12-29. The last one was moderate: esbuild 0.18.20
+(GHSA-67mh-4wv8-2f99, esbuild's dev server). `@esbuild-kit/core-utils` takes `~0.18.20`, but
+drizzle-kit 0.31.11 only declares `@esbuild-kit/esm-loader` and its code never loads it, so the
+override to drizzle-kit's own esbuild changes nothing that runs. minimatch 9.0.9 and glob 10.5.0 and
 their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4,
-GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on
-archiver. semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed in 6.3.2 and
-7.8.6), reported since 2026-12-15 for semver 6.3.1 (`@babel/core` and its helpers, which take
-`^6.3.1`) and 7.8.4 (`@hey-api/shared` pins it exactly), is gone since 2026-12-21 (owner decision
-42 (10)): the overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published
-2026-11-02 and the only fixed release of their line. 6.3.2 is inside `^6.3.1`, so for 6.3.1 a
-lockfile refresh would have done as well; the override keeps it from coming back. Neither
-vulnerable copy (6.3.1, 7.8.4) reached a runtime image, the web bundle or a plugin: the images'
-production install resolves semver only for eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6
-already, the web app's `shadcn` dependency is its CLI, of which the bundle takes only
-`shadcn/tailwind.css`, and `plugins/` contains no semver. Two advisories are gone since 2026-12-27
-(owner decision 52 (3)): parse5's GHSA-wp8c-jm64-5g84 (two low surrogates in a row crash the parser,
-high, fixed in 8.1.1, which takes entities 9) and postcss-selector-parser's GHSA-67xj-gfww-g738
-(quadratic CPU on a crafted selector, moderate, fixed in 7.1.8, which no longer needs cssesc). Both
-fixes are inside the parents' ranges (jsdom takes `^8.0.1`, shadcn `^7.1.6`), and neither package is
-in a runtime image, the web bundle or a plugin. Some updates wait for a plugin
-version: `plugins/analyzr-integrate`
-bundles zod, commander, bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts),
-the contracts' `@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code
-tree-shaken but for one `registry()` call, its version in the plugin's notices), and
-`tools/integrate`'s rolldown writes the bundles, so a bump of any of them changes plugin bytes and
-lands only with the next plugin version, never in a dependency update on its own: after one, both
-generate commands (`pnpm --filter @analyzr/integrate generate`, `pnpm --filter @analyzr/procedures
-generate`) must leave `plugins/` byte-identical. Held back on 2026-12-07 from Dependabot's
-[#31 fix(deps): bump the npm-minor-patch group across 1 directory with 16 updates](https://github.com/Miragon/analyzr/pull/31)
-and again on 2026-12-18 from
-[#48 fix(deps): bump the npm-minor-patch group across 1 directory with 20 updates](https://github.com/Miragon/analyzr/pull/48)
-(owner decision 41 (3), the rest landing as
-[#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled packages)](https://github.com/Miragon/analyzr/pull/49))
-and on 2026-12-19 from
-[#50 fix(deps): bump the npm-minor-patch group across 1 directory with 15 updates](https://github.com/Miragon/analyzr/pull/50)
-(owner decision 42 (8); after #51 Dependabot replaced it with
-[#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13 updates](https://github.com/Miragon/analyzr/pull/52),
-the same versions without the two Hono packages) and on 2026-12-27 from
-[#63 fix(deps): bump the npm-minor-patch group across 1 directory with 14 updates](https://github.com/Miragon/analyzr/pull/63)
-(its other eight updates landing on their own, as #48's and #52's did; Dependabot replaced it the
-same day with
-[#72 fix(deps): bump the npm-minor-patch group across 1 directory with 18 updates](https://github.com/Miragon/analyzr/pull/72),
-with the same held-back versions), they came together with plugin 0.1.13, after the live session
-with 0.1.12, which the implementing agent ran on the owner's delegation (decision 55; check 17 of
-HANDOFF §8, Claude Desktop, stays open): zod 4.6.7 (with the override), commander 15.1.0,
-bpmn-moddle 10.4.0 (with moddle-xml 13.0.0), zeebe-bpmn-moddle 2.1.0,
-`@asteasolutions/zod-to-openapi` 9.3.0 and rolldown 1.5.1, the last two at #63's versions, not #52's
-9.2.0 and 1.5.0, by the owner's decision of 2026-12-27 („Die neueren“). Beside the pins, six things
-changed. rolldown 1.3 and later mark a module with a line `// <module id>` instead of `//#region` …
-`//#endregion`, so `rewriteRegions` in `tools/integrate/scripts/bundle.ts` writes those lines as
-regions again (without it the bundles carry pnpm store paths and the drift test's region checks find
-nothing). rolldown 1.5 lists the built-ins its `__require` shim loads for yaml's CommonJS build
-(`process`, `buffer`) among a chunk's imports, so `build()` refuses only an import that is not a
-Node built-in (`isBuiltin`). zod-to-openapi has no `exports` map, and since 9.2.0 its CommonJS
-`main` requires zod and calls `z.registry()` at load; with rolldown's default for node (`main`
-before `module`) `analyzr.mjs` would bundle zod's CommonJS build beside the contracts' ES module zod
-and run it at load (1,461,458 bytes; 669,527 in 0.1.12), so `bundle.ts` resolves `module` first
-(`resolve.mainFields`; every other bundled package has an `exports` map and comes out byte for byte
-the same), and `analyzr.mjs` carries one zod in 668,233 bytes, which a drift case pins. Node itself
-reads no `module` field and always loads that CommonJS `main`, so every process that imports
-`@analyzr/contracts` (the server, the checkout's CLI, the eval tools, the client generator) also
-loads zod's CommonJS build beside the ES module zod: 95 more modules, about 50 ms and 3.5 MB of heap
-(9.1.0's CommonJS build required nothing). It works, as zod-to-openapi keeps its metadata in its own
-registry; a pnpm patch with an `exports` map, or a report upstream, would remove the second zod.
-zod-to-openapi 9.3.0 gives a zod tuple `minItems` and `maxItems` in OpenAPI 3.1 too, so the served
-document and `packages/client/openapi.json` now say that a claim's candidate (`ClaimCandidate`, the
-contracts' one tuple) has exactly five entries, where 9.1.0 wrote its `prefixItems` alone; the
-generated client stays the same. bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs
-from 12.3.1 only in keeping element ids in a map without prototype (`FOLLOWED_READER` in
-`packages/bpmn-facts` names 13.0.0, and by decision 41 (4) a case in `test/extract.test.ts` pins
-that elements with the ids `constructor` and `__proto__`, the latter's child and a reference to the
-message `toString` are read like any other, without a warning, while `FACTS_VERSION` stays `1`; on
-12.3.1 it fails with three duplicate-id warnings), and whose writer escapes namespace URIs and
-reference ids. Both are GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0. Its writing part concerned
-only the two scripts of `tools/integrate` that write BPMN with moddle (`normalize-bpmn.mjs`,
-`analyzr-spec.mjs`), up to 0.1.12; its id part concerned every reader until this update, the
-server's import (bpmn-facts) and the web's viewer included. zeebe-bpmn-moddle 2.1.0 changes import
-warnings, not facts: a model with `variableNames` on a `zeebe:conditionalFilter` now gets the
-parse-warning `unknown attribute <variableNames>` („Unbekannter oder fehlerhafter Inhalt“), and one
-with `zeebe:case` or `zeebe:stage` no longer gets one for them. By these two packages
-`normalize-bpmn` converts some models differently, so its `NORMALIZE_BPMN_VERSION` is 0.1.1: it keeps
-an element with an id such as `constructor`, its children and the references to it (0.1.0 dropped
-the element and wrote the references as `undefined`) and `zeebe:case` and `zeebe:stage` (dropped
-before), writes the `&` of a namespace URI as `&#38;` and `variableNames` after the filter's other
-attributes. Bundled again with 0.1.13 and imported, such a model gets a new revision; any other
-converted model keeps its bytes and its revision's `normalize-bpmn@0.1.0`, which the import reports
-as `provenance-kept`. An owner's rule for derived calls that names `normalize-bpmn@0.1.0` does not
-match a revision with 0.1.1. moddle-xml 13's `toXML` also returns the warnings of
-writing, which `writeBpmn` and the spec renderer do not read yet (12.3.1 printed its one such
-warning, a generic attribute without namespace information that it drops, to stderr; 13.0.0 drops
-the attribute just as before, without printing); counting them as losses, a follow-up, needs the
-next `NORMALIZE_BPMN_VERSION`. `pnpm dedupe` leaves one copy of each: bpmn-js in the web reads with
-bpmn-moddle 10.4.0 and moddle-xml 13.0.0 too, the server's `@hono/zod-openapi` takes zod-to-openapi
-9.3.0, and tools/integrate's rolldown 1.5.1 was the one the web built with from 2026-12-19 on, until Vite
-8.4.6 (2026-12-28) took 1.6.0 for the web alone; the plugin keeps 1.5.1 until its next version.
-radix-ui is 1.9.1 since
-2026-12-27 (1.8.4 since 2026-12-18): the Escape flake that kept it at 1.6.7 (with 1.8.1 on
-2026-12-06 and 2026-12-07) came from the tests: the toast store outlived a test, react-toast 1.3
-mounts a later test's stale toasts inside `startTransition`, after that test's dialog opened,
-and the topmost dismissable layer, a toast, took Escape; `apps/web/test/setup.ts` dismisses
-every toast after each test. The same transition counts a new toast, and until it commits the
-toast's region keeps `pointer-events: none`: on a loaded machine (#49's first CI run) a test
-clicked a toast's action too early, so `findToast` in `apps/web/test/support/render.tsx` waits
-until the toast takes clicks. A version pinned on purpose before it is a day old goes under
-`minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add <name>@<version>` adds the entry
-itself; today there is none); the entry is harmless once the release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may report "Already up
-to date"; touching `package.json` makes it re-resolve. `apps/server/test/unit/runtime-pins.test.ts`
-enforces the rule in `pnpm test`: every dependency in every workspace `package.json` and every
-override is an exact version or, for the workspace's own packages, `workspace:`; `link:`, `file:`,
-`portal:`, tarball and Git specifiers fail, and so does a `pnpm-lock.yaml` entry that is not an
-exact registry release (an `integrity` as the only resolution, the importer version equal to its
-pin, workspace packages as `link:` to their directory). The same test requires one locked version
-each of the `@miragon/value-chain-*` packages, `diagram-js`, `diagram-js-direct-editing` and zod
-4.x, with every `@miragon/value-chain-*` pin naming it (M4 §5): bump those pins in `apps/server`,
-`apps/web` and `eval/tools` together, and add the new schema-model version to the validator's
-`VERIFIED_SCHEMA_MODEL` after reading its CHANGELOG. elkjs 0.12.2 (M5 S2) is a production
-dependency of `eval/tools` alone until M5 S4 adds it to `apps/web`; its licence „EPL-2.0 OR
-GPL-3.0-or-later“ is the first of either in `THIRD-PARTY-NOTICES.md` (used unmodified under
-EPL-2.0, owner decision 42 (3)), and it has no install script, so no `allowBuilds` entry. An
+GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on archiver.
+semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed in 6.3.2 and 7.8.6), reported
+since 2026-12-15 for semver 6.3.1 (`@babel/core` and its helpers, which take `^6.3.1`) and 7.8.4
+(`@hey-api/shared` pins it exactly), is gone since 2026-12-21 (owner decision 42 (10)): the
+overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published 2026-11-02 and the only
+fixed release of their line. 6.3.2 is inside `^6.3.1`, so for 6.3.1 a lockfile refresh would have
+done as well; the override keeps it from coming back. Neither vulnerable copy (6.3.1, 7.8.4) reached
+a runtime image, the web bundle or a plugin: the images' production install resolves semver only for
+eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6 already, the web app's `shadcn` dependency is
+its CLI, of which the bundle takes only `shadcn/tailwind.css`, and `plugins/` contains no semver.
+Two advisories are gone since 2026-12-27 (owner decision 52 (3)): parse5's GHSA-wp8c-jm64-5g84 (two
+low surrogates in a row crash the parser, high, fixed in 8.1.1, which takes entities 9) and
+postcss-selector-parser's GHSA-67xj-gfww-g738 (quadratic CPU on a crafted selector, moderate, fixed
+in 7.1.8, which no longer needs cssesc). Both fixes are inside the parents' ranges (jsdom takes
+`^8.0.1`, shadcn `^7.1.6`), and neither package is in a runtime image, the web bundle or a plugin.
+Some updates wait for a plugin version: `plugins/analyzr-integrate` bundles zod, commander,
+bpmn-moddle and zeebe-bpmn-moddle (with bpmn-facts and the contracts), the contracts'
+`@asteasolutions/zod-to-openapi` is in `analyzr.mjs`'s module graph (its code tree-shaken but for
+one `registry()` call, its version in the plugin's notices), and `tools/integrate`'s rolldown writes
+the bundles, so a bump of any of them changes plugin bytes and lands only with the next plugin
+version, never in a dependency update on its own: after one, both generate commands (`pnpm --filter
+@analyzr/integrate generate`, `pnpm --filter @analyzr/procedures generate`) must leave `plugins/`
+byte-identical. Held back on 2026-12-07 from Dependabot's [#31 fix(deps): bump the npm-minor-patch
+group across 1 directory with 16 updates](https://github.com/Miragon/analyzr/pull/31) and again on
+2026-12-18 from [#48 fix(deps): bump the npm-minor-patch group across 1 directory with 20
+updates](https://github.com/Miragon/analyzr/pull/48) (owner decision 41 (3), the rest landing as
+[#49 fix(deps): npm minor and patch updates (Dependabot #48 without bundled
+packages)](https://github.com/Miragon/analyzr/pull/49)) and on 2026-12-19 from [#50 fix(deps): bump
+the npm-minor-patch group across 1 directory with 15
+updates](https://github.com/Miragon/analyzr/pull/50) (owner decision 42 (8); after #51 Dependabot
+replaced it with [#52 fix(deps): bump the npm-minor-patch group across 1 directory with 13
+updates](https://github.com/Miragon/analyzr/pull/52), the same versions without the two Hono
+packages) and on 2026-12-27 from [#63 fix(deps): bump the npm-minor-patch group across 1 directory
+with 14 updates](https://github.com/Miragon/analyzr/pull/63) (its other eight updates landing on
+their own, as #48's and #52's did; Dependabot replaced it the same day with [#72 fix(deps): bump the
+npm-minor-patch group across 1 directory with 18
+updates](https://github.com/Miragon/analyzr/pull/72), with the same held-back versions), they came
+together with plugin 0.1.13, after the live session with 0.1.12, which the implementing agent ran on
+the owner's delegation (decision 55; check 17 of HANDOFF §8, Claude Desktop, stays open): zod 4.6.7
+(with the override), commander 15.1.0, bpmn-moddle 10.4.0 (with moddle-xml 13.0.0),
+zeebe-bpmn-moddle 2.1.0, `@asteasolutions/zod-to-openapi` 9.3.0 and rolldown 1.5.1, the last two at
+#63's versions, not #52's 9.2.0 and 1.5.0, by the owner's decision of 2026-12-27 („Die neueren“).
+Beside the pins, six things changed. rolldown 1.3 and later mark a module with a line `// <module
+id>` instead of `//#region` … `//#endregion`, so `rewriteRegions` in
+`tools/integrate/scripts/bundle.ts` writes those lines as regions again (without it the bundles
+carry pnpm store paths and the drift test's region checks find nothing). rolldown 1.5 lists the
+built-ins its `__require` shim loads for yaml's CommonJS build (`process`, `buffer`) among a chunk's
+imports, so `build()` refuses only an import that is not a Node built-in (`isBuiltin`).
+zod-to-openapi has no `exports` map, and since 9.2.0 its CommonJS `main` requires zod and calls
+`z.registry()` at load; with rolldown's default for node (`main` before `module`) `analyzr.mjs`
+would bundle zod's CommonJS build beside the contracts' ES module zod and run it at load (1,461,458
+bytes; 669,527 in 0.1.12), so `bundle.ts` resolves `module` first (`resolve.mainFields`; every other
+bundled package has an `exports` map and comes out byte for byte the same), and `analyzr.mjs`
+carries one zod in 668,233 bytes, which a drift case pins. Node itself reads no `module` field and
+always loads that CommonJS `main`, so every process that imports `@analyzr/contracts` (the server,
+the checkout's CLI, the eval tools, the client generator) also loads zod's CommonJS build beside the
+ES module zod: 95 more modules, about 50 ms and 3.5 MB of heap (9.1.0's CommonJS build required
+nothing). It works, as zod-to-openapi keeps its metadata in its own registry; a pnpm patch with an
+`exports` map, or a report upstream, would remove the second zod. zod-to-openapi 9.3.0 gives a zod
+tuple `minItems` and `maxItems` in OpenAPI 3.1 too, so the served document and
+`packages/client/openapi.json` now say that a claim's candidate (`ClaimCandidate`, the contracts'
+one tuple) has exactly five entries, where 9.1.0 wrote its `prefixItems` alone; the generated client
+stays the same. bpmn-moddle 10.4.0 brings moddle-xml 13.0.0, whose reader differs from 12.3.1 only
+in keeping element ids in a map without prototype (`FOLLOWED_READER` in `packages/bpmn-facts` names
+13.0.0, and by decision 41 (4) a case in `test/extract.test.ts` pins that elements with the ids
+`constructor` and `__proto__`, the latter's child and a reference to the message `toString` are read
+like any other, without a warning, while `FACTS_VERSION` stays `1`; on 12.3.1 it fails with three
+duplicate-id warnings), and whose writer escapes namespace URIs and reference ids. Both are
+GHSA-7f6h-27xg-f2fh, fixed in 12.3.2 and 13.0.0. Its writing part concerned only the two scripts of
+`tools/integrate` that write BPMN with moddle (`normalize-bpmn.mjs`, `analyzr-spec.mjs`), up to
+0.1.12; its id part concerned every reader until this update, the server's import (bpmn-facts) and
+the web's viewer included. zeebe-bpmn-moddle 2.1.0 changes import warnings, not facts: a model with
+`variableNames` on a `zeebe:conditionalFilter` now gets the parse-warning `unknown attribute
+<variableNames>` („Unbekannter oder fehlerhafter Inhalt“), and one with `zeebe:case` or
+`zeebe:stage` no longer gets one for them. By these two packages `normalize-bpmn` converts some
+models differently, so its `NORMALIZE_BPMN_VERSION` is 0.1.1: it keeps an element with an id such as
+`constructor`, its children and the references to it (0.1.0 dropped the element and wrote the
+references as `undefined`) and `zeebe:case` and `zeebe:stage` (dropped before), writes the `&` of a
+namespace URI as `&#38;` and `variableNames` after the filter's other attributes. Bundled again with
+0.1.13 and imported, such a model gets a new revision; any other converted model keeps its bytes and
+its revision's `normalize-bpmn@0.1.0`, which the import reports as `provenance-kept`. An owner's
+rule for derived calls that names `normalize-bpmn@0.1.0` does not match a revision with 0.1.1.
+moddle-xml 13's `toXML` also returns the warnings of writing, which `writeBpmn` and the spec
+renderer do not read yet (12.3.1 printed its one such warning, a generic attribute without namespace
+information that it drops, to stderr; 13.0.0 drops the attribute just as before, without printing);
+counting them as losses, a follow-up, needs the next `NORMALIZE_BPMN_VERSION`. `pnpm dedupe` leaves
+one copy of each: bpmn-js in the web reads with bpmn-moddle 10.4.0 and moddle-xml 13.0.0 too, the
+server's `@hono/zod-openapi` takes zod-to-openapi 9.3.0, and tools/integrate's rolldown 1.5.1 was
+the one the web built with from 2026-12-19 on, until Vite 8.4.6 (2026-12-28) took 1.6.0 for the web
+alone; plugin 0.1.16 follows with 1.6.0, which names two inner constants of `analyzr.mjs` the other
+way round and changes no other script. radix-ui is 1.9.1 since 2026-12-27 (1.8.4 since 2026-12-18):
+the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came from the
+tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale toasts inside
+`startTransition`, after that test's dialog opened, and the topmost dismissable layer, a toast, took
+Escape; `apps/web/test/setup.ts` dismisses every toast after each test. The same transition counts a
+new toast, and until it commits the toast's region keeps `pointer-events: none`: on a loaded machine
+(#49's first CI run) a test clicked a toast's action too early, so `findToast` in
+`apps/web/test/support/render.tsx` waits until the toast takes clicks. A version pinned on purpose
+before it is a day old goes under `minimumReleaseAgeExclude` as `<name>@<exact version>` (`pnpm add
+<name>@<version>` adds the entry itself; today there is none); the entry is harmless once the
+release is older, so remove it then. After editing `pnpm-workspace.yaml` alone, `pnpm install` may
+report "Already up to date"; touching `package.json` makes it re-resolve.
+`apps/server/test/unit/runtime-pins.test.ts` enforces the rule in `pnpm test`: every dependency in
+every workspace `package.json` and every override is an exact version or, for the workspace's own
+packages, `workspace:`; `link:`, `file:`, `portal:`, tarball and Git specifiers fail, and so does a
+`pnpm-lock.yaml` entry that is not an exact registry release (an `integrity` as the only resolution,
+the importer version equal to its pin, workspace packages as `link:` to their directory). The same
+test requires one locked version each of the `@miragon/value-chain-*` packages, `diagram-js`,
+`diagram-js-direct-editing` and zod 4.x, with every `@miragon/value-chain-*` pin naming it (M4 §5):
+bump those pins in `apps/server`, `apps/web` and `eval/tools` together, and add the new schema-model
+version to the validator's `VERIFIED_SCHEMA_MODEL` after reading its CHANGELOG. elkjs 0.12.2 (M5 S2)
+is a production dependency of `eval/tools` alone until M5 S4 adds it to `apps/web`; its licence
+„EPL-2.0 OR GPL-3.0-or-later“ is the first of either in `THIRD-PARTY-NOTICES.md` (used unmodified
+under EPL-2.0, owner decision 42 (3)), and it has no install script, so no `allowBuilds` entry. An
 elkjs update moves the web's layout cache key by itself (M5 §2.8); re-pin the event-253 fixture's
 geometry in `eval/tools/test/network.test.ts` with it.
 
