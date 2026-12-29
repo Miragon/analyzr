@@ -215,6 +215,11 @@ the questions and write the guide yourself, from what `list_open_questions` retu
    Nach dem Gespräch: Transkript (VTT oder Text) oder Mitschrift im Workspace unter `transcripts/` ablegen, ohne Namen im Dateinamen; die Aufnahme selbst bleibt in Teams, Zoom oder Webex. Solange Namen darin stehen, geht es an keinen KI-Assistenten.
    ````
 
+   There is no file, so its date is today, as `<TT.MM.JJJJ>`, and the count reads „die ersten 15 von
+   <n> Fragen“ after a cut. With several groups the title joins their labels with „; “, and each
+   question gets a line „- Ansprechpartner: …“ after „Betrifft“ (`askWho.stepOwners`, then
+   `askWho.lanes`, each name once, with commas; no line without a name).
+
    It holds the questions of the chosen groups in the tool's order (the first 15 where step 2 says
    so), every text verbatim, every id unchanged: `text` is the question, `detail` „Warum wir fragen“
    (after „Laut Agent: “ when `source` is `unsure`, `no-link` or `gap`), `subjectLabel` „Betrifft“,
@@ -222,8 +227,10 @@ the questions and write the guide yourself, from what `list_open_questions` retu
    „Bisher notiert“. Leave out a line without a value, „<Art>“ (the tool names kinds by id only),
    „Was die Landkarte schon sagt“, „Nachfragen“ and „Die Landkarte kennt in diesem Bereich“: your own
    words go into a guide only through the checks of step 4.
-3. **Hand over** as step 5 says, from what you wrote, without „und die Antworten als CSV“. Name each
-   question whose text holds an e-mail address, a phone number or an IBAN (`F<n>`), never the value.
+3. **Hand over** as step 5 says, from what you wrote, but without „und die Antworten als CSV“, and
+   with „Die Antworten trägst du in jedem Fall selbst in analyzr ein: …“ in place of „Ohne diese
+   Auswertung trägst du die Antworten selbst in analyzr ein: …“. Name each question whose text holds
+   an e-mail address, a phone number or an IBAN (`F<n>`), never the value.
 
 ## Step 2: Who the guide is for (confirmation 1)
 

@@ -11,9 +11,9 @@ import { describe, expect, it } from 'vitest';
 
 import { startPromptFile } from '../scripts/texts.ts';
 import { readFacts } from '../src/interview/facts.ts';
-import { guideSkeleton } from '../src/interview/guide.ts';
+import { guideSkeleton, renderGuide } from '../src/interview/guide.ts';
 import { checkNotes } from '../src/interview/notes.ts';
-import { readQuestionsJson } from '../src/interview/questions.ts';
+import { groupsOf, readQuestionsJson } from '../src/interview/questions.ts';
 import { TECHNICAL_KINDS } from '../src/interview/texts.ts';
 import { scanSpecs } from '../src/spec/bundle.ts';
 import { renderSpec } from '../src/spec/render.ts';
@@ -260,8 +260,10 @@ const RELEASES: Readonly<Record<string, string>> = {
   '0.1.19': 'b8e43f9446cd06e6cb247179a34da4f638639e8014e198e3e1b7dc7c868a8df8',
   // M6 S7 step 5: the interview skills may also use impact_of, trace_landscape_path and
   // list_open_questions; where neither a file nor the CLI gives the questions, interview-guide reads
-  // them with it and writes the guide itself, unchecked and without a record. No script changed.
-  '0.1.20': '0f70f9d38371a08425bb224b35674bbff4a84b7ef060153b8cdc911438d53f8c',
+  // them with it and writes the guide itself, unchecked and without a record. Of the scripts only
+  // analyzr.mjs changed: a note no claim carries says that no analysis uses it, not that no agent
+  // sees it.
+  '0.1.20': '5f6885fbbd3d22d6d7ebcfd541df5401bfa336f1eae0531c47d4071e1d9a9e5f',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -998,8 +1000,41 @@ describe('the skill interview-guide', () => {
     expect(flat).toContain(
       'Kein Skript prüft ihn dann, und `/analyzr-integrate:interview-facts` kann die Antworten nicht den Fragen zuordnen, du trägst sie später von Hand ein.',
     );
+    // the hand-over drops what needs a record: both passages stand in step 5 as named here
+    const byHand = 'Ohne diese Auswertung trägst du die Antworten selbst in analyzr ein: In ';
+    const handOver = body.replace(/\s+/g, ' ').split('## Step 5: Hand over')[1] ?? '';
+    expect(handOver).toContain(` und die Antworten als CSV. ${byHand}`);
     expect(flat).toContain('without „und die Antworten als CSV“');
-    expect(body.replace(/\s+/g, ' ')).toContain('und die Antworten als CSV. Ohne');
+    expect(flat).toContain(
+      '„Die Antworten trägst du in jedem Fall selbst in analyzr ein: …“ in place of „Ohne diese Auswertung trägst du die Antworten selbst in analyzr ein: …“',
+    );
+  });
+
+  it('says what the skeleton, one group from a file, leaves open in a guide without a file', async () => {
+    const { body } = await skill('interview-guide');
+    const without = (body.split('### Without a questions file')[1] ?? '').split('\n## ')[0] ?? '';
+    const flat = without.replace(/\s+/g, ' ');
+    // what the script writes for several groups and a cut …
+    const { items } = readQuestionsJson(await readFile(questionsFixture('json'), 'utf8'));
+    const guide = renderGuide({
+      project: { key: 'p', name: 'P' },
+      date: '2026-10-27',
+      input: 'json',
+      groups: groupsOf(items),
+      items: items.slice(0, 5),
+      total: items.length,
+      notes: null,
+    });
+    const [title = ''] = guide.split('\n');
+    expect(title.split('; ')).toHaveLength(groupsOf(items).length);
+    expect(guide).toContain(` vom 27.10.2026 · die ersten 5 von ${items.length} Fragen `);
+    expect(guide.match(/\n- Betrifft: .*\n- Ansprechpartner: /g)?.length).toBeGreaterThan(1);
+    // … the text says for the guide the agent writes
+    expect(flat).toContain('its date is today, as `<TT.MM.JJJJ>`');
+    expect(flat).toContain('„die ersten 15 von <n> Fragen“ after a cut');
+    expect(flat).toContain('the title joins their labels with „; “');
+    expect(flat).toContain('a line „- Ansprechpartner: …“ after „Betrifft“');
+    expect(flat).toContain('`askWho.stepOwners`, then `askWho.lanes`, each name once');
   });
 
   it('speaks German with „…“ quotes and „du“, to the consultant and in the guide', async () => {
