@@ -52,12 +52,13 @@ import { chooseFocusLayout } from './layout';
  * Each view reports once (`onLaidOut` or `onLayoutFailed`); a new answer with the same
  * `graphKey`, or the strip „Ohne Verbindung im Netz“, draws again without moving the view.
  * Filters, the selection, the search, the selected process's impact or paths and the chosen step
- * only restyle (`drawingState`), never lay out again; the zoom changes only how the boxes show
- * their names, the text rows' size and where the overlays sit (`diagram.ts`, decisions 47 and
- * 48). The overview never goes below 0.3, by a fit of its whole („Einpassen“, and when it is first
- * drawn; `fitViewbox`) or by hand (`leastZoom`): only the strip „Ohne Verbindung im Netz“ can need
- * less, and it then runs on below the canvas. A focus view stops there too, or at its fit in a
- * window so small that it needs less.
+ * only restyle (`drawingState`), never lay out again; a „Bereich“ is a view of its own (its
+ * `graphKey`), whose neighbours dim as under a step, but readable (`data-area`). The zoom changes
+ * only how the boxes show their names, the text rows' size and where the overlays sit
+ * (`diagram.ts`, decisions 47 and 48). The overview never goes below 0.3, by a fit of its whole
+ * („Einpassen“, and when it is first drawn; `fitViewbox`) or by hand (`leastZoom`): only the strip
+ * „Ohne Verbindung im Netz“ can need less, and it then runs on below the canvas. A focus view stops
+ * there too, or at its fit in a window so small that it needs less.
  */
 
 /** The id of what is drawn: a new one reports again and fits the view. */
@@ -105,7 +106,8 @@ interface Drawn {
 
 const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
   function NetworkCanvas(props, ref) {
-    const { view, filters, selection, hits, analysis, step, unconnected, viewport, label } = props;
+    const { view, filters, selection, hits, analysis, step, area } = props;
+    const { unconnected, viewport, label } = props;
     const host = useRef<HTMLDivElement>(null);
     const diagram = useRef<NetworkDiagram | null>(null);
     const latest = useRef(props);
@@ -177,14 +179,16 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         overlayMeasure.current ??= textMeasure(OVERLAY_FONT_CSS, LABEL_PX);
         const m = measure.current;
         const wrap = (name: string) => wrapName(name, m);
-        const free = freeViewport(sizeOf(el), viewport);
         const first = reported.current !== identity;
         let drawing: Drawing;
+        let free: Viewport;
         let laidOut: NetworkGeometry | null = null;
         if (view.kind === 'overview') {
           const geometry = await networkLayouter.layout(view.network);
           laidOut = geometry;
           if (cancelled) return;
+          // after the wait: the panel's sheet may have closed or opened meanwhile
+          free = freeViewport(sizeOf(el), viewport);
           drawing = overviewDrawing(view.network, geometry, unconnected, wrap);
           if (!drawnOverviewFits(geometry, free)) {
             // not drawn: the page shows „Das Netz ist zu groß …“ instead
@@ -201,6 +205,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
             return;
           }
         } else {
+          free = freeViewport(sizeOf(el), viewport);
           const chosen = chooseFocusLayout(view.network, view.process, viewport, free);
           if (chosen === null) throw new Error('Den Prozess gibt es im Umfeld nicht.');
           drawing = focusDrawing(view.network, chosen.layout, chosen.rule, wrap);
@@ -242,7 +247,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
     // Filters, the selection, the search, an analysis and a step restyle what is drawn.
     useEffect(() => {
       if (drawn) restyle(drawn);
-    }, [restyle, drawn, filters, selection, hits, analysis, step]);
+    }, [restyle, drawn, filters, selection, hits, analysis, step, area]);
 
     // The container changes size with the window and the panel's sheet: diagram-js must know, a
     // focus view may switch between three columns and the stacked column, and an overview that
@@ -320,6 +325,7 @@ const NetworkCanvas = forwardRef<NetworkCanvasHandle, NetworkCanvasProps>(
         aria-label={label}
         data-testid="network-canvas"
         data-view={view.kind}
+        data-area={area ? '' : undefined}
         data-drawn={drawn?.identity === identity ? 'true' : 'false'}
         data-rule={drawn?.drawing.rule ?? undefined}
       />

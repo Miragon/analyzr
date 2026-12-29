@@ -12,7 +12,7 @@ import {
   NetworkIcon,
   SearchIcon,
 } from 'lucide-react';
-import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { StageBadge, StatusBadge } from '@/components/badges';
 import { PlainText } from '@/components/review/plain-text';
@@ -126,7 +126,7 @@ export function NetworkSearchBox({
   onPick,
   pastMax,
   list,
-  step,
+  within,
   folded,
   testId = 'network-search',
 }: {
@@ -136,9 +136,10 @@ export function NetworkSearchBox({
   shared: ReadonlySet<string>;
   onPick: (ref: string) => void;
   pastMax: boolean;
-  /** Beside „Liste“, which shows the hits' connections, under a chosen `step` (S6) those on it. */
+  /** Beside „Liste“, which shows the hits' connections. */
   list: boolean;
-  step: boolean;
+  /** Of those only what the area and the step leave: „im Bereich und auf dem Schritt“, or `''`. */
+  within: string;
   /**
    * No hits listed: a phone's expanded sheet covers „Liste“ then, or „Schritt“'s open picker needs
    * the room.
@@ -194,7 +195,7 @@ export function NetworkSearchBox({
         {searching && hits.length > 0 ? (
           <span data-testid="network-hit-count">
             {`${formatCount(hits.length)} Treffer`}
-            {list ? `; die Liste zeigt ihre Verbindungen${step ? ' auf dem Schritt' : ''}` : ''}
+            {list ? `; die Liste zeigt ihre Verbindungen${within && ` ${within}`}` : ''}
           </span>
         ) : null}
         {pastMax ? (
@@ -272,14 +273,14 @@ export function NetworkLegend({
 /**
  * Processes with open ends listed before „und n weitere“: beside the drawing ten; beside „Liste“
  * three, so a full page of 40 rows stays within the 60 controls of UX9 (M5 §4.6) with the shell,
- * the search, the work link, the top 5 and „Prozesse ohne Verbindung“; two where „Schritt“ (S6)
- * takes a control too.
+ * the search, the work link, the top 5 and „Prozesse ohne Verbindung“; one less for „Bereich“ and
+ * for „Schritt“ (S6) each, which take a control too.
  */
-const OPEN_ENDS_SHOWN = { net: 10, list: 3, step: 2 } as const;
+const OPEN_ENDS_SHOWN = { net: 10, list: 3 } as const;
 
 /**
- * The panel's overview (M5 §4.3): the search, „Schritt“ (S6), the counts as text, the work
- * link for reviewers, „Am stärksten verbunden“, „Offene Enden“, „Ohne
+ * The panel's overview (M5 §4.3): the search, „Bereich“, „Schritt“ (S6), the counts as text, the
+ * work link for reviewers, „Am stärksten verbunden“, „Offene Enden“, „Ohne
  * Verbindung im Netz: n“ and the legend. Beside „Liste“ the legend is left out (it explains the
  * drawing's line ends, dashes and overlays, which „Liste“ names in words), and so is „Ohne
  * Verbindung im Netz: n“, which „Liste“ shows as its own section; while the search has hits there,
@@ -291,6 +292,7 @@ const OPEN_ENDS_SHOWN = { net: 10, list: 3, step: 2 } as const;
 export function NetworkOverview({
   project,
   search,
+  area,
   step,
   steps,
   stepChosen,
@@ -311,6 +313,8 @@ export function NetworkOverview({
    * hits.
    */
   search: ((folded: boolean) => ReactNode) | null;
+  /** „Bereich“; `null` where no folder divides the processes. */
+  area: ReactNode;
   /** „Schritt“ with its picker (S6); `null` without a chain `main` or before it is loaded. */
   step: ((picking: Picking) => ReactNode) | null;
   /** For {@link NetworkLegend}. */
@@ -335,18 +339,22 @@ export function NetworkOverview({
   onSelect: (ref: string) => void;
 }) {
   const [picking, setPicking] = useState(false);
+  const stepSection = useRef<HTMLDivElement>(null);
+  // under „Bereich“ the open picker can run out of a phone's sheet, „Schritt zeigen“ with it
+  useEffect(() => {
+    if (picking) stepSection.current?.scrollIntoView({ block: 'nearest' });
+  }, [picking]);
   const fold = list && (picking || stepChosen);
   const top = fold || (list && hits) ? [] : mostConnected(nodes, shown);
   const open = fold ? [] : openEndNodes(nodes);
   const openShown = list
-    ? step
-      ? OPEN_ENDS_SHOWN.step
-      : OPEN_ENDS_SHOWN.list
+    ? OPEN_ENDS_SHOWN.list - (area ? 1 : 0) - (step ? 1 : 0)
     : OPEN_ENDS_SHOWN.net;
   return (
     <div className="flex flex-col gap-4" data-testid="network-overview">
       {search?.(list && picking)}
-      {step?.({ open: picking, onOpen: setPicking })}
+      {area}
+      {step ? <div ref={stepSection}>{step({ open: picking, onOpen: setPicking })}</div> : null}
       <p
         className="text-sm outline-none"
         tabIndex={-1}
@@ -547,7 +555,7 @@ export interface Picking {
 
 /**
  * The panel's process view (M5 §4.3): the name, „Modell: …“, the pool and the
- * phase, „Im Modell öffnen“, „Nur Umfeld zeigen“ or „Ganzes Netz“,
+ * phase, „Im Modell öffnen“, „Nur Umfeld zeigen“ or „Ganzes Netz“ („Zum Bereich“),
  * „Ausgehend (n)“ and „Eingehend (n)“ grouped by type, „Offene Enden“. The
  * lists hold what the drawing draws under the filters (beside „Liste“, with
  * Abgelehnt where it is chosen), so „und n weitere“ of the focus view points
@@ -565,6 +573,7 @@ export function NetworkProcess({
   focus,
   onFocus,
   onWhole,
+  whole,
   onSelectEdge,
   onBack,
   map,
@@ -595,6 +604,8 @@ export function NetworkProcess({
   onFocus: (() => void) | null;
   /** „Ganzes Netz“; `null` where the overview cannot be drawn. */
   onWhole: (() => void) | null;
+  /** That button's name: „Ganzes Netz“, or „Zum Bereich“. */
+  whole: string;
   onSelectEdge: (key: string) => void;
   onBack: () => void;
 }) {
@@ -646,7 +657,7 @@ export function NetworkProcess({
         {focus && onWhole ? (
           <Button variant="outline" size="sm" onClick={onWhole} data-testid="network-whole">
             <NetworkIcon data-icon="inline-start" />
-            Ganzes Netz
+            {whole}
           </Button>
         ) : null}
         {!focus && onFocus ? (

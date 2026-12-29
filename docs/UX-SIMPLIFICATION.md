@@ -2513,6 +2513,28 @@ S4), „Als Nächstes“ there 16 words and 3 controls (22 and 4 before); the la
 inside the row on a phone. No budget changed. Not verified: a real phone, a screen reader. Not done:
 the pictures in `docs/screenshots` that show the tab row are not retaken and still show the old one.
 
+**The filter „Bereich“ as delivered** (owner decisions 56 (2) and 57, 2026-12-28, on the branch
+`dominikhorn93/network-areas`; M5 §4.5 and §9 "Bereich as delivered"). In „Prozessnetz“ only.
+
+- **„Bereich“** in the panel, below „Prozess suchen …“ and above „Schritt“: a dropdown with the
+  models' folders, „Alle Bereiche“, „finanzen/ (12)“. One control, there only where folders divide
+  the processes, with a chain and without one. The map then draws that folder with its direct
+  neighbours, pale but readable, also where the whole network is too big to draw.
+- **No drawing leaves something out without a word**: under the dropdown stands what is pale and
+  what is missing, also how many neighbours a filter leaves without a line; a selected process,
+  connection, impact or path says when a part of it is not on the area's drawing.
+- **Cards that lead on**: „Das Netz ist zu groß für die Gesamtansicht. Wähl einen Bereich oder such
+  einen Prozess, dann zeigen wir sein Umfeld.“ Without folders the texts are as they were.
+- **„Zurück“** leads from an area to the whole network. The other filters replace the history entry,
+  as they do not change what is drawn.
+- **On a phone** the collapsed sheet names the area („Bereich „finanzen“: 12 Prozesse“), and the
+  card in place of a drawing has the dropdown itself. The open sheet has it instead, with the
+  search: in a low window (a phone on its side, a laptop at 150 % zoom) it covers the card.
+
+Measured with the UI load guard: „Prozessnetz“ of `nordwind-handel` 28 controls, one more; a full
+page of „Liste“ 57, as before, since „Offene Enden“ there lists one process fewer; on a phone 49, in
+its expanded sheet 58. Not verified: a real phone, a screen reader.
+
 ## 8. Keep as is
 
 From the audits' keep lists, merged:

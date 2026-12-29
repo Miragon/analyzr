@@ -25,6 +25,8 @@ interface FakeDiagram {
   /** The least zoom by hand, asked at each zoom. */
   least: () => number;
   applies: number;
+  /** The last state's `pale`. */
+  pale: boolean;
   zooms: number[];
   destroyed: boolean;
   pick: (picked: { kind: 'node' | 'edge'; id: string } | null) => void;
@@ -55,6 +57,7 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
       floors: [],
       least,
       applies: 0,
+      pale: false,
       zooms: [],
       destroyed: false,
       pick: onPick,
@@ -66,8 +69,9 @@ vi.mock('../src/components/network/canvas/diagram', () => ({
         fake.log.push('draw');
         queueMicrotask(() => fake.log.push('drawn'));
       },
-      apply: (state: { hidden: ReadonlySet<string> }) => {
+      apply: (state: { hidden: ReadonlySet<string>; pale: boolean }) => {
         d.applies += 1;
+        d.pale = state.pale;
         fake.log.push(`apply, ${state.hidden.size} hidden`);
       },
       fit: (_box: unknown, _area: unknown, min = 0) => {
@@ -133,6 +137,7 @@ function props(overrides: Partial<NetworkCanvasProps> = {}): NetworkCanvasProps 
     hits: new Set(),
     analysis: null,
     step: null,
+    area: false,
     unconnected: false,
     viewport: 'desktop',
     label: 'Prozessnetz',
@@ -264,6 +269,25 @@ describe('NetworkCanvas', () => {
     expect(d.least()).toBeLessThan(0.3);
   });
 
+  it('a „Bereich“ dims as a step does, marked for the stylesheet; its part of the network is a view of its own', async () => {
+    const p = props();
+    const { rerender, getByTestId } = render(<NetworkCanvas {...p} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+    expect(getByTestId('network-canvas').hasAttribute('data-area')).toBe(false);
+    expect(fake.diagrams.at(-1)!.pale).toBe(false);
+    const layouts = fake.layouts;
+    const area = { step: new Set(['a#P', 'b#P']), area: true };
+    rerender(<NetworkCanvas {...p} {...area} />);
+    expect(getByTestId('network-canvas').hasAttribute('data-area')).toBe(true);
+    expect(fake.diagrams.at(-1)!.pale).toBe(true);
+    // the marking alone restyles; the area's network has a graphKey of its own and is laid out
+    expect(fake.layouts).toBe(layouts);
+    const view = { kind: 'overview' as const, network: fresh() };
+    rerender(<NetworkCanvas {...p} {...area} view={view} />);
+    await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(2));
+    expect(fake.layouts).toBe(layouts + 1);
+  });
+
   it('reports an overview that does not fit, and draws nothing', async () => {
     size = { width: 200, height: 300 };
     const p = props({ viewport: 'phone' });
@@ -274,6 +298,25 @@ describe('NetworkCanvas', () => {
     );
     expect(fake.diagrams[0]!.draws).toEqual([]);
   });
+
+  it.each([
+    ['grown meanwhile (the sheet closed): it fits', [200, 300], [1400, 900], true],
+    ['shrunk meanwhile (the sheet opened): it does not', [1400, 900], [200, 300], false],
+  ] as const)(
+    'decides the fit on the size after the layout, %s',
+    async (_, before, after, fits) => {
+      fake.hold = true;
+      size = { width: before[0], height: before[1] };
+      const p = props();
+      render(<NetworkCanvas {...p} />);
+      await waitFor(() => expect(fake.layouts).toBe(1));
+      size = { width: after[0], height: after[1] };
+      act(() => fake.gates.splice(0).forEach((g) => g()));
+      await waitFor(() => expect(p.onLaidOut).toHaveBeenCalledTimes(1));
+      expect(p.onLaidOut).toHaveBeenCalledWith(expect.objectContaining({ kind: 'overview', fits }));
+      expect(fake.diagrams[0]!.draws).toHaveLength(fits ? 1 : 0);
+    },
+  );
 
   it('reports a drawn overview again as not fitting when a resize leaves it below 0.3', async () => {
     // a resize observer the test drives: the first call sets the size, later ones resize

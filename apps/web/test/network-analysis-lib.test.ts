@@ -7,7 +7,6 @@ import {
   answers,
   impactTitle,
   neighboursShown,
-  pathMarks,
   pathsTitle,
   viaEdgeKey,
 } from '../src/lib/network';
@@ -20,6 +19,7 @@ import {
   messageName,
   onlyGenericKeys,
   pathLines,
+  pathMarks,
   type ViaEdge,
 } from '../src/lib/network-analysis';
 

@@ -264,6 +264,7 @@ export async function networkCanvasModule(stub: NetworkCanvasStub) {
         data-statuses={[...props.filters.statuses].join(',')}
         data-types={[...props.filters.types].join(',')}
         data-step={props.step ? [...props.step].sort().join(',') : undefined}
+        data-area={props.area ? '' : undefined}
         data-analysis={
           props.analysis
             ? `${props.analysis.kind}:${[...props.analysis.nodes]

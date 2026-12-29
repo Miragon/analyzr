@@ -270,6 +270,8 @@ export interface DrawingState {
   readonly ways: ReadonlySet<string>;
   /** How many lines of the analysis, or the selected edge's, the filters hide (`onHidden`). */
   readonly lacking: number;
+  /** What is dimmed stays readable, a „Bereich“'s neighbours: they keep their open ends. */
+  readonly pale: boolean;
 }
 
 export interface StateInput {
@@ -280,6 +282,8 @@ export interface StateInput {
   readonly analysis?: NetworkAnalysisMarks | null;
   /** The chosen step's processes (applied only without a selection, M5 §4.5, S6). */
   readonly step?: ReadonlySet<string> | null;
+  /** `step` holds a „Bereich“'s processes (`NetworkCanvasProps.area`). */
+  readonly area?: boolean;
 }
 
 /** The state of every drawn element (M5 §4.4, §4.5). */
@@ -407,6 +411,7 @@ export function drawingState(
     marks,
     ways,
     lacking,
+    pale: input.area === true,
   };
 }
 

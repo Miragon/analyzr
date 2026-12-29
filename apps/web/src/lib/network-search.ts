@@ -1,6 +1,7 @@
 import type { ImpactDirection, NetworkEdgeType, NetworkStatus, ProcessInfo } from '@analyzr/client';
 
 import { MAX_IMPACT_DEPTH, MAX_PATH_HOPS } from './limits';
+import { stripTrailingSlashes } from './refs';
 import { parseShown } from './relation-filters';
 
 /**
@@ -11,7 +12,8 @@ import { parseShown } from './relation-filters';
 
 /**
  * The map's state, all of it in the URL (M5 §3.4: a view is a link). Filter
- * changes navigate with `replace: true`.
+ * changes navigate with `replace: true`, but for `area` from the whole network
+ * and back to it, which change what is drawn.
  */
 export interface NetworkSearch {
   /**
@@ -59,6 +61,11 @@ export interface NetworkSearch {
    * step view of `step`. It belongs to `step` and goes with it.
    */
   from?: 'step';
+  /**
+   * „Bereich“ (M5 §4.5): a folder of the models' „Kurznamen“ (`finanzen/mahnwesen`), whose
+   * processes the map draws with their direct neighbours. The page drops one no model lies in.
+   */
+  area?: string;
 }
 
 /** The analysis's parameters: they belong to `process` and go with it. */
@@ -122,6 +129,9 @@ export function parseNetworkSearch(search: Record<string, unknown>): NetworkSear
     out.step = step;
     if (search['from'] === 'step') out.from = 'step';
   }
+  // as „Bereich“ shows it too, with its slash (`finanzen/`)
+  const area = stripTrailingSlashes(text(search['area']) ?? '');
+  if (area !== '') out.area = area;
   // the analysis belongs to the selected process: one at a time, impact before a path
   if (process === undefined) return out;
   const impact = search['impact'];

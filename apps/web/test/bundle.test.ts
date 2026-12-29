@@ -50,12 +50,12 @@ import { build, type Plugin, type UserConfig } from 'vite';
  * 5. The process network (M5 §5, S4): the map's page, panel, canvas and libs, elkjs and
  *    `network-layout.ts` are outside the entry's static closure; the code only the map loads
  *    (the chunks reachable from the page's and the canvas' dynamic imports and from no other
- *    entry, diagram-js' closure in its shared chunk) stays within 32 KB gzip and holds no zod;
+ *    entry, diagram-js' closure in its shared chunk) stays within 33 KB gzip and holds no zod;
  *    the ELK worker is one asset within 480 KB gzip that only the canvas chunk names; the map's
  *    CSS comes with the canvas chunk, the main CSS has no `.analyzr-net` rule. The panel's impact
  *    and paths answers (S5, `network-analysis-answers.tsx` with `lib/network-analysis.ts`) are a
  *    dynamic import of their own, which the page starts once a process is selected: outside
- *    what opening the map loads and outside the 32 KB, without zod and diagram-js, within 4 KB
+ *    what opening the map loads and outside the 33 KB, without zod and diagram-js, within 4 KB
  *    gzip of their own (the owner's decision 50 (4)). So are, since S6, the step filter
  *    „Schritt“ (`network-steps.tsx` with `lib/network-steps.ts`), which the page starts once the
  *    chain `main` is there, within 3 KB gzip, and the body of the panel's „Legende“
@@ -83,13 +83,15 @@ const EVAL_TOOLS_PINS = (
 const BUDGET = 40 * 1024;
 /**
  * The map-only code (M5 §5, S4); raising it is an owner decision, like the chain's: 30 KB until
- * 2026-12-27, 32 KB since (decision 55, M5 §9 "The look at the map"), which took it from 30,328 B
- * to 31,216 B, 31,454 B with the independent check's fixes and 31,556 B with the recheck's; 31,895 B
- * with S6 on top (2026-12-28), 32,100 B with its check's fixes; 32,142 B with the map's state
- * before the first process and the card of a window too small (decision 56) and
- * Vite 8.4.6.
+ * 2026-12-27, 32 KB until the next day (decision 55, M5 §9 "The look at the map"), which took it
+ * from 30,328 B to 31,216 B, 31,454 B with the independent check's fixes and 31,556 B with the
+ * recheck's; 31,895 B with S6 on top (2026-12-28), 32,100 B with its check's fixes; 32,142 B with
+ * the map's state before the first process and the card of a window too small (decision 56) and
+ * Vite 8.4.6. 33 KB since „Bereich“ (decision 57 (3), M5 §9 "Bereich as delivered"): 31,681 B once
+ * „Nach …“ and the answers' marks moved to the answers' chunk, 33,517 B with it, 33,716 B with its
+ * review's fixes and the fit decided on the size after the layout.
  */
-const NETWORK_BUDGET = 32 * 1024;
+const NETWORK_BUDGET = 33 * 1024;
 /**
  * The panel's impact and paths answers (M5 S5), a chunk of their own beside the map-only code:
  * 2.9 KB gzip at S5; the owner set its ceiling (decision 50 (4), „Eigene Grenze 4 KB“).

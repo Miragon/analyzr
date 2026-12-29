@@ -24,7 +24,9 @@ import {
  * and below zoom 0.3 the names of the search hits, the selection and its neighbours at 11 px
  * (the boxes show no name there, decision 47; `network-canvas.css` shows these labels only below
  * 0.3). They keep their size at every zoom. A dimmed element has none: dimmed, 11 px text would
- * fall below 4.5:1, and the selection's own overlays are what the drawing is about then.
+ * fall below 4.5:1, and the selection's own overlays are what the drawing is about then. But for the
+ * neighbours of a „Bereich“ (`DrawingState.pale`), which stay readable: their open ends show, only
+ * quieter, since without them they would read as having none.
  *
  * The open ends by the zoom (decision 48): from 0.3 to 0.85, where every box shows its name on
  * one line, the number as a tag inside the process's own box at its right end („Zahl im
@@ -49,6 +51,9 @@ import {
 
 /** The overlay type of the map, removed as a whole before every new state. */
 export const OVERLAY_TYPE = 'analyzr-net';
+
+/** The open ends of a pale neighbour (`DrawingState.pale`): quieter, as its box is. */
+const PALE = 'analyzr-net-pale';
 
 function span(className: string, text: string): HTMLElement {
   const el = document.createElement('span');
@@ -291,41 +296,28 @@ export function applyOverlays(
 ): () => void {
   for (const node of drawing.nodes) {
     const element = elementOf(node.id);
-    if (!element || state.dimmed.has(node.id)) continue;
-    if (state.labelled.has(node.id)) {
-      overlays.add(element, OVERLAY_TYPE, {
-        position: { top: node.box.height / 2, left: node.box.width / 2 },
-        html: span('analyzr-net-far-label', node.name),
-        scale: false,
-      });
-    }
+    const dimmed = state.dimmed.has(node.id);
+    if (!element || (dimmed && !state.pale)) continue;
+    const add = (position: { top: number; left: number }, html: HTMLElement) => {
+      html.classList.toggle(PALE, dimmed);
+      overlays.add(element, OVERLAY_TYPE, { position, html, scale: false });
+    };
+    if (state.labelled.has(node.id))
+      add(
+        { top: node.box.height / 2, left: node.box.width / 2 },
+        span('analyzr-net-far-label', node.name),
+      );
     const mark = state.marks.get(node.id);
     const distance = mark === undefined || view.mode === 'far' ? null : markTag(mark);
     if (view.mode === 'line') {
       // while an analysis is shown no count tag: no number in a box reads two ways
       const tag = distance ?? (state.analysed ? null : countTag(node.openEnds));
-      if (tag !== null)
-        overlays.add(element, OVERLAY_TYPE, {
-          position: tagAnchor(node.box),
-          html: tag,
-          scale: false,
-        });
+      if (tag !== null) add(tagAnchor(node.box), tag);
       continue;
     }
-    if (distance !== null)
-      overlays.add(element, OVERLAY_TYPE, {
-        position: tagAnchor(node.box),
-        html: distance,
-        scale: false,
-      });
+    if (distance !== null) add(tagAnchor(node.box), distance);
     const open = view.mode === 'lines' ? openEndsText(node.openEnds) : null;
-    if (open !== null) {
-      overlays.add(element, OVERLAY_TYPE, {
-        position: badgeAnchor(node.box),
-        html: span('analyzr-net-badge', open),
-        scale: false,
-      });
-    }
+    if (open !== null) add(badgeAnchor(node.box), span('analyzr-net-badge', open));
   }
   for (const edge of drawing.edges) {
     if (state.hidden.has(edge.id) || state.dimmed.has(edge.id)) continue;
