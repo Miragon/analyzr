@@ -1272,6 +1272,24 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
       expect(document.activeElement).toBe(primary(await row('q-00000000000000c2'))),
     );
   });
+
+  it('sends a menu’s one-click action once the menu gave the focus back, so it cannot take it from the next item', async () => {
+    const focused: (string | undefined)[] = [];
+    const list = fixtures();
+    const route = `POST ${BASE}/q-00000000000000c1/actions`;
+    const { user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: {
+        [route]: (call) => {
+          focused.push((document.activeElement as HTMLElement | null)?.dataset['testid']);
+          return actionRoutes(list)[route]!(call);
+        },
+      },
+    });
+    await fromMenu(user, await row('q-00000000000000c1'), 'Gehört zu keinem Schritt');
+    await findToast('Platziert');
+    expect(focused).toEqual(['question-more-actions']);
+  });
 });
 
 // ------------------------------------------------------------------ the model view

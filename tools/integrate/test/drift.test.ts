@@ -289,7 +289,7 @@ describe('plugins/analyzr-integrate generated files', () => {
       'moddle-xml@13.0.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       // its runtime helpers (`\0rolldown/runtime.js`), for yaml's CommonJS build; none in
       // analyzr.mjs since zod-to-openapi resolves to its ES module build (plugin 0.1.13)
-      'rolldown@1.5.1 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
+      'rolldown@1.6.0 MIT analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
       'saxen@11.2.0 MIT analyzr-spec.mjs,normalize-bpmn.mjs',
       'yaml@2.9.1 ISC analyzr-convert.mjs,analyzr-interview.mjs,analyzr-spec.mjs,transcript-prep.mjs',
       'zeebe-bpmn-moddle@2.1.0 MIT normalize-bpmn.mjs',

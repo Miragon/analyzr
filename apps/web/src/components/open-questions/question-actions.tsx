@@ -332,8 +332,9 @@ export function QuestionActions({
   const current = all.find((c) => keyOf(c.action) === open && hasPanel(c.action));
   const busy = act.isPending || requeue.isPending;
   const menuTrigger = useRef<HTMLButtonElement>(null);
-  // A menu item that opens the note dialog or a panel runs once the menu has closed, so the
-  // dialog's field or the panel's search keeps the focus (not the menu's trigger).
+  // A menu item runs once the menu has closed: the closing menu gives the focus back to its
+  // trigger, which would take it from the note dialog's field, a panel's search or the next item
+  // (`actor.acted`, when the server answers before the menu is gone).
   const deferred = useRef<CardAction | null>(null);
 
   if (all.length === 0) return null;
@@ -484,10 +485,10 @@ export function QuestionActions({
               onCloseAutoFocus={(event) => {
                 const card = deferred.current;
                 deferred.current = null;
-                if (card) {
-                  event.preventDefault();
-                  choose(card, menuTrigger.current);
-                }
+                if (!card) return;
+                // A one-click action leaves the focus on the trigger until its item is gone.
+                if (card.action.type === 'note' || hasPanel(card.action)) event.preventDefault();
+                choose(card, menuTrigger.current);
               }}
             >
               {menu.map((card) => {
@@ -503,9 +504,7 @@ export function QuestionActions({
                   <DropdownMenuItem
                     key={keyOf(card.action)}
                     onSelect={() => {
-                      if (card.action.type === 'note' || hasPanel(card.action))
-                        deferred.current = card;
-                      else choose(card, menuTrigger.current);
+                      deferred.current = card;
                     }}
                     data-testid="question-action"
                     data-action={card.action.type}
