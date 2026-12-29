@@ -856,17 +856,20 @@ describe('an auto-acceptance and its revocation', () => {
 });
 
 describe('the one-time step for notes written before S5b', () => {
-  it('queues the origin models once, whatever is on the list, and never at a later start', async () => {
-    const f = await Fixture.create('before-s5b');
-    const quiet = await Fixture.create('before-s5b-quiet');
-    const agent = await f.agent();
-    await f.judged(agent, [link(MESSAGE)], [TRIGGER]);
-    await quiet.judged(await quiet.agent(), [link(MESSAGE)], [TRIGGER]);
-    // A note as a server before S5b stored it: without a task.
+  /** A note on a judged pair as a server before S5b stored it: without a task. */
+  const noteFromBefore = async (f: Fixture) => {
+    await f.judged(await f.agent(), [link(MESSAGE)], [TRIGGER]);
     await f.note(MESSAGE, 'Von früher.');
     await database.db.execute(sql`
       UPDATE analysis_task SET state = 'cancelled' WHERE state = 'queued'
         AND project_id = (SELECT id FROM project WHERE key = ${f.key})`);
+  };
+
+  it('queues the origin models once, whatever is on the list, and never at a later start', async () => {
+    const f = await Fixture.create('before-s5b');
+    const quiet = await Fixture.create('before-s5b-quiet');
+    await noteFromBefore(f);
+    await quiet.judged(await quiet.agent(), [link(MESSAGE)], [TRIGGER]);
     expect(await t.useCases.requeueNotedPairs()).toEqual({ done: 0, failed: [] });
     expect(await f.open()).toEqual({});
     await database.db.execute(sql`
@@ -882,6 +885,8 @@ describe('the one-time step for notes written before S5b', () => {
   it('keeps a failing project on the list, for the next start, and does the others', async () => {
     const broken = await Fixture.create('before-s5b-broken');
     const next = await Fixture.create('before-s5b-next');
+    await noteFromBefore(broken);
+    await noteFromBefore(next);
     const ids = await database.db.execute<{ id: string; key: string }>(sql`
       SELECT id, key FROM project WHERE key IN (${broken.key}, ${next.key})`);
     const brokenId = ids.rows.find((r) => r.key === broken.key)?.id ?? '';
@@ -892,8 +897,8 @@ describe('the one-time step for notes written before S5b', () => {
           WHERE key IN ('${broken.key}', '${next.key}');
         CREATE FUNCTION test_break_step() RETURNS trigger LANGUAGE plpgsql AS
           $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
-        CREATE TRIGGER test_break_step BEFORE DELETE ON pending_start_step FOR EACH ROW
-          WHEN (OLD.project_id = '${brokenId}') EXECUTE FUNCTION test_break_step();`),
+        CREATE TRIGGER test_break_step BEFORE INSERT ON analysis_task FOR EACH ROW
+          WHEN (NEW.project_id = '${brokenId}') EXECUTE FUNCTION test_break_step();`),
     );
     try {
       expect(brokenId < (ids.rows.find((r) => r.key === next.key)?.id ?? '')).toBe(true);
@@ -904,6 +909,10 @@ describe('the one-time step for notes written before S5b', () => {
     } finally {
       await database.db.execute(sql`DROP FUNCTION test_break_step CASCADE`);
     }
+    expect(await next.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await broken.open()).toEqual({});
+    // It failed after its row was taken off the list: both or neither.
     expect(await t.useCases.requeueNotedPairs()).toEqual({ done: 1, failed: [] });
+    expect(await broken.open()).toEqual({ [SENDER]: 'queued' });
   });
 });
