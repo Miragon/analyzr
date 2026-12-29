@@ -4678,11 +4678,13 @@ Wertschöpfungskette anlegen“ since decision 56: the description of `get_value
 (`apps/server/src/mcp/server.ts`) and the prompt `draft_value_chain`
 (`packages/procedures/prompts/draft-value-chain.md`).
 
-**Open since decision 56:** the web has no way back from a chain saved by mistake, not even an empty
-one: its tab then stays for everyone and every process becomes an open question; only `DELETE
-…/value-chains/main` over REST takes it away (an owner's action „Wertschöpfungskette löschen“, or no
-saving of a chain without a step, would). The pictures in `docs/screenshots` that show the tab row
-still show the old one.
+**Open since decision 56:** the way back from a chain saved by mistake is done, „Mehr ›
+Wertschöpfungskette löschen…“ on the chain page for owners (decision 57 (4); M4 §4 "Deleting the
+chain"); the server still lets editors delete over REST. `DELETE …/value-chains/main` takes no
+`If-Match`, so the web reads the chain again right before it and a revision saved within that one
+request goes unnamed; an optional `If-Match` would close it and belongs in the next plugin release,
+since `analyzr.mjs` bundles the contracts' routes. The pictures in `docs/screenshots` that show the
+tab row still show the old one, those of the chain page no „Mehr“.
 
 ### Later (R1 and beyond)
 

@@ -3,9 +3,11 @@ import {
   FileDownIcon,
   FileUpIcon,
   ImageDownIcon,
+  MoreHorizontalIcon,
   PencilIcon,
   Redo2Icon,
   SaveIcon,
+  Trash2Icon,
   Undo2Icon,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -79,6 +81,57 @@ function ExportMenu({
   );
 }
 
+/**
+ * „Mehr“, last in the header's view mode: „Wertschöpfungskette löschen…“ (owner decision 57 (4)),
+ * which asks back first. Without an entry the header has no „Mehr“.
+ */
+function MoreMenu({ onDelete, compact }: { onDelete: () => void; compact: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <LightPopover
+      open={open}
+      onOpenChange={setOpen}
+      role="menu"
+      label="Mehr"
+      testId="chain-more-menu"
+      trigger={(props) =>
+        compact ? (
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Mehr"
+            data-testid="chain-more"
+            {...props}
+          >
+            <MoreHorizontalIcon />
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" data-testid="chain-more" {...props}>
+            Mehr
+            <ChevronDownIcon data-icon="inline-end" />
+          </Button>
+        )
+      }
+    >
+      <div className="flex flex-col p-1">
+        <button
+          type="button"
+          role="menuitem"
+          className={MENU_ITEM_CLASS}
+          onClick={() => {
+            setOpen(false);
+            onDelete();
+          }}
+          data-testid="delete-chain"
+        >
+          <Trash2Icon aria-hidden />
+          Wertschöpfungskette löschen…
+        </button>
+      </div>
+    </LightPopover>
+  );
+}
+
 /** The revision behind the chain's name (UX6): who saved it and when. */
 function RevisionDisclosure({
   revision,
@@ -137,6 +190,8 @@ export interface ChainHeaderProps {
   onEdit: () => void;
   onFile: () => void;
   onSvg: () => void;
+  /** View mode: „Mehr › Wertschöpfungskette löschen…“; `null` for whoever is not offered it. */
+  onDelete: (() => void) | null;
   /** Edit mode. */
   saving: boolean;
   history: { undo: boolean; redo: boolean };
@@ -152,8 +207,9 @@ export interface ChainHeaderProps {
  * shared canvas header: „‹ <Projekt>“ as the way back (from „Offene Fragen“
  * the crumb „<Projekt> › Offene Fragen“), the chain's name with
  * its revision behind a disclosure, the chip „3 Prozesse ohne Schritt“,
- * „Bearbeiten“ and „Exportieren“ („Datei (.vc.json)“, „Bild (SVG)“); on a
- * phone, view-first, only „Exportieren“ as an icon beside the name. In edit
+ * „Bearbeiten“, „Exportieren“ („Datei (.vc.json)“, „Bild (SVG)“) and, for
+ * owners, „Mehr“ („Wertschöpfungskette löschen…“); on a phone, view-first,
+ * only „Exportieren“ and „Mehr“ as icons beside the name. In edit
  * mode the revision and „Ungespeichert“ sit beside the name and the toolbar
  * below: „Speichern“, undo, redo, „Exportieren“, „Importieren“, „Fertig“.
  */
@@ -210,6 +266,7 @@ export function ChainHeader(props: ChainHeaderProps) {
           </Button>
         ) : null}
         <ExportMenu onFile={props.onFile} onSvg={props.onSvg} size={wide ? 'sm' : 'icon-sm'} />
+        {props.onDelete ? <MoreMenu onDelete={props.onDelete} compact={!wide} /> : null}
       </span>
     ) : null;
   const toolbar =

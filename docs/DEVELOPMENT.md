@@ -826,6 +826,7 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm --filter @analyzr/web e2e value-chain.spec` | Playwright value chain flow (M4 S3) against a running analyzr: its own projects `vc-<time>` (nordwind-handel with its golden chain), `vc-empty-<time>` and `vc-sketch-<time>`, an agent token, placements over REST, then the page in the browser incl. the CSS check |
 | `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e ui-load` | the UI load guard (UX-SIMPLIFICATION.md §7) against an agent-owned stack: `nordwind-handel` seeded with its chain and worked by the simulation agent, `signavio-beispiel` from the CLI's bundle import and an empty project (made here when the stack lacks them; an existing one is used as it is, so on a stack seeded with `analyzr seed`, whose `nordwind-handel` has neither the chain nor the agent's work, set `ANALYZR_UI_LOAD_NORDWIND=<another key>` and the guard makes that project; `ANALYZR_UI_LOAD_SIGNAVIO`, `…_EMPTY` and `…_HOLDS` name the others), at 1440x900 and 390x844; the slices' load budgets, tasks, consistency of every count, no ids in visible text; `ANALYZR_UI_LOAD_REPORT=<file>` writes every screen's measurements |
 | `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e without-chain` | a project without a value chain (owner decision 56) against an agent-owned stack: its own projects `ohne-kette-<time>` (`nordwind-handel` without its chain) and `ohne-modell-<time>` (empty) |
+| `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e value-chain-delete` | „Wertschöpfungskette löschen…“ (owner decision 57 (4)) against an agent-owned stack: its own project `kette-weg-<time>` (`nordwind-handel` with its golden chain); `ANALYZR_E2E_SHOTS=<dir>` keeps pictures of the question at 1440 and 390 px |
 | `pnpm --filter @analyzr/web e2e value-chain-import` | the renderer's import check in Chromium on a Vite-served harness page (no analyzr server): the golden dev chain and synthetic chains import without warnings with the layouter's waypoints, analyzr's ids never repeat; `ANALYZR_E2E_VC_EXTRA=<path>` checks another chain (counts only) |
 | `pnpm --filter @analyzr/web e2e network-harness` | M5 S4: the map's canvas in Chromium on a Vite-served harness page (no analyzr server): the event-253 fixture's overview and its 32 focus views at 1440 × 900 and 400 × 860, the DOM's boxes and lines equal to the layout module's, G2 to G4 on the DOM; prints the layout times and the fit on the map's canvas ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
 | `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e network.spec` | M5 S4: the process network map against an agent-owned stack with `nordwind-handel` at event 253, read only; prints the time from the request to the drawn overview; from M5 S5 the impact and paths too, with the time from the request to the panel; from M5 S6 the step filter „Schritt“, with the time from choosing a step to the restyled drawing; `ANALYZR_SCREENSHOTS_DIR` saves `m5-*.png`, `m5-s5-*.png` and `m5-s6-*.png` ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
@@ -4110,7 +4111,7 @@ stand; no budget constant changed.
 | „Vorschau (erneuter Import)“, `nordwind-handel` (M6 S2b follow-up step 3) | 16 controls, 95 words, 1 badge | 16, 93, 1, no horizontal scroll | – | – |
 | „Agent verbinden“, empty project (UX7) | 23 controls (the closed „Erweitert“ counted), 172 words; the token form 2 visible controls | – | the form 6 controls | the form: name and button |
 | „Relationen › Zu prüfen“ (UX5) | 48 rows: 10 controls besides them, 1 per row, 496 words (about 446 at the audit's 42 rows), first row at 297 px, no name cut | 390 px wide (the rows as cards) | 64, 828, 48, first row at 440 px (429 px wide at 390) | first row ≤ 360 px; ≤ 12 controls besides the rows, 1 per row; 450 words at 42 rows; 390 px at 390 |
-| „Wertschöpfungskette“ (UX6) | 24, 195, „Platzierungen prüfen (29)“ at 63 px; the panel 20 controls, 75 words; the header 4 controls besides the chip; the card 6; „nichts angenommen“ on 4 steps; the selected step's stroke 4 px | the sheet collapsed to „29 offen“, the project link on top (`elementFromPoint`), the canvas above the sheet over more than 55 % of the screen, 390 px wide | 60, 482, first open placement at 1,153 px; the panel 84, 319 (the audit); the header 8; the card 8; 12 labels | the panel ≤ 40 controls, ≤ 150 words, the primary in view; header 4; card 6; 4 labels |
+| „Wertschöpfungskette“ (UX6) | 26, 196 (24, 195 for UX6), „Platzierungen prüfen (29)“ at 63 px; the panel 20 controls, 75 words; the header 5 controls besides the chip (4 before the owner's „Mehr“, decision 57); the card 6; „nichts angenommen“ on 4 steps; the selected step's stroke 4 px | the sheet collapsed to „29 offen“, the project link on top (`elementFromPoint`), the canvas above the sheet over more than 55 % of the screen, 390 px wide | 60, 482, first open placement at 1,153 px; the panel 84, 319 (the audit); the header 8; the card 8; 12 labels | the panel ≤ 40 controls, ≤ 150 words, the primary in view; header 5 (4 before decision 57); card 6; 4 labels |
 | „Relationen › Alle“ (UX9) | 56 controls (≤ 60), 1 per row, 40 rows a page, no ids or ref tooltips | – | 194 controls (the audit, 58 rows, 3 per row) | ≤ 60 controls |
 | „Prozessnetz“, `nordwind-handel` at event 253 (M5 S4, after its review round) | the overview 28 controls, 86 words; a process 25, 97, 1 badge; an edge 15, 56, 1; „Liste“ 40 rows of 1 control and „Weitere 16 anzeigen“: 59 controls, 501 words; no ids, no ref in a tooltip | „Liste“ 49, 496; a process's focus view 10, 92 (its sheet expanded 22, 90); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
 | „Prozessnetz“ with impact and paths, `nordwind-handel` at event 253 (M5 S5) | beside the drawing the fullest impact („Kreditprüfung“, 18 rows) 33 controls, the dependents of „Order handling“ 18, its dependencies 32, „Weg suchen“ open 50 (the neighbours no longer fold there), a path 15, ten paths 15; beside „Liste“ with a full page the process view 59, „Weg suchen“ 59, the fullest impact 59 (63, 84 and 69 before D10), ten paths 51; no ids | the focus view's sheet with the dependencies 30, „Weg suchen“ 47, a path 10 (the sheet expanded 13; the floating „Ganzes Netz“ stays beside an analysis); „Liste“ with the fullest impact 49 (the sheet expanded 59, 69 before D10); no sideways scroll | – | ≤ 60 controls on every screen (`MAP_LOAD_BUDGET`) |
@@ -4503,9 +4504,21 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
 - **Header** (UX6, `chain-header.tsx` on the shared `CanvasHeader`): „‹ <Projekt>“ as the way
   back, the chain's name with its revision behind a disclosure („Revision 3 · gespeichert von
   owner · …“), the chip „3 Prozesse ohne Schritt“ (scrolls the panel to the list), „Bearbeiten“
-  and „Exportieren“ („Datei (.vc.json)“, „Bild (SVG)“); in edit mode the base revision and
+  and „Exportieren“ („Datei (.vc.json)“, „Bild (SVG)“), for owners also „Mehr“
+  („Wertschöpfungskette löschen…“, below); in edit mode the base revision and
   „Ungespeichert“ beside the name and the toolbar below („Speichern“, undo, redo, „Exportieren“,
   „Importieren“, „Fertig“).
+- **Deleting the chain** (owner decision 57 (4); `delete-chain-dialog.tsx`,
+  `src/lib/value-chain-delete.ts`; [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §4 "Deleting the chain"):
+  „Mehr“ shows for `isOwner` in view mode, not for editors, whom the server would let, nor on the
+  demo. `deletionFacts` is what the question names; `deleteSeenChain` reads the chain again and
+  sends `DELETE` only while the facts still hold, else `changed`; `gone` for a chain that is not
+  there while its project is (`lookAtChain`). A lost answer or a 5xx is looked up;
+  `DeletionUnclearError` when that fails too, or when the chain is still there and no answer of
+  analyzr's own said why (`chainThere`).
+  `forgetChain` cancels the project's running reads, drops the chain's queries and the counts it is
+  part of, and sets the chain to the known `null`. No `useMutation`: React Query pauses one while
+  the browser is offline and would delete minutes later.
 - **Panel.** Without a selection (UX6): one status line („0 von 31 Prozessen platziert · 29
   Vorschläge offen“, `chainCoverage`), „Platzierungen prüfen (29)“ (= J, the first open
   placement), the stage when it asks for something, „Zu prüfen (n)“ in review order (the first 8,
@@ -6343,6 +6356,20 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   chain, also in the map's „Legende“, no „Platzierungen“ for a new rule, the map by its tab and
   back, nothing of the shell moving on a refetch, the chain imported through the menu and deleted
   again, the empty map, the tab row on phones of 360 to 430 px; 6 tests).
+- "Deleting the chain" (owner decision 57 (4)): web `test/chain-delete.test.tsx` (45 tests: the
+  numbers and their words, also outside the chain; „Mehr“ for owners, not for editors, viewers, the
+  demo, edit mode or a project without a chain; the question's focus, box, Escape and file, an older
+  one named as such; an empty chain, an emptied one, one with org units only; the question's first
+  look finding the chain changed under a ticked box, gone or not at all, or answering after the
+  confirmation; another project's chain; a chain changed or gone meanwhile, a refusal, a failure, a
+  lost answer or a gateway's with the chain still there, gone, gone later or not to be asked, a
+  project out of reach, offline and back online, a double click, the page left while it runs; no
+  tab, no cache and no late answer bringing the chain back). Playwright
+  `e2e/value-chain-delete.spec.ts` (4 tests: the question's numbers against the server's and its
+  file against the stored bytes; saved by someone else meanwhile, with the older file, and offline;
+  deleted, with the tabs, the map's „Schritt“, „Zurück“ and an old `?step=` link, then made again
+  from the file with the old decisions open again, on a removed step and outside the chain, only to
+  reject or to correct; the question on a phone).
 - `apps/web/e2e/value-chain.spec.ts` (Playwright, M4 S3, a running server as for review): creates
   `vc-<time>` from `eval/corpus/nordwind-handel` with an agent token and `vc-empty-<time>`. The
   empty state with the CLI command, then a chain drawn in the browser and saved as r1 (nothing
