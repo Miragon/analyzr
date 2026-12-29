@@ -1327,7 +1327,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    (`requeue_after`), or judged a pair a human noted since, with no judgement that saw
         //    the note: its claim shows it.
         const missed = [...notedSince(relations.values(), histories, task.claimedSeq)]
-          .filter(([key]) => seen.has(key) || judgedNoLinks.has(key))
+          .filter(([key]) => answered(key))
           .map(([, relation]) => relation);
         const judgedSince = currentlyJudged(
           missed,
