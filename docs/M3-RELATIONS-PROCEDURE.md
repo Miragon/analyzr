@@ -135,8 +135,8 @@ clients behave as documented, only the owner's runs show.
    highest earlier version with the same `llmModel`, else `agent-sim` of the same version,
    whatever its model); else **incomplete** below 3 runs or without a baseline; else **pass**. `eval:replay` shows it in the "Live gate"
    section of `eval/reports/replay.md` (`liveGate` in `replay.json`) and still exits 0 whatever
-   it says. Details: [eval/README.md](../eval/README.md#the-live-gate). *Done; no live run
-   recorded yet.*
+   it says. Details: [eval/README.md](../eval/README.md#the-live-gate). *Done; the first live runs
+   are of 2026-12-29 ([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#results)).*
 9. **CI** (`.github/workflows/ci.yml`; commit `81f96e4`). CI runs on every change, so also on
    `plugins/**`, `examples/**` and `.claude-plugin/**`; the plugin drift check runs in `pnpm test`.
    `examples/agents` lies outside the workspace: CI checks only the formatting of its JSON files.
@@ -345,8 +345,8 @@ the 0.2.0 consequences.
 ## Procedure 0.2.1: the claim's bounds and the room of a submission
 
 Status: released on its branch before any live run (owner decision 40, [HANDOFF.md](HANDOFF.md)
-§4: „Texte für Agenten“, 2026-12-12); not run with a model (no LLM call was possible), so the live
-gate for `0.2.1` is open for the owner ([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md)). Mechanics:
+§4: „Texte für Agenten“, 2026-12-12). **Its live gate passes** on both landscapes with Claude
+Sonnet 5.6, three runs each (2026-12-29, [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#results)). Mechanics:
 [DEVELOPMENT.md](DEVELOPMENT.md#texts-for-agents-owner-decision-40-2026-12-12).
 
 Owner decisions 34 to 39 changed what a claim can answer, and `0.2.0`'s text predates them. `0.2.1`

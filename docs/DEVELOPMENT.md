@@ -4864,7 +4864,8 @@ and 57, web only and from the network answer the page already has.
   select, `areaLack` in the process, edge, impact and paths views, and `NO_DRAWING` in the card. One
   visually hidden live region announces the first and the last, while the panel shows the overview.
 - **Budgets.** The map-only code 33,716 of 33,792 B gzip (`NETWORK_BUDGET`, 33 KB since decision 57
-  (3)): 76 B free, so the next addition needs room made first.
+  (3)): 76 B free on its branch, 140 B on `main` with #83 and #84 (33,652 B), so the next
+  addition needs room made first.
 - **Measured** on `analyzr-areas` at event 253 (seven areas, twice, by hand): from the choice to the
   laid out and drawn area a median of 26 to 28 ms, the first after the page's load 75 ms; an area
   laid out before 11 to 14 ms.

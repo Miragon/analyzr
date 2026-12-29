@@ -492,9 +492,1123 @@
           "to": 0.9
         }
       }
+    },
+    {
+      "file": "analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
+      "agent": "claude-code-1",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 39,
+        "invalid": {},
+        "outcomes": {
+          "applied": 39
+        }
+      },
+      "pairs": 39,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7857142857142857,
+        "f1": 0.88
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.88,
+          "f1": 0.9361702127659575
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 6,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 194,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 19,
+          "unlisted": 174,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
+      "agent": "claude-code-1",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": null,
+        "recall": {
+          "from": 0.9,
+          "to": 0.95
+        },
+        "f1": null,
+        "recallWithRules": {
+          "from": 0.95,
+          "to": 1
+        }
+      }
+    },
+    {
+      "file": "analyzr-relations@0.2.1/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
+      "agent": "claude-code-2",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 39,
+        "invalid": {},
+        "outcomes": {
+          "applied": 39
+        }
+      },
+      "pairs": 39,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7857142857142857,
+        "f1": 0.88
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.88,
+          "f1": 0.9361702127659575
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 6,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 200,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 19,
+          "unlisted": 180,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.2.1/claude-code-2/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
+      "agent": "claude-code-2",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": null,
+        "recall": {
+          "from": 0.9,
+          "to": 0.95
+        },
+        "f1": null,
+        "recallWithRules": {
+          "from": 0.95,
+          "to": 1
+        }
+      }
+    },
+    {
+      "file": "analyzr-relations@0.2.1/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
+      "agent": "claude-code-3",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 39,
+        "invalid": {},
+        "outcomes": {
+          "applied": 39
+        }
+      },
+      "pairs": 39,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7857142857142857,
+        "f1": 0.88
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.88,
+          "f1": 0.9361702127659575
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 6,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 179,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 18,
+          "unlisted": 160,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.2.1/claude-code-3/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.2.1",
+      "agent": "claude-code-3",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": null,
+        "recall": {
+          "from": 0.9,
+          "to": 0.95
+        },
+        "f1": null,
+        "recallWithRules": {
+          "from": 0.95,
+          "to": 1
+        }
+      }
     }
   ],
-  "liveGate": [],
+  "liveGate": [
+    {
+      "procedure": "analyzr-relations@0.2.1",
+      "landscape": "nordwind-handel",
+      "llmModel": "claude-sonnet-5-6",
+      "split": "dev",
+      "status": "pass",
+      "runs": 3,
+      "precision": 1,
+      "recall": 0.7857142857142857,
+      "f1": 0.88,
+      "mustNotLinkHighConfidence": 0,
+      "baseline": {
+        "source": "agent-sim",
+        "procedure": "analyzr-relations@0.2.1",
+        "runs": 1,
+        "recall": 0.7857142857142857,
+        "files": [
+          "analyzr-relations@0.2.1/agent-sim/sim-policy-1/nordwind-handel.jsonl"
+        ]
+      },
+      "recallDelta": 0,
+      "reasons": [],
+      "liveRuns": [
+        {
+          "file": "analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "agent": "claude-code-1",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7857142857142857,
+          "f1": 0.88,
+          "mustNotLinkHighConfidence": 0
+        },
+        {
+          "file": "analyzr-relations@0.2.1/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "agent": "claude-code-2",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7857142857142857,
+          "f1": 0.88,
+          "mustNotLinkHighConfidence": 0
+        },
+        {
+          "file": "analyzr-relations@0.2.1/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "agent": "claude-code-3",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7857142857142857,
+          "f1": 0.88,
+          "mustNotLinkHighConfidence": 0
+        }
+      ]
+    },
+    {
+      "procedure": "analyzr-relations@0.2.1",
+      "landscape": "stadtwerke-auental",
+      "llmModel": "claude-sonnet-5-6",
+      "split": "holdout",
+      "status": "pass",
+      "runs": 3
+    }
+  ],
   "placements": {
     "recordings": [
       {
@@ -1794,6 +2908,3237 @@
           "f1": null,
           "trapRate": null
         }
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "valueChain": {
+          "revs": [
+            1
+          ],
+          "contentHash": "f69e38981b12a03f7aebc2a22b9c1bff192d87d70443c5a3ec209e1f151e4e6e"
+        },
+        "tasks": {
+          "lines": 1,
+          "submitted": 1,
+          "dryRun": 0,
+          "failed": 0,
+          "followUps": 0
+        },
+        "processes": 32,
+        "items": {
+          "total": 32,
+          "outcomes": {
+            "applied": 32
+          },
+          "invalid": {}
+        },
+        "questions": 3,
+        "outside": 1,
+        "unsure": 0,
+        "skipped": 0,
+        "invalid": 0,
+        "numbers": {
+          "proposals": 32,
+          "precision": 1,
+          "recall": 1,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "precisionAt1": 1,
+          "areaRecallAt1": 1,
+          "f1": 1,
+          "trapRate": 0,
+          "trapsHighConfidence": 0
+        },
+        "system": {
+          "ranked": true,
+          "proposals": 32,
+          "leaf": {
+            "processes": 32,
+            "withTraps": 24,
+            "all": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at1": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at3": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            }
+          },
+          "area": {
+            "processes": 32,
+            "withTraps": 3,
+            "all": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at1": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at3": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            }
+          },
+          "byTag": {
+            "ambiguous": {
+              "processes": 22,
+              "withTraps": 15,
+              "all": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "cross-domain": {
+              "processes": 6,
+              "withTraps": 5,
+              "all": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "domain-prefix": {
+              "processes": 12,
+              "withTraps": 8,
+              "all": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "english-label": {
+              "processes": 6,
+              "withTraps": 6,
+              "all": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "integration": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "management-process": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "name-match": {
+              "processes": 18,
+              "withTraps": 15,
+              "all": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "outdated-copy": {
+              "processes": 1,
+              "withTraps": 1,
+              "all": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "semantic": {
+              "processes": 13,
+              "withTraps": 8,
+              "all": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "shared-word": {
+              "processes": 12,
+              "withTraps": 12,
+              "all": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "support-process": {
+              "processes": 4,
+              "withTraps": 3,
+              "all": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            }
+          },
+          "trapsHighConfidence": 0,
+          "items": [
+            {
+              "process": "controlling/management-reporting#Process_ManagementReporting",
+              "step": "step-unternehmenssteuerung",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "management-process",
+                "semantic",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+              "step": "@outside",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "outdated-copy",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/bestellanforderung#Process_Bestellanforderung",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.87,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
+              "step": "step-lieferantenmanagement",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/briefversand#Process_Briefversand",
+              "step": "step-zentrale-dienste",
+              "rank": 1,
+              "confidence": 0.55,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.85,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/forderungsmanagement#Process_Forderungsmanagement",
+              "step": "step-offene-posten",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/gutschrift#Process_Gutschrift",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+              "step": "step-bonitaetspruefung",
+              "rank": 1,
+              "confidence": 0.83,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "integration",
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+              "step": "step-bonitaetspruefung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/mahnwesen#Process_Mahnwesen",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/monatsabschluss#Process_Monatsabschluss",
+              "step": "step-hauptbuch-abschluss",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungseingang#Process_Zahlungseingang",
+              "step": "step-zahlungseingang",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+              "step": "step-disposition",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "lager/kommissionierung#Process_Kommissionierung",
+              "step": "step-kommissionierung",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "name-match"
+              ]
+            },
+            {
+              "process": "lager/wareneingang#Process_Wareneingang",
+              "step": "step-wareneingang",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "logistik/shipping#Process_Shipping",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.94,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "logistik/speditionsversand#Process_Speditionsversand",
+              "step": "step-speditionsversand",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.76,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "partner/partner-onboarding#Process_PartnerOnboarding",
+              "step": "step-partnermanagement",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+              "step": "step-qualitaetsmanagement",
+              "rank": 1,
+              "confidence": 0.87,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "management-process",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+              "step": "step-qualitaetspruefung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.76,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
+              "step": "step-kundeninformation",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "service/reklamation#Process_Reklamation",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.96,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "service/returns#Process_Returns",
+              "step": "step-retouren",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic"
+              ]
+            },
+            {
+              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+              "step": "step-auftragseingang",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "integration",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "vertrieb/order-handling#Process_OrderHandling",
+              "step": "step-auftragsabwicklung",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            }
+          ]
+        },
+        "lists": {
+          "traps": [],
+          "wrongAt1": [],
+          "missed": [],
+          "unsure": []
+        }
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "valueChain": {
+          "revs": [
+            1
+          ],
+          "contentHash": "f69e38981b12a03f7aebc2a22b9c1bff192d87d70443c5a3ec209e1f151e4e6e"
+        },
+        "tasks": {
+          "lines": 1,
+          "submitted": 1,
+          "dryRun": 0,
+          "failed": 0,
+          "followUps": 0
+        },
+        "processes": 32,
+        "items": {
+          "total": 32,
+          "outcomes": {
+            "applied": 32
+          },
+          "invalid": {}
+        },
+        "questions": 4,
+        "outside": 1,
+        "unsure": 0,
+        "skipped": 0,
+        "invalid": 0,
+        "numbers": {
+          "proposals": 32,
+          "precision": 1,
+          "recall": 1,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "precisionAt1": 1,
+          "areaRecallAt1": 1,
+          "f1": 1,
+          "trapRate": 0,
+          "trapsHighConfidence": 0
+        },
+        "system": {
+          "ranked": true,
+          "proposals": 32,
+          "leaf": {
+            "processes": 32,
+            "withTraps": 24,
+            "all": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at1": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at3": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            }
+          },
+          "area": {
+            "processes": 32,
+            "withTraps": 3,
+            "all": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at1": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at3": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            }
+          },
+          "byTag": {
+            "ambiguous": {
+              "processes": 22,
+              "withTraps": 15,
+              "all": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "cross-domain": {
+              "processes": 6,
+              "withTraps": 5,
+              "all": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "domain-prefix": {
+              "processes": 12,
+              "withTraps": 8,
+              "all": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "english-label": {
+              "processes": 6,
+              "withTraps": 6,
+              "all": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "integration": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "management-process": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "name-match": {
+              "processes": 18,
+              "withTraps": 15,
+              "all": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "outdated-copy": {
+              "processes": 1,
+              "withTraps": 1,
+              "all": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "semantic": {
+              "processes": 13,
+              "withTraps": 8,
+              "all": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "shared-word": {
+              "processes": 12,
+              "withTraps": 12,
+              "all": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "support-process": {
+              "processes": 4,
+              "withTraps": 3,
+              "all": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            }
+          },
+          "trapsHighConfidence": 0,
+          "items": [
+            {
+              "process": "controlling/management-reporting#Process_ManagementReporting",
+              "step": "step-unternehmenssteuerung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "management-process",
+                "semantic",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+              "step": "@outside",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "outdated-copy",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/bestellanforderung#Process_Bestellanforderung",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.86,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
+              "step": "step-lieferantenmanagement",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/briefversand#Process_Briefversand",
+              "step": "step-zentrale-dienste",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.85,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/forderungsmanagement#Process_Forderungsmanagement",
+              "step": "step-offene-posten",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/gutschrift#Process_Gutschrift",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+              "step": "step-bonitaetspruefung",
+              "rank": 1,
+              "confidence": 0.82,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "integration",
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+              "step": "step-bonitaetspruefung",
+              "rank": 1,
+              "confidence": 0.93,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/mahnwesen#Process_Mahnwesen",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/monatsabschluss#Process_Monatsabschluss",
+              "step": "step-hauptbuch-abschluss",
+              "rank": 1,
+              "confidence": 0.96,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.98,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungseingang#Process_Zahlungseingang",
+              "step": "step-zahlungseingang",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+              "step": "step-disposition",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "lager/kommissionierung#Process_Kommissionierung",
+              "step": "step-kommissionierung",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "name-match"
+              ]
+            },
+            {
+              "process": "lager/wareneingang#Process_Wareneingang",
+              "step": "step-wareneingang",
+              "rank": 1,
+              "confidence": 0.98,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "logistik/shipping#Process_Shipping",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "logistik/speditionsversand#Process_Speditionsversand",
+              "step": "step-speditionsversand",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "partner/partner-onboarding#Process_PartnerOnboarding",
+              "step": "step-partnermanagement",
+              "rank": 1,
+              "confidence": 0.93,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+              "step": "step-qualitaetsmanagement",
+              "rank": 1,
+              "confidence": 0.86,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "management-process",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+              "step": "step-qualitaetspruefung",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
+              "step": "step-kundeninformation",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "service/reklamation#Process_Reklamation",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "service/returns#Process_Returns",
+              "step": "step-retouren",
+              "rank": 1,
+              "confidence": 0.96,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic"
+              ]
+            },
+            {
+              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+              "step": "step-auftragseingang",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "integration",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "vertrieb/order-handling#Process_OrderHandling",
+              "step": "step-auftragsabwicklung",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            }
+          ]
+        },
+        "lists": {
+          "traps": [],
+          "wrongAt1": [],
+          "missed": [],
+          "unsure": []
+        }
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "valueChain": {
+          "revs": [
+            1
+          ],
+          "contentHash": "f69e38981b12a03f7aebc2a22b9c1bff192d87d70443c5a3ec209e1f151e4e6e"
+        },
+        "tasks": {
+          "lines": 1,
+          "submitted": 1,
+          "dryRun": 0,
+          "failed": 0,
+          "followUps": 0
+        },
+        "processes": 32,
+        "items": {
+          "total": 32,
+          "outcomes": {
+            "applied": 32
+          },
+          "invalid": {}
+        },
+        "questions": 4,
+        "outside": 1,
+        "unsure": 0,
+        "skipped": 0,
+        "invalid": 0,
+        "numbers": {
+          "proposals": 32,
+          "precision": 1,
+          "recall": 1,
+          "recallAt1": 1,
+          "recallAt3": 1,
+          "precisionAt1": 1,
+          "areaRecallAt1": 1,
+          "f1": 1,
+          "trapRate": 0,
+          "trapsHighConfidence": 0
+        },
+        "system": {
+          "ranked": true,
+          "proposals": 32,
+          "leaf": {
+            "processes": 32,
+            "withTraps": 24,
+            "all": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at1": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at3": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            }
+          },
+          "area": {
+            "processes": 32,
+            "withTraps": 3,
+            "all": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at1": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            },
+            "at3": {
+              "proposals": 32,
+              "hit": 32,
+              "may": 0,
+              "coarse": 0,
+              "trap": 0,
+              "wrong": 0,
+              "none": 0,
+              "precision": 1,
+              "recall": 1,
+              "f1": 1,
+              "trapProcesses": 0,
+              "trapRate": 0
+            }
+          },
+          "byTag": {
+            "ambiguous": {
+              "processes": 22,
+              "withTraps": 15,
+              "all": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 22,
+                "hit": 22,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "cross-domain": {
+              "processes": 6,
+              "withTraps": 5,
+              "all": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "domain-prefix": {
+              "processes": 12,
+              "withTraps": 8,
+              "all": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "english-label": {
+              "processes": 6,
+              "withTraps": 6,
+              "all": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "integration": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "management-process": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 2,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "name-match": {
+              "processes": 18,
+              "withTraps": 15,
+              "all": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 18,
+                "hit": 18,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "outdated-copy": {
+              "processes": 1,
+              "withTraps": 1,
+              "all": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 1,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "semantic": {
+              "processes": 13,
+              "withTraps": 8,
+              "all": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 13,
+                "hit": 13,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "shared-word": {
+              "processes": 12,
+              "withTraps": 12,
+              "all": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 12,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "support-process": {
+              "processes": 4,
+              "withTraps": 3,
+              "all": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 4,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": 1,
+                "recall": 1,
+                "f1": 1,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            }
+          },
+          "trapsHighConfidence": 0,
+          "items": [
+            {
+              "process": "controlling/management-reporting#Process_ManagementReporting",
+              "step": "step-unternehmenssteuerung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "management-process",
+                "semantic",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+              "step": "@outside",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "outdated-copy",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/bestellanforderung#Process_Bestellanforderung",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.85,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
+              "step": "step-lieferantenmanagement",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/briefversand#Process_Briefversand",
+              "step": "step-zentrale-dienste",
+              "rank": 1,
+              "confidence": 0.55,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/forderungsmanagement#Process_Forderungsmanagement",
+              "step": "step-offene-posten",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/gutschrift#Process_Gutschrift",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+              "step": "step-bonitaetspruefung",
+              "rank": 1,
+              "confidence": 0.85,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "integration",
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+              "step": "step-bonitaetspruefung",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.93,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/mahnwesen#Process_Mahnwesen",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/monatsabschluss#Process_Monatsabschluss",
+              "step": "step-hauptbuch-abschluss",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungseingang#Process_Zahlungseingang",
+              "step": "step-zahlungseingang",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+              "step": "step-disposition",
+              "rank": 1,
+              "confidence": 0.65,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "lager/kommissionierung#Process_Kommissionierung",
+              "step": "step-kommissionierung",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "name-match"
+              ]
+            },
+            {
+              "process": "lager/wareneingang#Process_Wareneingang",
+              "step": "step-wareneingang",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "logistik/shipping#Process_Shipping",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.94,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "logistik/speditionsversand#Process_Speditionsversand",
+              "step": "step-speditionsversand",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.6,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "partner/partner-onboarding#Process_PartnerOnboarding",
+              "step": "step-partnermanagement",
+              "rank": 1,
+              "confidence": 0.92,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+              "step": "step-qualitaetsmanagement",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "management-process",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+              "step": "step-qualitaetspruefung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.82,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "semantic",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
+              "step": "step-kundeninformation",
+              "rank": 1,
+              "confidence": 0.93,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "service/reklamation#Process_Reklamation",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.97,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "service/returns#Process_Returns",
+              "step": "step-retouren",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic"
+              ]
+            },
+            {
+              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+              "step": "step-auftragseingang",
+              "rank": 1,
+              "confidence": 0.88,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "integration",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "vertrieb/order-handling#Process_OrderHandling",
+              "step": "step-auftragsabwicklung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            }
+          ]
+        },
+        "lists": {
+          "traps": [],
+          "wrongAt1": [],
+          "missed": [],
+          "unsure": []
+        }
       }
     ],
     "baselines": [
@@ -1828,7 +6173,54 @@
         }
       }
     ],
-    "liveGate": []
+    "liveGate": [
+      {
+        "procedure": "analyzr-placements@0.1.0",
+        "landscape": "nordwind-handel",
+        "llmModel": "claude-sonnet-5-6",
+        "split": "dev",
+        "status": "pass",
+        "runs": 3,
+        "precision": 1,
+        "recall": 1,
+        "recallAt1": 1,
+        "areaRecallAt1": 1,
+        "f1": 1,
+        "trapsHighConfidence": 0,
+        "baseline": {
+          "withVotes": 0.4375,
+          "withoutVotes": 0.46875,
+          "bar": 0.66875
+        },
+        "reasons": [],
+        "liveRuns": [
+          {
+            "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/nordwind-handel.jsonl",
+            "agent": "claude-code-p1",
+            "precision": 1,
+            "recall": 1,
+            "recallAt1": 1,
+            "trapsHighConfidence": 0
+          },
+          {
+            "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl",
+            "agent": "claude-code-p2",
+            "precision": 1,
+            "recall": 1,
+            "recallAt1": 1,
+            "trapsHighConfidence": 0
+          },
+          {
+            "file": "analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/nordwind-handel.jsonl",
+            "agent": "claude-code-p3",
+            "precision": 1,
+            "recall": 1,
+            "recallAt1": 1,
+            "trapsHighConfidence": 0
+          }
+        ]
+      }
+    ]
   },
   "autoAcceptWhatIf": {
     "thresholds": [
@@ -2044,6 +6436,546 @@
         "llmModel": "sim-policy-1",
         "landscape": "stadtwerke-auental",
         "split": "holdout"
+      },
+      {
+        "file": "analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
+        "agent": "claude-code-1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 30,
+              "correct": 30,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 2,
+              "correct": 2,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          }
+        ],
+        "excluded": {
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
+        "agent": "claude-code-1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
+      },
+      {
+        "file": "analyzr-relations@0.2.1/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
+        "agent": "claude-code-2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 30,
+              "correct": 30,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 2,
+              "correct": 2,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          }
+        ],
+        "excluded": {
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-relations@0.2.1/claude-code-2/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
+        "agent": "claude-code-2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
+      },
+      {
+        "file": "analyzr-relations@0.2.1/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
+        "agent": "claude-code-3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          }
+        ],
+        "excluded": {
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-relations@0.2.1/claude-code-3/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.2.1",
+        "agent": "claude-code-3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
       }
     ],
     "placements": [
@@ -2138,6 +7070,171 @@
         "llmModel": "sim-policy-1",
         "landscape": "stadtwerke-auental",
         "split": "holdout"
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 26,
+              "correct": 26,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 19,
+              "correct": 19,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 9,
+              "correct": 9,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          }
+        ],
+        "excluded": {
+          "outside": 1,
+          "competingStep": 0,
+          "question": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 27,
+              "correct": 27,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 19,
+              "correct": 19,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 10,
+              "correct": 10,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          }
+        ],
+        "excluded": {
+          "outside": 1,
+          "competingStep": 0,
+          "question": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 27,
+              "correct": 27,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 20,
+              "correct": 20,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 9,
+              "correct": 9,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          }
+        ],
+        "excluded": {
+          "outside": 1,
+          "competingStep": 0,
+          "question": 0
+        },
+        "items": []
       }
     ]
   }

@@ -530,8 +530,8 @@ toolchain) for the server's `agent-sim.test.ts`.
 ### The live gate
 
 `tools/src/live-gate.ts` is a pure function that eval:live enforces and
-eval:replay reports (section "Live gate" of `reports/replay.md`; today "No live
-runs yet"). The live runs are the recordings of every agent but `agent-sim`,
+eval:replay reports (section "Live gate" of `reports/replay.md`; the first live
+runs are of 2026-12-29). The live runs are the recordings of every agent but `agent-sim`,
 one file per run; it groups them by procedure `<id>@<version>`, landscape and
 declared `llmModel` (the `<llmModel>` path segment), so each pinned model has
 a gate of its own, while runs of different clients with the same model count

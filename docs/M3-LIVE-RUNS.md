@@ -1,6 +1,9 @@
 # analyzr – M3 live runs
 
-Status: prepared; validated with LLM subagents on the dev landscape, not yet run by the owner ·
+Status: **the first live runs are done** (2026-12-29, owner decision 58, Claude Sonnet 5.6, three
+runs each): the live gates of `analyzr-relations@0.2.1` on both landscapes and of
+`analyzr-placements@0.1.0` on `nordwind-handel` **pass** ([Results](#results)); placements on the
+holdout and other clients are open ·
 Branch: `main` (up to date with `origin/main`) ·
 Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agents/README.md) ·
 Reference: [DEVELOPMENT.md](DEVELOPMENT.md)
@@ -23,9 +26,8 @@ a name with too many pairs comes as the finding `name-fan-out`, which a human de
 proposes its pairs with a question unless their context singles them out; a submission takes at
 most 200 relations, so the agent sends the 200 with the strongest evidence and says how many it
 left; and a derived caller's unique static call is a `key` proposal the agent judges, at 0.7 with a
-question where the call's label says nothing of its target. `0.2.1` has not been run with a model yet (no LLM call
-was possible when it was written), so its first live runs are yours; the simulation agent's scores
-are unchanged and are its gate's baseline.
+question where the call's label says nothing of its target. The simulation agent's scores are
+unchanged and are its gate's baseline.
 
 **What `0.2.0` changed** (it replaced `0.1.0`, which never had a live run;
 [judge each pair once](M3-RELATIONS-PROCEDURE.md#procedure-020-judge-each-pair-once)): each pair is
@@ -38,10 +40,35 @@ the queue, in the review screen and as a flag in the bulk dialog
 ([step 7](#7-review-the-proposals-optional)). The run itself works as before.
 
 The first run takes about 30 minutes of your time (steps 1, 2, 3a and 5); the agent's working time
-on the 31 tasks comes on top (in the dev runs 1–3 minutes per task; with batches of 5 in one
-`claude -p` context expect about an hour for a landscape). Commands run in a terminal at the root
+on the 31 tasks comes on top (9 minutes with Claude Sonnet 5.6 and batches of 5). Commands run in a terminal at the root
 of your analyzr checkout (`/path/to/analyzr` below; put in your own) unless a step says otherwise, against the Docker stack `analyzr` on
 http://127.0.0.1:7400 ([Quickstart](DEVELOPMENT.md#quickstart-docker)).
+
+## Results
+
+Nine runs on 2026-12-29 (owner decision 58), with `run-headless.sh --allow-api-billing`, Claude
+Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of `f7df461`, each run in a fresh project
+with a token of its own; the recordings are in `eval/recordings`, every number in
+`eval/reports/replay.md`.
+
+| Procedure, landscape | Runs | Live gate | Result | A run |
+|---|--:|---|---|---|
+| `analyzr-relations@0.2.1`, `nordwind-handel` (dev) | 3 | pass | each: 39 pairs, precision 100 %, recall 78.6 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 9 min, $3.70 |
+| `analyzr-relations@0.2.1`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: recall 90–95 % (∪ rules 95–100 %) in each run | 9 min, $3.80 |
+| `analyzr-placements@0.1.0`, `nordwind-handel` (dev) | 3 | pass | each: 32 of 32 processes on an expected step, recall@1 100 % (bar 66.9 %), no trap | 1 min, $0.20 |
+
+- **78.6 % is all an agent can reach on the dev landscape**: 33 of the 42 expected relations; the
+  other 9 are unique calls that the rule tier accepts itself. The 6 pairs that `expected.yaml`
+  leaves open (`may_link`) are exactly the 6 the agent proposed with a question.
+- The runs agree on every pair and every step, not on the words: no rationale of the first two
+  relations runs is the same, and confidences differ by a few hundredths.
+- **What an auto-accept rule would have done** (`eval:replay`, dev only): at 0.8 it accepts 31
+  relations and 26 or 27 placements per run, none of them wrong.
+- The dev landscape is small and the procedures were written on it, so its full marks say that the
+  setup works. What says something about other landscapes is the holdout; only the relations have
+  been measured there.
+- `/analyzr:relations` and `/analyzr:placements` work in `claude -p` with `--tools ""`. On the dev
+  landscape nothing hints at a claim input cut off: no assigned pair was left unjudged.
 
 ## What is verified
 
@@ -197,11 +224,11 @@ type it (`disable-model-invocation: true`; a `/analyzr:relations` in the `claude
 never on the model's own initiative.
 Details: [examples/agents/claude-code](../examples/agents/claude-code/README.md).
 
-**Model.** `claude-sonnet-5-5`, the Sonnet class CONCEPT §7 suggests for `relations`;
-`claude-opus-5-5` works the same way. Give the exact id, not an alias such as `sonnet`: Claude
-Code's system prompt names it, and the agent declares it as `llmModel`, which becomes a path
-segment of the recording. Keep one model for the whole run, and for the three runs the gate
-averages ([step 5](#5-record-and-score)).
+**Model.** `claude-sonnet-5-6`, the model of the first live runs (owner decision 58) and of the
+Sonnet class CONCEPT §7 suggests for `relations`; `claude-opus-5-6` works the same way. Give the
+exact id, not an alias such as `sonnet`: Claude Code's system prompt names it, and the agent
+declares it as `llmModel`, which becomes a path segment of the recording. Keep one model for the
+whole run, and for the three runs the gate averages ([step 5](#5-record-and-score)).
 
 ### Headless: `run-headless.sh` (recommended)
 
@@ -209,7 +236,7 @@ One fresh `claude -p "/analyzr:relations <project> <batch-size>"` per batch, unt
 pending:
 
 ```sh
-examples/agents/claude-code/run-headless.sh "$RUN_PROJECT" claude-sonnet-5-5 5 20
+examples/agents/claude-code/run-headless.sh "$RUN_PROJECT" claude-sonnet-5-6 5 20
 #                                            project        model             batch-size max-batches
 ```
 
@@ -219,7 +246,7 @@ examples/agents/claude-code/run-headless.sh "$RUN_PROJECT" claude-sonnet-5-5 5 2
 - It needs `ANALYZR_TOKEN` ([step 2](#2-seed-a-run-project)) and refuses to start while
   `ANTHROPIC_API_KEY` is set (`run-headless: ANTHROPIC_API_KEY is set, so claude -p would bill
   the API instead of your Claude subscription; …`, exit 2): `unset ANTHROPIC_API_KEY`.
-  `--allow-api-billing` as the first argument overrides the guard; not for these runs.
+  `--allow-api-billing` as the first argument overrides the guard (see the cost below).
   `ANALYZR_MAX_BUDGET_USD` caps each batch (`--max-budget-usd`).
 - The batches run in one new temporary directory under `$TMPDIR` (removed at the end), each with
   `--output-format json --model <model> --strict-mcp-config --mcp-config mcp.json --plugin-dir
@@ -230,7 +257,7 @@ examples/agents/claude-code/run-headless.sh "$RUN_PROJECT" claude-sonnet-5-5 5 2
   there steers how the agent judges.
 
 ```text
-project nordwind-handel-cc-1: 31 pending; batches of 5 with claude-sonnet-5-5; logs in …/analyzr-headless-nordwind-handel-cc-1-…
+project nordwind-handel-cc-1: 31 pending; batches of 5 with claude-sonnet-5-6; logs in …/analyzr-headless-nordwind-handel-cc-1-…
 batch 1: /analyzr:relations nordwind-handel-cc-1 5
   success, … turns, ~… USD
   pending: 31 -> 26
@@ -251,10 +278,11 @@ directory: `ANALYZR_LOG_DIR`, which must be new or empty, by default a new
 `analyzr-headless-<project>-<time>-XXXXXX` directory under `$TMPDIR` (`mktemp`). Tasks under a live
 lease do not count as pending: check [step 4](#4-watch-progress) before you record.
 
-Time and estimated cost per batch: the dev runs needed 1–3 minutes and about 75,000 tokens per
-task with a fresh context each; a batch of 5 in one context needs somewhat more, so expect about
-10 minutes and, at Sonnet 5.5 API prices, about $1 per batch (`total_cost_usd` in the log is the
-estimate). On a subscription the tokens count against your usage limit instead.
+Time and estimated cost, measured with Claude Sonnet 5.6 on 2026-12-29 (three runs side by side):
+a run of 31 tasks took 9 minutes and about $3.70, a batch of 5 between one and two minutes and
+about $0.54 (`total_cost_usd` in the log is the estimate). On a subscription the tokens count
+against your usage limit instead. `--allow-api-billing` is for a machine whose Claude Code has API
+access only, and a decision about money: the runs of decision 58 used it with the owner's OK.
 
 ### Interactive
 
@@ -265,7 +293,7 @@ MAX_MCP_OUTPUT_TOKENS=100000 claude \
   --strict-mcp-config --mcp-config "$ANALYZR_CHECKOUT/examples/agents/claude-code/mcp.json" \
   --plugin-dir "$ANALYZR_CHECKOUT/plugins/analyzr" \
   --tools "" --allowedTools "mcp__analyzr__*" \
-  --model claude-sonnet-5-5
+  --model claude-sonnet-5-6
 ```
 
 Start it from the shell where step 2 exported `ANALYZR_TOKEN` (`mcp.json` reads `${ANALYZR_TOKEN}` and
@@ -318,12 +346,12 @@ Use `claude-desktop-<n>` and `<landscape>-cd-<n>` in [step 2](#2-seed-a-run-proj
    and copy it:
 
    ```sh
-   sed -e "s/{{PROJEKT}}/$RUN_PROJECT/g" -e 's/{{MODELL_ID}}/claude-sonnet-5-5/g' -e 's/{{ANZAHL}}/5/g' \
+   sed -e "s/{{PROJEKT}}/$RUN_PROJECT/g" -e 's/{{MODELL_ID}}/claude-sonnet-5-6/g' -e 's/{{ANZAHL}}/5/g' \
      examples/agents/claude-desktop/start-prompt.de.md | pbcopy
    ```
 
    `{{MODELL_ID}}` is the exact API id of the model you pick in the chat: Claude Desktop shows a
-   product name, the agent declares this id as `llmModel` (Sonnet 5.5 is `claude-sonnet-5-5`).
+   product name, the agent declares this id as `llmModel` (Sonnet 5.6 is `claude-sonnet-5-6`).
    `{{ANZAHL}}` is the batch size.
 4. **First batch.** Open a new chat, pick the model, paste the prompt and send it. The agent loads
    the procedure with `get_procedure({id: "analyzr-relations"})`, claims one task at a time with
@@ -343,7 +371,7 @@ Use `claude-desktop-<n>` and `<landscape>-cd-<n>` in [step 2](#2-seed-a-run-proj
 
 ```sh
 pnpm eval:live --project "$RUN_PROJECT" --landscape "$LANDSCAPE" --no-write
-# analyzr-relations@0.2.1/claude-desktop-1/claude-sonnet-5-5/nordwind-handel.jsonl (not written): 5 tasks from project nordwind-handel-cd-1
+# analyzr-relations@0.2.1/claude-desktop-1/claude-sonnet-5-6/nordwind-handel.jsonl (not written): 5 tasks from project nordwind-handel-cd-1
 ```
 
 The third path segment is the declared `llmModel` (`none` if the agent declared none); the review
@@ -436,9 +464,9 @@ prints the live gate of the run's model. `--no-write` scores without writing, `-
 numbers as JSON, `--agent <name>` overrides the agent segment.
 
 ```text
-eval/recordings/analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-5/nordwind-handel.jsonl: 31 tasks from project nordwind-handel-cc-1
-analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-5/nordwind-handel.jsonl: 31 tasks, … pairs; precision … %, recall … % (∪ rules … %), F1 … %; must_not_link … (… at ≥ 0.8); … questions; … judged twice, … uncovered
-live gate analyzr-relations@0.2.1 / nordwind-handel / claude-sonnet-5-5 (dev): INCOMPLETE; 1 run, precision … %, recall … % (baseline 78.6 % from agent-sim analyzr-relations@0.2.1), F1 … %; must_not_link at ≥ 0.8: 0
+eval/recordings/analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl: 31 tasks from project nordwind-handel-cc-1
+analyzr-relations@0.2.1/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl: 31 tasks, … pairs; precision … %, recall … % (∪ rules … %), F1 … %; must_not_link … (… at ≥ 0.8); … questions; … judged twice, … uncovered
+live gate analyzr-relations@0.2.1 / nordwind-handel / claude-sonnet-5-6 (dev): INCOMPLETE; 1 run, precision … %, recall … % (baseline 78.6 % from agent-sim analyzr-relations@0.2.1), F1 … %; must_not_link at ≥ 0.8: 0
   - 1 of 3 runs
 ```
 
@@ -550,7 +578,7 @@ docker compose -p analyzr -f docker/compose.yaml exec server analyzr seed "$LAND
   --project "$RUN_PROJECT" --value-chains --issue-tokens --token-name "$RUN_AGENT"
 # prints "value chain: created r1" and the token (once)
 export ANALYZR_TOKEN=analyzr_at_…
-examples/agents/claude-code/run-headless.sh --skill placements "$RUN_PROJECT" claude-opus-5-5 1 5
+examples/agents/claude-code/run-headless.sh --skill placements "$RUN_PROJECT" claude-sonnet-5-6 1 5
 # or Claude Desktop with examples/agents/claude-desktop/start-prompt-placements.de.md,
 # or any client with the MCP prompt work_pipeline and kind "placement"
 ANALYZR_TOKEN=analyzr_at_… pnpm eval:live --project "$RUN_PROJECT" --landscape "$LANDSCAPE"
