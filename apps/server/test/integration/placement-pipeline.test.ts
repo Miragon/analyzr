@@ -772,6 +772,17 @@ describe('claim and submit', () => {
       by: expect.stringMatching(/^agent:/) as unknown,
     });
     expect(unplaced.find((u) => u.process === B)).not.toHaveProperty('judged');
+    // And on its card in „Offene Fragen“, the step below the reason.
+    const { items } = await json<OpenQuestionPage>(
+      await t.asOwner(`/api/v1/projects/${f.key}/open-questions?kind=placement-unsure`),
+    );
+    expect(items.map((q) => [q.subject.id, q.text, q.detail])).toEqual([
+      [
+        C,
+        'Fehlt in der Wertschöpfungskette ein Schritt für „Akte führen“, oder gehört der Prozess auf einen vorhandenen?',
+        'Kein Schritt für Aktenführung.\nVorschlag des Agenten für einen neuen Schritt: „Aktenführung“',
+      ],
+    ]);
   });
 
   it('offers only the processes without a verdict, and remembers a skipped one', async () => {
