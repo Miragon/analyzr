@@ -384,18 +384,19 @@ test('gates every procedure, landscape and declared model on its own', () => {
 
 // ------------------------------------------------------------ committed recordings
 
-test('scores the committed placement recordings of the simulation agent on the golden chains', async () => {
+test('scores the committed placement recordings on the golden chains: the simulation agent whole, the holdout by its headline view', async () => {
   const report = await replay();
   const placements = report.placements;
   assert.ok(placements);
   const current = getProcedure('analyzr-placements');
   assert.ok(current);
   const dir = `${current.id}@${current.version}/agent-sim/sim-policy-1`;
+  const simulated = placements.recordings.filter((s) => s.agent === 'agent-sim');
   assert.deepEqual(
-    placements.recordings.map((s) => s.file),
+    simulated.map((s) => s.file),
     [`${dir}/nordwind-handel.jsonl`, `${dir}/stadtwerke-auental.jsonl`],
   );
-  for (const s of placements.recordings) {
+  for (const s of simulated) {
     // Every process judged once in one task, nothing invalid, nothing skipped (assert.ok: no holdout value printed).
     assert.ok(s.tasks.lines === 1 && s.tasks.submitted === 1, s.file);
     assert.ok(s.invalid === 0 && s.skipped === 0 && s.outside === 0, s.file);
@@ -405,20 +406,37 @@ test('scores the committed placement recordings of the simulation agent on the g
   }
   // The baselines are the eval:placements rows.
   assert.deepEqual(placements.baselines.map((b) => b.landscape), ['nordwind-handel', 'stadtwerke-auental']);
-  // The simulation agent is no live run.
-  assert.deepEqual(placements.liveGate, []);
-  // The view: the holdout recording by its allow-listed keys, no holdout baseline rows (key names and PASS/FAIL only).
+  // The simulation agent is no live run: the gate covers exactly the groups with live runs.
+  assert.deepEqual(
+    placements.liveGate.map((g) => `${g.procedure} ${g.landscape} ${g.llmModel}`),
+    [
+      ...new Set(
+        placements.recordings
+          .filter((r) => r.agent !== 'agent-sim')
+          .map((r) => `${r.procedure} ${r.landscape} ${r.llmModel}`),
+      ),
+    ].sort(),
+  );
+  // The view: every holdout recording, simulated or live, by its allow-listed keys, no holdout baseline rows (key names and PASS/FAIL only).
   const view = placementReplayView(placements);
   assert.deepEqual(view.baselines.map((b) => b.landscape), ['nordwind-handel']);
   const holdout = view.recordings.filter(isHoldout);
-  assert.equal(holdout.length, 1);
-  assert.deepEqual(keyPaths(holdout), RECORDING_KEYS.map((k) => `[].${k}`));
+  assert.equal(holdout.length, placements.recordings.filter((s) => s.landscape === 'stadtwerke-auental').length);
+  for (const h of holdout) assert.deepEqual(keyPaths(h), RECORDING_KEYS, h.file);
   assert.ok(strayNumbers(holdout) === 0, 'holdout recording: numbers other than bucket bounds');
   // The holdout's placement section carries no process ref and no count of the holdout.
   const md = renderPlacementReplaySections(view).join('\n\n');
   const lines = sectionLines(md, 'stadtwerke-auental');
   // A failure names no ref (assert.ok, not doesNotMatch, which would print the section).
   assert.ok(!lines.some((l) => /#Process_|#\w+_\w+/.test(l)), 'a holdout placement section names a process ref (not shown)');
-  const label = /analyzr-placements@\d+\.\d+\.\d+[^|`]*stadtwerke-auental(\.jsonl)?|sim-policy-1|recall@[13]|\bF1\b/g;
-  assert.ok(strayDigitLines(lines, [label]) === 0, 'holdout placement lines: digits other than ranges and labels');
+  // A live gate on the holdout: its status and its number of runs, no other number.
+  const gates = view.liveGate.filter(isHoldout);
+  for (const g of gates) assert.deepEqual(keyPaths(g), HOLDOUT_KEYS.liveGate, g.procedure);
+  assert.ok(strayNumbers(gates) === 0, 'holdout placement live gate: numbers other than its runs');
+  const labels = [
+    /analyzr-placements@\d+\.\d+\.\d+[^|`]*stadtwerke-auental(\.jsonl)?|recall@[13]|\bF1\b/g,
+    /\| (pass|fail|incomplete) \| \d+ \|/g,
+    ...new Set(holdout.flatMap((h) => [h.agent, h.llmModel])),
+  ];
+  assert.ok(strayDigitLines(lines, labels) === 0, 'holdout placement lines: digits other than ranges and labels');
 });

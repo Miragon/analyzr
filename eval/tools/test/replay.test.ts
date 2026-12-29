@@ -169,7 +169,7 @@ test('scores judge-once results: double work, uncovered pairs, invalid no-links 
   );
 });
 
-test('scores the committed recordings of the simulation agent', async () => {
+test('scores the committed recordings: the simulation agent whole, the holdout by its headline view', async () => {
   const report = await replay();
   const files = report.recordings.map((s) => s.file);
   // The simulation agent declares the procedure the claims name: its current version.
@@ -200,20 +200,28 @@ test('scores the committed recordings of the simulation agent', async () => {
       ),
     ].sort(),
   );
-  // The holdout recording as written and printed: the allow-listed keys and bucket bounds only
-  // (key names and PASS/FAIL only).
+  // Every holdout recording, simulated or live, as written and printed: the allow-listed keys and
+  // bucket bounds only (key names and PASS/FAIL only).
   const view = replayView(report);
   const holdout = view.recordings.filter(isHoldout);
-  assert.equal(holdout.length, 1);
-  assert.deepEqual(keyPaths(holdout), HOLDOUT_KEYS.replay.map((k) => `[].${k}`));
+  assert.equal(holdout.length, files.filter((f) => f.endsWith('/stadtwerke-auental.jsonl')).length);
+  for (const h of holdout) assert.deepEqual(keyPaths(h), HOLDOUT_KEYS.replay, h.file);
   assert.ok(strayNumbers(holdout) === 0, 'holdout recording: numbers other than bucket bounds');
   assert.ok(strayNumbers(view.autoAcceptWhatIf?.relations.filter(isHoldout)) === 0, 'holdout what-if: numbers');
   assert.deepEqual(keyPaths(view.autoAcceptWhatIf?.relations.filter(isHoldout)), HOLDOUT_KEYS.whatIf.map((k) => `[].${k}`));
-  const label = /analyzr-[a-z]+@\d+\.\d+\.\d+[^|`]*stadtwerke-auental(\.jsonl)?|sim-policy-1|recall@[13]|\bF1\b/g;
+  // A live gate on the holdout: its status and its number of runs, no other number.
+  const gates = view.liveGate.filter(isHoldout);
+  for (const g of gates) assert.deepEqual(keyPaths(g), HOLDOUT_KEYS.liveGate, g.procedure);
+  assert.ok(strayNumbers(gates) === 0, 'holdout live gate: numbers other than its runs');
+  const labels = [
+    /analyzr-[a-z]+@\d+\.\d+\.\d+[^|`]*stadtwerke-auental(\.jsonl)?|recall@[13]|\bF1\b/g,
+    /\| (pass|fail|incomplete) \| \d+ \|/g,
+    ...new Set(holdout.flatMap((h) => [h.agent, h.llmModel])),
+  ];
   const lines = sectionLines(renderReplayMarkdown(report), 'stadtwerke-auental');
-  assert.ok(strayDigitLines(lines, [label]) === 0, 'holdout lines of replay.md: digits other than ranges and labels');
+  assert.ok(strayDigitLines(lines, labels) === 0, 'holdout lines of replay.md: digits other than ranges and labels');
   const out = view.recordings.filter(isHoldout).map(scoreLine);
-  assert.ok(strayDigitLines(out, [label]) === 0, 'holdout console line: digits other than ranges and labels');
+  assert.ok(strayDigitLines(out, labels) === 0, 'holdout console line: digits other than ranges and labels');
   // The committed report is up to date (regenerate with `pnpm eval:replay`). Compared by
   // digest: the report has holdout sections, so a failure never prints a diff of it.
   const committed = await readFile(fileURLToPath(new URL('../../reports/replay.md', import.meta.url)), 'utf8');
