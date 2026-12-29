@@ -461,7 +461,7 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   and nobody judged (`bounds.pairsOmitted`);
  * - `judged`: every current agent judgement (live pipeline proposal or
  *   no-link whose basis equals both models' heads and the procedure claims
- *   name) on a pair touching the model, any origin and principal, the
+ *   name, with no human note on the pair since its claim) on a pair touching the model, any origin and principal, the
  *   claimant's own included ({@link ClaimJudged}); sorted by pair, then
  *   link before no-link, then origin, handle and id; left out when there is
  *   none;
@@ -903,8 +903,8 @@ export type InvalidReason = (typeof INVALID_REASONS)[number];
  * Outcome of one proposal (CONCEPT §3):
  * - `applied`: recorded;
  * - `duplicate`: nothing new (the caller's identical live pipeline
- *   proposal on the same model versions under the same procedure, an
- *   accepted relation with the same endpoints, or an earlier item of the
+ *   proposal on the same model versions under the same procedure, with no
+ *   human note its claim missed, an accepted relation with the same endpoints, or an earlier item of the
  *   same submission);
  * - `suppressed`: a human already decided and the endpoint fingerprints are
  *   unchanged, so nothing is recorded (a submission's proposal on a held
@@ -944,7 +944,8 @@ export type NoLinkInvalidReason = (typeof NO_LINK_INVALID_REASONS)[number];
  * Outcome of one no-link:
  * - `stored`: recorded as the caller's judgement of the typed pair;
  * - `duplicate`: nothing new (an earlier no-link of the same submission on
- *   the typed pair, or the caller's live, current no-link on it);
+ *   the typed pair, or the caller's live, current no-link on it whose claim
+ *   missed no human note);
  * - `invalid:<reason>`: not recorded ({@link NO_LINK_INVALID_REASONS};
  *   `type-required`: the endpoints fit several types, `also-proposed`: the
  *   submission also proposes the typed pair).
@@ -1030,7 +1031,8 @@ export const SubmissionResult = z
     }),
     /**
      * Earlier pipeline proposals this submission withdrew: judged on another
-     * version of the model or under another procedure, or the caller's own
+     * version of the model or under another procedure, or without a human
+     * note this submission judged the pair with (M6 S5b), or the caller's own
      * proposal from an analysis of the model that a no-link replaces.
      */
     withdrawn: z.number().int().min(0),

@@ -1057,8 +1057,8 @@ describe('notes (M6 S5a, S5c-1; a hold’s answer since UX2b)', () => {
     expect(within(box).queryByTestId('note-permanent')).toBeNull();
     const effect = within(box).getByTestId('note-effect').textContent;
     expect(effect).toBe(
-      'Die Antwort wird an der Relation gespeichert. Die Agenten berücksichtigen die Antwort, ' +
-        'sobald sie diese Relation neu bewerten. Die Vormerkung bleibt, bis du sie entscheidest.',
+      'Die Antwort wird an der Relation gespeichert. Hat ein Agent die Relation schon beurteilt, ' +
+        'wird sie mit der Antwort neu geprüft. Die Vormerkung bleibt, bis du sie entscheidest.',
     );
     expect(box.textContent).not.toMatch(/Notiz|Paar/);
     const save = within(box).getByRole('button', { name: 'Antwort speichern (nicht änderbar)' });

@@ -156,7 +156,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, as a note on relation rel_1`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  agents take the note into account when the pair is judged again; the hold stays until a human decides it',
+        '  if an agent judged the pair, it is queued to be judged again with the note; the hold stays until a human decides it',
         '  a note leaves the question open; its action „Entscheiden“: in the web UI',
         '',
       ].join('\n'),
@@ -180,7 +180,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], p.io)).toBe(0);
     expect(p.out()).toContain(`p: note on ${Q1} recorded, as a note on placement plc_1\n`);
     expect(p.out()).toContain(
-      '  the process is due again; nothing is queued (analyzr value-chain requeue queues the placement task)\n',
+      '  unless a step holds the process already, the placement task is queued to judge it again with the note\n',
     );
     // A held placement keeps homing its process: nothing becomes due.
     const h = owner(

@@ -56,9 +56,9 @@ const isUnknownQuestion = (error: unknown) =>
  * open question (≤ 2,000
  * characters, no personal data). Its save button says that a stored note
  * cannot be changed (UX4), the dialog where it goes (`noteEffectText`, by the item's
- * subject and kind): on the item's relation (the agents take it into
- * account with the pair's next judgement) or placement (on an agent's
- * question the process becomes due; a held placement stays held, so no
+ * subject and kind): on the item's relation (a pair an agent judged is
+ * judged again with it) or placement (on an agent's question the process is
+ * judged again; a held placement stays held, so no
  * agent gets the process until the reviewer decides), else at the question.
  * A note informs and leaves the item open; its action ends it. The
  * personal-data check of the contracts runs as the reviewer types and warns,

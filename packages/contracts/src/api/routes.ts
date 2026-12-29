@@ -1115,7 +1115,8 @@ export const apiRoutes = withDemoReadOnly({
       "Agents' live, current no-links (pairs judged unrelated), also on pairs without a relation",
     description:
       'Every live no-link whose basis is still current (both models unchanged, the procedure ' +
-      'claims name now), oldest first; `modelKey` keeps those with an endpoint in that model. ' +
+      'claims name now; one a human note outdated stays listed until the pair is judged ' +
+      'again), oldest first; `modelKey` keeps those with an endpoint in that model. ' +
       'A no-link on a pair that also has a relation shows there too (`Relation.noLinks`).',
     request: { params: projectParams, query: NoLinkQuery },
     responses: { 200: json(NoLinkList, 'No-links'), ...problems(...READ_PROBLEMS) },
@@ -1317,11 +1318,11 @@ export const apiRoutes = withDemoReadOnly({
       '`open_question_answer`; a note informs and leaves the item `open` (only an outside mark ' +
       "makes it `answered`, `actOnOpenQuestion`). The body is `{text}` only: S5a's `kind` is " +
       'gone and gets 422. Where the text lands: on a relation (held, ' +
-      "or proposed with an agent's question) a human note through the note use case, so the " +
-      'next claim of either model shows it (a hold stays until a human decides it); on a ' +
-      "placement a human note through the placement note use case (on an agent's question the " +
-      'process becomes due, nothing is queued; a held placement keeps homing its process, so ' +
-      'it is not due until a human decides the hold); anything else stays with the answer ' +
+      "or proposed with an agent's question) a human note as by `addRelationNote`, which has " +
+      'agents judge the pair again (a hold stays until a human decides it); on a placement a ' +
+      "human note as by `addPlacementNote` (on an agent's question the process becomes due and " +
+      "the chain's task is queued; a held placement keeps homing its process, so nothing is " +
+      'due until a human decides the hold); anything else stays with the answer ' +
       '(shown and exported, it reaches no agent before M6 S7). A note identical to the ' +
       "id's latest note answers " +
       '200 `unchanged` and writes nothing. The text is compared and stored with LF line breaks ' +
@@ -1347,7 +1348,8 @@ export const apiRoutes = withDemoReadOnly({
     description:
       'The rows of the CSV the export wrote (`id`, `Antwort`; `readAnswerSheet` in ' +
       '`@analyzr/contracts/open-question-csv` reads them), each filled `Antwort` recorded as a ' +
-      'note as by `answerOpenQuestion`, all in one transaction. A sheet exported before M6 ' +
+      'note as by `answerOpenQuestion`, all in one transaction, each model and the chain ' +
+      'queued once. A sheet exported before M6 ' +
       'S5c-1 still reads: its `Antwortart` „Liegt außerhalb der Landschaft“ ' +
       '(`outside-landscape`) records an outside mark with the text as its note, except on a ' +
       'relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty ' +
@@ -1358,8 +1360,8 @@ export const apiRoutes = withDemoReadOnly({
       '`Antwortart` or an id an earlier row answers is listed `invalid` and never stored; a ' +
       "note identical to the item's latest note, or a mark on an item a live mark marks, is " +
       '`unchanged`. `row` is the position in `rows`. ' +
-      '`dryRun=true` lists the same and ' +
-      `stores nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ` +
+      '`dryRun=true` lists the same, ' +
+      `stores and queues nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ` +
       `${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above). ` +
       `${BUSY_REFUSED} So is the dry run.`,
     request: {
@@ -1519,6 +1521,13 @@ export const apiRoutes = withDemoReadOnly({
     operationId: 'addRelationNote',
     tags: ['review'],
     summary: 'Add a note to a relation, e.g. the answer to a held question (humans only)',
+    description:
+      'The note never changes the status or the version, and the next claim of either model ' +
+      "shows it. It joins the basis of the pair's agent judgements (M6 S5b): one whose claim " +
+      'did not show it is no longer current, and the model whose analysis made it is queued in ' +
+      'the same transaction (a claimed task gets a follow-up), so agents judge that pair ' +
+      'again, the others not. Nothing is queued on a pair no agent judged, an accepted one, a ' +
+      'rejected one with unchanged ends, or an obsolete or manual relation.',
     request: { params: relationParams, body: jsonBody(NoteBody) },
     responses: {
       201: json(RelationAssertion, 'The note'),
@@ -1792,6 +1801,11 @@ export const apiRoutes = withDemoReadOnly({
     operationId: 'addPlacementNote',
     tags: ['value-chains'],
     summary: 'Add a note to a placement, e.g. the answer to a held question (humans only)',
+    description:
+      'The note never changes the status or the version. On a proposal whose process is still ' +
+      "open it makes the process due and queues the chain's placement task in the same " +
+      'transaction (M6 S5b; a claimed one gets a follow-up), whose claim shows it. Nothing is ' +
+      'queued on a held, accepted or rejected placement, or one on a removed step.',
     request: { params: placementParams, body: jsonBody(NoteBody) },
     responses: {
       201: json(PlacementAssertion, 'The note'),
@@ -1862,7 +1876,8 @@ export const apiRoutes = withDemoReadOnly({
       '`suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or ' +
       '`invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline ' +
       'proposals and no-links on pairs touching the model that were judged on another version of ' +
-      'the model or under another procedure are withdrawn; current judgements stay. A ' +
+      'the model or under another procedure are withdrawn, and so are those on a pair this ' +
+      'submission judged with a human note they missed; current judgements stay. A ' +
       '`placement` task (`kind: "placement"` in the result): per placement and unsure item an ' +
       'outcome, the withdrawn stale or replaced pipeline proposals, the input processes left ' +
       'without a verdict (`skipped`) and whether a follow-up task was queued. 422 ' +

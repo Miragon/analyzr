@@ -149,11 +149,11 @@ function storedAs(target: OpenQuestionAnswerTarget, subjectId?: string): string 
 }
 
 /**
- * What a recorded note does today (M6 §4.5 "Where the text lands", S5a),
- * by the item's subject and kind: a relation's note reaches agents with the
- * pair's next judgement (a hold stays for a human to decide); on a placement
- * an agent asked about, the process is due, nothing is queued; a held
- * placement keeps homing its process, so no agent gets it until a human
+ * What a recorded note does today (M6 §4.5 "Where the text lands", S5b),
+ * by the item's subject and kind: a relation's note has the pair judged again
+ * where an agent judged it (a hold stays for a human to decide); on a
+ * placement an agent asked about, the chain's task is queued while no step
+ * holds the process; a held placement keeps homing its process, so no agent gets it until a human
  * decides the hold; for steps and the value chain, which no model documents,
  * the chain is the way in; else the model's documentation.
  */
@@ -162,12 +162,12 @@ export function answerEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): 
   switch (question.subject.type) {
     case 'relation':
       return held
-        ? 'agents take the note into account when the pair is judged again; the hold stays until a human decides it'
-        : 'agents take the note into account when the pair is judged again';
+        ? 'if an agent judged the pair, it is queued to be judged again with the note; the hold stays until a human decides it'
+        : 'if an agent judged the pair, it is queued to be judged again with the note';
     case 'placement':
       return held
         ? 'the placement stays held, so no agent gets the process: decide the hold in the review screen of the web UI'
-        : 'the process is due again; nothing is queued (analyzr value-chain requeue queues the placement task)';
+        : 'unless a step holds the process already, the placement task is queued to judge it again with the note';
     case 'step':
     case 'value-chain':
       return 'no agent sees it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model';

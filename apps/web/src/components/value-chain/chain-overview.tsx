@@ -331,8 +331,8 @@ export interface ChainOverviewProps {
  * task, then „Agent starten“ for owners); „Wartet auf den Agenten · Agent
  * starten“ while a task is queued; „3 Prozesse fällig · Agent starten“ when
  * processes are due without a queued or claimed task (reviewers' decisions
- * and notes make processes due but queue nothing; chains from before the
- * pipeline), which schedules the task first. Editors see the lines with a
+ * make processes due but queue nothing; chains from before the pipeline),
+ * which schedules the task first. Editors see the lines with a
  * plain button and no popover, viewers the text only.
  */
 function StageLine({

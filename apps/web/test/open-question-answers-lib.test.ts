@@ -78,7 +78,7 @@ describe('where an answer lands', () => {
     }
     // „mögliche Relation“, never „Paar“ (glossary): the relation the note is on.
     expect(AGENTS_SENTENCE).toBe(
-      'Die Agenten berücksichtigen die Notiz, sobald sie diese Relation neu bewerten.',
+      'Hat ein Agent die Relation schon beurteilt, wird sie mit der Notiz neu geprüft.',
     );
   });
 
@@ -132,10 +132,9 @@ describe('where an answer lands', () => {
     );
   });
 
-  it("makes the process due on an agent's placement question only; a held placement stays held", () => {
+  it("has the process judged again on an agent's placement question only; a held placement stays held", () => {
     const asked = noteEffectText({ kind: 'agent-question', subject: { type: 'placement' } });
-    expect(asked).toContain('Der Prozess wird damit fällig');
-    expect(asked).toContain('eingeplant wird dadurch noch keine');
+    expect(asked).toContain('prüft ihn der Platzierungsagent mit der Notiz neu');
     // A held placement homes its process: it never becomes due, no agent gets it.
     const held = noteEffectText({ kind: 'held', subject: { type: 'placement' } });
     expect(held).not.toContain('fällig');
@@ -151,7 +150,7 @@ describe('where an answer lands', () => {
       `Die Antwort wird an der Relation gespeichert. ${AGENTS_SENTENCE_ANSWER} ${HOLD_STAYS}`,
     );
     expect(AGENTS_SENTENCE_ANSWER).toBe(
-      'Die Agenten berücksichtigen die Antwort, sobald sie diese Relation neu bewerten.',
+      'Hat ein Agent die Relation schon beurteilt, wird sie mit der Antwort neu geprüft.',
     );
     expect(HOLD_STAYS).toBe('Die Vormerkung bleibt, bis du sie entscheidest.');
     for (const text of [held, heldRelation]) {
