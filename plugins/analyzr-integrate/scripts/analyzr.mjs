@@ -9161,6 +9161,14 @@ const NoLinkItem = object({
 	id: "NoLinkItem",
 	description: "A pair judged unrelated."
 });
+const GapItem = object({
+	subject: string().max(LOOSE_REF),
+	kind: string().max(LOOSE_REF),
+	text: string().max(LOOSE_TEXT).default("")
+}).meta({
+	id: "GapItem",
+	description: "A fact the analysed model lacks."
+});
 const UnsureItem = object({
 	process: string().max(LOOSE_REF),
 	reason: string().max(LOOSE_TEXT).default(""),
@@ -9177,6 +9185,7 @@ const SubmitAnalysisBody = object({
 	llmModel: plainName(100).nullable().default(null),
 	relations: array(ProposalItem).max(200).default([]),
 	noLinks: array(NoLinkItem).max(500).default([]),
+	gaps: array(GapItem).max(20).optional(),
 	placements: array(PlacementItem).max(200).optional(),
 	unsure: array(UnsureItem).max(200).optional(),
 	summary: string().max(500).nullable().default(null),
@@ -9241,6 +9250,37 @@ const SubmissionNoLinks = object({
 	id: "SubmissionNoLinks",
 	description: "Outcome of the no-links of a submission."
 });
+const GapOutcome = _enum([
+	"stored",
+	"duplicate",
+	...[
+		"wrong-task-kind",
+		"kind-not-allowed",
+		"malformed-ref",
+		"outside-task-model",
+		"unknown-ref",
+		"text-required",
+		"text-too-long",
+		"control-characters"
+	].map((r) => `invalid:${r}`)
+]).meta({
+	id: "GapOutcome",
+	description: "Outcome of one gap."
+});
+const SubmissionGaps = object({
+	items: array(object({
+		index: number$1().int().min(0),
+		result: GapOutcome
+	})),
+	counts: object({
+		stored: number$1().int().min(0),
+		duplicate: number$1().int().min(0),
+		invalid: number$1().int().min(0)
+	})
+}).meta({
+	id: "SubmissionGaps",
+	description: "Outcome of the gaps of a submission."
+});
 const TypedPair = object({
 	type: JudgedType,
 	from: Ref,
@@ -9280,7 +9320,8 @@ const SubmissionResult = object({
 	withdrawn: number$1().int().min(0),
 	noLinks: SubmissionNoLinks.optional(),
 	withdrawnNoLinks: number$1().int().min(0).optional(),
-	uncovered: UncoveredPairs.optional()
+	uncovered: UncoveredPairs.optional(),
+	gaps: SubmissionGaps.optional()
 }).meta({
 	id: "SubmissionResult",
 	description: "Outcome of a submission, per item."
@@ -9371,7 +9412,8 @@ const PlacementSubmissionResult = object({
 		count: number$1().int().min(0),
 		processes: array(Ref).max(50)
 	}),
-	followUp: boolean()
+	followUp: boolean(),
+	gaps: SubmissionGaps.optional()
 }).meta({
 	id: "PlacementSubmissionResult",
 	description: "Outcome of a placement task submission, per item."
@@ -9476,6 +9518,7 @@ const ClaimInputSummary = object({
 const RecordedSubmission = object({
 	relations: array(ProposalItem),
 	noLinks: array(NoLinkItem),
+	gaps: array(GapItem).optional(),
 	summary: string().nullable(),
 	costUsd: number$1().nullable()
 });
@@ -9491,7 +9534,8 @@ const RecordedResult = object({
 	})),
 	noLinks: SubmissionResult.shape.noLinks,
 	withdrawnNoLinks: SubmissionResult.shape.withdrawnNoLinks,
-	uncovered: object({ count: number$1().int().min(0) }).optional()
+	uncovered: object({ count: number$1().int().min(0) }).optional(),
+	gaps: SubmissionResult.shape.gaps
 });
 const RelationRecordingLine = object({
 	format: literal(RECORDING_FORMAT),
@@ -9531,6 +9575,7 @@ const PlacementClaimInputSummary = object({
 const RecordedPlacementSubmission = object({
 	placements: array(PlacementItem),
 	unsure: array(UnsureItem),
+	gaps: array(GapItem).optional(),
 	summary: string().nullable(),
 	costUsd: number$1().nullable()
 });
@@ -9546,7 +9591,8 @@ const RecordedPlacementResult = object({
 	})),
 	unsure: PlacementSubmissionResult.shape.unsure,
 	skipped: object({ count: number$1().int().min(0) }),
-	followUp: boolean()
+	followUp: boolean(),
+	gaps: PlacementSubmissionResult.shape.gaps
 });
 union([object({
 	format: literal(RECORDING_FORMAT),
@@ -10783,6 +10829,7 @@ const OpenQuestionKind = _enum([
 	"step-without-process",
 	"unresolved-link",
 	"external-partner",
+	"missing-info",
 	"summary-note",
 	"unjudged",
 	"black-box-partner",
@@ -10804,6 +10851,7 @@ const OpenQuestionSource = _enum([
 	"agent-question",
 	"unsure",
 	"no-link",
+	"gap",
 	"summary",
 	"unjudged",
 	"signal",
@@ -11554,7 +11602,8 @@ function agentTexts(q) {
 		case "agent-question":
 		case "summary": return [q.text];
 		case "unsure":
-		case "no-link": return q.detail === null ? [] : [q.detail];
+		case "no-link":
+		case "gap": return q.detail === null ? [] : [q.detail];
 		case "hold": return [];
 		case "finding":
 		case "value-chain-finding":
@@ -12333,7 +12382,7 @@ withDemoReadOnly({
 		operationId: "listOpenQuestions",
 		tags: ["open-questions"],
 		summary: "Open questions: the gaps that block links and placements, from every source and the gap signals",
-		description: "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item, and an undocumented process an agent found unclear (`process-unclear`) no `undocumented-process` item: the unsure item offers the amendment. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
+		description: "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target`, `collaboration` or `missing-info`, the gaps agents reported (`missing-info`, M6 §4.6), the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item, and an undocumented process an agent found unclear (`process-unclear`) no `undocumented-process` item: the unsure item offers the amendment. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
 		request: {
 			params: projectParams,
 			query: OpenQuestionQuery
@@ -12349,7 +12398,7 @@ withDemoReadOnly({
 		operationId: "exportOpenQuestions",
 		tags: ["open-questions"],
 		summary: "The open questions as a Markdown or CSV download, with the filters of the list",
-		description: `Every open question matching the filters, in list order, as an attachment. Without \`group\`, only the \`ask\` items („Zu klären“, UX2a: the customer is asked what needs clarifying, not the agents' questions on proposals), unless \`kind\` or \`source\` names what to export (then every group); the file name stays \`offene-fragen-<project key>\` for that default. \`markdown\` (default): for the customer, in plain German: the date of the project's latest event („Stand 17.10.2026“) with the count of open and settled items, grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never the folder), per item its question and reason (an agent's verbatim reason after „Laut Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id only as an HTML comment after the heading (\`<!-- q-… -->\`, invisible when rendered, the way back to \`analyzr questions answer\`); no refs, seqs, sources or handles. \`csv\`: the questions without the informational items (\`summary-note\`, \`descriptive-model\`, which ask nothing), UTF-8 with a byte order mark, \`;\`-separated (what German spreadsheet programs open directly), CRLF, every field quoted, the columns ${OPEN_QUESTION_CSV_COLUMNS.map((c) => `\`${c}\``).join(", ")}; \`Frage\` holds the question, its reason as the second sentence and „Betrifft: …“; \`Antwort\` is empty for the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is \`unchanged\`); a sheet exported before UX2a names the contact column \`Ansprechpartner-Hinweis\` and reads all the same. A cell starting with \`=\`, \`+\`, \`-\`, \`@\`, a tab, a carriage return or their full-width forms (also after a run of \`'\`) gets a leading \`'\`, so spreadsheets never run it as a formula. The file name carries the filters (\`offene-fragen-<project key>-<filters>.csv\`; \`state=open\` adds nothing, the name says „offene“ already). While the head's candidate pass is unavailable, the header \`Analyzr-Candidates-Unavailable\` names why, the Markdown says so below its date, and no \`isolated-process\` item is exported (blind review 14).`,
+		description: `Every open question matching the filters, in list order, as an attachment. Without \`group\`, only the \`ask\` items („Zu klären“, UX2a: the customer is asked what needs clarifying, not the agents' questions), unless \`kind\` or \`source\` names what to export (then every group); the file name stays \`offene-fragen-<project key>\` for that default. \`markdown\` (default): for the customer, in plain German: the date of the project's latest event („Stand 17.10.2026“) with the count of open and settled items, grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never the folder), per item its question and reason (an agent's verbatim reason after „Laut Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id only as an HTML comment after the heading (\`<!-- q-… -->\`, invisible when rendered, the way back to \`analyzr questions answer\`); no refs, seqs, sources or handles. \`csv\`: the questions without the informational items (\`summary-note\`, \`descriptive-model\`, which ask nothing), UTF-8 with a byte order mark, \`;\`-separated (what German spreadsheet programs open directly), CRLF, every field quoted, the columns ${OPEN_QUESTION_CSV_COLUMNS.map((c) => `\`${c}\``).join(", ")}; \`Frage\` holds the question, its reason as the second sentence and „Betrifft: …“; \`Antwort\` is empty for the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is \`unchanged\`); a sheet exported before UX2a names the contact column \`Ansprechpartner-Hinweis\` and reads all the same. A cell starting with \`=\`, \`+\`, \`-\`, \`@\`, a tab, a carriage return or their full-width forms (also after a run of \`'\`) gets a leading \`'\`, so spreadsheets never run it as a formula. The file name carries the filters (\`offene-fragen-<project key>-<filters>.csv\`; \`state=open\` adds nothing, the name says „offene“ already). While the head's candidate pass is unavailable, the header \`Analyzr-Candidates-Unavailable\` names why, the Markdown says so below its date, and no \`isolated-process\` item is exported (blind review 14).`,
 		request: {
 			params: projectParams,
 			query: OpenQuestionExportQuery
@@ -12847,7 +12896,7 @@ withDemoReadOnly({
 		operationId: "submitAnalysis",
 		tags: ["analyses"],
 		summary: "Submit the result of a claimed task (idempotent by submissionId)",
-		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
+		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, the assigned pairs left unjudged (`uncovered`), and per gap, when the submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind; `gaps` on a placement task are refused per item instead); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
 		request: {
 			params: analysisParams,
 			body: jsonBody(SubmitAnalysisBody)
@@ -15309,7 +15358,7 @@ function parseFilter(opts) {
 		const groups = [];
 		for (const value of opts.group.flatMap((g) => g.split(","))) {
 			const group = OpenQuestionGroup.safeParse(value.trim());
-			if (!group.success) throw new CliError(`unknown group ${JSON.stringify(value)}; one of ${OpenQuestionGroup.options.join(", ")} (ask: to clarify, agent: the agents' questions on their proposals, proposal: decided on the value chain, info: for information)`);
+			if (!group.success) throw new CliError(`unknown group ${JSON.stringify(value)}; one of ${OpenQuestionGroup.options.join(", ")} (ask: to clarify, agent: the agents' questions on their proposals and what they found missing, proposal: decided on the value chain, info: for information)`);
 			if (!groups.includes(group.data)) groups.push(group.data);
 		}
 		if (groups.length > 0) filter.group = groups;
@@ -18415,7 +18464,7 @@ function buildCoreProgram(io, options) {
 		...opts
 	}));
 	const questions = program.command("questions").description("list and export the open questions of a project (list, the default), add notes (answer) or act on them (outside, link, place, amend)");
-	questions.command("list", { isDefault: true }).description("the open questions of a project, questions before value chain findings and informational items, each most open decisions first: a table with the primary action and the suggested targets, JSON, or the Markdown or CSV export (any credential)").requiredOption("-p, --project <project>", "project key or id").option("--model <key>", "only questions touching this model, or a model below this folder").option("--kind <kind>", "only this kind, e.g. call-target-unknown or black-box-partner").option("--source <source>", "only this source, e.g. finding, hold, agent-question or signal").option("--ask-who <name>", "only questions whose contact hint names this lane, step owner or folder exactly").option("--state <state>", "only open, or only answered questions (marked outside the landscape)").option("--group <group>", "only this group: ask (to clarify), agent (the agents' questions on their proposals), proposal (decided on the value chain) or info; repeat or comma-separate for several (the export holds only ask without it)", collect).option("--format <format>", "text (a table, the default), md (the Markdown export), csv (the CSV export for the customer, its column Antwort empty or holding the latest note; both only the questions to clarify unless --group, --kind or --source says otherwise) or json").option("-o, --output <file>", "write to this file (default: stdout)").action((opts) => questionsCommand(io, {
+	questions.command("list", { isDefault: true }).description("the open questions of a project, questions before value chain findings and informational items, each most open decisions first: a table with the primary action and the suggested targets, JSON, or the Markdown or CSV export (any credential)").requiredOption("-p, --project <project>", "project key or id").option("--model <key>", "only questions touching this model, or a model below this folder").option("--kind <kind>", "only this kind, e.g. call-target-unknown or black-box-partner").option("--source <source>", "only this source, e.g. finding, hold, agent-question or signal").option("--ask-who <name>", "only questions whose contact hint names this lane, step owner or folder exactly").option("--state <state>", "only open, or only answered questions (marked outside the landscape)").option("--group <group>", "only this group: ask (to clarify), agent (the agents' questions on their proposals and what they found missing), proposal (decided on the value chain) or info; repeat or comma-separate for several (the export holds only ask without it)", collect).option("--format <format>", "text (a table, the default), md (the Markdown export), csv (the CSV export for the customer, its column Antwort empty or holding the latest note; both only the questions to clarify unless --group, --kind or --source says otherwise) or json").option("-o, --output <file>", "write to this file (default: stdout)").action((opts) => questionsCommand(io, {
 		...globals(),
 		...opts,
 		outputInWorkspace: options.questionsIntoWorkspace
@@ -18429,7 +18478,7 @@ function buildCoreProgram(io, options) {
 		...globals(),
 		...opts
 	}));
-	questions.command("link").description("answer an open question with a link as a human (owner key): a live proposal between the question's element and the target is accepted, else an accepted manual relation is written").argument("<id>", "open question id (q-…), as analyzr questions lists it").requiredOption("-p, --project <project>", "project key or id").option("--to <target>", "the target: a ref, the key of a model with one process, or a unique process name; repeat for several where the question takes several (at most 10)", collect).option("--pair <ref...>", "the two refs of one of the pairs the question lists (Paare ohne Urteil), instead of --to").option("--note <text>", `${noteHelp}, added to the rationale`).option("--json", "print JSON").action((id, opts) => questionsLinkCommand(io, id, {
+	questions.command("link").description("answer an open question with a link as a human (owner key): a live proposal between the question's element and the target is accepted, else an accepted manual relation is written").argument("<id>", "open question id (q-…), as analyzr questions lists it").requiredOption("-p, --project <project>", "project key or id").option("--to <target>", "the target: a ref, the key of a model with one process, or a unique process name; repeat for several where the question takes several (at most 10)", collect).option("--pair <ref...>", "the two refs of one of the pairs the question lists (Paare ohne Urteil, Angabe fehlt), instead of --to").option("--note <text>", `${noteHelp}, added to the rationale`).option("--json", "print JSON").action((id, opts) => questionsLinkCommand(io, id, {
 		...globals(),
 		...opts
 	}));

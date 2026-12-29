@@ -86,8 +86,9 @@ async function downloadExport(
  * „Für den Kunden exportieren …“ (UX-SIMPLIFICATION.md §3.3 item 4, owner
  * decision 26, Q11): „Zum Lesen (Markdown)“ or „Zum Ausfüllen (CSV)“, the
  * questions „Zu klären“ under the list's filters, and „Auch Fragen der
- * Agenten (n)“ off by default (shown only when there are any); while „Art“
- * shows the agents' questions, those; only open items, as the list shows
+ * Agenten (n)“ off by default (shown only when there are any; what they
+ * found missing among them); while „Art“ shows the agents' questions or the
+ * missing information, those; only open items, as the list shows
  * them. Before the download it says how many of these questions carry an
  * agent's text with likely contact data (M6 S7 step 4) and where their hints
  * stand, from the tab's list, which „Übersicht“ loads with the dialog; it
@@ -183,7 +184,11 @@ function ExportForm({
       <DialogHeader>
         <DialogTitle>Für den Kunden exportieren</DialogTitle>
         <DialogDescription>
-          {agents ? 'Die Fragen der Agenten' : 'Die Fragen „Zu klären“'}
+          {filters.kind === 'missing-info'
+            ? 'Die fehlenden Angaben laut Agenten'
+            : agents
+              ? 'Die Fragen der Agenten'
+              : 'Die Fragen „Zu klären“'}
           {Object.keys(exportQuery(filters)).length > (agents ? 1 : 0)
             ? ' mit den Filtern der Liste'
             : ''}

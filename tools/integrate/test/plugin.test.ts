@@ -252,6 +252,10 @@ const RELEASES: Readonly<Record<string, string>> = {
   // M6 S7 step 3: the contracts analyzr.mjs bundles know why an agent was unsure and the step it suggests,
   // and quote German names without an escape sequence. No command, skill or other script changed.
   '0.1.18': '7cffbff9f03785f91adca6feb569a692e49035ee7f7bc219c044004a8bba89b5',
+  // M6 S7 step 2: `questions` and the interview guide count what agents found missing among the agents'
+  // questions („Angabe fehlt“), its skill says so; analyzr.mjs and analyzr-interview.mjs bundle the
+  // contracts of `gaps`.
+  '0.1.19': 'ee71cd24f9d713ae6d1ad29b6c84d007f8531005077d2f83ce68c5bb1b755879',
 };
 
 async function pluginFiles(): Promise<string[]> {

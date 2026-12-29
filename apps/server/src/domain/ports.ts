@@ -65,6 +65,7 @@ import type {
   SourceKind,
   AnalysisSubmissionResult,
   PlacementInputOutcome,
+  SubmissionGaps,
   SubmissionId,
   Tier,
   TrustClass,
@@ -1089,6 +1090,12 @@ export interface SubmissionRepo {
    * come from ({@link SubmissionOrigin}).
    */
   origins(projectId: ProjectId): Promise<Map<SubmissionId, SubmissionOrigin>>;
+  /**
+   * The stored gaps (M6 S7) of the submissions that count: of a `relations`
+   * task on a live model's head facts, under `procedure`. Reads nothing of a
+   * submission but its gaps (a payload may have 1 MB).
+   */
+  currentGaps(projectId: ProjectId, procedure: DeclaredProcedure): Promise<SubmittedGaps[]>;
 }
 
 /**
@@ -1100,6 +1107,20 @@ export interface SubmissionRepo {
 export interface SubmissionOrigin {
   modelKey: string;
   claimedSeq: number | null;
+}
+
+/** The gaps of one stored submission as the repository reads them, without the rest of it. */
+export interface SubmittedGaps {
+  modelKey: string;
+  principalId: PrincipalId;
+  handle: string;
+  /** Whether the principal's agent token was revoked. */
+  revoked: boolean;
+  seq: number;
+  /** `payload.gaps`, the items as sent. */
+  items: unknown;
+  /** `result.gaps`, their outcomes. */
+  outcomes: SubmissionGaps;
 }
 
 /** The agent's last verdict on a process of a chain (`placement_input`, M4 §3.2). */

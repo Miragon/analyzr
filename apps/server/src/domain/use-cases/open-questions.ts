@@ -54,6 +54,7 @@ import { decodeCursor } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { visibleFindings } from '../findings.ts';
+import { reportedGaps } from '../gaps.ts';
 import {
   isCurrent,
   lastHumanNotes,
@@ -361,6 +362,7 @@ export async function loadOpenQuestionInput(
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
+    gaps: reportedGaps(await tx.submissions.currentGaps(projectId, procedure), projectFacts.models),
     answers: await tx.openQuestionAnswers.list(projectId),
     ...(amendments.size > 0 ? { amendments } : {}),
   };

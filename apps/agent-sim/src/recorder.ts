@@ -26,8 +26,10 @@ import {
   type PlacementSubmissionResult,
   type RecordedPlacementResult,
   type RecordedResult,
+  type RecordedSubmission,
   type RecordingLine,
   type RelationRecordingLine,
+  type SubmissionGaps,
   type SubmissionResult,
 } from '@analyzr/contracts';
 
@@ -50,7 +52,8 @@ export interface RecordedTask {
   agent: string;
   llmModel: string | null;
   claimed: ClaimedRelationsAnalysis;
-  decision: Pick<Decision, 'relations' | 'noLinks' | 'summary'>;
+  /** The simulation policy reports no gaps (S7's release adds them); recorded only when sent. */
+  decision: Pick<Decision, 'relations' | 'noLinks' | 'summary'> & Pick<RecordedSubmission, 'gaps'>;
   submissionId: string | null;
   outcome: RelationRecordingLine['outcome'];
   result: SubmissionResult | null;
@@ -96,6 +99,21 @@ export function summarizePlacementInput(input: PlacementClaimInput): PlacementCl
   };
 }
 
+/** The gap outcomes as recorded, only where the submission sent gaps (S7). */
+function recordedGaps(gaps: SubmissionGaps | undefined): { gaps?: SubmissionGaps } {
+  if (!gaps) return {};
+  return {
+    gaps: {
+      items: gaps.items.map((i) => ({ index: i.index, result: i.result })),
+      counts: {
+        stored: gaps.counts.stored,
+        duplicate: gaps.counts.duplicate,
+        invalid: gaps.counts.invalid,
+      },
+    },
+  };
+}
+
 /**
  * The server's answer to a placement submission as recorded, with a stable
  * key order: `skipped` as its count (the refs would repeat the input).
@@ -137,6 +155,7 @@ export function recordedPlacementResult(
     },
     skipped: { count: result.skipped.count },
     followUp: result.followUp,
+    ...recordedGaps(result.gaps),
   };
 }
 
@@ -197,7 +216,8 @@ const isPlacementTask = (t: AnyRecordedTask): t is RecordedPlacementTask =>
 /**
  * The server's result as recorded, with a stable key order: the no-link
  * outcomes, withdrawn no-links and the number of uncovered pairs (not the
- * pairs) only where the server answered them (since `analyzr-relations@0.2.0`). `eval:live`
+ * pairs) only where the server answered them (since `analyzr-relations@0.2.0`),
+ * the gap outcomes only where gaps were sent. `eval:live`
  * (`eval/tools/src/live-recordings.ts`) maps a stored result the same way;
  * the server test `agent-sim.test.ts` requires byte-identical lines.
  */
@@ -232,6 +252,7 @@ export function recordedResult(result: SubmissionResult, ids: boolean): Recorded
       : {}),
     ...(result.withdrawnNoLinks !== undefined ? { withdrawnNoLinks: result.withdrawnNoLinks } : {}),
     ...(result.uncovered ? { uncovered: { count: result.uncovered.count } } : {}),
+    ...recordedGaps(result.gaps),
   };
 }
 
@@ -277,6 +298,15 @@ export function recordingLine(
         to: n.to,
         reason: n.reason,
       })),
+      ...(task.decision.gaps
+        ? {
+            gaps: task.decision.gaps.map((g) => ({
+              subject: g.subject,
+              kind: g.kind,
+              text: g.text,
+            })),
+          }
+        : {}),
       summary: task.decision.summary,
       costUsd: 0,
     },

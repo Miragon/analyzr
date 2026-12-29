@@ -197,6 +197,40 @@ test('maps typed no-links and the no-link outcomes, withdrawn no-links and the u
   assert.deepEqual(Object.keys(recordingLineOf(mcp, { landscape: 'sample' }).submission.noLinks[0] ?? {}), ['from', 'to', 'reason']);
 });
 
+test('maps gaps and their outcomes as the recorder writes them, only where they were sent (M6 S7)', async () => {
+  const [rest] = await storedRun();
+  assert.ok(rest);
+  const before = recordingLineOf(rest, { landscape: 'sample' });
+  assert.equal('gaps' in before.submission, false);
+  assert.equal('gaps' in (before.result ?? {}), false);
+  const line = recordingLineOf(
+    {
+      ...rest,
+      submission: {
+        ...rest.submission,
+        payload: { ...rest.submission.payload, gaps: [{ kind: 'other', subject: `${A}#Task_AbsageSenden` }] },
+        result: {
+          gaps: { counts: { invalid: 1, duplicate: 0, stored: 0 }, items: [{ result: 'invalid:text-required', index: 0 }] },
+          ...rest.submission.result,
+        },
+      },
+    },
+    { landscape: 'sample' },
+  );
+  const { relations, noLinks, ...summary } = before.submission;
+  assert.equal(
+    JSON.stringify(line.submission),
+    JSON.stringify({ relations, noLinks, gaps: [{ subject: `${A}#Task_AbsageSenden`, kind: 'other', text: '' }], ...summary }),
+  );
+  assert.equal(
+    JSON.stringify(line.result),
+    JSON.stringify({
+      ...before.result,
+      gaps: { items: [{ index: 0, result: 'invalid:text-required' }], counts: { stored: 0, duplicate: 0, invalid: 1 } },
+    }),
+  );
+});
+
 test('takes the agent from the handle agent:<token name>, unless --agent names one', async () => {
   assert.equal(agentOf('agent:claude-desktop-1'), 'claude-desktop-1');
   assert.equal(agentOf('agent:claude code'), 'claude code');

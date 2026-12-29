@@ -18,6 +18,7 @@ import {
   linkPreview,
   processChoices,
   processSection,
+  receives,
   refusalText,
   subjectHints,
   subjectProcess,
@@ -120,6 +121,21 @@ describe('pickers', () => {
     expect(endpointChoices(facts, 'a/shop#Sig_Done').map((c) => c.ref)[0]).toBe('b/pay#Sig_Catch');
     expect(catchesOnly(facts, 'a/shop#Catch_Paid')).toBe(true);
     expect(catchesOnly(facts, 'a/shop#Sig_Done')).toBe(false);
+  });
+
+  it('knows a start event as an end that only receives, for a missing partner (S7)', () => {
+    const start = fact({
+      modelKey: 'c/lager',
+      elementId: 'Start',
+      kind: 'evt_start',
+      eventDef: 'none',
+      processId: 'P_Lager',
+    });
+    const all = [...facts, { modelKey: 'c/lager', processes: [], facts: [start] }];
+    expect(receives(all, 'c/lager#Start')).toBe(true);
+    expect(catchesOnly(all, 'c/lager#Start')).toBe(false);
+    expect(receives(all, 'a/shop#Catch_Paid')).toBe(true);
+    expect(receives(all, 'a/shop#Sig_Done')).toBe(false);
   });
 });
 

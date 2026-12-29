@@ -6500,7 +6500,7 @@
     {
       "name": "submit_analysis",
       "title": "Submit an analysis",
-      "description": "Submits the result of a claimed task (at most 1 MB): taskId and leaseToken from the claim, a fresh UUID as submissionId (replaying it returns the stored result), the declared procedure and llmModel. A relations task: relations (≤ 200; type, from, to, confidence 0–1, rationale ≤ 1,000 characters, evidence, optional question ≤ 500; no control characters except tab and line breaks) and noLinks (≤ 500; type, from, to, reason). Each relation comes back as applied, duplicate, suppressed (a human accepted or rejected; nothing changed), reopened or invalid:<reason> (refs must exist, one end in the task model, types must fit the endpoints); each no-link as stored, duplicate or invalid:<reason>; uncovered counts the pairs of your assignment you left unjudged. Judgements on pairs touching the model made on another version of it or under another procedure are withdrawn; current judgements stay without repetition. A placement task: placements (≤ 200; step, process of the task input, confidence, rationale, evidence, optional question) and unsure (≤ 200; process, reason in German, optional kind: no-fitting-step, process-unclear or several-steps, and only with no-fitting-step an optional suggestedStep, the name of the step you miss, one line of ≤ 200 characters: a human reads it as your suggestion, no step is created); each placement comes back as applied, duplicate, suppressed, reopened or invalid:<reason> (outside-task-input: not in the task input; unknown-step: deleted meanwhile), each unsure item as stored, duplicate or invalid:<reason>, a stored one with warnings where a wrong kind or suggestedStep was left out of the verdict; skipped lists input processes you gave no verdict (not offered again until their input changes; a process with only invalid items is), withdrawn counts superseded pipeline proposals, followUp tells whether a follow-up task was queued for processes still due. Items of the other kind are refused with wrong-task-kind (422). Errors: lease-lost (claimed again, released, wrong token), task-cancelled (new revision, chain deleted), already-submitted.",
+      "description": "Submits the result of a claimed task (at most 1 MB): taskId and leaseToken from the claim, a fresh UUID as submissionId (replaying it returns the stored result), the declared procedure and llmModel. A relations task: relations (≤ 200; type, from, to, confidence 0–1, rationale ≤ 1,000 characters, evidence, optional question ≤ 500; no control characters except tab and line breaks) and noLinks (≤ 500; type, from, to, reason). Each relation comes back as applied, duplicate, suppressed (a human accepted or rejected; nothing changed), reopened or invalid:<reason> (refs must exist, one end in the task model, types must fit the endpoints); each no-link as stored, duplicate or invalid:<reason>; uncovered counts the pairs of your assignment you left unjudged. Optional gaps (≤ 20; subject, kind, text ≤ 300 characters in German), only as the followed procedure asks for them: facts the task model lacks, one per subject (the ref of an element or process of the task model; a pool counts as its process), kind missing-partner, unknown-trigger, unknown-call-target, external-party-unclear, missing-documentation, ambiguous-name, possible-duplicate or other; people see them as open questions. Each comes back as stored, duplicate or invalid:<reason>, and a bad one costs nothing else. Judgements on pairs touching the model made on another version of it or under another procedure are withdrawn; current judgements stay without repetition. A placement task: placements (≤ 200; step, process of the task input, confidence, rationale, evidence, optional question) and unsure (≤ 200; process, reason in German, optional kind: no-fitting-step, process-unclear or several-steps, and only with no-fitting-step an optional suggestedStep, the name of the step you miss, one line of ≤ 200 characters: a human reads it as your suggestion, no step is created); each placement comes back as applied, duplicate, suppressed, reopened or invalid:<reason> (outside-task-input: not in the task input; unknown-step: deleted meanwhile), each unsure item as stored, duplicate or invalid:<reason>, a stored one with warnings where a wrong kind or suggestedStep was left out of the verdict; skipped lists input processes you gave no verdict (not offered again until their input changes; a process with only invalid items is), withdrawn counts superseded pipeline proposals, followUp tells whether a follow-up task was queued for processes still due. Items of the other kind are refused with wrong-task-kind (422), gaps on a placement task per item. Errors: lease-lost (claimed again, released, wrong token), task-cancelled (new revision, chain deleted), already-submitted.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -6544,6 +6544,13 @@
             "type": "array",
             "items": {
               "$ref": "#/$defs/NoLinkItem"
+            }
+          },
+          "gaps": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/GapItem"
             }
           },
           "placements": {
@@ -6696,6 +6703,29 @@
               "to"
             ],
             "description": "A pair judged unrelated."
+          },
+          "GapItem": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "text": {
+                "default": "",
+                "type": "string",
+                "maxLength": 20000
+              }
+            },
+            "required": [
+              "subject",
+              "kind"
+            ],
+            "description": "A fact the analysed model lacks."
           },
           "PlacementItem": {
             "type": "object",
@@ -6868,6 +6898,9 @@
           },
           "uncovered": {
             "$ref": "#/$defs/UncoveredPairs"
+          },
+          "gaps": {
+            "$ref": "#/$defs/SubmissionGaps"
           },
           "placements": {
             "type": "object",
@@ -7276,6 +7309,80 @@
             "pattern": "^([a-z0-9]+(?:-[a-z0-9]+)*(?:\\/[a-z0-9]+(?:-[a-z0-9]+)*)*)#([A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD][A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040]*)$",
             "description": "Reference to a BPMN element: `<model_key>#<element_id>`, or `<model_key>#<process_id>` for a process.",
             "example": "vertrieb/auftragsabwicklung#Event_WareVersandbereit"
+          },
+          "SubmissionGaps": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "result": {
+                      "$ref": "#/$defs/GapOutcome"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "stored": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "duplicate": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "invalid": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "stored",
+                  "duplicate",
+                  "invalid"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "items",
+              "counts"
+            ],
+            "additionalProperties": false,
+            "description": "Outcome of the gaps of a submission."
+          },
+          "GapOutcome": {
+            "type": "string",
+            "enum": [
+              "stored",
+              "duplicate",
+              "invalid:wrong-task-kind",
+              "invalid:kind-not-allowed",
+              "invalid:malformed-ref",
+              "invalid:outside-task-model",
+              "invalid:unknown-ref",
+              "invalid:text-required",
+              "invalid:text-too-long",
+              "invalid:control-characters"
+            ],
+            "description": "Outcome of one gap."
           },
           "PipelinePlacementOutcome": {
             "type": "string",

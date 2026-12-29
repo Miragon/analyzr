@@ -264,8 +264,9 @@ Options:
                            exactly
   --state <state>          only open, or only answered questions (marked outside the landscape)
   --group <group>          only this group: ask (to clarify), agent (the agents' questions on their
-                           proposals), proposal (decided on the value chain) or info; repeat or
-                           comma-separate for several (the export holds only ask without it)
+                           proposals and what they found missing), proposal (decided on the value
+                           chain) or info; repeat or comma-separate for several (the export holds
+                           only ask without it)
   --format <format>        text (a table, the default), md (the Markdown export), csv (the CSV
                            export for the customer, its column Antwort empty or holding the latest
                            note; both only the questions to clarify unless --group, --kind or
@@ -325,8 +326,8 @@ Options:
   --to <target>            the target: a ref, the key of a model with one process, or a unique
                            process name; repeat for several where the question takes several (at
                            most 10)
-  --pair <ref...>          the two refs of one of the pairs the question lists (Paare ohne Urteil),
-                           instead of --to
+  --pair <ref...>          the two refs of one of the pairs the question lists (Paare ohne Urteil,
+                           Angabe fehlt), instead of --to
   --note <text>            an optional note (at most 2000 characters; no names or other personal
                            data), added to the rationale
   --json                   print JSON

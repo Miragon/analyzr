@@ -86,6 +86,10 @@ export const MAX_SUBMISSION_RELATIONS = 200;
 /** `noLinks` entries per submission. */
 export const MAX_SUBMISSION_NO_LINKS = 500;
 export const MAX_SUMMARY_CHARS = 500;
+/** `gaps` per submission (whole submission rejected with 422 above it). */
+export const MAX_SUBMISSION_GAPS = 20;
+/** Characters of a gap's `text` (`invalid:text-too-long` above it). */
+export const MAX_GAP_TEXT_CHARS = 300;
 /** Characters of a no-link `reason` (whole submission rejected with 422 above it). */
 export const MAX_NO_LINK_REASON_CHARS = 2000;
 /** Body limit of a submission (REST and MCP). */
@@ -844,6 +848,50 @@ export const NoLinkItem = z
   })
   .meta({ id: 'NoLinkItem', description: 'A pair judged unrelated.' });
 
+/**
+ * What a gap is about (M6 §4.6, S7): a fact the task's model lacks that kept
+ * the agent from judging a pair or finding a partner.
+ * - `missing-partner`: an exchange whose other side no model shows;
+ * - `unknown-trigger`: a start whose name does not say what starts the process;
+ * - `unknown-call-target`: a call without a target the agent can name;
+ * - `external-party-unclear`: a partner that may be an outside party or a missing model;
+ * - `missing-documentation`: a process or element judged on its label alone;
+ * - `ambiguous-name`: a name that is missing or does not say what it is about;
+ * - `possible-duplicate`: the process and another one seem to be the same;
+ * - `other`.
+ */
+export const GAP_KINDS = [
+  'missing-partner',
+  'unknown-trigger',
+  'unknown-call-target',
+  'external-party-unclear',
+  'missing-documentation',
+  'ambiguous-name',
+  'possible-duplicate',
+  'other',
+] as const;
+export type GapKind = (typeof GAP_KINDS)[number];
+
+/**
+ * A gap of a `relations` submission (M6 §4.6, S7): the subject (the ref of an
+ * element or process of the task's model, or of a pool: its process, where it
+ * has one), its kind and one German sentence saying which fact is missing. Only the shape is checked up front, so one
+ * bad item never costs the others; kind, ref and text are checked per item
+ * ({@link GAP_INVALID_REASONS}). „Offene Fragen“ asks a stored gap as
+ * `missing-info`.
+ */
+export const GapItem = z
+  .object({
+    /** `<model_key>#<element_id>`, an element, process or pool of the task's model. */
+    subject: z.string().max(LOOSE_REF),
+    /** One of {@link GAP_KINDS}. */
+    kind: z.string().max(LOOSE_REF),
+    /** What is missing, in German, at most {@link MAX_GAP_TEXT_CHARS} characters. */
+    text: z.string().max(LOOSE_TEXT).default(''),
+  })
+  .meta({ id: 'GapItem', description: 'A fact the analysed model lacks.' });
+export type GapItem = z.input<typeof GapItem>;
+
 /** Unsure items per submission of a placement task (whole submission rejected with 422 above it). */
 export const MAX_UNSURE_ITEMS = 200;
 /** Characters of an unsure reason (`invalid:reason-too-long` above it). */
@@ -878,8 +926,10 @@ export type UnsureItem = z.input<typeof UnsureItem>;
 /**
  * The result of an analysis task. Flat optional fields per kind instead of a
  * `oneOf` (not every MCP client handles `oneOf` inputs): a `relations` task
- * takes `relations` and `noLinks`, a `placement` task `placements` and
- * `unsure`; a non-empty field of the other kind is 422 `wrong-task-kind`.
+ * takes `relations`, `noLinks` and `gaps`, a `placement` task `placements`
+ * and `unsure`; a non-empty field of the other kind is 422
+ * `wrong-task-kind`, except `gaps` on a placement task, which are refused per
+ * item (`invalid:wrong-task-kind`) while the placements apply.
  */
 export const SubmitAnalysisBody = z
   .object({
@@ -893,6 +943,12 @@ export const SubmitAnalysisBody = z
     relations: z.array(ProposalItem).max(MAX_SUBMISSION_RELATIONS).default([]),
     /** `relations` tasks: pairs judged unrelated. */
     noLinks: z.array(NoLinkItem).max(MAX_SUBMISSION_NO_LINKS).default([]),
+    /**
+     * `relations` tasks: facts the model lacks (M6 §4.6, S7), only as the
+     * followed procedure asks for them; without it, body and result stay as
+     * before.
+     */
+    gaps: z.array(GapItem).max(MAX_SUBMISSION_GAPS).optional(),
     /** `placement` tasks: the proposed placements (processes of the task's input only). */
     placements: z.array(PlacementItem).max(MAX_PLACEMENT_ITEMS).optional(),
     /** `placement` tasks: processes of the input the agent could not place with confidence. */
@@ -996,6 +1052,53 @@ export const SubmissionNoLinks = z
   .meta({ id: 'SubmissionNoLinks', description: 'Outcome of the no-links of a submission.' });
 export type SubmissionNoLinks = z.infer<typeof SubmissionNoLinks>;
 
+/** Why a gap is invalid (`invalid:<reason>`), in the order they are checked. */
+export const GAP_INVALID_REASONS = [
+  'wrong-task-kind',
+  'kind-not-allowed',
+  'malformed-ref',
+  'outside-task-model',
+  'unknown-ref',
+  'text-required',
+  'text-too-long',
+  'control-characters',
+] as const;
+export type GapInvalidReason = (typeof GAP_INVALID_REASONS)[number];
+
+/**
+ * Outcome of one gap:
+ * - `stored`: asked under „Offene Fragen“;
+ * - `duplicate`: an earlier item of the same submission has a stored gap on
+ *   the subject, whatever its kind (one gap per subject; a pool and its
+ *   process are one);
+ * - `invalid:<reason>`: not recorded ({@link GAP_INVALID_REASONS};
+ *   `wrong-task-kind`: a placement task takes no gaps; `malformed-ref` also
+ *   for a model key, which is no element).
+ */
+export const GapOutcome = z
+  .enum(['stored', 'duplicate', ...GAP_INVALID_REASONS.map((r) => `invalid:${r}` as const)])
+  .meta({ id: 'GapOutcome', description: 'Outcome of one gap.' });
+export type GapOutcome = z.infer<typeof GapOutcome>;
+
+export const SubmissionGaps = z
+  .object({
+    /** Per item of `gaps`, in order. */
+    items: z.array(
+      z.object({
+        /** Position in `gaps`. */
+        index: z.number().int().min(0),
+        result: GapOutcome,
+      }),
+    ),
+    counts: z.object({
+      stored: z.number().int().min(0),
+      duplicate: z.number().int().min(0),
+      invalid: z.number().int().min(0),
+    }),
+  })
+  .meta({ id: 'SubmissionGaps', description: 'Outcome of the gaps of a submission.' });
+export type SubmissionGaps = z.infer<typeof SubmissionGaps>;
+
 /** A typed pair (`uncovered`). */
 export const TypedPair = z
   .object({ type: JudgedType, from: Ref, to: Ref })
@@ -1064,6 +1167,8 @@ export const SubmissionResult = z
     withdrawnNoLinks: z.number().int().min(0).optional(),
     /** Assigned pairs left without a judgement. */
     uncovered: UncoveredPairs.optional(),
+    /** Per gap outcome; only when the submission sent `gaps`. */
+    gaps: SubmissionGaps.optional(),
   })
   .meta({ id: 'SubmissionResult', description: 'Outcome of a submission, per item.' });
 export type SubmissionResult = z.infer<typeof SubmissionResult>;
@@ -1173,7 +1278,9 @@ export const MAX_SKIPPED_PROCESSES = 50;
  *   invalid items is offered again);
  * - `followUp`: a follow-up task was queued (the claim was truncated and this
  *   submission recorded a verdict, or the chain or the models changed during
- *   the lease) for processes still due.
+ *   the lease) for processes still due;
+ * - `gaps`: only when the submission sent `gaps`, each refused as
+ *   `invalid:wrong-task-kind`.
  */
 export const PlacementSubmissionResult = z
   .object({
@@ -1223,6 +1330,7 @@ export const PlacementSubmissionResult = z
       processes: z.array(Ref).max(MAX_SKIPPED_PROCESSES),
     }),
     followUp: z.boolean(),
+    gaps: SubmissionGaps.optional(),
   })
   .meta({
     id: 'PlacementSubmissionResult',

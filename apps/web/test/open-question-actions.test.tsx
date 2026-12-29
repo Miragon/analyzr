@@ -98,6 +98,14 @@ const FACTS: RevisionFacts[] = [
       fact({ modelKey: 'a/order', elementId: 'Process_Order', kind: 'process', processId: null }),
       fact({
         modelKey: 'a/order',
+        elementId: 'Start_Order',
+        kind: 'evt_start',
+        eventDef: 'none',
+        label: 'Ware bestellt',
+        processId: 'Process_Order',
+      }),
+      fact({
+        modelKey: 'a/order',
         elementId: 'Call_1',
         kind: 'call',
         label: 'Zahlung abwickeln',
@@ -913,6 +921,80 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
       type: 'link',
       pair: { from: 'a/order#Send_Invoice', to: 'b/billing#Catch_Invoice' },
     });
+  });
+
+  it('link: a pair an agent judged without a fact it missed, as the card’s first action (S7)', async () => {
+    const { calls, user } = setup('/projects/demo/open-questions?kind=missing-info', {
+      list: [
+        openQuestion({
+          id: 'q-00000000000000d1',
+          kind: 'missing-info',
+          source: 'no-link',
+          group: 'agent',
+          subject: { type: 'ref', id: 'a/order#Send_Invoice' },
+          subjectLabel: '„Rechnung senden“',
+          actions: [
+            {
+              type: 'link',
+              primary: true,
+              label: 'Paar verknüpfen …',
+              pick: 'pair',
+              pairs: [
+                { type: 'message', from: 'a/order#Send_Invoice', to: 'b/billing#Catch_Invoice' },
+              ],
+            },
+            NOTE,
+          ],
+        }),
+      ],
+    });
+    const item = await row('q-00000000000000d1');
+    expect(primary(item).textContent).toBe('Paar verknüpfen …');
+    await user.click(primary(item));
+    const panel = await within(item).findByTestId('question-action-panel');
+    // „Paare ohne Urteil“ names an `unjudged` item's pairs only.
+    expect(within(panel).getByRole('radiogroup', { name: 'Paare' })).toBeDefined();
+    await user.click(within(panel).getByTestId('action-option'));
+    await user.click(within(panel).getByTestId('action-submit'));
+    expect(await findToast('Verknüpft')).toBeDefined();
+    expect(posts(calls, `${BASE}/q-00000000000000d1/actions`)[0]!.body).toEqual({
+      type: 'link',
+      pair: { from: 'a/order#Send_Invoice', to: 'b/billing#Catch_Invoice' },
+    });
+  });
+
+  it.each([
+    ['a partner towards an endpoint that only catches', 'b/billing#Catch_Invoice', true, '→ X'],
+    ['a partner towards a start event', 'a/order#Start_Order', true, '→ X'],
+    ['a partner from an endpoint that sends', 'a/order#Send_Invoice', true, 'X →'],
+    // A missing call target has no „außerhalb“.
+    ['a call target from its subject', 'a/order#Start_Order', false, 'X →'],
+  ])('link: %s that an agent misses (S7)', async (_, subject, outside, direction) => {
+    const { user } = setup('/projects/demo/open-questions?kind=missing-info', {
+      list: [
+        openQuestion({
+          id: 'q-00000000000000d2',
+          kind: 'missing-info',
+          source: 'gap',
+          group: 'agent',
+          subject: { type: 'ref', id: subject },
+          modelKeys: [subject.split('#')[0]!],
+          actions: [
+            { type: 'link', primary: true, label: 'Verknüpfen mit …', pick: 'process' },
+            ...(outside ? [OUTSIDE(false)] : []),
+            NOTE,
+          ],
+        }),
+      ],
+    });
+    const item = await row('q-00000000000000d2');
+    await user.click(primary(item));
+    const panel = within(item).getByTestId('question-action-panel');
+    await user.click(within(panel).getAllByTestId('action-option')[0]!);
+    const label = FACTS.flatMap((m) => m.facts).find((f) => f.ref === subject)!.label;
+    const text = within(panel).getByTestId('action-preview').textContent;
+    expect(text).toMatch(/^Legt eine angenommene Relation „[^“]+“ → „[^“]+“ an\.$/);
+    expect(text).toContain(direction.replace('X', `„${label}“`));
   });
 
   it('place: picks a step (also „außerhalb der Kette“), and „Rückgängig“ rejects the placement', async () => {

@@ -1213,7 +1213,8 @@ export const apiRoutes = withDemoReadOnly({
     description:
       'Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, ' +
       "question, label), agents' questions on proposals waiting for review, current unsure " +
-      'placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of ' +
+      'placement verdicts, no-links coded `call-target`, `collaboration` or `missing-info`, the ' +
+      'gaps agents reported (`missing-info`, M6 §4.6), the summaries of ' +
       'current submissions and the pairs they left unjudged, and the gap signals over the head ' +
       'facts. Questions first, then the value chain findings (`process-without-step`, ' +
       '`step-without-process`, `unresolved-link`), then informational items (`summary-note`, ' +
@@ -1255,7 +1256,7 @@ export const apiRoutes = withDemoReadOnly({
     description:
       'Every open question matching the filters, in list order, as an attachment. Without ' +
       '`group`, only the `ask` items („Zu klären“, UX2a: the customer is asked what needs ' +
-      "clarifying, not the agents' questions on proposals), unless `kind` or `source` names " +
+      "clarifying, not the agents' questions), unless `kind` or `source` names " +
       'what to export (then every group); the file name stays `offene-fragen-<project key>` for ' +
       'that default. `markdown` (default): for the customer, in plain German: the date of the ' +
       "project's latest event („Stand 17.10.2026“) with the count of open and settled items, " +
@@ -1887,7 +1888,9 @@ export const apiRoutes = withDemoReadOnly({
       'A `relations` task: validates every item (refs in the head facts, one endpoint in the ' +
       'task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, ' +
       '`suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or ' +
-      '`invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline ' +
+      '`invalid:<reason>`, the assigned pairs left unjudged (`uncovered`), and per gap, when the ' +
+      'submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per ' +
+      'subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline ' +
       'proposals and no-links on pairs touching the model that were judged on another version of ' +
       'the model or under another procedure are withdrawn, and so are those on a pair this ' +
       'submission judged with a human note they missed; current judgements stay, and so do all ' +
@@ -1897,7 +1900,8 @@ export const apiRoutes = withDemoReadOnly({
       'outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not ' +
       'taken), the withdrawn stale or replaced pipeline proposals, the input processes left ' +
       'without a verdict (`skipped`) and whether a follow-up task was queued. 422 ' +
-      '`wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a ' +
+      '`wrong-task-kind` (items of the other kind; `gaps` on a placement task are refused per ' +
+      'item instead); 409 `lease-lost` (another holder, a ' +
       'release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another ' +
       'submissionId).',
     request: { params: analysisParams, body: jsonBody(SubmitAnalysisBody) },

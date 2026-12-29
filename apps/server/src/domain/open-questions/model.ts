@@ -18,6 +18,7 @@ import {
   type ExtractWarning,
   type Fact,
   type Finding,
+  type GapKind,
   type MessageFlowInfo,
   type ModelAmendmentId,
   type ModelId,
@@ -35,6 +36,7 @@ import {
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
+import type { ReportedGap } from '../gaps.ts';
 import { isAssigned, pairKey, settles } from '../judgements.ts';
 import type {
   PlacementRecord,
@@ -172,6 +174,8 @@ export interface OpenQuestionInput {
   /** The live value chain with a head, if any. */
   chain: ChainInput | null;
   submissions: readonly SubmissionNote[];
+  /** What agents reported missing in the models as they are, one per subject (M6 S7, `reportedGaps`). */
+  gaps?: readonly ReportedGap[];
   /**
    * Every recorded answer of the project, oldest first, with withdrawals (M6
    * S5a, S5c-1); an item is `answered` while a live outside mark names its id.
@@ -244,8 +248,11 @@ export interface Draft {
    * step or below it): the item's group is `proposal` (UX2a).
    */
   proposed?: boolean;
+  /** Source `gap`: what the agent reported missing (S7). */
+  gap?: GapKind;
   /**
-   * The ids of the items merged into this one (`mergeCodedNoLinks`,
+   * The ids of the items merged into this one (coded no-links and gaps by
+   * `mergeCodedNoLinks`, the process's own question by
    * `oneQuestionPerProcess`): their notes and withdrawn marks show among its
    * answers, and an answer sent to one of them is recorded on it.
    */
@@ -300,6 +307,8 @@ export class OpenQuestionIndex {
   readonly relationsAt = new Map<string, RelationRecord[]>();
   /** The process (ref) of each pool a process fact names (`attrs.participantId`), by the pool's ref. */
   readonly poolProcess = new Map<string, string>();
+  /** The reported gap at each subject, one at most (`reportedGaps`). */
+  readonly gapAt: ReadonlyMap<string, ReportedGap>;
   /** Live step generations each process is accepted on. */
   private readonly homes: ReadonlyMap<string, readonly string[]>;
   private readonly orgUnitNames = new Map<string, string>();
@@ -385,6 +394,7 @@ export class OpenQuestionIndex {
       }
     }
 
+    this.gapAt = new Map((input.gaps ?? []).map((gap) => [gap.subject, gap]));
     this.settled = new Set(input.relations.filter(settles).map((r) => pairKey(relationPair(r))));
     const open = (ref: string, key: string) => {
       const keys = this.openPairs.get(ref) ?? new Set<string>();
@@ -748,8 +758,9 @@ const byProposal = ({ proposed }: GroupFacts): OpenQuestionGroup => (proposed ? 
  * The group of each kind (UX2a, UX-SIMPLIFICATION §2.4): where the item is
  * worked. A `Record` over every kind, so a new kind does not compile without
  * a group (and the unit test fails on an unmapped one). The agents' questions
- * are answered on their proposals (`agent`), summaries and descriptive models
- * inform (`info`); the value chain's `process-without-step` and
+ * on their proposals and what they found missing (`missing-info`, S7) form the
+ * group `agent`, so they fill neither the badge nor the customer's sheet;
+ * summaries and descriptive models inform (`info`); the value chain's `process-without-step` and
  * `step-without-process` are decided on the chain while it has a proposal for
  * them (`proposal`), and asked otherwise; everything else needs a human or
  * the customer to say what the landscape lacks (`ask`), whatever its source.
@@ -766,6 +777,7 @@ export const OPEN_QUESTION_GROUP_RULES: Readonly<Record<OpenQuestionKind, GroupR
   'step-without-process': byProposal,
   'unresolved-link': 'ask',
   'external-partner': 'ask',
+  'missing-info': 'agent',
   'summary-note': 'info',
   unjudged: 'ask',
   'black-box-partner': 'ask',
@@ -847,7 +859,7 @@ export function answerPlaces(draft: Draft, question: OpenQuestion): AnswerPlace[
   const { merged = [], standsFor = [] } = draft;
   return [
     { sentTo: id, question, noteUnder: standsFor[0] ?? question },
-    ...merged.map((sentTo) => ({ sentTo, question, noteUnder: question })),
+    ...merged.map((sentTo) => ({ sentTo, question, noteUnder: standsFor[0] ?? question })),
     ...standsFor.map((asked) => ({ sentTo: asked.id, question, noteUnder: asked })),
   ];
 }

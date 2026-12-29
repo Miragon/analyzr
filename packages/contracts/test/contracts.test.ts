@@ -31,7 +31,13 @@ import {
   Candidate,
   ClaimInput,
   DecisionBody,
+  GAP_INVALID_REASONS,
+  GAP_KINDS,
+  GapItem,
+  GapOutcome,
   INVALID_REASONS,
+  MAX_GAP_TEXT_CHARS,
+  MAX_SUBMISSION_GAPS,
   MAX_SUBMISSION_RELATIONS,
   MAX_UNCOVERED_PAIRS,
   NO_LINK_INVALID_REASONS,
@@ -43,6 +49,7 @@ import {
   ValueChainRevisionId,
   NoLinkOutcome,
   NoteBody,
+  PlacementSubmissionResult,
   Relation,
   SubmissionResult,
   ReleaseAnalysisBody,
@@ -1044,6 +1051,8 @@ describe('pipeline and review contracts (M2)', () => {
       'NoLinkOutcome',
       'RelationNoLink',
       'SubmissionNoLinks',
+      'GapItem',
+      'SubmissionGaps',
       'UncoveredPairs',
       'ClaimPartnerProcess',
       'Finding',
@@ -1201,6 +1210,82 @@ describe('no-links and submission results (judge each pair once)', () => {
   });
 });
 
+describe('gaps of a submission (M6 §4.6, S7)', () => {
+  const base = {
+    leaseToken: 't',
+    submissionId: '6f1e1a4e-4b7a-4c8e-9f5a-1d2c3b4a5f60',
+    procedure: { id: 'analyzr-relations', version: '0.1.13' },
+    relations: [],
+  };
+  const gap = { subject: 'a/m#E', kind: 'missing-partner', text: 'Wer nimmt den Bescheid an?' };
+
+  it('names the eight kinds', () => {
+    expect(GAP_KINDS).toEqual([
+      'missing-partner',
+      'unknown-trigger',
+      'unknown-call-target',
+      'external-party-unclear',
+      'missing-documentation',
+      'ambiguous-name',
+      'possible-duplicate',
+      'other',
+    ]);
+  });
+
+  it('checks the shape only, so one bad item costs no other', () => {
+    const loose = [
+      gap,
+      { subject: 'kein Ref', kind: 'x'.repeat(200), text: 'x'.repeat(MAX_GAP_TEXT_CHARS + 1) },
+      { subject: 'a/m#E', kind: 'other' },
+    ];
+    const parsed = SubmitAnalysisBody.parse({ ...base, gaps: loose });
+    expect(parsed.gaps).toEqual([loose[0], loose[1], { ...loose[2], text: '' }]);
+    expect(GapItem.safeParse({ kind: 'other', text: 'x' }).success).toBe(false);
+    expect(GapItem.safeParse({ ...gap, text: 'x'.repeat(20_001) }).success).toBe(false);
+  });
+
+  it('is optional, takes at most 20, and leaves a body without gaps as it was', () => {
+    expect(SubmitAnalysisBody.parse(base)).not.toHaveProperty('gaps');
+    expect(SubmitAnalysisBody.parse({ ...base, gaps: [] }).gaps).toEqual([]);
+    const many = (n: number) => Array.from({ length: n }, () => gap);
+    expect(MAX_SUBMISSION_GAPS).toBe(20);
+    expect(SubmitAnalysisBody.safeParse({ ...base, gaps: many(20) }).success).toBe(true);
+    expect(SubmitAnalysisBody.safeParse({ ...base, gaps: many(21) }).success).toBe(false);
+  });
+
+  it('lists every outcome, and both results take them', () => {
+    expect(GapOutcome.options).toEqual([
+      'stored',
+      'duplicate',
+      ...GAP_INVALID_REASONS.map((r) => `invalid:${r}`),
+    ]);
+    const counts = { applied: 0, duplicate: 0, suppressed: 0, reopened: 0, invalid: 0 };
+    const ids = {
+      taskId: 'ana_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
+      submissionId: base.submissionId,
+      replayed: false,
+      withdrawn: 0,
+    };
+    const relations = { ...ids, items: [], counts };
+    const placement = {
+      ...ids,
+      kind: 'placement',
+      placements: { items: [], counts },
+      unsure: { items: [], counts: { stored: 0, duplicate: 0, invalid: 0 } },
+      skipped: { count: 0, processes: [] },
+      followUp: false,
+    };
+    const gaps = {
+      items: [{ index: 0, result: 'invalid:wrong-task-kind' }],
+      counts: { stored: 0, duplicate: 0, invalid: 1 },
+    };
+    expect(SubmissionResult.parse(relations)).toEqual(relations);
+    expect(SubmissionResult.parse({ ...relations, gaps })).toEqual({ ...relations, gaps });
+    expect(PlacementSubmissionResult.parse(placement)).toEqual(placement);
+    expect(PlacementSubmissionResult.parse({ ...placement, gaps })).toEqual({ ...placement, gaps });
+  });
+});
+
 describe('agent recordings (eval/recordings, CONCEPT §7)', () => {
   const line = {
     format: RECORDING_FORMAT,
@@ -1284,6 +1369,24 @@ describe('agent recordings (eval/recordings, CONCEPT §7)', () => {
     expect(parsed.result?.uncovered).toEqual({ count: 2 });
     // Older lines have none of them.
     expect(relationLine(line).result).not.toHaveProperty('noLinks');
+  });
+
+  it('carries gaps and their outcomes only where the submission sent them', () => {
+    const plain = relationLine(line);
+    expect(plain.submission).not.toHaveProperty('gaps');
+    expect(plain.result).not.toHaveProperty('gaps');
+    const gaps = [{ subject: 'a/m#E', kind: 'other', text: 'Was fehlt?' }];
+    const outcomes = {
+      items: [{ index: 0, result: 'stored' }],
+      counts: { stored: 1, duplicate: 0, invalid: 0 },
+    };
+    const parsed = relationLine({
+      ...line,
+      submission: { ...line.submission, gaps },
+      result: { ...line.result, gaps: outcomes },
+    });
+    expect(parsed.submission.gaps).toEqual(gaps);
+    expect(parsed.result?.gaps).toEqual(outcomes);
   });
 
   it('parses a line built from a stored submission: no claim input', () => {

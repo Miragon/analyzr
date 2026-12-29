@@ -1799,6 +1799,7 @@ export type OpenQuestionKind =
   | 'step-without-process'
   | 'unresolved-link'
   | 'external-partner'
+  | 'missing-info'
   | 'summary-note'
   | 'unjudged'
   | 'black-box-partner'
@@ -1820,6 +1821,7 @@ export type OpenQuestionSource =
   | 'agent-question'
   | 'unsure'
   | 'no-link'
+  | 'gap'
   | 'summary'
   | 'unjudged'
   | 'signal'
@@ -3460,6 +3462,7 @@ export type PlacementSubmissionResult = {
     processes: Array<Ref>;
   };
   followUp: boolean;
+  gaps?: SubmissionGaps;
 };
 
 /**
@@ -3508,6 +3511,36 @@ export type UnsureWarning =
   | 'suggested-step-control-characters';
 
 /**
+ * Outcome of the gaps of a submission.
+ */
+export type SubmissionGaps = {
+  items: Array<{
+    index: number;
+    result: GapOutcome;
+  }>;
+  counts: {
+    stored: number;
+    duplicate: number;
+    invalid: number;
+  };
+};
+
+/**
+ * Outcome of one gap.
+ */
+export type GapOutcome =
+  | 'stored'
+  | 'duplicate'
+  | 'invalid:wrong-task-kind'
+  | 'invalid:kind-not-allowed'
+  | 'invalid:malformed-ref'
+  | 'invalid:outside-task-model'
+  | 'invalid:unknown-ref'
+  | 'invalid:text-required'
+  | 'invalid:text-too-long'
+  | 'invalid:control-characters';
+
+/**
  * Outcome of a submission, per item.
  */
 export type SubmissionResult = {
@@ -3526,6 +3559,7 @@ export type SubmissionResult = {
   noLinks?: SubmissionNoLinks;
   withdrawnNoLinks?: number;
   uncovered?: UncoveredPairs;
+  gaps?: SubmissionGaps;
 };
 
 /**
@@ -3588,6 +3622,7 @@ export type SubmitAnalysisBody = {
   llmModel?: string | null;
   relations?: Array<ProposalItem>;
   noLinks?: Array<NoLinkItem>;
+  gaps?: Array<GapItem>;
   placements?: Array<PlacementItem>;
   unsure?: Array<UnsureItem>;
   summary?: string | null;
@@ -3615,6 +3650,15 @@ export type NoLinkItem = {
   from: string;
   to: string;
   reason?: string;
+};
+
+/**
+ * A fact the analysed model lacks.
+ */
+export type GapItem = {
+  subject: string;
+  kind: string;
+  text?: string;
 };
 
 /**

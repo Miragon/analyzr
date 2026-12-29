@@ -421,7 +421,7 @@ function RevokeButton({
     onSuccess: () => {
       toast({ tone: 'success', title: `Token „${token.name}“ widerrufen` });
       void queryClient.invalidateQueries({ queryKey: keys.agentTokens(project) });
-      // Its proposals and no-links are withdrawn; its tasks and the models it judged are queued again.
+      // Its proposals, no-links and gaps are withdrawn; its tasks and their models are queued again.
       void queryClient.invalidateQueries({ queryKey: keys.project(project) });
       if (alsoAuto && autoAccepted > 0) {
         revokeAutoAccepted().catch((error: unknown) =>
@@ -453,17 +453,17 @@ function RevokeButton({
         <AlertDialogHeader>
           <AlertDialogTitle>Token „{token.name}“ widerrufen?</AlertDialogTitle>
           <AlertDialogDescription>
-            Clients mit diesem Token verlieren sofort den Zugriff, und seine offenen Vorschläge und
-            Einwände werden zurückgezogen. Entscheidungen bleiben.
+            Clients mit diesem Token verlieren sofort den Zugriff. Seine offenen Vorschläge,
+            Einwände und gemeldeten fehlenden Angaben werden zurückgezogen, Entscheidungen bleiben.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <details className="text-sm text-muted-foreground" data-testid="revoke-details">
           <summary className="cursor-pointer select-none">Was passiert genau?</summary>
           <p className="mt-1">
-            Analysen, die er gerade bearbeitet, und alle Modelle, deren Paare er beurteilt hat,
-            warten wieder auf einen Agenten. Der Widerruf lässt sich nicht rückgängig machen;
-            erstelle bei Bedarf einen neuen Token. Sollen seine Vorschläge zur Prüfung bleiben, lass
-            den Token stattdessen ablaufen.
+            Analysen, die er gerade bearbeitet, und alle Modelle, deren Paare er beurteilt oder zu
+            denen er fehlende Angaben gemeldet hat, warten wieder auf einen Agenten. Der Widerruf
+            lässt sich nicht rückgängig machen; erstelle bei Bedarf einen neuen Token. Sollen seine
+            Vorschläge zur Prüfung bleiben, lass den Token stattdessen ablaufen.
           </p>
         </details>
         {autoAccepted > 0 ? (

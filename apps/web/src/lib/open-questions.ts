@@ -110,6 +110,10 @@ const KIND_STYLES: Record<OpenQuestionKind, Style> = {
     tone: 'info',
     hint: 'Ein Agent sieht hier eine Zusammenarbeit mit einem Partner außerhalb der Modelle.',
   },
+  'missing-info': {
+    tone: 'info',
+    hint: 'Einem Agenten fehlte für seine Analyse eine Angabe, die in keinem Modell steht.',
+  },
   'summary-note': {
     tone: 'neutral',
     hint: 'Was ein Agent nach seiner Analyse zusammengefasst hat, etwa vermutete Lücken. Nur zum Lesen.',
@@ -188,8 +192,9 @@ export const OPEN_QUESTION_KIND_ORDER: readonly OpenQuestionKind[] = [
   'isolated-process',
   'amendment-conflict',
   'extractor-loss',
-  // the web twin of `analyzr questions --group agent` (UX2b): last, it switches the list
+  // the web twin of `analyzr questions --group agent` (UX2b): last, they switch the list
   'agent-question',
+  'missing-info',
   'descriptive-model',
   'summary-note',
 ];
@@ -312,22 +317,36 @@ export function filterOpenQuestions(
   );
 }
 
-/** The group the tab's cards show: the agents' questions only while „Art“ asks for them. */
+/**
+ * The kinds of the group `agent`, as the count line names them: what the
+ * agents ask about their proposals, and what they found missing (S7).
+ */
+const AGENT_KINDS = {
+  'agent-question': 'Fragen der Agenten',
+  'missing-info': 'fehlende Angaben',
+} as const satisfies Partial<Record<OpenQuestionKind, string>>;
+
+const isAgentKind = (kind: OpenQuestionKind | undefined): kind is keyof typeof AGENT_KINDS =>
+  kind !== undefined && Object.hasOwn(AGENT_KINDS, kind);
+
+/** The group the tab's cards show: the agents' only while „Art“ asks for one of its kinds. */
 export function cardGroup(filters: Pick<OpenQuestionFilters, 'kind'>): 'ask' | 'agent' {
-  return filters.kind === 'agent-question' ? 'agent' : 'ask';
+  return isAgentKind(filters.kind) ? 'agent' : 'ask';
 }
 
 /**
  * What the tab shows (UX-SIMPLIFICATION.md §2.4, §3.3): the open items of
- * the card group („Zu klären“, or the agents' questions under „Art“), the
+ * the card group („Zu klären“, or the agents' kind chosen under „Art“), the
  * informational items for the closed group „Zur Information“, and the
  * answered items (a live outside mark) for „Erledigte zeigen“, each under the
  * filters. `proposal` items are never shown (the chain's badge counts them).
  * `total` counts the open items of the card group without filters, the
- * badge's number for `ask`.
+ * badge's number for `ask`; for the agents those of the chosen kind, which
+ * `counted` names.
  */
 export interface QuestionView {
   group: 'ask' | 'agent';
+  counted: string;
   cards: OpenQuestion[];
   done: OpenQuestion[];
   info: OpenQuestion[];
@@ -339,21 +358,28 @@ export function questionView(
   filters: OpenQuestionFilters,
 ): QuestionView {
   const group = cardGroup(filters);
+  const agentKind = isAgentKind(filters.kind) ? filters.kind : undefined;
   const matching = filterOpenQuestions(items, { ...filters, state: undefined });
   return {
     group,
+    counted: agentKind ? AGENT_KINDS[agentKind] : 'zu klären',
     cards: matching.filter((q) => q.group === group && q.state === 'open'),
     done: matching.filter((q) => q.group === group && q.state === 'answered'),
     info: matching.filter((q) => q.group === 'info'),
-    total: items.filter((q) => q.group === group && q.state === 'open').length,
+    total: items.filter(
+      (q) =>
+        q.group === group &&
+        q.state === 'open' &&
+        (agentKind === undefined || q.kind === agentKind),
+    ).length,
   };
 }
 
-/** „21 zu klären“, „3 von 21 zu klären“, „19 Fragen der Agenten“. */
-export function countText(view: Pick<QuestionView, 'group' | 'cards' | 'total'>): string {
-  const what = view.group === 'agent' ? 'Fragen der Agenten' : 'zu klären';
+/** „21 zu klären“, „3 von 21 zu klären“, „19 Fragen der Agenten“, „4 fehlende Angaben“. */
+export function countText(view: Pick<QuestionView, 'counted' | 'cards' | 'total'>): string {
   const shown = view.cards.length;
-  return shown === view.total ? `${shown} ${what}` : `${shown} von ${view.total} ${what}`;
+  const of = shown === view.total ? '' : ` von ${view.total}`;
+  return `${shown}${of} ${view.counted}`;
 }
 
 /** One option of a filter, with the number of cards it leaves (given the other filters). */
@@ -389,7 +415,7 @@ function counted<T extends string>(
  * filters leave and lists only values with cards (and the selected one), in
  * a fixed order (kinds as above, models and folders by key, contact names
  * by name). „Art“ counts the open „Zu klären“ items per kind and, last, the
- * open agents' questions („Frage eines Agenten“, which switches the list).
+ * agents' („Frage eines Agenten“, „Angabe fehlt“), which switch the list.
  */
 export function openQuestionFacets(
   items: readonly OpenQuestion[],
@@ -413,8 +439,10 @@ export function openQuestionFacets(
     'kind',
     open.filter((q) => q.group === 'ask' || q.group === 'agent'),
   );
-  const kinds = counted(OPEN_QUESTION_KIND_ORDER, forKind, (q, v) =>
-    v === 'agent-question' ? q.group === 'agent' : q.group === 'ask' && q.kind === v,
+  const kinds = counted(
+    OPEN_QUESTION_KIND_ORDER,
+    forKind,
+    (q, v) => q.kind === v && (q.group === 'agent') === isAgentKind(v),
   );
 
   const forModel = without('model', shown);
@@ -462,8 +490,9 @@ export function exportQuery(filters: OpenQuestionFilters) {
 
 /**
  * The groups the export for the customer holds (owner decision 26, Q11):
- * „Zu klären“, with „Auch Fragen der Agenten“ their questions too, or only
- * the agents' questions while „Art“ shows them. `group=ask` keeps the old
+ * „Zu klären“, with „Auch Fragen der Agenten“ theirs too (on their
+ * proposals and on what is missing), or only the agents' while „Art“ shows
+ * one of their kinds. `group=ask` keeps the old
  * file name (`offene-fragen-<p>.csv`).
  */
 export function exportGroups(
@@ -503,18 +532,22 @@ export function exportContactCount(
 
 /**
  * What the export dialog says about {@link exportContactCount}, `null` without any, and where the
- * hints stand: on the tab's cards, which show the agents' questions only under their „Art“. So it
- * names that when the checkbox adds them (`withAgents`); a list already showing them needs no
- * detour.
+ * hints stand: on the tab's cards, which show the agents' questions and what they found missing
+ * only under their „Art“. So it names both when the checkbox adds them (`withAgents`); a list
+ * already showing them needs no detour.
  */
 export function exportContactText(count: number, withAgents: boolean): string | null {
   if (count === 0) return null;
-  const agents = OPEN_QUESTION_KINDS['agent-question'].label;
+  const [asked, missing] = (['agent-question', 'missing-info'] as const).map(
+    (kind) => OPEN_QUESTION_KINDS[kind].label,
+  );
   return (
     `${count === 1 ? 'Eine der Fragen enthält' : `${count} der Fragen enthalten`} im Text eines ` +
     'Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer oder IBAN). Prüf das, bevor ' +
     'du die Datei weitergibst: Der Hinweis steht auf der Karte in „Offene Fragen“.' +
-    (withAgents ? ` Fragen der Agenten findest du dort unter der Art „${agents}“.` : '')
+    (withAgents
+      ? ` Fragen der Agenten findest du dort unter den Arten „${asked}“ und „${missing}“.`
+      : '')
   );
 }
 

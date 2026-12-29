@@ -161,7 +161,7 @@ function ViewButton({
  * „Warum?“ (UX-SIMPLIFICATION.md §3.3 item 6): the reason behind the
  * question, closed. A native disclosure, so it is no action of the card:
  * `detail` (from code, or an agent's verbatim reason for an unsure verdict
- * or a coded no-link) and a hold's note (`context`), all as plain text.
+ * or a coded no-link, or its words on a gap) and a hold's note (`context`), all as plain text.
  */
 function Why({ q, showRaiser }: { q: OpenQuestion; showRaiser: boolean }) {
   if (q.detail === null && q.context === null) return null;

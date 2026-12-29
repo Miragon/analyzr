@@ -6,6 +6,7 @@
  */
 import {
   AGENT_WORDS,
+  isVerbatimSource,
   type OpenQuestion,
   type OpenQuestionFilter,
   type OpenQuestionKind,
@@ -14,9 +15,17 @@ import {
 } from '@analyzr/contracts';
 
 import { encodeCursor } from '../cursor.ts';
-import { actionsFor, resolvedByLink, resolvedCopies } from './actions.ts';
+import {
+  actionsFor,
+  answeredGap,
+  decidedCopies,
+  offersName,
+  resolvedByLink,
+  resolvedCopies,
+} from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
 import { isLiveMark, type AnswerPlace } from './answers.ts';
+import { gapQuestions, missingInfoQuestions } from './gap-questions.ts';
 import {
   OpenQuestionIndex,
   answerPlaces,
@@ -53,8 +62,9 @@ export interface OpenQuestionOptions {
  * resolved (R1), duplicated process ids without a call waiting for a
  * decision (R1b) and a second question about one process
  * ({@link oneQuestionPerProcess}) are left out (M6 §4.8 a); an agent's
- * coded no-link about a gap a rule-tier item asks already joins that item
- * ({@link mergeCodedNoLinks}).
+ * coded no-link or reported gap that another item asks already joins that item
+ * ({@link mergeCodedNoLinks}); a partner or call gap a relation answers is left
+ * out ({@link answeredGap}, S7).
  */
 export function openQuestions(
   input: OpenQuestionInput,
@@ -86,6 +96,8 @@ export function buildOpenQuestions(
       ...agentQuestions(ix),
       ...unsureQuestions(ix),
       ...noLinkQuestions(ix),
+      ...missingInfoQuestions(ix),
+      ...gapQuestions(ix).filter((d) => !answeredGap(ix, d)),
       ...submissionQuestions(ix),
       ...signalQuestions(ix, options.signals ?? SHIPPED_SIGNALS),
       ...amendmentQuestions(ix),
@@ -94,8 +106,7 @@ export function buildOpenQuestions(
   const byId = new Map<string, OpenQuestion>();
   const places = new Map<string, AnswerPlace>();
   for (const d of drafts) {
-    if (resolvedByLink(ix, d)) continue;
-    if (d.kind === 'duplicate-process-id' && resolvedCopies(ix, d.refs)) continue;
+    if (resolved(ix, d)) continue;
     const q = finish(ix, d, actionsFor);
     if (byId.has(q.id)) continue;
     byId.set(q.id, q);
@@ -163,53 +174,145 @@ export function oneQuestionPerProcess(ix: OpenQuestionIndex, drafts: readonly Dr
   });
 }
 
+/** Whether an item leaves the list: resolved by an accepted link (R1), or no call to its copies is open (R1b). */
+const resolved = (ix: OpenQuestionIndex, d: Draft): boolean =>
+  resolvedByLink(ix, d) || (d.kind === 'duplicate-process-id' && resolvedCopies(ix, d.refs));
+
+/**
+ * Whether a reported gap stays when the item it would join is
+ * {@link resolved}: a possible duplicate while no person decided about the
+ * copies (R1b also hides copies nobody calls), a call target always, since
+ * R1 takes any relation for an answer and {@link answeredGap} did not.
+ */
+function outlives(ix: OpenQuestionIndex, gap: Draft, item: Draft): boolean {
+  if (!resolved(ix, item)) return false;
+  if (gap.gap === 'possible-duplicate') return !decidedCopies(ix, item.refs);
+  return gap.gap === 'unknown-call-target';
+}
+
 /** The draft's id, to look up what was recorded under it. */
 const draftId = (d: Draft): string => openQuestionId(d.kind, d.subject, d.version);
 
 /**
- * One item per gap (UX2b review): an agent's coded no-link that asks what a
- * rule-tier item asks already joins that item. A `call-target-unknown`
- * no-link joins the finding on the same call (`call-target-unknown` or
- * `call-target-dynamic`, which the procedure says comes with it); an
- * `external-partner` no-link joins the `black-box-partner` item whose flows
- * end at its endpoint (`collaboration`: the endpoint talks to a pool of its
- * own file). The survivor's reason gains the agents' reasons verbatim
- * („Laut Agent: …“), and its answers show the notes and withdrawn marks
- * recorded under the merged item. A merged item that carries a live outside
- * mark stays an item of its own (answered, so not in „Zu klären“), so the
- * mark keeps its place. Read model only: the no-links, the findings and the
- * claim inputs stay as they are.
+ * The item that asks already what an agent's coded no-link or reported gap
+ * asks, if any: looked up over the drafts once. By the gap's kind (S7):
+ * - `unknown-call-target`, like a no-link coded `call-target`: the finding on
+ *   the same call, else that no-link;
+ * - `missing-partner` and `external-party-unclear`: the partner finding on the
+ *   endpoint, else the pool its message flow ends at (also when the gap names
+ *   the pool), as for a no-link coded `collaboration`, else that no-link; a
+ *   process without a partner also the `isolated-process` item;
+ * - `unknown-trigger`: the unnamed start of the process, or the partner
+ *   finding on a start that catches; `ambiguous-name`: the unnamed start or
+ *   end event, or the partner finding on an endpoint whose name it offers to
+ *   enter;
+ * - `missing-documentation` of a process: its `undocumented-process` item, or
+ *   the unsure item that stands in for it ({@link oneQuestionPerProcess});
+ * - `possible-duplicate`: the `duplicate-process-id` item naming it.
  */
-export function mergeCodedNoLinks(ix: OpenQuestionIndex, drafts: readonly Draft[]): Draft[] {
+function askedAlready(
+  ix: OpenQuestionIndex,
+  drafts: readonly Draft[],
+): (d: Draft) => Draft | undefined {
   const calls = new Map<string, Draft>();
+  const partners = new Map<string, Draft>();
   const boxes = new Map<string, Draft>();
+  /** By the process's and each unnamed event's ref. */
+  const unnamed = new Map<string, Draft>();
+  const undocumented = new Map<string, Draft>();
+  const isolated = new Map<string, Draft>();
+  const copies = new Map<string, Draft>();
+  /** The no-link items by kind and subject. */
+  const coded = new Map<string, Draft>();
+  const put = (map: Map<string, Draft>, ref: string, d: Draft) => {
+    if (!map.has(ref)) map.set(ref, d);
+  };
   for (const d of drafts) {
+    if (d.source === 'no-link') put(coded, `${d.kind} ${d.subject.id}`, d);
     if (
       d.source === 'finding' &&
-      (d.kind === 'call-target-unknown' || d.kind === 'call-target-dynamic') &&
-      !calls.has(d.subject.id)
+      (d.kind === 'call-target-unknown' || d.kind === 'call-target-dynamic')
     )
-      calls.set(d.subject.id, d);
+      put(calls, d.subject.id, d);
+    if (d.kind === 'message-partner-missing') put(partners, d.subject.id, d);
     if (d.kind === 'black-box-partner') {
+      put(boxes, d.subject.id, d);
       for (const ref of d.anchors.refs ?? []) {
-        for (const at of [ref, ix.anchorOf(ref)]) {
-          if (at !== undefined && !boxes.has(at)) boxes.set(at, d);
-        }
+        for (const at of [ref, ix.anchorOf(ref)]) if (at !== undefined) put(boxes, at, d);
       }
     }
+    if (d.kind === 'unlabelled-boundary') for (const ref of d.refs) put(unnamed, ref, d);
+    if (
+      d.kind === 'undocumented-process' ||
+      d.standsFor?.some((q) => q.kind === 'undocumented-process')
+    )
+      put(undocumented, d.subject.id, d);
+    if (d.kind === 'isolated-process') put(isolated, d.subject.id, d);
+    if (d.kind === 'duplicate-process-id') for (const ref of d.refs) put(copies, ref, d);
   }
+  const has = (ref: string, kinds: readonly string[]): boolean =>
+    ix.factsAt(ref).some((f) => kinds.includes(f.kind));
+  return (d) => {
+    const at = d.subject.id;
+    const kind = d.source === 'no-link' ? d.kind : d.gap;
+    switch (kind) {
+      case 'call-target-unknown':
+        return calls.get(at);
+      case 'external-partner':
+        return boxes.get(at);
+      case 'unknown-call-target':
+        return calls.get(at) ?? coded.get(`call-target-unknown ${at}`);
+      case 'missing-partner':
+      case 'external-party-unclear':
+        return (
+          partners.get(at) ??
+          boxes.get(at) ??
+          coded.get(`external-partner ${at}`) ??
+          (kind === 'missing-partner' ? isolated.get(at) : undefined)
+        );
+      case 'unknown-trigger':
+        // A process's item may name its ends only; a throw's partner is no trigger.
+        return (
+          [unnamed.get(at)].find((item) => item?.refs.some((ref) => has(ref, ['evt_start']))) ??
+          (has(at, ['msg_throw', 'sig_throw']) ? undefined : partners.get(at))
+        );
+      case 'ambiguous-name':
+        if (d.subject.type === 'process') return undefined;
+        return unnamed.get(at) ?? (offersName(ix, at) ? partners.get(at) : undefined);
+      case 'missing-documentation':
+        return undocumented.get(at);
+      case 'possible-duplicate':
+        return copies.get(at);
+      default:
+        return undefined;
+    }
+  };
+}
+
+/**
+ * One item per gap (UX2b review; reported gaps since S7): what an agent says
+ * with a coded no-link or a reported gap joins the item that asks it already
+ * ({@link askedAlready}). The survivor's reason gains the agents' words
+ * verbatim („Laut Agent: …“; without it where the whole reason is an agent's
+ * and shown so), and its answers show the notes and withdrawn marks recorded
+ * under the merged item, which also goes with it (an accepted link, a settled
+ * copy), but for a gap that is not answered by that ({@link outlives}). A
+ * merged item that carries a live outside mark stays an item of its own
+ * (answered, so not in „Zu klären“), so the mark keeps its place. Read
+ * model only: the no-links, the gaps, the findings and the claim inputs stay
+ * as they are.
+ */
+export function mergeCodedNoLinks(ix: OpenQuestionIndex, drafts: readonly Draft[]): Draft[] {
+  const survivorOf = askedAlready(ix, drafts);
   const into = new Map<Draft, Draft[]>();
   const kept: Draft[] = [];
   for (const d of drafts) {
-    const survivor =
-      d.source !== 'no-link'
-        ? undefined
-        : d.kind === 'call-target-unknown'
-          ? calls.get(d.subject.id)
-          : d.kind === 'external-partner'
-            ? boxes.get(d.subject.id)
-            : undefined;
-    if (survivor === undefined || ix.answersOf(draftId(d)).some(isLiveMark)) {
+    const survivor = survivorOf(d);
+    if (
+      survivor === undefined ||
+      outlives(ix, d, survivor) ||
+      ix.answersOf(draftId(d)).some(isLiveMark)
+    ) {
       kept.push(d);
       continue;
     }
@@ -221,9 +324,10 @@ export function mergeCodedNoLinks(ix: OpenQuestionIndex, drafts: readonly Draft[
     const reasons = [
       ...new Set(merged.flatMap((m) => (m.detail ?? '').split('\n')).filter((r) => r !== '')),
     ];
+    const by = isVerbatimSource(d.source) ? '' : `${AGENT_WORDS}: `;
     return {
       ...d,
-      detail: [d.detail ?? null, ...reasons.map((r) => `${AGENT_WORDS}: ${r}`)]
+      detail: [d.detail ?? null, ...reasons.map((r) => `${by}${r}`)]
         .filter((p) => p !== null)
         .join('\n'),
       merged: [...(d.merged ?? []), ...merged.map(draftId)],

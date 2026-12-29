@@ -164,6 +164,54 @@ describe('recordingLine', () => {
     );
   });
 
+  it('records gaps and their outcomes after what was there, only when they were sent', () => {
+    const t = task();
+    const result = t.result;
+    if (!result) throw new Error('no result');
+    const before = recordingLine(t, { input: 'summary', ids: false });
+    expect(before.submission).not.toHaveProperty('gaps');
+    const line = recordingLine(
+      {
+        ...t,
+        decision: {
+          ...t.decision,
+          gaps: [
+            { text: 'Wer empfängt das?', kind: 'missing-partner', subject: 'vertrieb/orders#A' },
+          ],
+        },
+        result: {
+          gaps: {
+            counts: { invalid: 0, duplicate: 0, stored: 1 },
+            items: [{ result: 'stored', index: 0 }],
+          },
+          ...result,
+        },
+      },
+      { input: 'summary', ids: false },
+    );
+    expect(RelationRecordingLine.parse(line)).toEqual(line);
+    const { relations, noLinks, ...rest } = before.submission;
+    expect(JSON.stringify(line.submission)).toBe(
+      JSON.stringify({
+        relations,
+        noLinks,
+        gaps: [
+          { subject: 'vertrieb/orders#A', kind: 'missing-partner', text: 'Wer empfängt das?' },
+        ],
+        ...rest,
+      }),
+    );
+    expect(JSON.stringify(line.result)).toBe(
+      JSON.stringify({
+        ...before.result,
+        gaps: {
+          items: [{ index: 0, result: 'stored' }],
+          counts: { stored: 1, duplicate: 0, invalid: 0 },
+        },
+      }),
+    );
+  });
+
   it('records dry runs and failures without a result', () => {
     expect(recordingLine(task('dry-run'), { input: 'summary', ids: true })).toMatchObject({
       outcome: 'dry-run',

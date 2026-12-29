@@ -89,7 +89,8 @@ function HowItWorks({ canReview, hasChain }: { canReview: boolean; hasChain: boo
         </p>
         <p>
           Fragen der Agenten zu ihren Vorschlägen stehen bei den Vorschlägen, unter „Art“ auch hier;
-          den Kunden fragst du mit „Für den Kunden exportieren …“.
+          dort findest du auch, was ihnen in den Modellen fehlte („Angabe fehlt“). Den Kunden fragst
+          du mit „Für den Kunden exportieren …“.
         </p>
         {canReview ? (
           <p>
@@ -113,9 +114,10 @@ function HowItWorks({ canReview, hasChain }: { canReview: boolean; hasChain: boo
  * server's order (questions by the open decisions they touch, then the
  * value chain's findings), the closed group „Zur Information“, „Erledigte
  * zeigen“ and the list „Befunde“ behind a link. The agents' questions show
- * on their proposals, here only under „Art“ („Frage eines Agenten“); the
- * chain's proposals are never listed (its badge counts them). Filters live
- * in the URL (`?kind=&model=&askWho=`; `?source=` shows as a removable chip,
+ * on their proposals, here only under „Art“ („Frage eines Agenten“), as does
+ * what they found missing („Angabe fehlt“, S7); the chain's proposals are
+ * never listed (its badge counts them). Filters live in the URL
+ * (`?kind=&model=&askWho=`; `?source=` shows as a removable chip,
  * `?state=answered` opens „Erledigte zeigen“). Every role reads it;
  * reviewers act on each card (M6 §4.8 a), and after an action the focus
  * moves to the next card.
@@ -379,7 +381,7 @@ export function OpenQuestionsPage() {
             <EmptyDescription>
               {active > 0
                 ? `Die Filter schließen jede der ${view.total} Fragen aus.`
-                : 'Was die Agenten zu ihren Vorschlägen fragen, steht bei den Vorschlägen.'}
+                : 'Was die Agenten zu ihren Vorschlägen fragen, steht bei den Vorschlägen; was ihnen in den Modellen fehlte, unter „Art“.'}
             </EmptyDescription>
           </EmptyHeader>
           {active > 0 ? (

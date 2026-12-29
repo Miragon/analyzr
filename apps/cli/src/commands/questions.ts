@@ -158,7 +158,7 @@ export function parseFilter(
       const group = OpenQuestionGroup.safeParse(value.trim());
       if (!group.success) {
         throw new CliError(
-          `unknown group ${JSON.stringify(value)}; one of ${OpenQuestionGroup.options.join(', ')} (ask: to clarify, agent: the agents' questions on their proposals, proposal: decided on the value chain, info: for information)`,
+          `unknown group ${JSON.stringify(value)}; one of ${OpenQuestionGroup.options.join(', ')} (ask: to clarify, agent: the agents' questions on their proposals and what they found missing, proposal: decided on the value chain, info: for information)`,
         );
       }
       if (!groups.includes(group.data)) groups.push(group.data);

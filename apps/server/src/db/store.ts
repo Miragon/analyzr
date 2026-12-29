@@ -30,6 +30,7 @@ import {
   type RelationId,
   type RevisionId,
   type RevisionSource,
+  type SubmissionGaps,
   type SubmissionId,
   type TrustClass,
   type ValueChainId,
@@ -2225,6 +2226,60 @@ function repos(db: Conn): Tx {
         return new Map(
           rows.map((r) => [r.id as SubmissionId, { modelKey: r.key, claimedSeq: r.claimedSeq }]),
         );
+      },
+      async currentGaps(projectId, procedure) {
+        const sub = s.analysisSubmission;
+        const rows = await db
+          .select({
+            modelKey: s.model.key,
+            principalId: sub.principalId,
+            handle: s.principal.handle,
+            revokedAt: s.agentToken.revokedAt,
+            seq: sub.seq,
+            items: sql<unknown>`${sub.payload}->'gaps'`,
+            outcomes: sql<SubmissionGaps>`${sub.result}->'gaps'`,
+          })
+          .from(sub)
+          .innerJoin(
+            s.analysisTask,
+            and(eq(s.analysisTask.projectId, sub.projectId), eq(s.analysisTask.id, sub.taskId)),
+          )
+          .innerJoin(
+            s.model,
+            and(
+              eq(s.model.projectId, s.analysisTask.projectId),
+              eq(s.model.id, s.analysisTask.modelId),
+              isNull(s.model.deletedSeq),
+            ),
+          )
+          .innerJoin(
+            s.modelRevision,
+            and(
+              eq(s.modelRevision.projectId, s.model.projectId),
+              eq(s.modelRevision.id, s.model.headRevisionId),
+              eq(s.modelRevision.factsHash, s.analysisTask.factsHash),
+            ),
+          )
+          .innerJoin(s.principal, eq(s.principal.id, sub.principalId))
+          .leftJoin(s.agentToken, eq(s.agentToken.principalId, sub.principalId))
+          .where(
+            and(
+              eq(sub.projectId, projectId),
+              sql`${sub.declared}->'procedure'->>'id' = ${procedure.id}`,
+              sql`${sub.declared}->'procedure'->>'version' = ${procedure.version}`,
+              sql`${sub.result}->'gaps'->'counts'->>'stored' <> '0'`,
+            ),
+          )
+          .orderBy(asc(sub.seq));
+        return rows.map((r) => ({
+          modelKey: r.modelKey,
+          principalId: r.principalId as PrincipalId,
+          handle: r.handle,
+          revoked: r.revokedAt !== null,
+          seq: r.seq,
+          items: r.items,
+          outcomes: r.outcomes,
+        }));
       },
     },
 

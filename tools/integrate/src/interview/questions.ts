@@ -60,7 +60,8 @@ export interface QuestionItem {
   kindLabel: string;
   /**
    * The server's group (`ask`, `agent`, …); from Markdown and CSV, which do not state it, the
-   * kind's (`agent` for an agent's question, `info` for an informational item), else `null`.
+   * kind's (`agent` for an agent's question or what it found missing, `info` for an
+   * informational item), else `null`.
    */
   group: string | null;
   /** `answered`: a live outside mark; `null` where the input does not say (CSV). */
@@ -347,11 +348,11 @@ export function readQuestionsJson(text: string): QuestionsFile {
 
 /**
  * The group the exports do not state, where the kind gives it: an agent's question on its
- * proposal is always `agent`, an informational item `info` (the contracts' `OpenQuestionGroup`);
- * every other item counts as one to clarify.
+ * proposal and what an agent found missing are always `agent`, an informational item `info`
+ * (the contracts' `OpenQuestionGroup`); every other item counts as one to clarify.
  */
 function groupOfKind(kind: OpenQuestionKind | null, informational: boolean): string | null {
-  if (kind === 'agent-question') return 'agent';
+  if (kind === 'agent-question' || kind === 'missing-info') return 'agent';
   return informational ? 'info' : null;
 }
 
@@ -613,7 +614,7 @@ export function readQuestions(input: QuestionsInput, text: string): QuestionsFil
 
 /** Which items a guide may ask. */
 export interface SelectOptions {
-  /** Also the agents' questions on their proposals (`group: agent`). */
+  /** Also the agents' questions on their proposals and what they found missing (`group: agent`). */
   includeAgent?: boolean;
 }
 

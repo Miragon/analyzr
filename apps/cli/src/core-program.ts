@@ -378,7 +378,7 @@ export function buildCoreProgram(io: CliIo, options: CoreProgramOptions): Comman
     )
     .option(
       '--group <group>',
-      "only this group: ask (to clarify), agent (the agents' questions on their proposals), proposal (decided on the value chain) or info; repeat or comma-separate for several (the export holds only ask without it)",
+      "only this group: ask (to clarify), agent (the agents' questions on their proposals and what they found missing), proposal (decided on the value chain) or info; repeat or comma-separate for several (the export holds only ask without it)",
       collect,
     )
     .option(
@@ -464,7 +464,7 @@ export function buildCoreProgram(io: CliIo, options: CoreProgramOptions): Comman
     )
     .option(
       '--pair <ref...>',
-      'the two refs of one of the pairs the question lists (Paare ohne Urteil), instead of --to',
+      'the two refs of one of the pairs the question lists (Paare ohne Urteil, Angabe fehlt), instead of --to',
     )
     .option('--note <text>', `${noteHelp}, added to the rationale`)
     .option('--json', 'print JSON')

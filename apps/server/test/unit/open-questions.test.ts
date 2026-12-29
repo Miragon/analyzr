@@ -1243,6 +1243,7 @@ describe('groups and totals (UX2a)', () => {
     const of = (kind: OpenQuestionKind, proposed = false) =>
       groupOf(kind, { source: 'finding', proposed });
     expect(of('agent-question')).toBe('agent');
+    expect(of('missing-info')).toBe('agent');
     expect(of('summary-note')).toBe('info');
     expect(of('descriptive-model')).toBe('info');
     expect(of('process-without-step')).toBe('ask');
@@ -1255,7 +1256,7 @@ describe('groups and totals (UX2a)', () => {
     ).toEqual(
       OpenQuestionKind.options.filter(
         (k) =>
-          !['agent-question', 'summary-note', 'descriptive-model'].includes(k) &&
+          !['agent-question', 'missing-info', 'summary-note', 'descriptive-model'].includes(k) &&
           k !== 'process-without-step' &&
           k !== 'step-without-process',
       ),

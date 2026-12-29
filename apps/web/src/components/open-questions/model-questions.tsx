@@ -24,7 +24,8 @@ export { default as SubprocessLink } from './subprocess-link';
  * questions touching this model, in list order, compact cards as in the tab
  * and, for reviewers, their actions (M6 §4.8 a), and a link to the tab
  * filtered by the model; below them one link to the agents' questions about
- * its proposals (until UX3 shows each on its relation card) and the closed
+ * its proposals (until UX3 shows each on its relation card), one to what the
+ * agents found missing in it (S7), and the closed
  * „Zur Information“ with the agent's summary (decision 24.8: read-only in the
  * model view too). While the head's candidates are missing, it says that
  * „Prozess ohne Verbindung“ is missing, as the tab does (blind review 15).
@@ -63,7 +64,8 @@ export default function ModelQuestions({
   useEffect(() => {
     if (shown !== undefined) onCount?.(shown);
   }, [shown, onCount]);
-  const agentCount = own.filter((q) => q.group === 'agent').length;
+  const agentCount = own.filter((q) => q.kind === 'agent-question').length;
+  const missingCount = own.filter((q) => q.kind === 'missing-info').length;
   const info = useMemo(
     () =>
       infoGroup(
@@ -139,7 +141,7 @@ export default function ModelQuestions({
           ))}
         </ul>
       )}
-      {agentCount > 0 || infoCount > 0 ? (
+      {agentCount > 0 || missingCount > 0 || infoCount > 0 ? (
         <div className="mt-2 flex flex-col gap-2 px-2">
           {agentCount > 0 ? (
             // The agents' questions sit on their proposals (owner decision 26); one link to them.
@@ -151,6 +153,17 @@ export default function ModelQuestions({
               data-testid="model-agent-questions"
             >
               Fragen der Agenten zu Vorschlägen ({agentCount})
+            </Link>
+          ) : null}
+          {missingCount > 0 ? (
+            <Link
+              to="/projects/$project/open-questions"
+              params={{ project }}
+              search={{ model: modelKey, kind: 'missing-info' }}
+              className="self-start text-xs text-link hover:underline"
+              data-testid="model-missing-info"
+            >
+              Fehlende Angaben laut Agenten ({missingCount})
             </Link>
           ) : null}
           {infoCount > 0 ? (

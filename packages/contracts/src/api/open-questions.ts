@@ -3,9 +3,9 @@
  * the landscape leaves a gap that blocks links or placements, as one list of
  * questions for the consultant and the customer. Computed on read from the
  * relation and value chain findings, holds, agents' questions, unsure
- * placement verdicts, coded no-links, submission summaries and uncovered
- * pairs, plus deterministic gap signals over the head facts. Never stored and
- * never a stage (decision 8): it ranks and asks, it decides nothing.
+ * placement verdicts, coded no-links, the gaps agents reported, submission
+ * summaries and uncovered pairs, plus deterministic gap signals over the
+ * head facts. Never stored and never a stage (decision 8): it ranks and asks, it decides nothing.
  */
 import { z } from 'zod';
 
@@ -40,6 +40,9 @@ import { MAX_VALUE_CHAIN_ID_CHARS } from './value-chains.ts';
  *   `undocumented-process` would;
  * - `process-without-step`, `step-without-process`, `unresolved-link`: value chain findings;
  * - `external-partner`: no-link code `collaboration`;
+ * - `missing-info` (S7): a fact an agent found missing in the models: a gap of a current
+ *   submission (`gaps`, source `gap`) or a no-link coded `missing-info`; one that asks what
+ *   another question already asks joins that question;
  * - `summary-note`: the summary of a current submission (decision 24.8, read-only);
  * - `unjudged`: assigned pairs a current submission left without a judgement (`uncovered`).
  *
@@ -73,6 +76,7 @@ export const OpenQuestionKind = z
     'step-without-process',
     'unresolved-link',
     'external-partner',
+    'missing-info',
     'summary-note',
     'unjudged',
     'black-box-partner',
@@ -89,7 +93,8 @@ export type OpenQuestionKind = z.infer<typeof OpenQuestionKind>;
 
 /**
  * Where an open question comes from (M6 §4.1; `signal` for the gap signals
- * of §4.3; `amendment` for a live amendment in conflict, S5c-2).
+ * of §4.3; `amendment` for a live amendment in conflict, S5c-2; `gap` for a
+ * gap an agent's submission reported, §4.6, S7).
  */
 export const OpenQuestionSource = z
   .enum([
@@ -99,6 +104,7 @@ export const OpenQuestionSource = z
     'agent-question',
     'unsure',
     'no-link',
+    'gap',
     'summary',
     'unjudged',
     'signal',
@@ -120,7 +126,9 @@ export type OpenQuestionSource = z.infer<typeof OpenQuestionSource>;
  *   losses, unresolved links, and `process-without-step` and
  *   `step-without-process` while nothing is proposed for them;
  * - `agent` („Fragen der Agenten“): an agent's question on its proposal,
- *   answered where the proposal is decided (the review screen, the chain);
+ *   answered where the proposal is decided (the review screen, the chain),
+ *   and what agents found missing in the models (`missing-info`, S7),
+ *   answered on its own card;
  * - `proposal` (decided on the value chain, not listed in the tab):
  *   `process-without-step` while a placement of the process is proposed, and
  *   `step-without-process` while a placement on the step or below it is
@@ -195,11 +203,12 @@ export type OpenQuestionState = z.infer<typeof OpenQuestionState>;
 /**
  * `q-` + the first 16 hex characters of `sha256(kind|subject|source
  * version)`: stable across reads, new when the source changes. Since M6
- * S5c-1 findings, signals, `process-without-step` and coded no-links are
- * versioned by what they ask about (§4.2): the refs, kinds and fingerprints
- * of the subject's and anchors' head facts, plus what the question reads
- * beyond them (a pool's flows, a process's documentation, the unnamed
- * events), so an amendment or re-import elsewhere in the model keeps the id;
+ * S5c-1 findings, signals, `process-without-step`, coded no-links and (S7)
+ * gaps, a gap also by its kind, are versioned by what they ask about
+ * (§4.2): the refs, kinds and fingerprints of the subject's and anchors'
+ * head facts, plus what the question reads beyond them (a pool's flows, a
+ * process's documentation, the unnamed events), so an amendment or re-import
+ * elsewhere in the model keeps the id;
  * `descriptive-model` keeps the model's `facts_hash`. Holds and questions:
  * the assertion id; unsure verdicts: the placement input hash; summaries and
  * uncovered pairs: the submission id; step findings: the step's fingerprint.
@@ -562,8 +571,8 @@ export const OpenQuestion = z
     modelKeys: z.array(ModelKey),
     /**
      * The question, German, short and first (UX2a): from code for findings,
-     * signals, the value chain's findings, uncovered pairs, unsure verdicts
-     * and coded no-links; verbatim (plain text, render it as such) for human
+     * signals, the value chain's findings, uncovered pairs, unsure verdicts,
+     * coded no-links and gaps; verbatim (plain text, render it as such) for human
      * and agent texts: the hold's question (else its note), the agent's
      * question, a summary.
      */
@@ -573,8 +582,10 @@ export const OpenQuestion = z
      * export as the second sentence: from code for findings, signals, the
      * value chain's findings, uncovered pairs, amendment conflicts and import
      * losses; verbatim (plain text) for an unsure verdict (the agent's
-     * reason, below it the step it suggests, named as such) and coded no-links
-     * (the agents' reasons); `null` where the question says it all (holds,
+     * reason, below it the step it suggests, named as such), coded no-links
+     * (the agents' reasons) and gaps (the agent's sentence); a gap that joined
+     * another question stands in its detail after „Laut Agent:“, bare where
+     * the whole detail is an agent's; `null` where the question says it all (holds,
      * agents' questions, summaries).
      */
     detail: z.string().nullable(),
@@ -708,7 +719,8 @@ export type OpenQuestionExportFormat = z.infer<typeof OpenQuestionExportFormat>;
 /**
  * The groups the export holds without a `group` filter (UX2a, owner decision
  * 26, Q11): the customer is asked only what needs clarifying, not the
- * agents' questions on proposals nobody has looked at yet.
+ * agents' questions nobody has looked at yet, on their proposals or on what
+ * the models lack.
  */
 export const DEFAULT_EXPORT_GROUPS: readonly OpenQuestionGroup[] = ['ask'];
 
@@ -935,8 +947,9 @@ const actionNote = () => plainText(z.string().max(MAX_ANSWER_CHARS)).optional();
 /**
  * `link`: link the item's anchor to the picked targets (1 to
  * {@link MAX_LINK_TARGETS} refs: processes, or endpoints where the action
- * picks endpoints), or, on `unjudged`, the picked `pair` (one of the
- * action's `pairs`; then no `targets`). For each pair of anchor and target,
+ * picks endpoints), or, on `unjudged` and on a `missing-info` item of
+ * no-links, the picked `pair` (one of the action's `pairs`; then no
+ * `targets`). For each pair of anchor and target,
  * a live typed relation between them (proposed or held) is accepted as the
  * human's decision, else an accepted `manual` relation is written; the
  * rationale is German and from code, plus the note.

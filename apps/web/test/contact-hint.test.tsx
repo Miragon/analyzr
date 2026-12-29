@@ -530,7 +530,9 @@ describe('the customer export’s dialog', () => {
     `${questions} im Text eines Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer ` +
     'oder IBAN). Prüf das, bevor du die Datei weitergibst: Der Hinweis steht auf der Karte in ' +
     '„Offene Fragen“.' +
-    (withAgents ? ' Fragen der Agenten findest du dort unter der Art „Frage eines Agenten“.' : '');
+    (withAgents
+      ? ' Fragen der Agenten findest du dort unter den Arten „Frage eines Agenten“ und „Angabe fehlt“.'
+      : '');
   const open = (filters: OpenQuestionFilters = {}, agentQuestions = 1) =>
     renderWithRouter(
       <CustomerExportDialog
