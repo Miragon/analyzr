@@ -1702,10 +1702,10 @@ step 2 `model-impact.ts`, the chain's part of a dry run) and the use cases
   findings. "Unplaced" and "pending" go by placement status on a live step generation: a
   rejected placement homes nothing. Their details are German since S4 (names in „…“ through
   `quoteDe`, verbatim with straight quotes and backslashes; only control and invisible format
-  characters, line separators, lone surrogates and the closing `“` are escaped JSON-style; refs
-  verbatim), like the relation rule tier's finding details and the chain withdrawal reasons
-  (`Schritt in Revision <n> entfernt`, `Wertschöpfungskette gelöscht`). A database from before
-  S4 keeps English relation finding details until the next ingest or deletion. Undecided rule
+  characters, line separators and lone surrogates are escaped JSON-style, and German quotation
+  marks turn single since M6 S7, `‚…‘`; refs verbatim), like the relation rule tier's finding
+  details and the chain withdrawal reasons (`Schritt in Revision <n> entfernt`,
+  `Wertschöpfungskette gelöscht`). A database from before S4 keeps English relation finding details until the next ingest or deletion. Undecided rule
   proposals (`proposed`) are re-asserted in German at the next chain save that stores a revision
   or at the next model change (a new assertion and `placement.proposed`); a rule placement a
   human already accepted, rejected or held keeps its English rule proposal in the history until
@@ -3426,7 +3426,8 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   `unlocks` descending, then subject, kind and id (the cursor's first number is the rank group;
   one question per process: no `process-without-step` beside a held placement, an agent's
   question on a placement of the process or an unsure verdict about it, and since M6 S7 no
-  `undocumented-process` beside a verdict `process-unclear`, whose item shows its notes). `GET
+  `undocumented-process` beside a verdict `process-unclear`; the item that asks shows the notes of
+  those it replaces). `GET
   …/open-questions/export?format=markdown|csv` with the same filters is an attachment named
   `offene-fragen-<project>[-<filters as an ASCII slug, ≤ 80 characters>].md|csv`; without
   `group` it holds the `ask` items only (owner decision 26: the customer is asked what needs
@@ -3466,10 +3467,13 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   text cut to 2,000 characters (`askedText`) and `subjectVersion` of its subject, which a later
   read computes again from the head facts and which changes exactly when a question about it that
   offers the outside mark gets a new id; null for a subject without facts of its own and on rows
-  recorded before migration 0026. No route shows them yet. The CSV export holds an answered item's
-  latest answer and kind; `readAnswerSheet` (`@analyzr/contracts/open-question-csv`) reads a
-  re-saved sheet with each row's spreadsheet number, and both clients send only the filled rows
-  (UTF-8 only).
+  recorded before migration 0026. No route shows them yet. Since M6 S7 step 3 an answer to the id of
+  an item merged into another one is recorded on that one (`places` of `buildOpenQuestions`, for
+  `mergeCodedNoLinks` and `oneQuestionPerProcess` alike); a note on an unsure item is recorded under
+  the question it answers (`recordedUnder`: that question's id, kind and text), so it returns with
+  it. The CSV export holds an answered item's latest answer and kind; `readAnswerSheet`
+  (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's spreadsheet
+  number, and both clients send only the filled rows (UTF-8 only).
 - **Answering by action (S5c-1):** every item carries `actions` (`{type, primary, label}` plus
   the picker, `suggested` targets with the `proposals` a link to each accepts, `exclude`d
   processes, the pairs, the copies, the fixed step or what `decide` decides; at most one primary;
@@ -7922,6 +7926,27 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   a nested spec folder read as the bundle reads it, letter spacing counted between lone marks;
   the two pins (the words kept as written, 2 MB of spaced marks) pass there (M6 §8 "Round 11 of
   the review"). One pin changed with the skill (interview-facts' step 1 codes, step 2's remedy).
+- M6 S7 step 3 "reasons for „Einordnung unsicher“": `packages/contracts/test` `contracts.test.ts`
+  (the kind and the suggested step taken loosely) and `quotes.test.ts` (new: `innerQuotesDe` in
+  pairs and alone, what it leaves, `suggestedStepText`); `packages/relations/test/text.test.ts`
+  (`quoteDe` with German quotation marks inside, `quoteValueDe` keeping them); server unit
+  `unsure.test.ts` (new: each kind, the step trimmed and without one pair of quotation marks but
+  never without those of a word in it, each warning, null fields left out), `open-questions.test.ts`
+  (the question per kind, the suggested step on the card, in Markdown and CSV without an escape
+  sequence; one question about an unclear, undocumented process; names with German quotation marks
+  under their earlier ids; "answers to the id of a merged item": a coded no-link's on the finding and
+  the black box, the process's own questions' on the unsure item under their ids and on a held or
+  questioned placement, the same sheet again `unchanged`, each question back with its answer),
+  `open-question-actions.test.ts` (the documentation offered while the process has none),
+  `amendments.test.ts` (a value in the change list keeps its marks) and `placement-pipeline.test.ts`
+  (the fields make nothing due); integration `db-constraints.test.ts` (the checks of migration 0026),
+  `placement-pipeline.test.ts` (a wrong kind or step never costs the verdict, stored, cleared and
+  claimed again, the stored step on its card in „Offene Fragen“) and `open-question-actions.test.ts`
+  (the documentation makes the process due; a sheet and the single route with the replaced ids, a
+  note on the unsure item, and all of them back on their questions once the chain changed); web
+  `value-chain-page.test.tsx`, `open-questions-lib.test.ts` and `open-questions.test.tsx`; CLI unit
+  `questions.test.ts`; `apps/agent-sim` `recorder.test.ts`; `eval/tools/test`
+  `live-placements.test.ts` and `placements-replay.test.ts` (the verdicts counted per kind).
 
 ## CI
 
