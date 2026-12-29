@@ -889,6 +889,59 @@ describe('the placement pipeline (migration 0008)', () => {
     );
   });
 
+  it('placement_input: a kind only with unsure, a suggested step only with no-fitting-step (M6 S7)', async () => {
+    const text = (v: string | null) => (v === null ? 'NULL' : `'${v}'`);
+    const row = (
+      outcome: string,
+      reason: string | null,
+      kind: string | null,
+      step: string | null,
+    ) =>
+      sql.raw(
+        `INSERT INTO placement_input (project_id, value_chain_id, process_ref, input_hash, principal_id, outcome, reason, unsure_kind, suggested_step, seq)
+         VALUES ('${projectId}', '${chainId}', 'a/caller#P_A', 'h', '${ownerId}', '${outcome}', ${text(reason)}, ${text(kind)}, ${text(step)}, 1)`,
+      );
+    const clear = () =>
+      database.db.execute(
+        sql.raw(`DELETE FROM placement_input WHERE value_chain_id = '${chainId}'`),
+      );
+    for (const [outcome, reason, kind, step] of [
+      ['proposed', null, null, null],
+      ['unsure', 'Unklar.', null, null],
+      ['unsure', 'Unklar.', 'process-unclear', null],
+      ['unsure', 'Unklar.', 'several-steps', null],
+      ['unsure', 'Unklar.', 'no-fitting-step', null],
+      ['unsure', 'Unklar.', 'no-fitting-step', 'Fördermittel'],
+    ] as const) {
+      await database.db.execute(row(outcome, reason, kind, step));
+      await clear();
+    }
+    for (const outcome of ['proposed', 'skipped']) {
+      expect(await failure(row(outcome, null, 'several-steps', null))).toMatch(
+        /placement_input_unsure_kind_check/,
+      );
+    }
+    expect(await failure(row('unsure', 'Unklar.', 'maybe', null))).toMatch(
+      /placement_input_unsure_kind_check/,
+    );
+    // Also without any kind: a comparison with NULL would let the step pass.
+    for (const kind of ['process-unclear', 'several-steps', null]) {
+      expect(await failure(row('unsure', 'Unklar.', kind, 'Fördermittel'))).toMatch(
+        /placement_input_suggested_step_check/,
+      );
+    }
+    // An outcome that is no doubt keeps neither: whoever clears `unsure` clears both.
+    await database.db.execute(row('unsure', 'Unklar.', 'no-fitting-step', 'Fördermittel'));
+    expect(
+      await failure(
+        sql.raw(
+          `UPDATE placement_input SET outcome = 'proposed', reason = NULL WHERE value_chain_id = '${chainId}'`,
+        ),
+      ),
+    ).toMatch(/placement_input_unsure_kind_check/);
+    await clear();
+  });
+
   it('value_chain_pipeline: one row per live chain with its latest placement task', async () => {
     const r = (
       await database.db.execute<{ task_id: string; task_state: string; stage: string }>(

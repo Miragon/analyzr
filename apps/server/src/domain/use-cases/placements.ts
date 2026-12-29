@@ -64,6 +64,7 @@ import {
 } from '../value-chain/queue.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import { lexicalMatcher } from '../value-chain/tiers.ts';
+import { NO_DOUBT } from '../value-chain/unsure.ts';
 import { placementViews, toPlacementAssertion } from '../value-chain/views.ts';
 import { requireChainReview, type ValueChainDeps } from './chain-access.ts';
 import { placementViewContext } from './value-chains.ts';
@@ -321,7 +322,8 @@ export function placementUseCases(deps: ValueChainDeps) {
               taskId: null,
               principalId: actor.principalId,
               outcome: 'proposed',
-              reason: null,
+              // A doubt it replaces goes with its kind and suggested step.
+              ...NO_DOUBT,
               seq: lastSeq,
             })),
           );

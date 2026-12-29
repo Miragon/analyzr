@@ -61,6 +61,7 @@ import { OUTSIDE, liveGenerations, planStepGenerations } from '../value-chain/st
 import { descendantsOf, rememberStructure } from '../value-chain/structure.ts';
 import { lexicalMatcher, processOfRefs } from '../value-chain/tiers.ts';
 import { unplacedProcess } from '../value-chain/unplaced.ts';
+import { unsureWhyFields } from '../value-chain/unsure.ts';
 import {
   placementViews,
   stepCounts,
@@ -97,6 +98,7 @@ async function pipelineOf(
       process: ref as Ref,
       name: names.get(ref) ?? null,
       reason: row.reason,
+      ...unsureWhyFields(row),
       by: row.handle,
       at: row.updatedAt.toISOString(),
       current: row.inputHash === inputs.hashOf(ref),
@@ -792,6 +794,7 @@ export function valueChainUseCases(deps: ValueChainDeps) {
                 ? {
                     outcome: row.outcome,
                     ...(row.reason === null ? {} : { reason: row.reason }),
+                    ...unsureWhyFields(row),
                     by: row.handle,
                     at: row.updatedAt.toISOString(),
                   }

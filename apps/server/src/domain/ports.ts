@@ -69,6 +69,7 @@ import type {
   Tier,
   TrustClass,
   TypedPair,
+  UnsureKind,
   ValueChainId,
   ValueChainRevisionId,
   Verdict,
@@ -1113,6 +1114,10 @@ export interface PlacementInputRecord {
   outcome: PlacementInputOutcome;
   /** `unsure` only. */
   reason: string | null;
+  /** `unsure` only: why, where the agent named a kind the server knows (M6 S7). */
+  unsureKind: UnsureKind | null;
+  /** `no-fitting-step` only: the step the agent misses, in its words (M6 S7). */
+  suggestedStep: string | null;
   seq: number;
 }
 

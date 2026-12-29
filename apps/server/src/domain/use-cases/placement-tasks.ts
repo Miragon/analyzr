@@ -63,6 +63,7 @@ import {
 } from '../value-chain/queue.ts';
 import { lexicalMatcher, processOfRefs } from '../value-chain/tiers.ts';
 import { unplacedProcess } from '../value-chain/unplaced.ts';
+import { NO_DOUBT, unsureWhyOf, type UnsureWhy } from '../value-chain/unsure.ts';
 import { processNamesOf } from './value-chains.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -356,24 +357,30 @@ export async function submitPlacementAnalysis(
     counts[effect]++;
   }
 
-  // 2. Unsure items, in the order of UNSURE_INVALID_REASONS.
+  // 2. Unsure items, in the order of UNSURE_INVALID_REASONS. A kind or a suggested step the
+  //    server does not take is left out of the verdict, with a warning beside `stored` (M6 S7).
   const unsureItems: PlacementSubmissionResult['unsure']['items'] = [];
-  const unsureReasons = new Map<string, string>();
+  const doubts = new Map<string, { reason: string } & UnsureWhy>();
   for (const [index, item] of (body.unsure ?? []).entries()) {
     const result = unsureOutcome(item, {
       inputProcesses,
       headProcesses: itemCtx.processes,
       placed,
-      stored: unsureReasons,
+      stored: doubts,
     });
-    if (result === 'stored') unsureReasons.set(item.process, item.reason);
+    if (result === 'stored') {
+      const { why, warnings } = unsureWhyOf(item);
+      doubts.set(item.process, { reason: item.reason, ...why });
+      unsureItems.push({ index, result, ...(warnings.length > 0 ? { warnings } : {}) });
+      continue;
+    }
     // An invalid verdict on an input process is no verdict: like an invalid placement item.
-    else if (result.startsWith('invalid:') && inputProcesses.has(item.process)) {
+    if (result.startsWith('invalid:') && inputProcesses.has(item.process)) {
       invalidOnly.add(item.process);
     }
     unsureItems.push({ index, result });
   }
-  for (const p of [...placed, ...unsureReasons.keys()]) invalidOnly.delete(p);
+  for (const p of [...placed, ...doubts.keys()]) invalidOnly.delete(p);
   const unsureCount = (r: string) => unsureItems.filter((i) => i.result === r).length;
 
   // 3. Supersession: stale pipeline proposals of the claim's processes (any principal) and
@@ -389,7 +396,7 @@ export async function submitPlacementAnalysis(
     (ctx.histories.get(p.id) ?? []).some(
       (a) => a.kind === 'note' && a.seq > (task.claimedSeq ?? 0),
     );
-  const verdicts = new Set([...placed, ...unsureReasons.keys()]);
+  const verdicts = new Set([...placed, ...doubts.keys()]);
   const live = [...ctx.placements.values()].filter((p) => inputProcesses.has(p.processRef));
   const plan = planPlacementSupersession({
     inputProcesses: claimed,
@@ -467,11 +474,11 @@ export async function submitPlacementAnalysis(
       taskId: task.id,
       principalId: actor.principalId,
     };
-    if (placed.has(p.process)) verdictRows.push({ ...base, outcome: 'proposed', reason: null });
-    else if (unsureReasons.has(p.process)) {
-      verdictRows.push({ ...base, outcome: 'unsure', reason: unsureReasons.get(p.process) ?? '' });
-    } else if (!invalidOnly.has(p.process)) {
-      verdictRows.push({ ...base, outcome: 'skipped', reason: null });
+    const doubt = doubts.get(p.process);
+    if (placed.has(p.process)) verdictRows.push({ ...base, outcome: 'proposed', ...NO_DOUBT });
+    else if (doubt) verdictRows.push({ ...base, outcome: 'unsure', ...doubt });
+    else if (!invalidOnly.has(p.process)) {
+      verdictRows.push({ ...base, outcome: 'skipped', ...NO_DOUBT });
       skipped.push(p.process);
     }
   }
@@ -578,7 +585,7 @@ function unsureOutcome(
     inputProcesses: ReadonlySet<string>;
     headProcesses: ReadonlySet<string>;
     placed: ReadonlySet<string>;
-    stored: ReadonlyMap<string, string>;
+    stored: ReadonlyMap<string, unknown>;
   },
 ): UnsureOutcome {
   if (!isRef(item.process)) return 'invalid:malformed-ref';
