@@ -1472,7 +1472,7 @@ call of a CMMN case (`camunda:caseRef`, no `calledElement`) also arrives as „A
 | `held` „Vorgemerkt“ on a relation | `decide` „Entscheiden“: an inline panel with Annehmen, Ablehnen, Korrigieren (the review screen's components, `components/review/`) | – (the note is the S5a note on the relation) | `decideRelation` (existing route) | decided: no longer `held` |
 | `held` on a placement | `decide`: Annehmen, Ablehnen, Korrigieren to another step | – | `decidePlacement` (existing route) | decided |
 | `agent-question` „Frage eines Agenten“ (relation or placement) | `decide`, also Vormerken | – | `decideRelation`, `decidePlacement` | decided (`agentQuestions` lists only proposals waiting for review, `sources.ts`) |
-| `placement-unsure` „Einordnung unsicher“ | `place` „Schritt wählen …“ (step picker over the live chain) | `place` on `@outside` „Gehört zu keinem Schritt“ | `acceptManualPlacement` (`value-chain/placements.ts`, existing, as `postPlacements` kind `manual` uses it) through the action route, its rationale from code | the process is homed, so its unsure verdict is no longer listed |
+| `placement-unsure` „Einordnung unsicher“ | `place` „Schritt wählen …“ (step picker over the live chain) | `place` on `@outside` „Gehört zu keinem Schritt“; found `process-unclear` on an undocumented process also `amend` `process-documentation` (S7 step 3) | `acceptManualPlacement` (`value-chain/placements.ts`, existing, as `postPlacements` kind `manual` uses it) through the action route, its rationale from code | the process is homed, so its unsure verdict is no longer listed |
 | `process-without-step` „Prozess ohne Schritt“, `state: none` | `place` „Schritt wählen …“ | `place` on `@outside` | as above | the finding goes (`@outside` counts, `value-chain/findings.ts`) |
 | `process-without-step`, `state: proposed` (an agent's placement waits for review) | `decide` „Vorschlag prüfen“: Annehmen, Ablehnen, Korrigieren on the proposed placement, naming its step | `place` „Anderen Schritt wählen …“, `place` on `@outside` | `decidePlacement` (existing route); `acceptManualPlacement` | decided or homed |
 | `process-without-step`, `state: held` | none: the read model drops the item, since the `held` item of the same placement asks it (one question per process) | – | – | – |
@@ -8263,6 +8263,26 @@ gate and with the owner's own OK.
      the thresholds with the owner, then the rest up to three runs per landscape and procedure, the
      holdout last and only as decision 33 shows it. Placements 0.2.0 must also stay within 5 points
      of 0.1.0's live runs on `nordwind-handel`, which its gate does not check.
+
+**S7 step 3 as delivered** (2026-12-29, reasons for „Einordnung unsicher“): an unsure item takes an
+optional `kind` (`UNSURE_KINDS`) and, beside `no-fitting-step`, `suggestedStep` (one line, at most
+200 characters after trimming, as a step's name). Both are loose in the contract: a value the server
+does not take is left out of the verdict, which stays `stored` and names it in `warnings`
+(`kind-not-allowed`, `suggested-step-not-allowed`, `-too-long`, `-control-characters`); empty and
+`null` count as not given, and `invalid:` stays for the process and the reason. Migration 0026 adds
+`placement_input.unsure_kind` and `suggested_step`, nullable and checked, no backfill; every verdict
+that is no doubt clears them. The next claim, the chain detail, the unplaced list, the MCP tools,
+„Ohne Schritt“ and the recordings carry them only where there is one, so earlier bodies, recordings
+and reports stay byte-identical, and no input hash covers them, so nothing became due.
+- **The question** keeps its kind, id and group; its text follows the reason, and a suggested step
+  stands below the agent's reason as „Vorschlag des Agenten für einen neuen Schritt: „…““.
+- **One question per process:** for `process-unclear` on an undocumented process the card offers
+  „Dokumentation ergänzen …“ beside „Schritt wählen …“ (which stays primary), and the item „Prozess
+  ohne Dokumentation“ gives way; its notes show on the card. One with a live outside mark stays.
+- **Limits:** no released procedure asks for the kinds (step 7), and the simulation agent names
+  none. The CLI's table shows the reason through the question's text, the suggested step only in
+  `--format json` and the exports. A suggested step is not compared with the chain's steps: an
+  agent may name one that exists. A verdict stored before has no kind until its input changes.
 
 **Postponed by decision 62 (4):** the interview texts as MCP prompts, and `gaps` in a placement
 submission. Left out by the plan: a model as a gap's subject (its answer would reach no pair), an

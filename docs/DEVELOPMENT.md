@@ -973,12 +973,12 @@ against the tool schemas.
 | `get_procedure` | `id` (default `analyzr-relations`; the file names `relations` and `placements` work too) | `id`, `version`, `title`, `status` and the text of the procedure: `analyzr-relations@0.2.1` or `analyzr-placements@0.1.0`, both `released` ([below](#the-relations-procedure-m3)) |
 | `get_landscape` | `projectId` | models with stage and processes, live relations with provenance, open findings |
 | `claim_analysis` | `projectId?`, `modelKey?` (relations tasks only), `max` (1–5, default 1), `kinds?` (default `["relations"]`, M4 S5) | claimed tasks with `kind`: lease token, `leaseUntil`, expected procedure, claim input (`relations`: with `judged` and `skip`; `placement`: `analyzr-claim-placement/1`) (analyzr:propose) |
-| `submit_analysis` | `taskId`, `leaseToken`, `submissionId` (UUID), `procedure`, `llmModel?`, `relations?` (≤ 200, default `[]`), `noLinks?` (≤ 500, `{type?, from, to, reason}`; the procedure always sends `type`), `placements?` (≤ 200), `unsure?` (≤ 200, `{process, reason}`), `summary?`, `costUsd?` | relations: the result per item and per no-link, `withdrawn`, `withdrawnNoLinks`, `uncovered`; placement: `kind`, per placement and unsure item, `withdrawn`, `skipped`, `followUp` (a flat superset object); a field of the other kind is `wrong-task-kind` (analyzr:propose) |
+| `submit_analysis` | `taskId`, `leaseToken`, `submissionId` (UUID), `procedure`, `llmModel?`, `relations?` (≤ 200, default `[]`), `noLinks?` (≤ 500, `{type?, from, to, reason}`; the procedure always sends `type`), `placements?` (≤ 200), `unsure?` (≤ 200, `{process, reason, kind?, suggestedStep?}`, M6 S7), `summary?`, `costUsd?` | relations: the result per item and per no-link, `withdrawn`, `withdrawnNoLinks`, `uncovered`; placement: `kind`, per placement and unsure item (a stored one with `warnings` where its kind or suggested step was left out), `withdrawn`, `skipped`, `followUp` (a flat superset object); a field of the other kind is `wrong-task-kind` (analyzr:propose) |
 | `release_analysis` | `taskId`, `leaseToken`, `reason?` | `{taskId, state: queued}` |
 | `propose_relation` | `projectId`, `type` (not `manual`), `from`, `to`, `confidence`, `rationale`, `evidence?`, `question?`, `procedure?`, `llmModel?` | `{result, relation}`; an invalid pair is the problem `validation-failed` with `reason` |
 | `withdraw_proposal` | `projectId`, `relationId` | the relation after withdrawing the caller's own live proposal (a pipeline proposal queues both endpoint models again) |
 | `decide_relation` | `projectId`, `relationId`, `verdict` | never succeeds: `human-decision-required` with `reviewUrl` (agents only propose) |
-| `get_value_chain` (M4) | `projectId` | `ValueChainDetail`: steps (kind, depth, rank, path, sub-steps, owners, link, placement counts), org units, every non-obsolete placement (also on removed steps, `stepLive: false`), the findings and, since S5, `pipeline` (stage, task, due, unsure counts) and `unsure`; `not-found` while the project has no chain |
+| `get_value_chain` (M4) | `projectId` | `ValueChainDetail`: steps (kind, depth, rank, path, sub-steps, owners, link, placement counts), org units, every non-obsolete placement (also on removed steps, `stepLive: false`), the findings and, since S5, `pipeline` (stage, task, due, unsure counts) and `unsure` (with `kind` and `suggestedStep` where given, M6 S7); `not-found` while the project has no chain |
 | `get_value_chain_document` (M4) | `projectId`, `rev?`, `offset?`, `maxChars?` (≤ 100,000) | the canonical `.vc.json` of the head (or a revision) in pages, with `revisionId`, `rev`, `contentHash`, `totalChars`, `nextOffset` |
 | `list_unplaced_processes` (M4) | `projectId`, `cursor?`, `limit?` (≤ 200, default 50) | head processes without an accepted, held or `proposed` placement on a live step: name, model key, lanes, ≤ 5 start and end labels, documentation (≤ 200), relation neighbours with their accepted steps, calls both ways, the top 3 `baseline-prefix/1` hints, and since S5 `judged` (an agent's verdict on the current input: skip it) and `inTask` (in the input of the placement task an agent holds right now: skip it) |
 | `propose_placement` (M4) | `projectId`, `procedure?`, `llmModel?`, `placements` (1–200 items `{step, process, confidence, rationale, evidence?, question?}`) | per item `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, with counts (analyzr:propose); the server computes the tier |
@@ -1769,7 +1769,8 @@ task), `GET …/analyses?kind=` filters (without it both kinds), `POST …/analy
 chain (`valueChainId`, `valueChainKey`, `revisionId` `vcr_…`, `rev`) and the input
 `analyzr-claim-placement/1`. `submit_analysis` takes flat optional fields per kind: `relations` and
 `noLinks` (now defaulting to `[]`) or `placements` (≤ 200) and `unsure` (≤ 200, `{process,
-reason}`); a non-empty field of the other kind is 422 `wrong-task-kind`. The result of a
+reason}`, since M6 S7 with an optional `kind` and `suggestedStep`); a non-empty field of the other
+kind is 422 `wrong-task-kind`. The result of a
 placement submission is `{kind: "placement", placements: {items, counts}, unsure: {items,
 counts}, withdrawn, skipped: {count, processes ≤ 50}, followUp}`; over MCP the output schema is a
 flat superset object. The task view has both subjects (`AnalysisTask.subjectKind`, the model or
@@ -1789,7 +1790,8 @@ connections, links to no head process, layout (also a step dragged past an uncon
 and the rest of the process's model (another process, a task label) re-offer nothing. The two
 digests are also the basis of a pipeline proposal (`step_hash`, `process_hash`). A process is open
 without an accepted or held placement on a live step, due when open and its hash differs from its
-`placement_input` row (`proposed`, `unsure` with the reason, `skipped`). At most one placement
+`placement_input` row (`proposed`, `unsure` with the reason and, since M6 S7, `unsure_kind` and
+`suggested_step`, `skipped`); the verdict itself is no part of the hash. At most one placement
 task per chain is open (`analysis_task_open_chain_unique`); triggers while it is claimed set
 `requeue_after`, and the follow-up is queued at submit (after a truncated claim that wrote a
 verdict row, or with `requeue_after`), only when something is due. Triggers: creating or reviving
@@ -1814,7 +1816,8 @@ due processes in ref order within 96,000 bytes (`truncated`, `remaining`), each 
 `list_unplaced_processes` shows it (neighbours ≤ 20 with ≤ 3 relations) plus its live proposals on
 live steps (`mine`, also on rejected placements; on an undecided placement with its human `notes`),
 the human decisions about it (rejections anywhere, holds and acceptances on removed steps, notes
-cut to 300 characters) and an earlier unsure verdict; up to 5 accepted placements per step as
+cut to 300 characters) and an earlier unsure verdict (reason, kind and suggested step, M6 S7); up to
+5 accepted placements per step as
 `examples`. The claim stores the head's `structureHash`, its `chainDigest` and per process the
 input hash and `processDigest` in `placement_claim`. Sizes, measured by `claim-input-size.test.ts` on both
 landscapes: dev 32 processes, 34 steps, 40.9 KB (57.0 KB with LLM-sized proposals, 46.3 KB in the
@@ -1823,7 +1826,10 @@ simulation agent's run with its relation proposals as neighbours); the holdout b
 **Submission.** Items are validated like ad-hoc items plus `invalid:outside-task-input` (after
 `malformed-ref`): `PIPELINE_PLACEMENT_INVALID_REASONS`; unsure items `stored`, `duplicate` or
 `invalid:` one of `UNSURE_INVALID_REASONS` (`also-placed` when the submission also places the
-process). Supersession for the input's processes: any principal's live pipeline proposal on
+process). A `kind` outside `UNSURE_KINDS` or a `suggestedStep` that is too long, not one line or not
+beside `no-fitting-step` is left out of the verdict, which stays `stored` with `warnings`
+(`UNSURE_WARNINGS`, `value-chain/unsure.ts`; M6 S7).
+Supersession for the input's processes: any principal's live pipeline proposal on
 another basis (chain digest, process digest, procedure) is withdrawn with `Veraltet: ersetzt
 durch Einreichung <submissionId>`, the caller's own unrepeated pipeline proposal on a process it
 gave a verdict with `Ersetzt durch Einreichung <submissionId>`; other agents' current proposals,
@@ -1839,7 +1845,7 @@ ad-hoc agent that listed processes before the claim took them, and two concurren
 `agent_working`, `agent_failed` from the latest non-cancelled placement task, else from the items
 (`waiting_for_review`, `waiting_for_clarification`, `incorporated`), with the task, `reviewItems`,
 `heldItems`, `due` and `unsure`; `ValueChainDetail.unsure` lists the open processes an agent was
-unsure about (reason, `by`, `at`, `current`).
+unsure about (reason, `kind` and `suggestedStep` where given, `by`, `at`, `current`).
 
 **Procedure and prompts** (`packages/procedures`). `placements.md` is `analyzr-placements@0.1.0`,
 `released`, frontmatter `kind: placement` (`Procedure.kind`; `parseProcedure` sets it only when
@@ -1891,7 +1897,8 @@ texts. The report has
 
 **Recordings.** Placement lines (`PlacementRecordingLine`: `kind: "placement"`, `valueChain {key,
 rev, contentHash}`, the submission with `placements` and `unsure`, the result with `skipped` as a
-count) in the procedure's own folder; relations lines as before. `agent-sim.test.ts` creates both
+count) in the procedure's own folder; an unsure item's `kind`, `suggestedStep` and `warnings` only
+where there is one (M6 S7); relations lines as before. `agent-sim.test.ts` creates both
 golden chains after the import (as `analyzr seed --value-chains`) and lets the agent work every kind:
 `eval/recordings/analyzr-placements@0.1.0/agent-sim/sim-policy-1/nordwind-handel.jsonl` is a file
 snapshot, `stadtwerke-auental.jsonl` (the holdout) is compared by sha256, line and byte counts
@@ -1905,7 +1912,8 @@ error) and appends the placement sections to `replay.{md,json}` (key `placements
 part unchanged: per recording the union of valid items (applied, duplicate, suppressed,
 reopened; `@outside` included) ranked per process by confidence, scored with
 `scorePlacementProposals` against `expected-placements.yaml` (precision, recall, recall@1 and @3,
-area recall@1, F1, trap rate, traps ≥ 0.8, unsure, skipped, invalid) next to `baseline-prefix/1`
+area recall@1, F1, trap rate, traps ≥ 0.8, unsure (also per kind where a verdict has one,
+`unsureKinds`, M6 S7), skipped, invalid) next to `baseline-prefix/1`
 with and without votes; the dev landscape lists traps, wrong top-1 and the musts missed; a
 holdout recording shows its headline ranges only, and the holdout no baseline rows ([holdout
 headline view](../eval/README.md#holdout-headline-view)). A recording whose chain content hash is not the golden file's is
@@ -3398,7 +3406,9 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   to>““, never its id), `modelKeys`, `text` (the question, short: from code, or verbatim for
   human and agent texts: render as plain text), `detail` (UX2a: why it is asked, from code in
   plain German, never the frozen findings' `detail`; an unsure verdict's and a coded no-link's
-  agent words verbatim; `null` where the question says it all), `context` and `label` (a hold's
+  agent words verbatim, below an unsure verdict's reason the step it suggests as „Vorschlag des
+  Agenten für einen neuen Schritt: „…““; an unsure verdict's `text` follows its kind (M6 S7,
+  `unsureText`); `null` where the question says it all), `context` and `label` (a hold's
   note and label),
   `askWho` (`lanes`, `stepOwners`, `folder`: a hint, never an assignee), `unlocks` (open decisions
   touching the subject, 0 when none), `refs`, `raisedBy`, `state` (`answered` while an answer
@@ -3415,7 +3425,8 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   2026-10-16), then the informational items (`summary-note`, `descriptive-model`), each group by
   `unlocks` descending, then subject, kind and id (the cursor's first number is the rank group;
   one question per process: no `process-without-step` beside a held placement, an agent's
-  question on a placement of the process or an unsure verdict about it). `GET
+  question on a placement of the process or an unsure verdict about it, and since M6 S7 no
+  `undocumented-process` beside a verdict `process-unclear`, whose item shows its notes). `GET
   …/open-questions/export?format=markdown|csv` with the same filters is an attachment named
   `offene-fragen-<project>[-<filters as an ASCII slug, ≤ 80 characters>].md|csv`; without
   `group` it holds the `ask` items only (owner decision 26: the customer is asked what needs
@@ -3474,7 +3485,8 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   from or towards the coded end, along each of a pool's flows, never a `call` for a pool or an
   external partner) and a duplicated process id while no call towards its copies waits (R1b).
 - **Model amendments (S5c-2):** the kinds that name a field (`call-target-unknown`,
-  `message-partner-missing`, `unlabelled-boundary`, `undocumented-process`) offer `amend`
+  `message-partner-missing`, `unlabelled-boundary`, `undocumented-process`, since M6 S7 a
+  `placement-unsure` found `process-unclear` on an undocumented process) offer `amend`
   (`{modelId, modelKey, targets: [{elementId, op, label, prefill?}], replaces?}`, run through the
   amendments route, [below](#model-amendments-m6-s5c-2)); the new kind `amendment-conflict`
   („Ergänzung nicht mehr anwendbar“, source `amendment`, one item per live amendment in conflict,
@@ -4496,7 +4508,8 @@ manual placements, notes), `drafts.ts`, `ulid.ts`, `zod-csp.ts`, `download.ts`.
   „Speichern“. The panel without a selection shows the placement agent's stage when it asks for
   something („Agent arbeitet“, „Agent gescheitert · Nochmal versuchen“, „Wartet auf den Agenten ·
   Agent starten“, „3 Prozesse fällig · Agent starten“) and the agent's doubts at the top of „Ohne
-  Schritt“ („Agent unsicher: …“, `unplaced-list.tsx`) with „Platzieren“ (UX6).
+  Schritt“ („Agent unsicher: …“, since M6 S7 „Agent unsicher (kein Schritt passt): …“ and the step
+  the agent suggests, `unplaced-list.tsx`) with „Platzieren“ (UX6).
 - **Modes.** View mode is the renderer's `NavigatedViewer` (pan, zoom, select; double-click on a
   linked step opens its model, on any other selects and zooms in place: `focusElement`), edit mode
   ("Bearbeiten", editors only, from 1024 px) its `Modeler` with palette, context pad, direct editing
