@@ -73,8 +73,8 @@ import {
   askNowText,
   batchNoteText,
   callsWaitingText,
-  entriesFromDataTransfer,
-  entriesFromFileList,
+  dropFromDataTransfer,
+  dropFromFileList,
   fileProblemText,
   filesOf,
   groupWarnings,
@@ -92,13 +92,14 @@ import {
   skippedGroupText,
   skippedReasonText,
   skippedText,
+  uploadEntries,
   waitingText,
   warningCountText,
   warningDisplay,
   warningGroupCount,
   warningLabel,
+  type Drop,
   type SkippedFile,
-  type UploadEntry,
   type UploadPlan,
   type WarningGroup,
 } from '@/lib/upload';
@@ -122,6 +123,16 @@ const WithdrawAllOffer = lazy(() =>
     default: m.WithdrawAllOffer,
   })),
 );
+
+/**
+ * Whether the dropped folders' names go into the keys; loaded only for a dropped folder. No `lazy`:
+ * „Importieren“ waits for it. `null` for a chunk that is gone (an open page after an update).
+ */
+const loadFolderNames = () =>
+  import('@/components/upload-folder-names').then(
+    (m) => m.default,
+    () => null,
+  );
 
 const OUTCOMES: Record<
   ImportFileOutcome['outcome'],
@@ -176,7 +187,7 @@ interface ImportProgress {
 /**
  * Sends the files batch by batch; a failing batch marks its files as failed and the rest go on.
  * Files that failed or were skipped before sending come first; a plain `.xml` that is no BPMN
- * joins the skipped files.
+ * joins the skipped files. Once `wanted` says no, the batches left are not sent.
  */
 async function runImport(
   project: string,
@@ -184,11 +195,13 @@ async function runImport(
   onProgress: (progress: ImportProgress) => void,
   manifest: LoadedManifest | null,
   dryRun = false,
+  wanted: () => boolean = () => true,
 ): Promise<ImportProgress & { impact: ImportImpact | null }> {
   const outcomes: RowOutcome[] = [...plan.failed];
   const skipped: SkippedFile[] = [...plan.skipped];
   const impacts: ImportImpact[] = [];
   for (const batch of plan.batches) {
+    if (!wanted()) break;
     // With a bundle each batch sends its subset of the manifest, as `analyzr import` does; a
     // preview sends the whole manifest, so every batch knows which keys the bundle names.
     const subset =
@@ -584,8 +597,9 @@ function impactLists(impact: ImportImpact): { title: string; count: number; item
  * the unchanged files whose bundle records a new place in the tool), the
  * capped lists behind „Was ändert sich?“ (only when one has items: the cost
  * line's pairs have none), the hint when every key starts with one folder
- * (keys are fixed for good), the note for a preview of several batches, the
- * warning when the import cancels relations tasks an agent holds (then
+ * (keys are fixed for good; not with the dropped folders' own names in them,
+ * `named`, as the choice above the box says so), the note for a preview of
+ * several batches, the warning when the import cancels relations tasks an agent holds (then
  * without the „keine Änderung“ fallback), then „Importieren“ (while that
  * warning shows, `armed` after the first click: „Trotzdem importieren“) and
  * „Abbrechen“.
@@ -595,6 +609,7 @@ function PreviewBox({
   batches,
   batchNote,
   canImport,
+  named,
   armed,
   onImport,
   onCancel,
@@ -603,6 +618,7 @@ function PreviewBox({
   batches: number;
   batchNote: string | null;
   canImport: boolean;
+  named: boolean;
   armed: boolean;
   onImport: (event: MouseEvent<HTMLButtonElement>) => void;
   onCancel: () => void;
@@ -620,7 +636,7 @@ function PreviewBox({
   const keys = run.outcomes.flatMap((o) =>
     o.outcome !== 'failed' && o.modelKey ? [o.modelKey] : [],
   );
-  const folder = sharedTopFolder(keys);
+  const folder = named ? null : sharedTopFolder(keys);
   return (
     <section
       aria-label="Vorschau des Imports"
@@ -710,9 +726,10 @@ function SkippedLine({ skipped }: { skipped: readonly SkippedFile[] }) {
  * `POST …/imports` (≤ 50 files, ≤ 25 MB per request) and shows the outcome
  * per file (UX-SIMPLIFICATION.md §3.9): the headline, one row per model
  * with its file below, the German reason of a failure, the grouped
- * warnings, the skipped files in one line, and what comes next. A dropped
+ * warnings, the skipped files in one line, and what comes next. One dropped
  * folder is the import root, so `models/vertrieb/a.bpmn` becomes the model
- * key `vertrieb/a`.
+ * key `vertrieb/a`; several keep their names (`uploadEntries`), and the
+ * preview offers the other way where the names are a question.
  */
 export function UploadPanel({
   project,
@@ -733,16 +750,23 @@ export function UploadPanel({
   const [pending, setPending] = useState<Pending | null>(null);
   /** A bundle whose manifest stopped the upload before anything was sent. */
   const [refused, setRefused] = useState<Extract<ManifestRead, { kind: 'refused' }> | null>(null);
+  /** The previewed drop and whether its folders' names go into the keys; `null` without a folder or with a bundle, whose manifest pins the keys. */
+  const [folders, setFolders] = useState<{ drop: Drop; named: boolean } | null>(null);
+  /** The choice of those names, once it is loaded ({@link loadFolderNames}). */
+  const [FolderNames, setFolderNames] = useState<Awaited<ReturnType<typeof loadFolderNames>>>();
+  /** Numbers the previews: choosing the names anew starts the next one and ends the one before. */
+  const turn = useRef(0);
+  const previewing = useRef<Promise<unknown>>(Promise.resolve());
   const busy = run !== null && !run.done;
   // S2b follow-up: an import that cancels relations tasks an agent holds asks a second time; a
   // new preview (a new `pending`) disarms.
   const second = useSecondClick((run?.impact?.relationsTasks.claimed ?? 0) > 0, pending);
 
-  async function upload(entries: UploadEntry[]) {
+  async function upload(drop: Drop) {
     if (busy) return;
     setFresh(false);
     // A bundle's manifest at the folder root pins the keys and declares the provenance (UX8).
-    const read = await readManifest(entries);
+    const read = await readManifest(uploadEntries(drop, !drop.alone));
     if (read.kind === 'refused') {
       setRun(null);
       setRefused(read);
@@ -750,7 +774,16 @@ export function UploadPanel({
       return;
     }
     setRefused(null);
-    const manifest = read.kind === 'ok' ? read.loaded : null;
+    await preview(drop, !drop.alone, read.kind === 'ok' ? read.loaded : null);
+  }
+
+  /** The dry run of a drop, its folders' names in the keys (`named`) or not. */
+  async function preview(drop: Drop, named: boolean, manifest: LoadedManifest | null) {
+    const mine = ++turn.current;
+    const wanted = () => turn.current === mine;
+    const entries = uploadEntries(drop, named);
+    const asks = manifest === null && drop.files.some((f) => f.folder !== null);
+    setFolders(asks ? { drop, named } : null);
     const plan = planUpload(
       entries,
       undefined,
@@ -783,29 +816,49 @@ export function UploadPanel({
     // M6 S2b: the dry run first, in the result's own layout; „Importieren“ sends the same.
     const base = { total, bundle, mode: 'preview' as const };
     setRun({ outcomes: plan.failed, skipped: plan.skipped, done: false, ...base });
-    const preview = await runImport(
-      project,
-      plan,
-      (partial) => setRun({ ...partial, done: false, ...base }),
-      manifest,
-      true,
+    const dryRun = previewing.current.then(() =>
+      runImport(
+        project,
+        plan,
+        (partial) => {
+          if (wanted()) setRun({ ...partial, done: false, ...base });
+        },
+        manifest,
+        true,
+        wanted,
+      ),
     );
+    previewing.current = dryRun;
+    // „Importieren“ waits for the choice of the names as well, and for the models it warns by.
+    const [result, asked] = await Promise.all([
+      dryRun,
+      asks
+        ? loadFolderNames().then((choice) => {
+            setFolderNames(() => choice);
+            return choice !== null;
+          })
+        : true,
+      asks ? queryClient.prefetchQuery(modelsQuery(project)) : null,
+    ]);
+    if (!wanted()) return;
     setRun({
-      outcomes: preview.outcomes,
-      skipped: preview.skipped,
+      outcomes: result.outcomes,
+      skipped: result.skipped,
       done: true,
-      impact: preview.impact,
+      impact: result.impact,
       ...base,
     });
     // Also for unchanged files whose bundle records a new place in the tool (S2b follow-up step 5).
     if (
-      preview.outcomes.some(
+      result.outcomes.some(
         (o) => o.outcome === 'created' || o.outcome === 'revised' || o.identityUpdated,
       )
-    )
-      setPending({ plan, manifest, bundle, total });
-    else if (preview.outcomes.length === 0) {
-      // Every file was a plain .xml that the server found to be no BPMN: nothing to import.
+    ) {
+      // Keys are fixed for good: nothing is imported that could not be asked.
+      if (asked) setPending({ plan, manifest, bundle, total });
+    } else if (result.outcomes.length === 0) {
+      // Every file was a plain .xml that the server found to be no BPMN: nothing to import, or name.
+      setFolders(null);
       toast({
         tone: 'warning',
         title: 'Keine BPMN-Dateien gefunden',
@@ -863,7 +916,7 @@ export function UploadPanel({
   function onDrop(event: DragEvent) {
     event.preventDefault();
     setDragging(false);
-    void entriesFromDataTransfer(event.dataTransfer)
+    void dropFromDataTransfer(event.dataTransfer)
       .then(upload)
       .catch((error: unknown) =>
         toast({
@@ -899,7 +952,7 @@ export function UploadPanel({
             ) : (
               <>
                 <span className="pointer-coarse:hidden">
-                  BPMN-Dateien oder einen Ordner hierher ziehen.
+                  BPMN-Dateien oder Ordner hierher ziehen.
                 </span>
                 <span className="hidden pointer-coarse:inline">
                   BPMN-Dateien oder einen Ordner auswählen.
@@ -908,7 +961,7 @@ export function UploadPanel({
             )}
           </p>
           <p className="max-w-2xl text-muted-foreground">
-            Der Ordnerpfad wird zum Kurznamen, z. B.{' '}
+            Unterordner werden Teil des Kurznamens, z. B.{' '}
             <code className="font-mono">finanzen/mahnwesen</code>.
           </p>
         </div>
@@ -948,7 +1001,7 @@ export function UploadPanel({
           onChange={(e) => {
             const files = e.target.files ? [...e.target.files] : [];
             e.target.value = '';
-            void upload(entriesFromFileList(files));
+            void upload(dropFromFileList(files));
           }}
         />
         <input
@@ -963,7 +1016,7 @@ export function UploadPanel({
           onChange={(e) => {
             const files = e.target.files ? [...e.target.files] : [];
             e.target.value = '';
-            void upload(entriesFromFileList(files));
+            void upload(dropFromFileList(files));
           }}
         />
       </div>
@@ -1008,12 +1061,26 @@ export function UploadPanel({
                   run.done ? undefined : { total: run.total },
                 )}
           </h2>
+          {run.mode === 'preview' && folders && FolderNames ? (
+            <FolderNames
+              project={project}
+              drop={folders.drop}
+              named={folders.named}
+              onNamed={(named) => void preview(folders.drop, named, null)}
+            />
+          ) : run.mode === 'preview' && folders && FolderNames === null ? (
+            <p className="text-sm" data-testid="folders-unloaded">
+              Ob Ordnernamen Teil der Kurznamen werden, ließ sich nicht laden. Lade zuerst die Seite
+              neu.
+            </p>
+          ) : null}
           {run.mode === 'preview' && run.done ? (
             <PreviewBox
               run={run}
               batches={pending?.plan.batches.length ?? 1}
               batchNote={pending ? batchNoteText(pending.plan.batches, run.outcomes) : null}
               canImport={pending !== null}
+              named={folders?.named ?? false}
               armed={second.armed}
               onImport={(event) => {
                 if (!second.repeated(event) && second.confirm()) void confirm();

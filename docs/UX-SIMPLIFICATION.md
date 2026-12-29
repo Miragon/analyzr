@@ -782,7 +782,9 @@ Appendix A.
    hierher ziehen. Der Ordnerpfad wird zum Kurznamen, z. B. finanzen/mahnwesen.“ and „Export aus
    Signavio, ARIS oder Visio? Wandle ihn zuerst mit /analyzr-integrate:integrate-landscape um und
    lege dann den Bundle-Ordner hier ab.“ (copy button); limits only in the error or skip text; on
-   touch „BPMN-Dateien oder einen Ordner auswählen“. (O7)
+   touch „BPMN-Dateien oder einen Ordner auswählen“. (O7) Since owner decision 57 (4) „BPMN-Dateien
+   oder Ordner hierher ziehen. Unterordner werden Teil des Kurznamens, z. B. finanzen/mahnwesen.“:
+   `finanzen/` dropped alone gives `mahnwesen`, which the old sentence denied.
 5. **Errors and skips**: the UTF-16 error is `BpmnInputError('not-xml')`, the same code as invalid
    UTF-8 and non-XML, with only an English `detail`. bpmn-facts gains a structured `reason`
    (`utf16`, `not-utf8`, `not-xml`, …) on that error, carried in the problem (contracts first; no
@@ -792,6 +794,21 @@ Appendix A.
    MB oder gleicher Modellschlüssel wie eine BPMN-Datei)“ → up to three inline, „1 Datei
    übersprungen: Prozesslandkarte.pdf (kein BPMN)“; „Datei“ and „Modell“ merge into one column (the
    model link, the file path small below). (O8)
+6. **Folder names** (owner decision 57 (4), 2026-12-28): folders dropped side by side keep their
+   names in the „Kurznamen“; one folder alone is the import root, as in `analyzr import <dir>`. The
+   preview asks only where the names are a question, with two radio buttons above its box, each
+   with an example: „Kurznamen – nach dem Import bleiben sie fest“, „Mit Ordnernamen (lager,
+   vertrieb) z. B. lager/auftrag“, „Ohne Ordnernamen z. B. auftrag“. That is for several folders,
+   and for one alone when a file ends up without any folder (it would have no area on the map, and
+   could revise another department's model of the same name) or the project has its models under
+   the folder's name. One line says what becomes of the project's models: which ones this way
+   misses, „2 Modelle gibt es schon ohne Ordnernamen, z. B. „storno“. Mit Ordnernamen entstehen
+   daneben neue Modelle, keine neuen Revisionen.“; which ones neither way reaches, „„auftrag“ gibt
+   es schon, kommt hier aber aus mehreren Ordnern. Für eine neue Revision leg den passenden Ordner
+   allein ab.“; and for one folder alone both ways without taking sides, as nobody can say whose
+   model it is, „„auftrag“ gibt es schon: Ohne Ordnernamen gehört die Datei zu diesem Modell, mit
+   Ordnernamen zu einem eigenen.“ Choosing the other way previews it at once; nothing is imported
+   before „Importieren“, which never stands there without the choice.
 
 ### 3.10 „Relationen“: the result views (today's „Relationen“ tab; `routes/project-relations.tsx`, `components/relation-table.tsx`, `lib/relation-filters.ts`)
 
@@ -952,7 +969,7 @@ Appendix A.
 | tier „Ähnlich“ | „Ähnlicher Name“ | `TIERS` |
 | tier „Bedeutung“ | „Gleiche Bedeutung“ | `TIERS` |
 | tier „Manuell“ | „Von Hand“ („Grundlage: Von Hand“) | `TIERS`; „Von dir“ would be wrong for another reviewer's relation in server mode (R1) |
-| „Schlüssel“, „Modellschlüssel“ (project and model key) | „Kurzname“ („Der Ordnerpfad wird zum Kurznamen, z. B. finanzen/mahnwesen“) | „Neues Projekt“, upload, bundle line (§6) |
+| „Schlüssel“, „Modellschlüssel“ (project and model key) | „Kurzname“ („Unterordner werden Teil des Kurznamens, z. B. finanzen/mahnwesen“) | „Neues Projekt“, upload, bundle line (§6) |
 | „zuordnen“, „zugeordnet“ (a process to a step) | „platzieren“, „platziert“ („Prozess platzieren …“, „Von Hand platziert.“) | chain, question actions; one verb, as the cards and badges already say „Platzierung“ |
 | „fehlgeschlagen“ | „gescheitert“ (as `STAGES`) | „Als Nächstes“, warnings, `CHAIN_STAGES` |
 | „Paar“, „Verbindung“ (a candidate pair) | „mögliche Relation“ | bulk dialog, amend cost, no-links |
@@ -1191,8 +1208,9 @@ delivered"). They fit without a new column, tab or panel:
   „Abbrechen“; after importing, the same panel turns into the result with the next-step box. When
   every key shares one top folder: „Alle Kurznamen beginnen mit „gemeinsame-dokumente/“ – lege den
   Unterordner ab, wenn das nicht Teil der Namen sein soll.“ (keys are fixed for good, M6 §3.4, so
-  the preview shows on a first import too). Above 50 files or 25 MB: „Vorschau je 50 Dateien;
-  Aufrufe zwischen den Teilen erscheinen hier als unaufgelöst.“ (since S2b's follow-up step 3
+  the preview shows on a first import too; since decision 57 (4) not when it is a dropped folder's
+  own name, which the choice above says, §3.9 item 6). Above 50 files or 25 MB: „Vorschau je 50
+  Dateien; Aufrufe zwischen den Teilen erscheinen hier als unaufgelöst.“ (since S2b's follow-up step 3
   extended on a first import, since step 3b with where the whole number shows, §7). One click more,
   no new screen. Since M6 S2c-1 the impact lines add „12 Aufrufe nur vorgeschlagen (ohne
   Camunda-Engine) – nach dem Import gesammelt annehmen“ for the unique calls of derived models, and

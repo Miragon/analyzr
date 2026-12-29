@@ -506,6 +506,12 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     // the agent work they share with the „Vorschau“ (S2b follow-up) come with the entry.
     expect(mainModules.filter(isAmendmentsModule).map((id) => relative(WEB, id))).toEqual([]);
     expect(mainModules).toContain(join(WEB, 'src/lib/agent-cost.ts'));
+    // Decision 57 (4): the choice of the dropped folders' names loads for a dropped folder only;
+    // what the entry keeps of it (the paths both ways, the refusals) took it from 243,398 to
+    // 244,245 B.
+    const folderNames = join(WEB, 'src/lib/upload-folders.ts');
+    expect(ids).toContain(folderNames);
+    expect(mainModules).not.toContain(folderNames);
     expect(ids.some(isAmendmentsModule)).toBe(true);
     expect(
       chunks.some(

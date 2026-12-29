@@ -35,7 +35,6 @@ import {
   batchNoteText,
   callsWaitingText,
   elementTypeLabel,
-  entriesFromFileList,
   fileProblemText,
   filesOf,
   groupWarnings,
@@ -50,7 +49,6 @@ import {
   rejudgedText,
   sharedTopFolder,
   skippedReasonText,
-  stripRoot,
   waitingText,
   warningCountText,
   warningDisplay,
@@ -61,17 +59,6 @@ import { relation, sampleRelations } from './support/fixtures';
 
 describe('upload planning', () => {
   const file = (name: string, size = 10) => new File(['x'.repeat(size)], name);
-
-  it('keeps the path below the dropped folder', () => {
-    expect(stripRoot('models/vertrieb/auftrag.bpmn')).toBe('vertrieb/auftrag.bpmn');
-    expect(stripRoot('auftrag.bpmn')).toBe('auftrag.bpmn');
-    const f = file('auftrag.bpmn');
-    Object.defineProperty(f, 'webkitRelativePath', { value: 'models/vertrieb/auftrag.bpmn' });
-    expect(entriesFromFileList([f, file('lose.bpmn')]).map((e) => e.path)).toEqual([
-      'vertrieb/auftrag.bpmn',
-      'lose.bpmn',
-    ]);
-  });
 
   it('takes the BPMN endings of the shared file rule (M6 S1)', () => {
     const entries = [
@@ -415,7 +402,7 @@ describe('upload result (UX7)', () => {
     }
     expect(fileProblemText(problem('payload-too-large'))).toBe('Die Datei ist größer als 5,0 MB.');
     expect(fileProblemText(problem('validation-failed', { reason: 'no-model-key' }))).toBe(
-      'Aus dem Pfad ergibt sich kein gültiger Kurzname.',
+      'Aus dem Pfad ergibt sich kein gültiger Kurzname (1 bis 200 Zeichen).',
     );
     // any other problem: the shell's sentence for its code
     expect(fileProblemText(problem('conflict'))).toBe(

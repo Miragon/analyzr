@@ -11,7 +11,8 @@ import { systemLabel } from './provenance';
  * a dynamic import, so zod stays out of the entry), its pinned keys for the
  * plan, and each batch's subset as the multipart part `manifest`. An invalid
  * manifest stops the upload before anything is sent; a folder whose bundles
- * lie in subfolders too (every key would start with the folder's name).
+ * lie in subfolders too (every key would start with the folder's name), and
+ * so a bundle dropped beside other folders or files.
  */
 
 export interface LoadedManifest {
@@ -44,13 +45,15 @@ function nestedBundles(entries: readonly Entry[]): string[] {
 export async function readManifest(entries: readonly Entry[]): Promise<ManifestRead> {
   const root = entries.find((e) => e.path === IMPORT_MANIFEST_FILE);
   if (!root) {
-    const [first] = nestedBundles(entries);
-    return first === undefined
-      ? { kind: 'none' }
-      : {
-          kind: 'refused',
-          reason: `In „${first}/“ liegt ein Bundle mit eigener ${IMPORT_MANIFEST_FILE}. Leg diesen Ordner selbst ab; sonst beginnt jeder Kurzname mit „${first.toLowerCase()}/“. Nichts importiert.`,
-        };
+    const [first, second, ...more] = nestedBundles(entries);
+    if (first === undefined) return { kind: 'none' };
+    return {
+      kind: 'refused',
+      reason:
+        second === undefined
+          ? `In „${first}/“ liegt ein Bundle mit eigener ${IMPORT_MANIFEST_FILE}. Leg diesen Ordner allein ab; sonst beginnt jeder Kurzname mit „${first.toLowerCase()}/“. Nichts importiert.`
+          : `In „${first}/“ und „${second}/“${more.length > 0 ? ` (und ${more.length} weiteren)` : ''} liegen Bundles mit eigener ${IMPORT_MANIFEST_FILE}. Leg jeden dieser Ordner allein ab. Nichts importiert.`,
+    };
   }
   let value: unknown;
   try {

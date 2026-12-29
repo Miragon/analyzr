@@ -366,10 +366,12 @@ A folder any converter, script or person can produce, language-agnostic:
 ```
 
 The models sit at the bundle root at their key's path, so `analyzr import <bundle>`, dropping the
-folder into „Hochladen“ (the web strips the dropped folder's own name, `apps/web/src/lib/upload.ts`
-`stripRoot`) and the manifest-aware import of S2 all yield the same keys; none of the three other
-files matches the BPMN file rule, also with `.xml` (S1). The skill writes every file at the path
-of its pinned key, so a bundle stays importable without manifest support.
+folder alone into „Hochladen“ (the web leaves out its own name, `uploadEntries` in
+`apps/web/src/lib/upload.ts`) and the manifest-aware import of S2 all yield the same keys; none of
+the three other files matches the BPMN file rule, also with `.xml` (S1). Dropped beside other
+folders or files, whose names would then be part of the keys (owner decision 57 (4)), a bundle is
+refused before anything is sent; two bundles go in one after the other. The skill writes every file
+at the path of its pinned key, so a bundle stays importable without manifest support.
 
 ```jsonc
 {
@@ -408,7 +410,7 @@ write, `layout-generated`, `id-rewritten`, `text-truncated`; S3b adds `layout-mi
 converter's code, any lowercase slug, is stored as declared), at most 20 entries, counts only. The
 schema lives in `@analyzr/contracts` (`ImportManifest`), so the CLI, the web and the server
 validate it the same way. The CLI sends each batch's subset of the manifest as an extra multipart
-part `manifest`; the web does the same when a dropped folder holds `analyzr-import.json`. The
+part `manifest`; the web does the same when a folder dropped alone holds `analyzr-import.json`. The
 `.vc.json` and the inventory are never sent with the models: the human pushes the chain with
 `analyzr value-chain push --dry-run`, then without it (owner key only, as today), or imports it
 on the chain page, and analyzr does not ingest inventories in M6 ("inventory-first import" is a
