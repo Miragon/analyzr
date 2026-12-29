@@ -10,7 +10,7 @@
 import { listProcedures, type Procedure } from './index.ts';
 
 /** The plugin's own version, independent of the procedure versions (two skills ship). */
-export const PLUGIN_VERSION = '0.3.1';
+export const PLUGIN_VERSION = '0.4.0';
 
 /** The procedures the plugin ships as skills: every released pipeline procedure, by id. */
 export function pipelineProcedures(): Procedure[] {
