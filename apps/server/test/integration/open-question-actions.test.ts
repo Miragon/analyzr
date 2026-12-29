@@ -25,6 +25,8 @@
  *   and writes nothing), places the other copy on `@outside`, records the
  *   note without a mark, and the item leaves the list (R1b); a new caller's
  *   proposal to a copy brings it back; the seeded project lists it once;
+ * - an undocumented process an agent found unclear is one item, which places
+ *   it and takes its documentation; both send it back to the agent (M6 S7);
  * - an `external-partner` mark survives a re-judgement that replaces the
  *   coded no-link after a change elsewhere in the model;
  * - an action the item does not offer is 422 `action-not-offered`, a link
@@ -63,7 +65,7 @@ import {
   submit,
   submitPlacement,
 } from '../support/pipeline.ts';
-import { NORDWIND_CHAIN, chainPath } from '../support/value-chain.ts';
+import { NORDWIND_CHAIN, chain, chainPath } from '../support/value-chain.ts';
 
 const P = 'nordwind-handel';
 const API = `/api/v1/projects/${P}`;
@@ -711,5 +713,108 @@ describe('actions on the open questions of nordwind-handel', () => {
     });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ code: 'human-decision-required' });
+  });
+});
+
+describe('an undocumented process an agent found unclear (M6 S7)', () => {
+  const KEY = 'unklar';
+  const MODEL = 'foerderung/antrag';
+  const PROCESS = `${MODEL}#P_Antrag`;
+  const XML = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Defs_A" targetNamespace="http://example.org/bpmn">
+  <bpmn:process id="P_Antrag" name="Fördermittelantrag" isExecutable="false">
+    <bpmn:startEvent id="Start_A" name="Antrag da"/>
+    <bpmn:endEvent id="End_A" name="Antrag erledigt"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+
+  it('is one question that takes a step or the documentation, and the documentation makes it due', async () => {
+    await t.createProject(KEY, KEY);
+    const put = await t.putModel(KEY, MODEL, XML);
+    expect(put.status).toBe(201);
+    const saved = await owner(chainPath(KEY, '/content'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'if-none-match': '*' },
+      body: JSON.stringify(
+        chain({
+          steps: [
+            { id: 'step-kern', name: 'Kerngeschäft' },
+            { id: 'step-vertrieb', name: 'Vertrieb', parent: 'step-kern' },
+          ],
+        }),
+      ),
+    });
+    expect(saved.status, await saved.clone().text()).toBe(201);
+    const about = async () =>
+      OpenQuestionPage.parse(
+        await getJson(`/api/v1/projects/${KEY}/open-questions?limit=200`),
+      ).items.filter((q) => q.subject.id === PROCESS && q.kind !== 'isolated-process');
+    const undocumented = find(
+      await about(),
+      (q) => q.kind === 'undocumented-process',
+      'the process without documentation',
+    );
+    const note = await post(
+      owner,
+      `/api/v1/projects/${KEY}/open-questions/${undocumented.id}/answers`,
+      { text: 'Weiß die Stabsstelle.' },
+    );
+    expect(note.status, await note.clone().text()).toBe(201);
+
+    const token = await t.createToken(KEY, ['analyzr:read', 'analyzr:propose']);
+    const probe = asAgent(t, token.secret);
+    const [task] = await claimPlacement(probe, { projectId: KEY });
+    if (!task) throw new Error('no placement task');
+    await submitPlacement(
+      probe,
+      task.taskId,
+      placementSubmission(task, [], {
+        unsure: [
+          { process: PROCESS, reason: 'Der Zweck ist nicht genannt.', kind: 'process-unclear' },
+        ],
+      }),
+    );
+    const items = await about();
+    expect(items.map((q) => q.kind)).toEqual(['placement-unsure']);
+    const [item] = items;
+    if (!item) throw new Error('no unsure item');
+    expect(item).toMatchObject({
+      text: 'Was leistet „Fördermittelantrag“, und auf welchen Schritt der Wertschöpfungskette gehört der Prozess?',
+      detail: 'Der Zweck ist nicht genannt.',
+      answers: [{ questionId: undocumented.id, text: 'Weiß die Stabsstelle.' }],
+    });
+    expect(item.actions.map((a) => [a.type, a.primary, a.step ?? null])).toEqual([
+      ['place', true, null],
+      ['amend', false, null],
+      ['place', false, '@outside'],
+      ['note', false, null],
+    ]);
+
+    // The amendment its action names is taken, though the separate item is gone.
+    const amend = item.actions[1]?.amend;
+    if (!amend) throw new Error('no amendment');
+    const amended = await owner(`/api/v1/projects/${KEY}/models/${amend.modelId}/amendments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'if-match': '"r1"' },
+      body: JSON.stringify({
+        items: amend.targets.map((x) => ({
+          elementId: x.elementId,
+          op: x.op,
+          after: 'Nimmt Förderanträge an und prüft sie.',
+        })),
+      }),
+    });
+    expect(amended.status, await amended.clone().text()).toBe(201);
+    // Its input changed: the verdict no longer counts, the agent judges it again.
+    expect((await about()).map((q) => q.kind)).toEqual(['process-without-step']);
+    const [again] = await claimPlacement(probe, { projectId: KEY });
+    expect(again?.input.processes).toMatchObject([
+      {
+        process: PROCESS,
+        doc: 'Nimmt Förderanträge an und prüft sie.',
+        unsure: { reason: 'Der Zweck ist nicht genannt.', kind: 'process-unclear' },
+      },
+    ]);
+    expect(again?.input.processes[0]?.unsure).not.toHaveProperty('suggestedStep');
   });
 });
