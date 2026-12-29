@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-12-28)
+# analyzr – Handoff (status as of 2026-12-29)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -106,8 +106,13 @@ and code are in English.
   the project has a value chain, „Wertschöpfungskette“; without one the menu „Einstellungen“ offers
   „Wertschöpfungskette anlegen“ (UX-SIMPLIFICATION.md §7, M5 §9 "The map as a tab as delivered").
   Three independent reviewers found no blocker; their findings are fixed but for those §7 lists.
-  Three pull requests follow, each shown to the owner before its merge (decision 57): the map's
-  filter „Bereich“, folder names kept on upload, and „Wertschöpfungskette löschen“.
+  Decision 57's three pull requests followed on the owner's OK of 2026-12-29:
+  [#82 feat(web): the filter „Bereich“ on the process network map](https://github.com/Miragon/analyzr/pull/82)
+  (`801ec2c`),
+  [#83 feat(web): keep folder names on upload, and ask before the import where they matter](https://github.com/Miragon/analyzr/pull/83)
+  (`433db6e`) and
+  [#84 feat(web): delete the value chain on its page, asked back with what is lost and what stays](https://github.com/Miragon/analyzr/pull/84)
+  (`f7df461`).
 - **Status 2026-12-28 (M5 S1 to S6):** `main` is `65747ac`, the squash merge of
   [#78 feat(web): the step filter „Schritt“ on the process network map (M5 S6)](https://github.com/Miragon/analyzr/pull/78)
   (decision 55 (5)), after `a053d59`, the squash merge of
@@ -206,15 +211,14 @@ and code are in English.
   with `THIRD-PARTY-NOTICES.md`, version `0.1.0-alpha.0`).
 - **Next:** the rest of M6 S6 step 5 (§7 "M6"), which needs the owner's sample transcripts;
   the remaining owner actions of decision 23 (§7 "Migration owner actions":
-  the MCP clients; the rules on `main` are set, decision 32), then the **owner's live runs** of
-  `analyzr-relations@0.2.1` (its live gate is open: no LLM call was possible) and
-  `analyzr-placements@0.1.0`, only in analyzr (`docs/M3-LIVE-RUNS.md`, steps 1–6 and 6a: 3 runs per
-  landscape and model incl. the holdout), a chain drafted in Claude Desktop and rated, the holdout
-  import check. After the live runs the owner chooses auto-accept thresholds from the what-if (§7
+  the MCP clients; the rules on `main` are set, decision 32), then what decision 58 left of the
+  **live runs** (the first round passes, `docs/M3-LIVE-RUNS.md` "Results"): placements on the
+  holdout and other clients; a chain drafted in Claude Desktop and rated, the holdout import
+  check. The owner can now choose auto-accept thresholds from the what-if (§7
   "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
-  left are S7 (MCP), after the live runs, and small open points (§7); asked whether the holdout's
-  map is readable (M5 §6.6), the owner answered on 2026-12-28 „prozessnetz passt erstmal so“; OKF
-  (the R1 export and **S6**) is deferred (decision 22).
+  left are S7 (MCP), free to start since the live runs, and small open points (§7); asked whether
+  the holdout's map is readable (M5 §6.6), the owner answered on 2026-12-28 „prozessnetz passt
+  erstmal so“; OKF (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
   (`docs/M6-INTEGRATION-AND-GAPS.md`, branch `feat/integration-and-gaps`): the owner's wish for
   tools around analyzr that integrate customer landscapes from ARIS, Signavio, Visio & co
@@ -2147,6 +2151,14 @@ and code are in English.
     name were refused) and „Wertschöpfungskette löschen“ (a chain saved by mistake could be deleted
     over REST only; an owner's action with a question back). Offered and not chosen: the crash of
     three older pages on hand-edited links, which stays open (§7).
+58. **The first live runs** (2026-12-29; two interviews): (1) decision 57's three pull requests
+    merged (#82, #83, #84). (2) **The implementing agent runs them** („Hier in der VM, ich starte
+    sie“), over the API access of its machine instead of the owner's subscription, with the
+    estimated cost named beforehand; this replaces decision 13's "by the owner" for these runs.
+    (3) **Model: Claude Sonnet 5.6**, `claude-sonnet-5-6`. (4) First three relations runs on
+    `nordwind-handel`, and with their numbers in hand **three on the holdout** and **three
+    placement runs on `nordwind-handel`**. All three live gates pass (§7 "M3 – the live runs",
+    M3-LIVE-RUNS.md "Results"). Not chosen, as not offered yet: placements on the holdout.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3108,7 +3120,7 @@ recorded decisions: none.
 | `apps/demo` | `analyzr-demo seed\|serve\|check` (owner decision 20): seeds the read-only demo while its image is built, supervises PostgreSQL and the server in the container, checks a running demo from outside |
 | `eval/corpus` | test landscapes `nordwind-handel` (dev, 31 models, 17 C7/14 C8) and `stadtwerke-auental` (holdout, 26 models, 10 C7/16 C8) + `_sample`; every model deploys on Camunda 7.24.0 and 8.9.22 |
 | `eval/tools` | spec format, BPMN generator with DI, validator, deploy check (`engines.compose.yaml`), `eval:candidates`, `eval:replay`, `eval:live` and the live gate, `eval:placements` (M4 S4: the golden value chains, the rule tier and `baseline-prefix/1`), the „Auto-accept what-if“ of `eval:replay` (decision 19), `eval:descriptive` (M6 S3a: how much of the LLM-free relation finding survives descriptive, tool-style models; report only; its model variants also as `@analyzr/eval-tools/descriptive`, on which the server's test checks the gap signals of M6 S4), `eval:network` (M5 S2: the process network's layout with elkjs in a worker thread, checks G1 to G6; console only; the ELK worker spike in `spike/network-worker`), and the holdout headline view (`src/holdout.ts`, decision 33) through which every report and console shows the holdout |
-| `eval/recordings`, `eval/reports` | recorded submissions (today the sim agent under `analyzr-relations@0.2.1` and `analyzr-placements@0.1.0`; the owner's live runs go here too) and generated reports incl. both live gates, pairs judged twice and uncovered pairs (the holdout as its headline view only, decision 33) |
+| `eval/recordings`, `eval/reports` | recorded submissions (the sim agent and the live runs, under `analyzr-relations@0.2.1` and `analyzr-placements@0.1.0`) and generated reports incl. both live gates, pairs judged twice and uncovered pairs (the holdout as its headline view only, decision 33) |
 | `eval/value-chains` | golden value chains + expected placements for both landscapes (M4); `validate-value-chains.mjs` checks them with `@miragon/value-chain-schema-model` 0.3.0 from npm (pinned in `eval/tools`) and its built-in cross-check, run by `pnpm test` |
 | `docker/` | `compose.yaml` (project `analyzr`: PostgreSQL 17 on 127.0.0.1:55432, analyzr on 127.0.0.1:7400) and `Dockerfile`; the read-only demo (owner decision 20): `Dockerfile.demo` with its `.dockerignore`, `compose.demo.yaml` (project `analyzr-demo`, 127.0.0.1:7480), `fly.demo.toml` |
 | `tools/notices` | `@analyzr/notices`: `pnpm notices` writes `THIRD-PARTY-NOTICES.md` from `pnpm licenses list --prod --json` plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS`: rolldown, tailwindcss, vite); its test (in `pnpm test`) fails while the file is stale |
@@ -3172,11 +3184,20 @@ start; a container's key lives in its volume (`analyzr_analyzr-state`).
 
 ## 7. Next steps
 
-### M3 – the owner's live runs (next)
+### M3 – the live runs (first round done)
+
+**Done 2026-12-29** (decision 58, M3-LIVE-RUNS.md "Results"): nine runs with Claude Sonnet 5.6. The
+live gate passes for `analyzr-relations@0.2.1` on `nordwind-handel` (precision 100 %, recall 78.6 %,
+which with the rule tier is every expected relation) and on the holdout (headline view: recall
+90–95 %, with the rule tier 95–100 %), and for `analyzr-placements@0.1.0` on `nordwind-handel`
+(32 of 32). "Judged twice" and `uncovered` are 0 on the dev landscape. The freeze that waited for
+these runs can end: M6 S5b and S7, M5 S7 and facts v2 may start (M6 §6). The procedures must not be
+tuned on the holdout's result (§9). Open: placements on the holdout (step 6a), Claude Desktop and
+Codex as clients, a threshold for auto-accept rules (§7, S5).
 
 The code, procedure (`analyzr-relations@0.2.1` on decision 40's branch, judge each pair once, with
 the claim's bounds; `0.2.0` before), plugin, reference setups and tooling are done
-(`M3-RELATIONS-PROCEDURE.md`). What remains needs the owner's Claude subscription:
+(`M3-RELATIONS-PROCEDURE.md`). For further runs:
 
 1. Follow `docs/M3-LIVE-RUNS.md`, only in analyzr (a run recorded in the earlier repository is
    keyed by the old procedure ids and not comparable): start the analyzr stack (step 1), seed a
@@ -3185,16 +3206,14 @@ the claim's bounds; `0.2.0` before), plugin, reference setups and tooling are do
    (`examples/agents/claude-code/run-headless.sh`) or Claude Desktop (start prompt), then
    `pnpm eval:live` and commit the recording. Three runs per landscape and model, then the holdout
    `stadtwerke-auental`. Never tune the procedure on holdout results.
-2. Things only such a run can confirm (listed as "not verified" in the docs): `/analyzr:relations`
-   in `claude -p` with `--tools ""`, Claude Code honouring `anthropic/maxResultSizeChars`, MCP
-   prompts in Claude Desktop, the Desktop start prompt, Codex.
-3. Afterwards: decide the M3 open questions (§8), mark the procedure's live gate in
-   `M3-RELATIONS-PROCEDURE.md`, and only then change the procedure as `0.2.1`/`0.3.0` (a released
-   version's skill never changes; regenerate it with `pnpm --filter @analyzr/procedures generate` and
-   add its hash to `RELEASED`, §9). Judge each pair once leaves some double work by design
-   (`compatible` pairs two concurrent partner searches both examine, re-claims after a lease
-   expired, candidate-cap drift; DEVELOPMENT.md "Judge each pair once"): revisit it if the live runs'
-   "judged twice" or `uncovered` numbers are not near 0.
+2. Things only such a run can confirm, still open: MCP prompts in Claude Desktop, the Desktop
+   start prompt, Codex.
+3. Afterwards: decide the M3 open questions (§8), and only then change the procedure as
+   `0.2.1`/`0.3.0` (a released version's skill never changes; regenerate it with `pnpm --filter
+   @analyzr/procedures generate` and add its hash to `RELEASED`, §9). Judge each pair once leaves
+   some double work by design (`compatible` pairs two concurrent partner searches both examine,
+   re-claims after a lease expired, candidate-cap drift; DEVELOPMENT.md "Judge each pair once"):
+   revisit it if the live runs' "judged twice" or `uncovered` numbers are not near 0.
 
 ### M4 – value chain (M4a done; M4b's code done, its owner actions open; S6 blocked)
 
@@ -3367,7 +3386,7 @@ falling due count as progress; marketplace and README name both skills; the draf
 drift test; an import on the empty state asks before it replaces a stored new-chain draft.
 
 **Owner actions from S5:**
-- Three placement live runs per landscape and model (dev first, then the holdout):
+- Three placement live runs per landscape and model (dev done 2026-12-29, the holdout open):
   `M3-LIVE-RUNS.md` step 6a (`analyzr seed <landscape> --project <key> --value-chains --issue-tokens
   --token-name <run>`, `/analyzr:placements` or `work_pipeline` with kind `placement`, `pnpm
   eval:live`, then commit the recording with `pnpm eval:replay`'s reports). Never edit a run
@@ -4634,14 +4653,14 @@ and, once 0.1.13 was merged with the six it bundles (decision 54 (2)), with
 @vitejs/plugin-react 6.4.0 and vite 8.4.6), merged as `0ff6679` on the owner's OK of 2026-12-28
 with what it lacked: vite's override, `pnpm dedupe` and `pnpm notices`.
 
-**Folder names on upload** (2026-12-28, decision 57 (4)), on the branch
-`dominikhorn93/upload-folders`, web only (DEVELOPMENT.md "Web UI", „Hochladen“; UX-SIMPLIFICATION.md
-§3.9 item 6): folders dropped side by side keep their names in the „Kurznamen“, one alone stays the
-import root, and the preview asks „Mit Ordnernamen“ or „Ohne Ordnernamen“ where it matters, saying
-what becomes of the models the project has under a key of the drop. An independent review found no
-blocker; its findings are fixed. Open: dropping the parent folder of folders that were dropped side
-by side before this change gives `vertrieb/auftrag` beside the old `auftrag`, and only the preview's
-„Wird neu“ tells (the choice knows the dropped folder's own name, not the ones below it).
+**Folder names on upload** (2026-12-28, decision 57 (4)), merged as `433db6e`, web only
+(DEVELOPMENT.md "Web UI", „Hochladen“; UX-SIMPLIFICATION.md §3.9 item 6): folders dropped side by
+side keep their names in the „Kurznamen“, one alone stays the import root, and the preview asks „Mit
+Ordnernamen“ or „Ohne Ordnernamen“ where it matters, saying what becomes of the models the project
+has under a key of the drop. An independent review found no blocker; its findings are fixed. Open:
+dropping the parent folder of folders that were dropped side by side before this change gives
+`vertrieb/auftrag` beside the old `auftrag`, and only the preview's „Wird neu“ tells (the choice
+knows the dropped folder's own name, not the ones below it).
 
 **The look at the map** (2026-12-27, decision 55), taken by two independent reviewers on a stack of
 S6's state: the layout, neighbours, impact, paths and the way to a model and back hold; the filters
@@ -4660,23 +4679,21 @@ S3 to S5 with its step picker (decision 55 (5)); an independent check found no b
 findings are fixed. A second one checked the fixes: no blocker, three sentences and the picker's box
 left for later (M5 §9 "S6 as delivered").
 
-**The filter „Bereich“** (decisions 56 (2) and 57 (2), (3)) is done in a pull request of its own
-from `dominikhorn93/network-areas` (M5 §9 "Bereich as delivered"): the models' folders as areas on
-the map, drawn also where the whole network is too big. The map-only code has 76 B left of its
-33 KB; what it adds next needs room made first, or a higher ceiling.
+**The filter „Bereich“** (decisions 56 (2) and 57 (2), (3)) is merged as `801ec2c` (M5 §9 "Bereich
+as delivered"): the models' folders as areas on the map, drawn also where the whole network is too
+big. The map-only code has 140 B left of its 33 KB; what it adds next needs room made first, or a
+higher ceiling.
 
 **Hand-edited links** still crash three older pages („Something went wrong!“; the app writes no such
 link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a drawn value chain with
 `?step=2019`. The map, the model view and the review screen drop what they cannot read
 (`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
-**Next:** whichever of decision 57's three pull requests is not merged yet, each after the owner's
-OK: the map's filter „Bereich“, folder names kept on upload, „Wertschöpfungskette löschen“. Then S7
-(MCP) after the live runs; it also rewords the frozen MCP texts that send a human to the "tab
-Wertschöpfungskette" of a project without a chain, where the way is „Einstellungen →
-Wertschöpfungskette anlegen“ since decision 56: the description of `get_value_chain`
-(`apps/server/src/mcp/server.ts`) and the prompt `draft_value_chain`
-(`packages/procedures/prompts/draft-value-chain.md`).
+**Next:** S7 (MCP), now that the live runs have begun (decision 58, "M3 – the live runs"); it also
+rewords the frozen MCP texts that send a human to the "tab Wertschöpfungskette" of a project without
+a chain, where the way is „Einstellungen → Wertschöpfungskette anlegen“ since decision 56: the
+description of `get_value_chain` (`apps/server/src/mcp/server.ts`) and the prompt
+`draft_value_chain` (`packages/procedures/prompts/draft-value-chain.md`).
 
 **Open since decision 56:** the way back from a chain saved by mistake is done, „Mehr ›
 Wertschöpfungskette löschen…“ on the chain page for owners (decision 57 (4); M4 §4 "Deleting the
