@@ -13,6 +13,7 @@ import { test } from 'node:test';
 
 import { extractFacts } from '@analyzr/bpmn-facts';
 import { runRules } from '@analyzr/relations';
+import YAML from 'yaml';
 
 import { checkDi } from '../lib/checks.mjs';
 import { deriveGapLandscape, generateGapLandscape } from '../lib/gaps.mjs';
@@ -20,7 +21,7 @@ import { readYaml } from '../lib/landscape.mjs';
 import { createModdle } from '../lib/moddle.mjs';
 import { CORPUS_DIR, GAPS_DIR, loadModels } from '../src/corpus.ts';
 import { GapTruth, loadGapTruth } from '../src/gap-truth.ts';
-import { loadLandscape } from '../src/landscape.ts';
+import { loadLandscape, runLandscape } from '../src/landscape.ts';
 
 const NAME = 'nordwind-gaps';
 const DIR = path.join(GAPS_DIR, NAME);
@@ -196,6 +197,29 @@ test('each plant took effect: the value is gone from its model, and the rule tie
   for (const p of truth.plants) for (const l of p.lost_pairs) assert.ok(!found.has(`${l.from} ${l.to}`), `${p.id}: still linked`);
 });
 
+test('a call without a target is accepted where a plant emptied it, and nowhere else', async () => {
+  await withCopy(async (dir) => {
+    await loadLandscape(dir);
+    const file = path.join(dir, 'models/finanzen/gutschrift.bpmn');
+    const xml = await readFile(file, 'utf8');
+    const emptied = xml.replace(' calledElement="Process_Briefversand"', '');
+    assert.notEqual(emptied, xml);
+    await writeFile(file, emptied);
+    await assert.rejects(loadLandscape(dir), /nordwind-gaps\/finanzen\/gutschrift: extraction warnings: call activity without calledElement/);
+  });
+});
+
+test('without its message name a pair is no proposal by its labels, but for the one plant the README excepts', async () => {
+  const { candidates } = await runLandscape(DIR);
+  // What the simulation agent proposes without a question (apps/agent-sim/src/policy.ts).
+  const proposeAt = 0.65;
+  const proposed = plantsOf('message-name').filter((p) =>
+    p.lost_pairs.some((l) => candidates.some((c) => c.from === l.from && c.to === l.to && c.score >= proposeAt)),
+  );
+  assert.deepEqual(proposed.map((p) => p.id), ['message-shipment-dispatched']);
+  assert.match(await readFile(path.join(DIR, 'README.md'), 'utf8'), /`message-shipment-dispatched` is the weakest plant/);
+});
+
 test('no text an agent reads tells that something was removed', async () => {
   const [base, gaps] = await Promise.all([BASE, DIR].map((d) => readYaml(path.join(d, 'landscape.yaml'))));
   // `analyzr seed` names the project after the description; the other fields count for the scorer alone.
@@ -237,6 +261,14 @@ test('the derived ground truth: 31 required pairs stay, nine are neutral, two ar
   for (const r of gaps.relations) if (r.expect !== 'must_not_link') assert.ok(refs.has(r.from) && refs.has(r.to), `${r.from} ${r.to}`);
 });
 
+test('at an event or task that only waits for a message, asking what triggers it fits too', async () => {
+  const { facts } = await loadLandscape(DIR);
+  const kindsAt = Map.groupBy(facts.models.flatMap((m) => m.facts), (f) => f.ref);
+  const waiting = [...truth.plants, ...truth.natural].filter((g) => kindsAt.get(g.subject)?.some((f) => f.kind === 'msg_catch'));
+  assert.equal(waiting.length, 3);
+  for (const g of waiting) assert.ok(g.kinds.includes('unknown-trigger'), g.id);
+});
+
 test('every subject exists, the natural ones in both landscapes', async () => {
   const refsIn = async (dir) => {
     const { facts } = await loadLandscape(dir);
@@ -272,6 +304,53 @@ test('refuses a plant that removes nothing, an unlisted lost pair, a holdout bas
     const meta = path.join(corpusDir, 'nordwind-handel/landscape.yaml');
     await writeFile(meta, (await readFile(meta, 'utf8')).replace('split: dev', 'split: holdout'));
     await refuses('base: nordwind-handel', 'base: nordwind-handel', /only a dev landscape can be a base/, { corpusDir });
+  });
+});
+
+test('refuses lost pairs that do not follow from their plant: one it leaves out, one it has nothing to do with', async () => {
+  await withCopy(async (dir) => {
+    const file = path.join(dir, 'expected-gaps.yaml');
+    const text = await readFile(file, 'utf8');
+    /** The plant's lost pairs replaced, everything else as committed. */
+    const refuses = async (id, pairs, message, options) => {
+      const changed = YAML.parseDocument(text);
+      const plants = changed.get('plants').items;
+      const plant = plants.find((p) => p.get('id') === id);
+      assert.ok(plant, id);
+      plant.set('lost_pairs', changed.createNode(pairs));
+      await writeFile(file, String(changed));
+      await assert.rejects(generateGapLandscape(dir, options), message);
+    };
+    const unlisted = (id, subject) => new RegExp(`${id}: (message|call|trigger) .* ends at ${subject}, but no plant lists it as lost`);
+    await refuses('message-ruecksendung', [], unlisted('message-ruecksendung', 'service/reklamation#Task_RuecksendungVeranlassen'));
+    await refuses('call-ship-order', [], unlisted('call-ship-order', 'vertrieb/order-handling#Call_ShipOrder'));
+    await refuses(
+      'start-management-reporting',
+      [],
+      unlisted('start-management-reporting', 'controlling/management-reporting#Start_MonatsabschlussErstellt'),
+    );
+
+    // A required pair of the base, but none of the plant's.
+    const pick = { type: 'call', from: 'vertrieb/order-handling#Call_PickAndPack', to: 'lager/kommissionierung#Process_Kommissionierung' };
+    const own = (id) => truth.plants.find((p) => p.id === id).lost_pairs;
+    for (const id of ['doc-briefversand', 'message-ruecksendung', 'call-ship-order', 'start-lieferantenanlage']) {
+      await refuses(id, [...own(id), pick], new RegExp(`${id}: call .*Call_PickAndPack .* has nothing to do with it`));
+    }
+    // At the partner's element, but with another model than the removed one: required in this copy of the base.
+    const corpusDir = path.join(path.dirname(dir), 'corpus');
+    await cp(BASE, path.join(corpusDir, 'nordwind-handel'), { recursive: true });
+    const expected = path.join(corpusDir, 'nordwind-handel/expected.yaml');
+    const base = YAML.parseDocument(await readFile(expected, 'utf8'));
+    const other = { type: 'message', from: 'logistik/shipping#Event_DeliveryDelayed', to: 'finanzen/rechnungsstellung#Start_LieferungVersendet' };
+    const relation = base.get('relations').items.find((r) => r.get('from') === other.from && r.get('to') === other.to);
+    relation.set('expect', 'must_link');
+    await writeFile(expected, String(base));
+    await refuses(
+      'partner-kundenbenachrichtigung',
+      [...own('partner-kundenbenachrichtigung'), other],
+      /partner-kundenbenachrichtigung: .*Start_LieferungVersendet has nothing to do with it/,
+      { corpusDir },
+    );
   });
 });
 

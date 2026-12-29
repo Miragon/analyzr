@@ -170,11 +170,11 @@ relations:
   - type: message
     from: finanzen/zahlungseingang#Task_ZuordnungMelden
     to: vertrieb/order-handling#Event_PaymentAllocated
-    expect: may_link
+    expect: must_link
     tags:
       - cross-engine-message
       - collaboration
-    rationale: Evidence removed (message-payment-allocated). The English shop catch "Payment allocated" uses the legacy message name ZahlungZugeordnet from C7.
+    rationale: The English shop catch "Payment allocated" uses the legacy message name ZahlungZugeordnet from C7.
   - type: message
     from: finanzen/rechnungsstellung#Event_RechnungVersendet
     to: finanzen/forderungsmanagement#Start_RechnungVersendet
@@ -240,10 +240,10 @@ relations:
   - type: message
     from: finanzen/gutschrift#End_GutschriftErstellt
     to: service/returns#Task_AwaitCreditNote
-    expect: must_link
+    expect: may_link
     tags:
       - cross-engine-message
-    rationale: The C7 message end and the C8 receive task share GutschriftErstellt.
+    rationale: Evidence removed (message-await-credit-note). The C7 message end and the C8 receive task share GutschriftErstellt.
   - type: message
     from: finanzen/gutschrift#End_GutschriftErstellt
     to: service/reklamation#Event_GutschriftErstellt

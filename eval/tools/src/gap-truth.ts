@@ -32,7 +32,7 @@ const plant = {
   id: Id,
   /** The ref a gap should name, in the gap landscape. */
   subject: Ref,
-  /** Other refs for the same missing fact (the black-box pool of a removed partner). */
+  /** Other refs for the same missing fact (the black-box pool of a removed partner, the process of an unlabelled start). */
   also: z.array(Ref).default([]),
   kinds: Kinds,
   /** Refs of the base landscape. */

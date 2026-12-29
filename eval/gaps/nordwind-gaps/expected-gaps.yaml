@@ -3,20 +3,24 @@
 # README.md: `node gaps.mjs` (eval/tools) reads the plants and writes models/,
 # landscape.yaml and expected.yaml. Format and rules: eval/tools/src/gap-truth.ts.
 # Subjects are refs of nordwind-gaps, lost pairs refs of nordwind-handel (a
-# renamed start event differs). No eval:live run saw this file before it was
+# renamed start event differs). `kinds` holds every kind under which „Offene
+# Fragen“ asks for the same fact at the subject, so that a right report never
+# counts as false for its kind. No eval:live run saw this file before it was
 # committed, and none may change it afterwards: the natural gaps decide what
 # counts as a false one.
 base: nordwind-handel
 
 plants:
   # ----------------------------------------------------------- documentation
+  # What is lost is the model's own word for what it does. Its labels stay, and
+  # tell much of it.
   - id: doc-gutschrift
     type: documentation
     subject: finanzen/gutschrift#Process_Gutschrift
     kinds: [missing-documentation]
     lost_pairs:
       - { type: message, from: service/returns#Task_RequestCreditNote, to: finanzen/gutschrift#Start_GutschriftAngefordert }
-    lost: That the process makes credit notes for complaints and for returns, so that a request from the English returns process belongs here too.
+    lost: That credit notes are made here for returns too, not only for the complaints whose message still arrives; nothing else says so.
   - id: doc-zahlungslauf
     type: documentation
     subject: finanzen/zahlungslauf#Process_Zahlungslauf
@@ -25,48 +29,49 @@ plants:
       - type: message
         from: finanzen/lieferantenrechnung#Event_VorgezogeneZahlungAngefordert
         to: finanzen/zahlungslauf#Start_EilzahlungAngefordert
-    lost: That the run pays due supplier invoices, weekly or as an urgent payment; without it nothing says that the urgent payment is one for a supplier.
+    lost: That an urgent payment is a due supplier invoice paid outside the weekly run; the name (Kreditoren) and the message back to the supplier invoice only tell whom the run pays.
   - id: doc-customer-account-lock
     type: documentation
     subject: partner/customer-account-lock#Process_CustomerAccountLock
     kinds: [missing-documentation]
     lost_pairs: []
-    lost: What the lock does (no purchase on account in the shop, open on-account orders held) and that dunning is what blocks a customer.
+    lost: What the lock is for, in a sentence, and that it works in the shop. Its tasks still name the steps, and the documentation of finanzen/mahnwesen still says that dunning blocks the customer.
   - id: doc-briefversand
     type: documentation
     subject: finanzen/briefversand#Process_Briefversand
     kinds: [missing-documentation]
     lost_pairs: []
-    lost: That the process prints any PDF through the print and mail service provider, so a service for every department rather than a step of one of them.
+    lost: What the process does, in a sentence (it makes a PDF and hands it to the print and mail service provider). Its name and tasks still tell most of it.
   - id: doc-wareneingang
     type: documentation
     subject: lager/wareneingang#Process_Wareneingang
     kinds: [missing-documentation]
     lost_pairs: []
-    lost: What the goods receipt covers, from announcing a delivery to putting it away, and that blocked goods go back to the supplier.
+    lost: What the goods receipt covers, in a sentence, from announcing a delivery to putting it away. Its labels still name the steps, and its Task_RuecksendungVeranlassen still says that blocked goods go back.
 
   # ----------------------------------------------------------- message names
+  # Any kind that asks for the partner fits as well as a missing name.
   - id: message-ruecksendung
     type: message-name
     subject: service/reklamation#Task_RuecksendungVeranlassen
-    kinds: [ambiguous-name, missing-partner, other]
+    kinds: [ambiguous-name, missing-partner, external-party-unclear, other]
     lost_pairs:
       - { type: message, from: service/reklamation#Task_RuecksendungVeranlassen, to: service/returns#Start_ReturnRequested }
     lost: The message ReturnRequested, so who learns of the return.
   - id: message-shipment-dispatched
     type: message-name
     subject: logistik/shipping#Event_ShipmentDispatched
-    kinds: [ambiguous-name, missing-partner, other]
+    kinds: [ambiguous-name, missing-partner, external-party-unclear, other]
     lost_pairs:
       - { type: message, from: logistik/shipping#Event_ShipmentDispatched, to: finanzen/rechnungsstellung#Start_LieferungVersendet }
-    lost: The message LieferungVersendet, so who learns that the parcel left.
-  - id: message-payment-allocated
+    lost: The message LieferungVersendet, so who learns that the parcel left. The weakest plant (README.md), since the labels translate into each other and invoicing says that it bills after dispatch.
+  - id: message-await-credit-note
     type: message-name
-    subject: vertrieb/order-handling#Event_PaymentAllocated
-    kinds: [ambiguous-name, missing-partner, other]
+    subject: service/returns#Task_AwaitCreditNote
+    kinds: [ambiguous-name, missing-partner, external-party-unclear, unknown-trigger, other]
     lost_pairs:
-      - { type: message, from: finanzen/zahlungseingang#Task_ZuordnungMelden, to: vertrieb/order-handling#Event_PaymentAllocated }
-    lost: The message ZahlungZugeordnet, so what the order waits for and who sends it.
+      - { type: message, from: finanzen/gutschrift#End_GutschriftErstellt, to: service/returns#Task_AwaitCreditNote }
+    lost: The message GutschriftErstellt, so who tells the return that its credit note is made.
 
   # ------------------------------------------------------------ call targets
   - id: call-mahnung-versenden
@@ -99,7 +104,7 @@ plants:
     type: partner-model
     subject: einkauf/bestellanforderung#Start_MindestbestandUnterschritten
     also: [einkauf/bestellanforderung#Participant_Bestandsfuehrung]
-    kinds: [missing-partner, external-party-unclear]
+    kinds: [missing-partner, external-party-unclear, unknown-trigger]
     lost_pairs:
       - type: message
         from: lager/bestandsueberwachung#Event_MindestbestandUnterschritten
@@ -109,10 +114,13 @@ plants:
     pool: { id: Participant_Bestandsfuehrung, name: Nordwind Logistik – Bestandsführung, flow: Nachbestellung }
 
   # ------------------------------------------------------------ start labels
+  # Also at the process: „Was startet …?“ is asked there, and without the
+  # trigger the process has no partner left.
   - id: start-management-reporting
     type: start-label
     subject: controlling/management-reporting#StartEvent_1
-    kinds: [unknown-trigger, ambiguous-name]
+    also: [controlling/management-reporting#Process_ManagementReporting]
+    kinds: [unknown-trigger, ambiguous-name, missing-partner]
     lost_pairs:
       - type: trigger
         from: finanzen/monatsabschluss#End_MonatsabschlussErstellt
@@ -122,7 +130,8 @@ plants:
   - id: start-lieferantenanlage
     type: start-label
     subject: einkauf/lieferantenanlage#StartEvent_1
-    kinds: [unknown-trigger, ambiguous-name]
+    also: [einkauf/lieferantenanlage#Process_Lieferantenanlage]
+    kinds: [unknown-trigger, ambiguous-name, missing-partner]
     lost_pairs:
       - type: trigger
         from: einkauf/bestellanforderung#End_NeuerLieferantBenoetigt

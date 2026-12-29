@@ -21,7 +21,10 @@ can tell, so it is a neutral one, never `nordwind-gaps`
 
 `pnpm gaps` in `eval/tools` writes the generated files, `pnpm check` compares
 them. After a change to nordwind-handel, run it too. The generator refuses a plant
-that removes nothing, a lost pair the plants do not cause, and a holdout as base.
+that removes nothing, a holdout as base, and lost pairs that do not follow from their
+plant: one that ends elsewhere, and a required pair at a removed model, message name,
+call target or start label that no plant lists. Which pairs a removed documentation
+costs only a reader can tell, so nothing checks that those are all.
 
 ## The plants
 
@@ -31,8 +34,8 @@ that removes nothing, a lost pair the plants do not cause, and a holdout as base
 | documentation | `finanzen/zahlungslauf` | the urgent payment of `finanzen/lieferantenrechnung` |
 | documentation | `partner/customer-account-lock`, `finanzen/briefversand`, `lager/wareneingang` | none |
 | message name | `service/reklamation`, „Rücksendung veranlassen“ | to `service/returns` |
+| message name | `service/returns`, "Await credit note" | from `finanzen/gutschrift` |
 | message name | `logistik/shipping`, "Shipment dispatched" | to `finanzen/rechnungsstellung` |
-| message name | `vertrieb/order-handling`, "Payment allocated" | from `finanzen/zahlungseingang` |
 | call target | `finanzen/mahnwesen`, „Mahnung per Post versenden“ (Camunda 7) | `finanzen/briefversand` |
 | call target | `vertrieb/order-handling`, "Ship parcel" (Camunda 8) | `logistik/shipping` |
 | partner model | `service/kundenbenachrichtigung`; `logistik/shipping` has a pool „Nordwind Handel – Customer communications“ instead | its delay notice |
@@ -40,16 +43,51 @@ that removes nothing, a lost pair the plants do not cause, and a holdout as base
 | start label | `controlling/management-reporting` | after `finanzen/monatsabschluss` |
 | start label | `einkauf/lieferantenanlage` | after `einkauf/bestellanforderung` |
 
-- 29 of the 31 models are left: 12 changed, 17 byte for byte the base's.
-- A removed fact is told nowhere else in the landscape, which is why two message
-  names an earlier draft had removed stayed: the order import's documentation says
-  that it forwards to the shop, and the credit check's names the dealers it checks.
-  What a careful reader may still *guess* is another matter: the labels "Ship parcel"
-  and „Mahnung per Post versenden“ suggest the called process. A proposal with a question is
-  right there too, and the plant asks for the gap all the same, since the target
-  itself is gone.
+- 29 of the 31 models are left: 13 changed, 16 byte for byte the base's.
 - The two start events are also renamed to `StartEvent_1`, since their ids spelled
   the label out.
+- A gap at the pool of a removed partner, or at the process of a start without a
+  label, reports the plant too: „Offene Fragen“ asks the same there.
+
+### What the landscape still tells
+
+Each plant's text, name, target or label is gone from its model. How much a careful
+reader can still infer from the rest differs, and an agent that infers the pair has less
+reason to report the gap:
+
+- **Documentation.** The labels stay and tell much of what the process does; what is
+  gone is its own word for it. Two of the five are told in part elsewhere: the
+  documentation of `finanzen/mahnwesen` says that dunning blocks the customer
+  (`doc-customer-account-lock`), and a task in `lager/wareneingang` that blocked goods
+  go back to the supplier (`doc-wareneingang`). `lost` in `expected-gaps.yaml` says per
+  plant what is left.
+- **Message names.** At most message ends of nordwind-handel's required pairs the label
+  spells the name, so removing the name alone loses nothing. Among the others the choice
+  followed two questions: does the landscape tell the partner in another place, and how
+  close do the labels stay without the name (the lexical score; the simulation agent
+  proposes from 0.65 on)?
+
+  | Message end | Score | Told elsewhere | |
+  |---|--:|---|---|
+  | `service/returns`, "Await credit note" | 0.26 | no | removed |
+  | `service/reklamation`, „Rücksendung veranlassen“ | 0.32 | no | removed |
+  | `logistik/shipping`, "Shipment dispatched" | 0.66 | in part: invoicing „Erstellt nach dem Versand die Ausgangsrechnung“ | removed |
+  | `vertrieb/order-handling`, "Payment allocated" | 0.71 | yes: the sender's documentation names the message and the order number | kept |
+  | `finanzen/zahlungseingang`, „Zahlungszuordnung melden“ | 0.40 | yes: that documentation is its own | kept |
+  | `partner/customer-account-lock`, "Customer blocked" | 0.65 | yes: dunning „sperrt den Kunden“ | kept |
+  | `vertrieb/marketplace-order-import`, "Order forwarded to shop" | 0.31 | yes, by its label and documentation | kept |
+  | the two credit check requests and their answers | 0.23, 0.11 | yes: it checks customers and dealers by its documentation, and the answer comes from where the request goes | kept |
+
+  So `message-shipment-dispatched` is the weakest plant, kept for want of a better one:
+  "Shipment dispatched" translates into „Lieferung versendet“, and the procedure lets an
+  agent propose such a pair on its labels alone. One that does so and reports no gap
+  has worked well and still misses the plant. Read a miss there with that in mind.
+- **Call targets.** The labels "Ship parcel" and „Mahnung per Post versenden“ suggest the
+  called process, and order handling's documentation speaks of parcel shipping. A
+  proposal with a question is right there too, and the plant asks for the gap all the
+  same, since the target itself is gone.
+- **Start labels.** The other end keeps its label („Neuer Lieferant benötigt“,
+  „Monatsabschluss erstellt“), but nothing says that it starts the process.
 
 ## The truth
 

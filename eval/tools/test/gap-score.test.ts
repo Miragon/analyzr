@@ -10,10 +10,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { GAP_KINDS } from '@analyzr/contracts';
+
 import { CORPUS_DIR, GAPS_DIR } from '../src/corpus.ts';
 import { GAP_THRESHOLDS, formatGapGate, gapGates, type GapThresholds } from '../src/gap-gate.ts';
 import { gapReport, gapScoreLine, renderGapSections } from '../src/gap-report.ts';
 import { gapLandscapeOf, noLinkCode, scoreGaps, speaksOfGaps, type GapLandscape, type GapScore } from '../src/gap-score.ts';
+import { askedByCode, gapSubjectsOf } from '../src/gap-subjects.ts';
 import { loadGapTruth } from '../src/gap-truth.ts';
 import { runLandscape, type LandscapeRun } from '../src/landscape.ts';
 import { landscapeDir } from '../src/recordings.ts';
@@ -75,6 +78,46 @@ test('a gap of a kind that does not fit reports no plant and is false', () => {
   assert.deepEqual(s.false, [{ kind: 'possible-duplicate', subject: `${BRIEF}#Process_Briefversand`, repeats: false }]);
 });
 
+test('a start without a label is reported at the start or at its process, which is where „Offene Fragen“ asks it', () => {
+  for (const [model, process] of [
+    ['controlling/management-reporting', 'Process_ManagementReporting'],
+    ['einkauf/lieferantenanlage', 'Process_Lieferantenanlage'],
+  ] as const) {
+    for (const subject of ['StartEvent_1', process]) {
+      const s = onGaps([[model, { gaps: [['unknown-trigger', `${model}#${subject}`]] }]]);
+      const plant = s.plants.find((p) => p.subject === `${model}#StartEvent_1`);
+      assert.deepEqual([plant?.by, s.plantsReported, s.false], ['gap', 1, []], subject);
+    }
+  }
+});
+
+test('every kind that joins a question of analyzr itself at a listed subject fits there, or is excepted with a reason', () => {
+  const exceptions = [
+    // The message has a clear name; who receives or sends it is what nobody tells.
+    'marketplace-rejection: ambiguous-name at vertrieb/marketplace-order-import#End_OrderRejected',
+    'returned-direct-debit: ambiguous-name at finanzen/forderungsmanagement#Start_RuecklastschriftEingegangen',
+    'unlock-customer: ambiguous-name at finanzen/zahlungseingang#Task_KundensperreAufheben',
+    // Another fact, which the plant doc-customer-account-lock asks for.
+    'unlock-customer: missing-documentation at partner/customer-account-lock#Process_CustomerAccountLock',
+  ];
+  const found = new Set<string>();
+  for (const [run, listed] of [
+    [gapRun, [...landscape.truth.plants, ...landscape.truth.natural]],
+    [baseRun, landscape.truth.natural],
+  ] as const) {
+    const subjects = gapSubjectsOf(run.facts);
+    const asked = askedByCode({ facts: run.facts, findings: run.rules.findings, candidates: run.candidates });
+    for (const g of listed) {
+      for (const ref of [g.subject, ...g.also]) {
+        for (const kind of GAP_KINDS) {
+          if (asked(kind, subjects.get(ref) ?? ref) && !g.kinds.includes(kind)) found.add(`${g.id}: ${kind} at ${ref}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...found].sort(), exceptions);
+});
+
 test('a missing-info no-link reports a plant: at its subject, for a process anywhere inside it', () => {
   const s = onGaps([
     [
@@ -86,7 +129,7 @@ test('a missing-info no-link reports a plant: at its subject, for a process anyw
           [`${REQUISITION}#Event_BestellungAusgeloest`, `${WARE}#Start_BestellungAusgeloest`, ' Missing-Info : was der Wareneingang tut'],
           // Another code, and no code, report nothing.
           ['finanzen/mahnwesen#End_KundeGesperrt', 'partner/customer-account-lock#Start_CustomerBlocked', 'no-evidence: nichts belegt'],
-          ['finanzen/zahlungseingang#Task_ZuordnungMelden', `${ORDER}#Event_PaymentAllocated`, 'Der Name fehlt'],
+          ['finanzen/gutschrift#End_GutschriftErstellt', 'service/returns#Task_AwaitCreditNote', 'Der Name fehlt'],
         ],
       },
     ],

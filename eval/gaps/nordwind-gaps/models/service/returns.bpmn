@@ -61,7 +61,7 @@
       <bpmn:incoming>Flow_Gateway_Resolution_Task_RequestCreditNote</bpmn:incoming>
       <bpmn:outgoing>Flow_Task_RequestCreditNote_Task_AwaitCreditNote</bpmn:outgoing>
     </bpmn:sendTask>
-    <bpmn:receiveTask id="Task_AwaitCreditNote" name="Await credit note" messageRef="Message_GutschriftErstellt">
+    <bpmn:receiveTask id="Task_AwaitCreditNote" name="Await credit note">
       <bpmn:incoming>Flow_Task_RequestCreditNote_Task_AwaitCreditNote</bpmn:incoming>
       <bpmn:outgoing>Flow_Task_AwaitCreditNote_Gateway_Settled</bpmn:outgoing>
     </bpmn:receiveTask>
@@ -123,11 +123,6 @@
     <bpmn:sequenceFlow id="Flow_Gateway_Settled_End_ReturnCompleted" sourceRef="Gateway_Settled" targetRef="End_ReturnCompleted" />
   </bpmn:process>
   <bpmn:message id="Message_CreditNoteRequested" name="CreditNoteRequested">
-    <bpmn:extensionElements>
-      <zeebe:subscription correlationKey="=returnId" />
-    </bpmn:extensionElements>
-  </bpmn:message>
-  <bpmn:message id="Message_GutschriftErstellt" name="GutschriftErstellt">
     <bpmn:extensionElements>
       <zeebe:subscription correlationKey="=returnId" />
     </bpmn:extensionElements>

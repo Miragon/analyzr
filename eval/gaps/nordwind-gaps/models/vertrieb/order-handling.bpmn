@@ -99,7 +99,7 @@
     <bpmn:intermediateCatchEvent id="Event_PaymentAllocated" name="Payment allocated">
       <bpmn:incoming>Flow_Gateway_AwaitPayment_Event_PaymentAllocated</bpmn:incoming>
       <bpmn:outgoing>Flow_Event_PaymentAllocated_Gateway_Paid</bpmn:outgoing>
-      <bpmn:messageEventDefinition id="Event_PaymentAllocated_ed" />
+      <bpmn:messageEventDefinition id="Event_PaymentAllocated_ed" messageRef="Message_ZahlungZugeordnet" />
     </bpmn:intermediateCatchEvent>
     <bpmn:exclusiveGateway id="Gateway_Paid">
       <bpmn:incoming>Flow_Gateway_AwaitPayment_Gateway_Paid</bpmn:incoming>
@@ -225,6 +225,11 @@
     </bpmn:extensionElements>
   </bpmn:message>
   <bpmn:message id="Message_OrderReceived" name="OrderReceived" />
+  <bpmn:message id="Message_ZahlungZugeordnet" name="ZahlungZugeordnet">
+    <bpmn:extensionElements>
+      <zeebe:subscription correlationKey="=orderId" />
+    </bpmn:extensionElements>
+  </bpmn:message>
   <bpmn:signal id="Signal_Produktrueckruf" name="Produktrueckruf" />
   <bpmndi:BPMNDiagram id="BPMNDiagram_1">
     <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_vertrieb_order_handling">
