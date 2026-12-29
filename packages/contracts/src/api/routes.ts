@@ -1234,7 +1234,9 @@ export const apiRoutes = withDemoReadOnly({
       'the distinct subjects of the `ask` items per model that are neither a relation nor a ' +
       "placement. One question per process: a process with a held placement, an agent's " +
       'question on one of its placements or an unsure verdict has no `process-without-step` ' +
-      "item. While the head's candidate pass is unavailable, `candidatesUnavailable` says why " +
+      'item, and an undocumented process an agent found unclear (`process-unclear`) no ' +
+      '`undocumented-process` item: the unsure item offers the amendment. While the ' +
+      "head's candidate pass is unavailable, `candidatesUnavailable` says why " +
       'and no `isolated-process` item is listed (without candidates every process would look ' +
       'isolated, owner decision 36, blind review 14); with `server-busy` the answer carries ' +
       '`Cache-Control: no-store`.',
@@ -1886,7 +1888,8 @@ export const apiRoutes = withDemoReadOnly({
       'proposals on a relation noted since the claim, for the follow-up task the submission ' +
       'queues. A ' +
       '`placement` task (`kind: "placement"` in the result): per placement and unsure item an ' +
-      'outcome, the withdrawn stale or replaced pipeline proposals, the input processes left ' +
+      'outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not ' +
+      'taken), the withdrawn stale or replaced pipeline proposals, the input processes left ' +
       'without a verdict (`skipped`) and whether a follow-up task was queued. 422 ' +
       '`wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a ' +
       'release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another ' +

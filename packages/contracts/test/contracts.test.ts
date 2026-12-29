@@ -90,11 +90,15 @@ import {
   ClaimedAnalysis,
   LEASE_TOKEN_PREFIX,
   MAX_CLAIM_PLACEMENT_PROCESSES,
+  MAX_SUGGESTED_STEP_CHARS,
   MAX_UNSURE_ITEMS,
   PIPELINE_PLACEMENT_INVALID_REASONS,
   PendingQuery,
   PlacementRecordingLine,
   UNSURE_INVALID_REASONS,
+  UNSURE_WARNINGS,
+  UnsureItem,
+  UnsureKind,
   UnsureOutcome,
   recordingPath,
   recordingSegment,
@@ -1576,6 +1580,22 @@ describe('the placement pipeline kind (M4b)', () => {
     expect(SubmitAnalysisBody.safeParse({ ...base, unsure: many }).success).toBe(false);
   });
 
+  it('takes the kind and the suggested step of an unsure item loosely (M6 S7)', () => {
+    // Without them, exactly what it was before M6 S7: no default, no key.
+    const old = { process: 'a/b#Q', reason: 'Unklar.' };
+    expect(JSON.stringify(UnsureItem.parse(old))).toBe(JSON.stringify(old));
+    // A wrong kind or an overlong step is no reason to refuse the submission.
+    for (const extra of [
+      { kind: 'no-fitting-step', suggestedStep: 'Fördermittel' },
+      { kind: 'No fitting step', suggestedStep: 'x'.repeat(MAX_SUGGESTED_STEP_CHARS + 1) },
+      { kind: null, suggestedStep: null },
+    ]) {
+      expect(UnsureItem.parse({ ...old, ...extra })).toEqual({ ...old, ...extra });
+    }
+    expect(UnsureKind.options).toEqual(['no-fitting-step', 'process-unclear', 'several-steps']);
+    expect(MAX_SUGGESTED_STEP_CHARS).toBe(200);
+  });
+
   it('lists the pipeline reasons: the ad-hoc ones plus outside-task-input after malformed-ref', () => {
     expect(PIPELINE_PLACEMENT_INVALID_REASONS.filter((r) => r !== 'outside-task-input')).toEqual(
       PLACEMENT_INVALID_REASONS,
@@ -1593,6 +1613,10 @@ describe('the placement pipeline kind (M4b)', () => {
       'also-placed',
     ]);
     expect(UnsureOutcome.options).toContain('invalid:also-placed');
+    // A kind or step the server does not take is a warning beside `stored`, no reason (M6 S7).
+    expect(UNSURE_WARNINGS.filter((w) => UnsureOutcome.options.some((o) => o.endsWith(w)))).toEqual(
+      [],
+    );
     expect(PROBLEMS['wrong-task-kind']).toEqual({ status: 422, title: 'Wrong task kind' });
   });
 
@@ -1622,6 +1646,14 @@ describe('the placement pipeline kind (M4b)', () => {
 
   it('tells the submission results apart by kind', () => {
     expect(AnalysisSubmissionResult.parse(placementResult)).toEqual(placementResult);
+    const warned = {
+      ...placementResult,
+      unsure: {
+        ...placementResult.unsure,
+        items: [{ index: 0, result: 'stored', warnings: ['kind-not-allowed'] }],
+      },
+    };
+    expect(AnalysisSubmissionResult.parse(warned)).toEqual(warned);
     const relations = {
       taskId: newId('analysisTask'),
       submissionId: 'x',
@@ -1734,6 +1766,17 @@ describe('the placement pipeline kind (M4b)', () => {
       'analyzr-placements@0.1.0/agent-sim/sim-policy-1/nordwind-handel.jsonl',
     );
     expect(() => RecordingLine.parse({ ...line, valueChain: undefined })).toThrow();
+    // A line without kinds stays as it was; one with them keeps them (M6 S7).
+    const unsure = [{ process: 'a/b#Q', reason: 'unklar' }];
+    expect(PlacementRecordingLine.parse(line).submission.unsure).toStrictEqual(unsure);
+    const why = { kind: 'no-fitting-step', suggestedStep: 'Fördermittel' };
+    const told = {
+      ...line,
+      submission: { ...line.submission, unsure: unsure.map((u) => ({ ...u, ...why })) },
+    };
+    expect(PlacementRecordingLine.parse(told).submission.unsure).toEqual([
+      { ...unsure[0], ...why },
+    ]);
   });
 
   it('describes the chain pipeline and the judged marker in the OpenAPI document', () => {
@@ -1747,6 +1790,8 @@ describe('the placement pipeline kind (M4b)', () => {
       'ValueChainPipeline',
       'ValueChainUnsure',
       'PlacementInputOutcome',
+      'UnsureKind',
+      'UnsureWarning',
     ]) {
       expect(schemas, name).toHaveProperty(name);
     }

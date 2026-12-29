@@ -33,6 +33,7 @@ import {
 } from './shared.ts';
 import {
   MAX_VALUE_CHAIN_ID_CHARS,
+  MAX_VALUE_CHAIN_NAME_CHARS,
   ValueChain,
   ValueChainOrgUnit,
   ValueChainStep,
@@ -238,6 +239,34 @@ export const PlacementInputOutcome = z
 export type PlacementInputOutcome = z.infer<typeof PlacementInputOutcome>;
 
 /**
+ * Why an agent was unsure about a process (M6 S7), optional beside its
+ * reason:
+ * - `no-fitting-step`: the work is clear, no step of the chain covers it (the
+ *   agent may name the missing step, `suggestedStep`);
+ * - `process-unclear`: the model does not say what the process does;
+ * - `several-steps`: two or more steps fit and nothing decides between them.
+ */
+export const UNSURE_KINDS = ['no-fitting-step', 'process-unclear', 'several-steps'] as const;
+export const UnsureKind = z
+  .enum(UNSURE_KINDS)
+  .meta({ id: 'UnsureKind', description: 'Why an agent was unsure about a process.' });
+export type UnsureKind = z.infer<typeof UnsureKind>;
+
+/** Characters of the step an unsure verdict suggests, as long as a step's name may be. */
+export const MAX_SUGGESTED_STEP_CHARS = MAX_VALUE_CHAIN_NAME_CHARS;
+
+/**
+ * What an unsure verdict may say beside its reason, as every reader gets it:
+ * left out where the agent gave none (or one the server did not take,
+ * `UNSURE_WARNINGS`). `suggestedStep` comes with `no-fitting-step` only and is
+ * the agent's wording, plain text: a suggestion a human may draw, never a step.
+ */
+const unsureWhy = {
+  kind: UnsureKind.optional(),
+  suggestedStep: z.string().optional(),
+};
+
+/**
  * The stage of the chain's `placement` pipeline (M4 §3.5, view
  * `value_chain_pipeline`), mapped like a model's (CONCEPT §3): the latest
  * non-cancelled placement task queued → `waiting_for_agent`, claimed →
@@ -276,8 +305,9 @@ export type ValueChainPipeline = z.infer<typeof ValueChainPipeline>;
 
 /**
  * An open process the agent was unsure about ("Agent unsicher"): its reason,
- * who said so and when; `current` while the process's input is unchanged
- * since (otherwise the next placement task judges it again).
+ * since M6 S7 with the kind of doubt and the step it misses where it named
+ * them, who said so and when; `current` while the process's input is
+ * unchanged since (otherwise the next placement task judges it again).
  */
 export const ValueChainUnsure = z
   .object({
@@ -285,6 +315,7 @@ export const ValueChainUnsure = z
     /** Process name, else the pool name; `null` without one. */
     name: z.string().nullable(),
     reason: z.string(),
+    ...unsureWhy,
     /** Handle of the agent. */
     by: z.string(),
     at: Timestamp,
@@ -676,8 +707,9 @@ export const UnplacedProcess = z
     judged: z
       .object({
         outcome: PlacementInputOutcome,
-        /** The agent's reason, for `unsure`. */
+        /** The agent's reason, for `unsure`, with its kind and suggested step where it named them. */
         reason: z.string().optional(),
+        ...unsureWhy,
         /** Handle of the agent. */
         by: z.string(),
         at: Timestamp,

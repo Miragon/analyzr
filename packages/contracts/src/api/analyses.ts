@@ -41,6 +41,7 @@ import {
   PlacementItem,
   PlacementTier,
   UnplacedProcess,
+  UnsureKind,
 } from './placements.ts';
 import { ProjectKey } from './projects.ts';
 import {
@@ -663,8 +664,19 @@ export const ClaimPlacementProcess = UnplacedProcess.omit({ judged: true, inTask
   .extend({
     proposals: z.array(ClaimPlacementProposal),
     decisions: z.array(ClaimPlacementDecision),
-    /** An earlier `unsure` verdict on the process (reason cut to 300 characters). */
-    unsure: z.object({ reason: z.string(), by: z.string(), at: Timestamp }).optional(),
+    /**
+     * An earlier `unsure` verdict on the process (reason cut to 300 characters), with its kind
+     * and the step it suggested where the agent named them. No part of the input hash.
+     */
+    unsure: z
+      .object({
+        reason: z.string(),
+        kind: UnsureKind.optional(),
+        suggestedStep: z.string().optional(),
+        by: z.string(),
+        at: Timestamp,
+      })
+      .optional(),
   })
   .meta({ id: 'ClaimPlacementProcess', description: 'A process to place (compact).' });
 export type ClaimPlacementProcess = z.infer<typeof ClaimPlacementProcess>;
@@ -843,12 +855,22 @@ export const MAX_UNSURE_REASON_CHARS = 1000;
  * unsicher" list). Only the shape is checked up front; the rest per item
  * ({@link UNSURE_INVALID_REASONS}). The process is not offered again until
  * its input changes.
+ *
+ * `kind` (`UNSURE_KINDS`) and `suggestedStep` are optional and loose (M6 S7):
+ * a value the server does not take is left out of the verdict and named in
+ * the item's `warnings` ({@link UNSURE_WARNINGS}), it never costs the
+ * verdict. Neither has a default, so a submission or recording without them
+ * parses to what it was.
  */
 export const UnsureItem = z
   .object({
     /** `<model_key>#<process_id>`, a process of the task's input. */
     process: z.string().max(LOOSE_REF),
     reason: z.string().max(LOOSE_TEXT).default(''),
+    /** Why: `no-fitting-step`, `process-unclear` or `several-steps`. */
+    kind: z.string().max(LOOSE_TEXT).nullable().optional(),
+    /** With `no-fitting-step` only: a short German name for the missing step (≤ 200 characters). */
+    suggestedStep: z.string().max(LOOSE_TEXT).nullable().optional(),
   })
   .meta({ id: 'UnsureItem', description: 'A process the agent could not place with confidence.' });
 export type UnsureItem = z.input<typeof UnsureItem>;
@@ -1111,13 +1133,34 @@ export const UnsureOutcome = z
   .meta({ id: 'UnsureOutcome', description: 'Outcome of one unsure item.' });
 export type UnsureOutcome = z.infer<typeof UnsureOutcome>;
 
+/**
+ * What a `stored` unsure item lost (M6 S7), in the order it is checked; the
+ * verdict and its reason stand:
+ * - `kind-not-allowed`: the kind is none of `UNSURE_KINDS`, stored without one;
+ * - `suggested-step-not-allowed`: a `suggestedStep` without the kind `no-fitting-step`;
+ * - `suggested-step-too-long`: over `MAX_SUGGESTED_STEP_CHARS` characters after trimming;
+ * - `suggested-step-control-characters`: control characters, line breaks included (a step's
+ *   name is one line).
+ */
+export const UNSURE_WARNINGS = [
+  'kind-not-allowed',
+  'suggested-step-not-allowed',
+  'suggested-step-too-long',
+  'suggested-step-control-characters',
+] as const;
+export const UnsureWarning = z.enum(UNSURE_WARNINGS).meta({
+  id: 'UnsureWarning',
+  description: 'What a stored unsure item lost: the verdict stands without it.',
+});
+export type UnsureWarning = z.infer<typeof UnsureWarning>;
+
 /** `skipped.processes` of a placement submission result lists at most this many processes. */
 export const MAX_SKIPPED_PROCESSES = 50;
 
 /**
  * Outcome of a `placement` task's submission (M4 §3.2):
  * - `placements`: per item in order (`placementId` and `status` unless invalid) and counts;
- * - `unsure`: per item in order and counts;
+ * - `unsure`: per item in order, a stored one with what it lost (`warnings`), and counts;
  * - `withdrawn`: live pipeline proposals of the input's processes this
  *   submission withdrew: any principal's made on another chain structure,
  *   process version or procedure, and the caller's own on processes it gave
@@ -1163,6 +1206,8 @@ export const PlacementSubmissionResult = z
           /** Position in `unsure`. */
           index: z.number().int().min(0),
           result: UnsureOutcome,
+          /** With `stored`, the values left out of the verdict; left out itself without any. */
+          warnings: z.array(UnsureWarning).optional(),
         }),
       ),
       counts: z.object({

@@ -2701,10 +2701,17 @@ export type ValueChainUnsure = {
   process: Ref;
   name: string | null;
   reason: string;
+  kind?: UnsureKind;
+  suggestedStep?: string;
   by: string;
   at: Timestamp;
   current: boolean;
 };
+
+/**
+ * Why an agent was unsure about a process.
+ */
+export type UnsureKind = 'no-fitting-step' | 'process-unclear' | 'several-steps';
 
 /**
  * A page of ValueChainRevision items.
@@ -2793,6 +2800,8 @@ export type UnplacedProcess = {
   judged?: {
     outcome: PlacementInputOutcome;
     reason?: string;
+    kind?: UnsureKind;
+    suggestedStep?: string;
     by: string;
     at: Timestamp;
   };
@@ -3318,6 +3327,8 @@ export type ClaimPlacementProcess = {
   decisions: Array<ClaimPlacementDecision>;
   unsure?: {
     reason: string;
+    kind?: UnsureKind;
+    suggestedStep?: string;
     by: string;
     at: Timestamp;
   };
@@ -3435,6 +3446,7 @@ export type PlacementSubmissionResult = {
     items: Array<{
       index: number;
       result: UnsureOutcome;
+      warnings?: Array<UnsureWarning>;
     }>;
     counts: {
       stored: number;
@@ -3485,6 +3497,15 @@ export type UnsureOutcome =
   | 'invalid:reason-too-long'
   | 'invalid:control-characters'
   | 'invalid:also-placed';
+
+/**
+ * What a stored unsure item lost: the verdict stands without it.
+ */
+export type UnsureWarning =
+  | 'kind-not-allowed'
+  | 'suggested-step-not-allowed'
+  | 'suggested-step-too-long'
+  | 'suggested-step-control-characters';
 
 /**
  * Outcome of a submission, per item.
@@ -3602,6 +3623,8 @@ export type NoLinkItem = {
 export type UnsureItem = {
   process: string;
   reason?: string;
+  kind?: string | null;
+  suggestedStep?: string | null;
 };
 
 /**
