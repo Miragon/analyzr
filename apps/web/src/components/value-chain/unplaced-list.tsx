@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { LocateIcon, MapPinIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { ContactHint } from '@/components/contact-hint';
 import { PlainText } from '@/components/review/plain-text';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Button } from '@/components/ui/button';
@@ -25,7 +26,8 @@ export interface UnplacedListProps {
  * „Ohne Schritt“ (M4 §4; UX6, UX-SIMPLIFICATION.md §3.8 item 2): processes
  * with no accepted, held or proposed placement, and those the placement
  * agent could not place, in one list: the name, the agent's reason as one
- * muted line („Agent unsicher: …“; plain text, an agent wrote it), up to
+ * muted line („Agent unsicher: …“; plain text, an agent wrote it) with the
+ * hint on likely contact data ({@link ContactHint}), up to
  * three `baseline-prefix/1` hints (a click selects the step), „Platzieren“
  * (a manual placement) and „Im Modell zeigen“; ref, agent and time behind
  * „Technische Angaben“. A doubted process whose input changed since is
@@ -80,6 +82,7 @@ export function UnplacedList({
                   {u.unsure.current ? null : ' (Eingaben geändert, der Agent prüft erneut)'}
                 </p>
               ) : null}
+              <ContactHint text={u.unsure?.reason} />
               {u.hints.length > 0 ? (
                 <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                   <span>Passt vielleicht zu:</span>

@@ -14,6 +14,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
 import { AutoAcceptMark } from '@/components/auto-accept-mark';
 import { EndpointStateBadge, StatusBadge } from '@/components/badges';
+import { ContactHint } from '@/components/contact-hint';
 import { PlainText } from '@/components/review/plain-text';
 import { AutoAcceptProvenance } from '@/components/rules/auto-accept-provenance';
 import { AssertionTimeline } from '@/components/review/timeline';
@@ -137,7 +138,8 @@ function PlacementLink({
  * §3.8 item 4): process, its model path and the confidence; a status only
  * when it is not a plain proposal (the auto-accept mark stays, decision 19);
  * the rationale, the agent's question in its box, a hold's note and its
- * answers read-only, all as plain text; one closed „Details“ with the tier,
+ * answers read-only, all as plain text, an agent's with the hint on likely
+ * contact data; one closed „Details“ with the tier,
  * who proposed it and when, the evidence by name, the history (entries shown
  * above only by title, who and when) and „Technische Angaben“; „Im Modell“;
  * and the decision at the foot, where a held placement is answered through
@@ -181,6 +183,7 @@ export function PlacementCard({
   const { modelKey, elementId: processId } = splitRef(p.process);
   const name = p.processName ?? processId;
   const prov = p.provenance;
+  const byAgent = prov?.sourceKind === 'agent';
   const auto = autoIndex?.inForce.get(p.id);
   const autoEntries = autoIndex?.bySubject.get(p.id) ?? [];
   const proposal = assertions.data ? currentProposal(p, assertions.data) : null;
@@ -257,6 +260,7 @@ export function PlacementCard({
         <div>
           <p className="text-xs font-medium text-muted-foreground">{textLabel}</p>
           <PlainText text={prov.rationale} />
+          {byAgent ? <ContactHint text={prov.rationale} className="mt-1" /> : null}
         </div>
       ) : null}
       {prov?.question ? (
@@ -268,6 +272,7 @@ export function PlacementCard({
           <div className="min-w-0">
             <p className="font-medium">{held ? 'Offene Frage' : 'Frage'}</p>
             <PlainText text={prov.question} />
+            {byAgent ? <ContactHint text={prov.question} className="mt-1" /> : null}
           </div>
         </div>
       ) : null}
@@ -369,6 +374,9 @@ export function PlacementCard({
                       </li>
                     ))}
                   </ul>
+                ) : null}
+                {proposal?.sourceKind === 'agent' ? (
+                  <ContactHint text={proposal.evidence.join('\n')} />
                 ) : null}
                 {autoEntries.length > 0 ? (
                   <AutoAcceptProvenance project={project} entries={autoEntries} canRevoke={owner} />

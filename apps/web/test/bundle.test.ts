@@ -223,6 +223,9 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * before it): its two parameters in the URL rules and the crumb back to the step view. 237.7 KB
  * (243,398 B) with Vite 8.4.6, the tab „Prozessnetz“ and the chain's tab only where there is a chain (decision
  * 56): the tab row's rules and signs came in, the line and the toolbar button they replace went.
+ * 238.8 KB (244,488 B, +318 B) with the hint on contact data in agents' texts (M6 S7 step 4): the
+ * review details, their history and „Kein Zusammenhang laut Agent“ ask for it, the check and its
+ * words are a lazy chunk.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -512,6 +515,10 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const folderNames = join(WEB, 'src/lib/upload-folders.ts');
     expect(ids).toContain(folderNames);
     expect(mainModules).not.toContain(folderNames);
+    // M6 S7 step 4: the check on contact data in agents' texts loads with the first such text.
+    const contactHint = join(WEB, 'src/components/contact-hint-text.tsx');
+    expect(ids).toContain(contactHint);
+    expect(mainModules).not.toContain(contactHint);
     expect(ids.some(isAmendmentsModule)).toBe(true);
     expect(
       chunks.some(

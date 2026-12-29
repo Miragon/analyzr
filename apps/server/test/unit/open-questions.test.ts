@@ -30,6 +30,7 @@ import {
   OpenQuestionKind,
   OpenQuestionPage,
   OpenQuestionSource,
+  agentTexts,
   isInformationalKind,
   readAnswerSheet,
   type OpenQuestionAnswerId,
@@ -488,6 +489,28 @@ describe('every source of §4.1 on a synthetic landscape', () => {
         'Modell fehlt. Nachrichtenflüsse: „Überweisung“ von „Notiz schreiben“.\n' +
         'Laut Agent: collaboration: Die Stornierung geht an die Bank.',
     });
+    // The contact-data hint reads the agents' words out of every item, merged ones too (S7 step 4).
+    expect(
+      items.flatMap((q) => {
+        const texts = agentTexts(q);
+        return texts.length === 0 ? [] : [[q.source, ...texts]];
+      }),
+    ).toEqual([
+      ['unsure', 'Kein Schritt passt eindeutig.'],
+      ['agent-question', 'Ist „Notizen“ wirklich Ablage?'],
+      [
+        'agent-question',
+        'Prüft „Rechnungsstellung“ (finanzen/rechnung) die Bonität für „Bonität prüfen“?',
+      ],
+      [
+        'finding',
+        'call-target: „Notizen“ prüft keine Bonität.',
+        'call-target: „Rechnungsstellung“ ist kein Prüfprozess.',
+      ],
+      ['signal', 'collaboration: Die Stornierung geht an die Bank.'],
+      ['summary', 'Ablage passt nur bedingt.'],
+      ['summary', 'Die Bonitätsprüfung fehlt als Modell.'],
+    ]);
     expect(one('unlabelled-boundary', 'signal')).toMatchObject({
       subject: { type: 'process', id: R },
       text: 'Womit endet „Rechnungsstellung“?',

@@ -14,6 +14,7 @@ import {
 import type { ReactNode } from 'react';
 
 import { TierBadge } from '@/components/badges';
+import { ContactHint } from '@/components/contact-hint';
 import { Badge } from '@/components/ui/badge';
 import type { TimelineMark } from '@/lib/auto-accept';
 import { TIERS, formatConfidence, formatDateTime, procedureText } from '@/lib/labels';
@@ -184,7 +185,8 @@ export function RelationLink({
 /**
  * The history of a relation or placement (append-only assertions, oldest
  * first): who proposed, withdrew, decided or noted what, with declared
- * procedure and model, tier, confidence, the texts and links to a correction.
+ * procedure and model, tier, confidence, the texts (an agent's with the hint on
+ * likely contact data) and links to a correction.
  */
 export function AssertionTimeline<T extends TimelineAssertion>({
   assertions,
@@ -276,6 +278,9 @@ export function AssertionTimeline<T extends TimelineAssertion>({
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              {!short && a.sourceKind === 'agent' ? (
+                <ContactHint text={[a.rationale, a.question, ...a.evidence].join('\n')} />
               ) : null}
               {renderLink?.(a)}
             </div>

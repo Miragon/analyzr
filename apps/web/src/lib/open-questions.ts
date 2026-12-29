@@ -14,9 +14,11 @@ import {
   OPEN_QUESTION_KIND_LABELS,
   OPEN_QUESTION_SOURCE_LABELS,
   OPEN_QUESTION_STATE_LABELS,
+  agentTexts,
   isInformationalKind,
   isVerbatimSource,
 } from '@analyzr/contracts/open-question-labels';
+import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 
 import type { Presentation } from './labels';
 import type { RefLabel } from './refs';
@@ -229,6 +231,11 @@ export function unlocksText(q: Pick<OpenQuestion, 'kind' | 'unlocks'>): string |
  */
 export function askWhoText(askWho: OpenQuestionAskWho): string {
   return [...new Set([...askWho.stepOwners, ...askWho.lanes])].join(', ');
+}
+
+/** The agents' words in an item as one text, for the hint on contact data (M6 S7 step 4). */
+export function agentText(q: Pick<OpenQuestion, 'source' | 'text' | 'detail'>): string {
+  return agentTexts(q).join('\n');
 }
 
 export { handleName } from './labels';
@@ -476,6 +483,39 @@ export function agentQuestionCount(
   return filterOpenQuestions(items, { ...filters, state: 'open' }).filter(
     (q) => q.group === 'agent',
   ).length;
+}
+
+/**
+ * How many of the questions the export holds (the same filters and groups, open items) carry an
+ * agent's text with likely contact data (M6 S7 step 4): the export dialog says it before the
+ * download.
+ */
+export function exportContactCount(
+  items: readonly OpenQuestion[],
+  filters: OpenQuestionFilters,
+  withAgents: boolean,
+): number {
+  const groups = exportGroups(filters, withAgents);
+  return filterOpenQuestions(items, { ...filters, state: 'open' }).filter(
+    (q) => groups.includes(q.group) && personalDataWarnings(agentText(q)).length > 0,
+  ).length;
+}
+
+/**
+ * What the export dialog says about {@link exportContactCount}, `null` without any, and where the
+ * hints stand: on the tab's cards, which show the agents' questions only under their „Art“. So it
+ * names that when the checkbox adds them (`withAgents`); a list already showing them needs no
+ * detour.
+ */
+export function exportContactText(count: number, withAgents: boolean): string | null {
+  if (count === 0) return null;
+  const agents = OPEN_QUESTION_KINDS['agent-question'].label;
+  return (
+    `${count === 1 ? 'Eine der Fragen enthält' : `${count} der Fragen enthalten`} im Text eines ` +
+    'Agenten vermutlich Kontaktdaten (E-Mail-Adresse, Telefonnummer oder IBAN). Prüf das, bevor ' +
+    'du die Datei weitergibst: Der Hinweis steht auf der Karte in „Offene Fragen“.' +
+    (withAgents ? ` Fragen der Agenten findest du dort unter der Art „${agents}“.` : '')
+  );
 }
 
 /** The file name of a download from `Content-Disposition`, else `fallback`. */

@@ -20,7 +20,9 @@
  * - **md** and **csv** fetch `GET …/open-questions/export` and write its bytes
  *   verbatim: the Markdown grouped by contact hint, the CSV with its byte
  *   order mark and the column `Antwort` for the customer (empty, or the
- *   item's latest note).
+ *   item's latest note). A warning on stderr says how many of the exported
+ *   questions carry an agent's text with likely contact data (M6 S7 step 4),
+ *   as the web's export dialog does; the export itself stays as it is.
  *
  * `--model` (a model key or folder), `--kind`, `--source`, `--ask-who` (a
  * lane, a step owner or a folder, exactly), `--state` and, since UX2a, the
@@ -50,7 +52,11 @@ import {
   OpenQuestionKind,
   OpenQuestionSource,
   OpenQuestionState,
+  agentTexts,
+  exportGroups,
+  isInformationalKind,
   isModelKey,
+  personalDataWarnings,
 } from '@analyzr/contracts';
 
 import { call, createApi, type Api } from '../api.ts';
@@ -427,6 +433,61 @@ async function exportBytes(
   return new Uint8Array(bytes);
 }
 
+/** Ids the contact-data warning lists. */
+const WARNED_IDS_SHOWN = 10;
+
+/**
+ * The warning on likely contact data in the agents' texts of an export (e-mail addresses, phone
+ * numbers, IBANs), `null` without any: how many of the exported questions, and their ids (the
+ * Markdown's comments, the CSV's first column), never the data. The CSV leaves the informational
+ * items out, so they do not count for it.
+ */
+export function contactWarning(
+  items: readonly OpenQuestion[],
+  format: 'md' | 'csv',
+): string | null {
+  const exported = format === 'csv' ? items.filter((q) => !isInformationalKind(q.kind)) : items;
+  const ids = exported
+    .filter((q) => agentTexts(q).some((text) => personalDataWarnings(text).length > 0))
+    .map((q) => q.id);
+  if (ids.length === 0) return null;
+  const more = ids.length - WARNED_IDS_SHOWN;
+  return (
+    `warning: ${ids.length} of ${exported.length} exported question${exported.length === 1 ? '' : 's'} ` +
+    `${ids.length === 1 ? 'carries' : 'carry'} an agent's text that probably contains contact data ` +
+    '(an e-mail address, a phone number or an IBAN); check that before you pass the export on: ' +
+    `${ids.slice(0, WARNED_IDS_SHOWN).join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+  );
+}
+
+/**
+ * Prints {@link contactWarning} for what was exported, on stderr: the export's bytes name no
+ * agent's text as such, so it reads the same items from the list. It only warns, so a list that
+ * cannot be read is said and leaves the export standing.
+ */
+async function warnOfContactData(
+  io: CliIo,
+  api: Api,
+  project: string,
+  filter: OpenQuestionFilter,
+  format: 'md' | 'csv',
+): Promise<void> {
+  const group = exportGroups(filter);
+  let warning: string | null;
+  try {
+    warning = contactWarning(
+      await allQuestions(api, project, {
+        ...filter,
+        ...(group === undefined ? {} : { group: [...group] }),
+      }),
+      format,
+    );
+  } catch (err) {
+    warning = `warning: the agents' texts in the export were not checked for contact data: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  if (warning !== null) io.stderr(`${warning}\n`);
+}
+
 /**
  * The integrate plugin's bound on `-o`. Its guard setup runs `questions list` outside Claude
  * Code's sandbox (it reads the owner key, and the sandbox keeps `interviews/questions/`
@@ -513,9 +574,12 @@ export async function questionsCommand(io: CliIo, opts: QuestionsOptions): Promi
 
   if (opts.output === undefined) {
     io.stdout(text);
-    return;
+  } else {
+    const file = path.resolve(io.cwd, opts.output);
+    await writeOutput(file, bytes ?? text, opts.output, opts.outputInWorkspace);
+    io.stdout(`wrote the open questions of ${scope(opts.project, filter)} to ${opts.output}\n`);
   }
-  const file = path.resolve(io.cwd, opts.output);
-  await writeOutput(file, bytes ?? text, opts.output, opts.outputInWorkspace);
-  io.stdout(`wrote the open questions of ${scope(opts.project, filter)} to ${opts.output}\n`);
+  if (format === 'md' || format === 'csv') {
+    await warnOfContactData(io, api, opts.project, filter, format);
+  }
 }

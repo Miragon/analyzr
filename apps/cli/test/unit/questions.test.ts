@@ -4,8 +4,9 @@
  * filters; the table shows each item's primary action and, under it, the
  * targets a live proposal names (process names from `GET …/landscape`, read
  * only when there are some); `md` and `csv` write the export's bytes
- * verbatim (the CSV keeps its byte order mark), to stdout or `-o`; flags are
- * checked before any request.
+ * verbatim (the CSV keeps its byte order mark), to stdout or `-o`, and warn on
+ * stderr of likely contact data in the agents' texts they hold (M6 S7 step 4);
+ * flags are checked before any request.
  */
 import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,6 +15,7 @@ import type { OpenQuestion } from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  contactWarning,
   formatQuestions,
   parseFilter,
   parseFormat,
@@ -117,8 +119,13 @@ const CSV =
 const MARKDOWN =
   '# Offene Fragen: P\n\nStand 17.10.2026: eine offene Frage, nach Ansprechpartner gruppiert.\n';
 
-function exporting(seen: URL[] = []) {
+/** The export route, and the list the contact-data warning reads (its items under `group`). */
+function exporting(
+  seen: URL[] = [],
+  list: Parameters<typeof fakeApi>[0][string] = pagedQuestions(ALL),
+) {
   return fakeApi({
+    [LIST]: list,
     [EXPORT]: (_req, url) => {
       seen.push(url);
       const csv = url.searchParams.get('format') === 'csv';
@@ -460,6 +467,8 @@ describe('analyzr questions (export)', () => {
       ),
     ).toBe(0);
     expect(t.out()).toBe(CSV);
+    // nothing to warn of
+    expect(t.err()).toBe('');
     expect(Object.fromEntries(urls[0]?.searchParams ?? [])).toEqual({
       kind: 'call-target-unknown',
       format: 'csv',
@@ -497,6 +506,112 @@ describe('analyzr questions (export)', () => {
         source: 'signal',
         format: 'markdown',
       });
+    }
+  });
+});
+
+describe('analyzr questions (contact data in an export’s agents’ texts, M6 S7 step 4)', () => {
+  const agent = { sourceKind: 'agent' as const, handle: 'agent:sim', seq: 4 };
+  const unsure = (n: number, detail: string) =>
+    question(n, { kind: 'placement-unsure', source: 'unsure', detail, raisedBy: agent });
+  const items = [
+    unsure(1, 'Bei service@nordwind.example zu erfragen.'),
+    // from the code and from a human: no agent's words
+    question(2, { detail: 'Das Ziel „service@nordwind.example“ gibt es in keinem Modell.' }),
+    question(3, { kind: 'held', source: 'hold', text: 'Weiß +49 30 1234567 das?' }),
+    // a finding an agent's no-link joined
+    question(4, { detail: 'Aus dem Code.\nLaut Agent: call-target: Ruf +49 30 1234567 an.' }),
+    question(5, {
+      kind: 'summary-note',
+      source: 'summary',
+      group: 'info',
+      text: 'IBAN DE89 3704 0044 0532 0130 00 steht im Modell.',
+      raisedBy: agent,
+    }),
+  ];
+  const id = (n: number) => `q-${String(n).padStart(16, '0')}`;
+
+  it('warns on stderr how many exported questions carry some, never in the export', async () => {
+    for (const [format, content] of [
+      ['csv', CSV],
+      ['md', MARKDOWN],
+    ] as const) {
+      const listed: URL[] = [];
+      // the server's `group` filter; two items a page
+      const api = exporting([], (req, url) => {
+        const groups = url.searchParams.getAll('group');
+        return pagedQuestions(
+          items.filter((q) => groups.length === 0 || groups.includes(q.group)),
+          listed,
+        )(req, url);
+      });
+      const warning =
+        `warning: 2 of 4 exported questions carry an agent's text that probably contains contact ` +
+        'data (an e-mail address, a phone number or an IBAN); check that before you pass the ' +
+        `export on: ${id(1)}, ${id(4)}\n`;
+      const t = owner(api.fetch);
+      expect(
+        await runCli(['questions', '-p', 'p', '--format', format, '--state', 'open'], t.io),
+      ).toBe(0);
+      expect(t.out()).toBe(content);
+      expect(t.err()).toBe(warning);
+      // what the export holds: its filters and, without --group, its default group; every page
+      expect(listed.map((url) => url.searchParams.get('cursor'))).toEqual([null, '2']);
+      for (const url of listed) {
+        expect(url.searchParams.getAll('group')).toEqual(['ask']);
+        expect(url.searchParams.get('state')).toBe('open');
+      }
+
+      const f = owner(api.fetch);
+      const file = `kontakt.${format}`;
+      expect(await runCli(['questions', '-p', 'p', '--format', format, '-o', file], f.io)).toBe(0);
+      expect(f.out()).toBe(`wrote the open questions of p to ${file}\n`);
+      expect(f.err()).toBe(warning);
+      expect(await readFile(path.join(dir, file), 'utf8')).toBe(content);
+    }
+  });
+
+  it('asks the list for the groups the export holds, and leaves out what the CSV leaves out', async () => {
+    const listed: URL[] = [];
+    const t = owner(exporting([], pagedQuestions(items.slice(4), listed)).fetch);
+    expect(
+      await runCli(['questions', '-p', 'p', '--format', 'md', '--source', 'summary'], t.io),
+    ).toBe(0);
+    // a source names what to export by itself: no group
+    expect(listed[0]?.searchParams.getAll('group')).toEqual([]);
+    expect(listed[0]?.searchParams.get('source')).toBe('summary');
+    expect(t.err()).toBe(
+      `warning: 1 of 1 exported question carries an agent's text that probably contains contact ` +
+        'data (an e-mail address, a phone number or an IBAN); check that before you pass the ' +
+        `export on: ${id(5)}\n`,
+    );
+    // the sheet to fill in holds no informational item
+    expect(contactWarning(items, 'csv')).toContain('warning: 2 of 4 exported questions carry ');
+    expect(contactWarning(items, 'md')).toContain('warning: 3 of 5 exported questions carry ');
+    expect(contactWarning(items.slice(1, 3), 'md')).toBeNull();
+    expect(contactWarning([], 'md')).toBeNull();
+  });
+
+  it('lists ten ids at most', () => {
+    const many = Array.from({ length: 12 }, (_, i) => unsure(i + 1, 'a@b.de'));
+    expect(contactWarning(many, 'csv')).toMatch(new RegExp(`: ${id(1)}, .*${id(10)} and 2 more$`));
+  });
+
+  it('keeps the export and says so when the list cannot be read', async () => {
+    const api = exporting([], () => problem(503, 'server-busy', 'try again'));
+    const t = owner(api.fetch);
+    expect(await runCli(['questions', '-p', 'p', '--format', 'csv'], t.io)).toBe(0);
+    expect(t.out()).toBe(CSV);
+    expect(t.err()).toContain(
+      "warning: the agents' texts in the export were not checked for contact data: list the open questions of p failed (503",
+    );
+  });
+
+  it('leaves the table and the JSON alone: they are no export', async () => {
+    for (const format of ['text', 'json']) {
+      const t = owner(fakeApi({ [LIST]: pagedQuestions(items) }).fetch);
+      expect(await runCli(['questions', '-p', 'p', '--format', format], t.io)).toBe(0);
+      expect(t.err()).toBe('');
     }
   });
 });

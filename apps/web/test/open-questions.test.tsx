@@ -731,6 +731,52 @@ describe('tab „Offene Fragen“', () => {
     expect(second.get('format')).toBe('markdown');
   });
 
+  it('names in the export dialog where the hints on contact data stand, for both kinds of questions', async () => {
+    const list = [
+      ...items.filter((q) => q.group === 'ask'),
+      openQuestion({
+        ...items[1]!,
+        text: 'Gilt service@nordwind.example auch für Teillieferungen?',
+      }),
+      openQuestion({
+        id: 'q-00000000000000a7',
+        kind: 'external-partner',
+        source: 'no-link',
+        detail: 'collaboration: Der Spediteur (+49 30 1234567) hat kein Modell.',
+        raisedBy: { sourceKind: 'agent', handle: 'agent:sim', seq: 10 },
+      }),
+    ];
+    const { user } = setup('/projects/demo/open-questions', { list });
+    await rows();
+    await user.click(screen.getByRole('button', { name: 'Für den Kunden exportieren …' }));
+    const box = await screen.findByTestId('customer-export-dialog');
+    const line = within(box).getByTestId('customer-export-contacts');
+    const card = 'Der Hinweis steht auf der Karte in „Offene Fragen“.';
+    const byKind = 'Fragen der Agenten findest du dort unter der Art „Frage eines Agenten“.';
+    await waitFor(() => expect(line.textContent).toContain('Eine der Fragen enthält'));
+    expect(line.textContent.endsWith(card)).toBe(true);
+    await user.click(within(box).getByRole('checkbox', { name: /Auch Fragen der Agenten/ }));
+    expect(line.textContent).toContain('2 der Fragen enthalten');
+    expect(line.textContent.endsWith(`${card} ${byKind}`)).toBe(true);
+    await user.click(within(box).getByRole('button', { name: 'Abbrechen' }));
+
+    // both sentences hold on the page: a card in the default view, the other under „Art“
+    const hinted = () =>
+      screen
+        .queryAllByTestId('contact-hint')
+        .map((h) => h.closest<HTMLElement>('[data-question-id]')?.dataset['questionId']?.slice(-2));
+    await waitFor(() => expect(hinted()).toEqual(['a7']));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Art' }), [
+      screen.getByRole('option', { name: 'Frage eines Agenten (1)' }),
+    ]);
+    await waitFor(() => expect(hinted()).toEqual(['a2']));
+    // that view exports the agents' questions alone, whose hints are on its cards
+    await user.click(screen.getByRole('button', { name: 'Für den Kunden exportieren …' }));
+    const again = await screen.findByTestId('customer-export-contacts');
+    await waitFor(() => expect(again.textContent).toContain('Eine der Fragen enthält'));
+    expect(again.textContent.endsWith(card)).toBe(true);
+  });
+
   it('reports a failed export', async () => {
     const { user } = setup('/projects/demo/open-questions', {
       routes: {

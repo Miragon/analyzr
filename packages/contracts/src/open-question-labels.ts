@@ -4,11 +4,13 @@
  * roles (M6 §4.5, §4.8 b), the states and the actions (M6 §4.8 a), shared by the server
  * (the export's column `Art` and Markdown headings, the actions' labels) and
  * the web's tab „Offene Fragen“ and model view, so the sheet, the tab and the
- * CLI say the same. Zod-free on purpose: the web imports it at runtime as
+ * CLI say the same; and which of an item's texts are an agent's words
+ * ({@link agentTexts}). Zod-free on purpose: the web imports it at runtime as
  * `@analyzr/contracts/open-question-labels` from its lazy open-questions
  * chunks (the types below are erased).
  */
 import type {
+  OpenQuestion,
   OpenQuestionAnswerKind,
   OpenQuestionAnswerRole,
   OpenQuestionAnswerTarget,
@@ -135,6 +137,38 @@ export function isVerbatimSource(source: OpenQuestionSource): boolean {
 
 /** The attribution before an agent's verbatim reason: „Laut Agent: …“. */
 export const AGENT_WORDS = 'Laut Agent';
+
+/**
+ * An item's texts in an agent's own words, never analyzr's or a human's: an
+ * agent's question or summary (`text`), its reason for an unsure verdict or a
+ * coded no-link (`detail`), and the attributed lines („Laut Agent: …“) a
+ * no-link adds to the reason of the finding or signal it joins (the server's
+ * `mergeCodedNoLinks`). The contact-data hint reads them (M6 S7 step 4), so a
+ * new source has to say here where its words are.
+ */
+export function agentTexts(q: Pick<OpenQuestion, 'source' | 'text' | 'detail'>): string[] {
+  switch (q.source) {
+    case 'agent-question':
+    case 'summary':
+      return [q.text];
+    case 'unsure':
+    case 'no-link':
+      return q.detail === null ? [] : [q.detail];
+    case 'hold':
+      return [];
+    case 'finding':
+    case 'value-chain-finding':
+    case 'signal':
+    case 'unjudged':
+    case 'amendment': {
+      const prefix = `${AGENT_WORDS}: `;
+      return (q.detail ?? '')
+        .split('\n')
+        .filter((line) => line.startsWith(prefix))
+        .map((line) => line.slice(prefix.length));
+    }
+  }
+}
 
 /**
  * The German labels of the actions (M6 §4.8 a), by what the action does:

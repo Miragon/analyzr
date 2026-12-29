@@ -2,7 +2,9 @@
  * A deterministic check for personal data in free text (M6 §4.5, S5a):
  * e-mail addresses, phone numbers and IBANs. It warns and never blocks: the
  * answer dialog shows the hint, the answer routes return the warnings with
- * the stored answer. S7's guard on agents' free text uses the same function.
+ * the stored answer. Since S7 the web and the CLI run it over the agents'
+ * texts too, where a person reads them or passes them on
+ * ({@link agentContactHint}).
  *
  * What counts (tuned for few false positives on process texts, which are
  * full of ids, dates, versions and amounts):
@@ -199,4 +201,16 @@ export function personalDataHint(warnings: readonly PersonalDataMatch[]): string
     `Der Text enthält vermutlich ${list}. Prüf bitte, ob das wirklich gespeichert werden soll: ` +
     'keine Namen oder anderen personenbezogenen Daten.'
   );
+}
+
+/**
+ * The German hint at an agent's text with likely contact data, `null`
+ * without any (M6 S7 step 4): „Enthält vermutlich eine E-Mail-Adresse. …“
+ * The text is stored already, so it is about passing it on.
+ */
+export function agentContactHint(warnings: readonly PersonalDataMatch[]): string | null {
+  const list = personalDataList(warnings);
+  return list === null
+    ? null
+    : `Enthält vermutlich ${list}. Prüf das, bevor du den Text weitergibst.`;
 }

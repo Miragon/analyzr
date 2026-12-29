@@ -246,6 +246,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // rolldown 1.6.0 (Dependabot's #85): analyzr.mjs names two inner constants the other way round;
   // the notices with its version. No command, text, skill or other script changed.
   '0.1.16': '9aaac7caa4e48ad44d1d12f2e3e05c221f2dc11d9952edcc860f5506da92b462',
+  // M6 S7 step 4: analyzr.mjs warns on stderr where a `questions` export holds likely contact data in
+  // an agent's text; the contracts' texts it bundles. No command, skill or other script changed.
+  '0.1.17': '7a88e4a51f5445f833794e017ee0b121e0542b52c3884ece6e68b22adda09dab',
 };
 
 async function pluginFiles(): Promise<string[]> {

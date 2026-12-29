@@ -10642,6 +10642,105 @@ const PERSONAL_DATA_KINDS = [
 	"phone",
 	"iban"
 ];
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}_%+-](?:[\p{L}\p{N}._%+-]*[\p{L}\p{N}_%+-])?@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)*\.\p{L}{2,}(?![\p{L}\p{N}_-])/gu;
+const PHONE_CANDIDATE = /(?<![\p{L}\p{N}_@.,+\-/])(?:\+ ?)?\(?\d(?:\d|[(/-](?=[\d( ])|\) ?(?=[\d(])| [/–-] (?=\d)| (?=[\d(]))*\d(?![\p{L}\p{N}_])/gu;
+const LEADING_DATE = /^\(?\d{1,2}[-/]\d{1,2}[-/]\d{2,4}(?!\d)/;
+const LAST_WORD = /(\p{L}[\p{L}\p{N}-]*)[\s.:#]*$/u;
+const ID_LABEL = /^(?:(?:sach)?konto|kostenstelle|rechnung|beleg|buchung|auftrag|bestell|liefer|material|artikel|vertrag|dokument|vorgang|ticket|kennung)|(?:^|-)id$/;
+function idLabelBefore(text, start) {
+	const word = LAST_WORD.exec(text.slice(Math.max(0, start - 40), start))?.[1];
+	return word !== void 0 && ID_LABEL.test(word.toLocaleLowerCase("de"));
+}
+function isPhone(candidate) {
+	if (LEADING_DATE.test(candidate)) return false;
+	const digits = candidate.replace(/\D/g, "");
+	if (candidate.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+	if (/^\d+$/.test(candidate) && digits.length < 11) return false;
+	if (/^\(?00/.test(candidate)) return digits[2] !== "0" && digits.length - 2 >= 8 && digits.length - 2 <= 15;
+	if (/^\(?0/.test(candidate)) {
+		if (digits[1] === "1" && ![
+			"5",
+			"6",
+			"7"
+		].includes(digits[2] ?? "")) return false;
+		return digits[1] !== "0" && digits.length >= 9 && digits.length <= 14;
+	}
+	return false;
+}
+const IBAN_START = /(?<![\p{L}\p{N}])[A-Za-z]{2}\d{2}/gu;
+const ALNUM = /[A-Za-z0-9]/;
+function ibanChecksumHolds(iban) {
+	const moved = `${iban.slice(4)}${iban.slice(0, 4)}`.toUpperCase();
+	let rest = 0;
+	for (const ch of moved) {
+		const value = ch >= "A" && ch <= "Z" ? ch.charCodeAt(0) - 55 : Number(ch);
+		rest = (value >= 10 ? rest * 100 + value : rest * 10 + value) % 97;
+	}
+	return rest === 1;
+}
+function ibanAt(text, start) {
+	let chars = "";
+	const ends = [];
+	let i = start;
+	while (i < text.length && chars.length < 34) {
+		const ch = text.charAt(i);
+		if (ALNUM.test(ch)) {
+			chars += ch;
+			i++;
+			const next = text.charAt(i);
+			if (!ALNUM.test(next) && !/[\p{L}\p{N}_]/u.test(next)) ends.push({
+				length: chars.length,
+				end: i
+			});
+			continue;
+		}
+		if (ch === " " && ALNUM.test(text.charAt(i + 1)) && chars.length > 0) {
+			i++;
+			continue;
+		}
+		break;
+	}
+	for (const { length, end } of ends.reverse()) {
+		if (length < 15) break;
+		if (ibanChecksumHolds(chars.slice(0, length))) return end;
+	}
+	return null;
+}
+function personalDataWarnings(text) {
+	const out = [];
+	const claimed = new Uint8Array(text.length);
+	const free = (start, end) => !claimed.subarray(start, end).includes(1);
+	const claim = (match) => {
+		out.push(match);
+		claimed.fill(1, match.start, match.end);
+	};
+	for (const m of text.matchAll(IBAN_START)) {
+		if (!free(m.index, m.index + 1)) continue;
+		const end = ibanAt(text, m.index);
+		if (end !== null) claim({
+			kind: "iban",
+			start: m.index,
+			end
+		});
+	}
+	for (const m of text.matchAll(EMAIL)) {
+		const end = m.index + m[0].length;
+		if (free(m.index, end)) claim({
+			kind: "email",
+			start: m.index,
+			end
+		});
+	}
+	for (const m of text.matchAll(PHONE_CANDIDATE)) {
+		const end = m.index + m[0].length;
+		if (isPhone(m[0]) && !idLabelBefore(text, m.index) && free(m.index, end)) claim({
+			kind: "phone",
+			start: m.index,
+			end
+		});
+	}
+	return out.sort((a, b) => a.start - b.start);
+}
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/api/open-questions.ts
 const OpenQuestionKind = _enum([
@@ -10952,6 +11051,12 @@ const OpenQuestionExportFormat = _enum(["markdown", "csv"]).meta({
 	id: "OpenQuestionExportFormat",
 	description: "Format of the open-questions export."
 });
+const DEFAULT_EXPORT_GROUPS = ["ask"];
+function exportGroups(filter) {
+	if (filter.group !== void 0) return filter.group;
+	if (filter.kind !== void 0 || filter.source !== void 0) return void 0;
+	return DEFAULT_EXPORT_GROUPS;
+}
 const OpenQuestionExportQuery = OpenQuestionFilter.extend({ format: OpenQuestionExportFormat.default("markdown") });
 const OPEN_QUESTION_CSV_COLUMNS = [
 	"id",
@@ -11409,6 +11514,30 @@ const WithdrawAmendmentsResult = object({
 	description: "The outcome of a withdrawal."
 });
 object({ amendment: ModelAmendmentId });
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/open-question-labels.ts
+const INFORMATIONAL_OPEN_QUESTION_KINDS = ["summary-note", "descriptive-model"];
+function isInformationalKind(kind) {
+	return INFORMATIONAL_OPEN_QUESTION_KINDS.includes(kind);
+}
+const AGENT_WORDS = "Laut Agent";
+function agentTexts(q) {
+	switch (q.source) {
+		case "agent-question":
+		case "summary": return [q.text];
+		case "unsure":
+		case "no-link": return q.detail === null ? [] : [q.detail];
+		case "hold": return [];
+		case "finding":
+		case "value-chain-finding":
+		case "signal":
+		case "unjudged":
+		case "amendment": {
+			const prefix = `${AGENT_WORDS}: `;
+			return (q.detail ?? "").split("\n").filter((line) => line.startsWith(prefix)).map((line) => line.slice(prefix.length));
+		}
+	}
+}
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/amendment-labels.ts
 const AMENDMENT_STATE_LABELS = {
@@ -15306,6 +15435,27 @@ async function exportBytes(api, project, filter, format) {
 	if (!(bytes instanceof ArrayBuffer)) throw new CliError("the server sent no export");
 	return new Uint8Array(bytes);
 }
+const WARNED_IDS_SHOWN = 10;
+function contactWarning(items, format) {
+	const exported = format === "csv" ? items.filter((q) => !isInformationalKind(q.kind)) : items;
+	const ids = exported.filter((q) => agentTexts(q).some((text) => personalDataWarnings(text).length > 0)).map((q) => q.id);
+	if (ids.length === 0) return null;
+	const more = ids.length - WARNED_IDS_SHOWN;
+	return `warning: ${ids.length} of ${exported.length} exported question${exported.length === 1 ? "" : "s"} ${ids.length === 1 ? "carries" : "carry"} an agent's text that probably contains contact data (an e-mail address, a phone number or an IBAN); check that before you pass the export on: ${ids.slice(0, WARNED_IDS_SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+async function warnOfContactData(io, api, project, filter, format) {
+	const group = exportGroups(filter);
+	let warning;
+	try {
+		warning = contactWarning(await allQuestions(api, project, {
+			...filter,
+			...group === void 0 ? {} : { group: [...group] }
+		}), format);
+	} catch (err) {
+		warning = `warning: the agents' texts in the export were not checked for contact data: ${err instanceof Error ? err.message : String(err)}`;
+	}
+	if (warning !== null) io.stderr(`${warning}\n`);
+}
 async function assertQuestionsFile(file, given) {
 	const refused = new CliError(`-o ${given} is refused: this CLI writes the open questions only to a new file <workspace>/interviews/questions/<name>.json (or .md, .csv, .txt), in an existing folder of the workspace with analyzr-workspace.json, and through no link; elsewhere redirect its output (> <file>)`, 2);
 	const kind = async (p) => lstat(p).catch(() => null);
@@ -15341,12 +15491,12 @@ async function questionsCommand(io, opts) {
 			""
 		].join("\n");
 	}
-	if (opts.output === void 0) {
-		io.stdout(text);
-		return;
+	if (opts.output === void 0) io.stdout(text);
+	else {
+		await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.output, opts.outputInWorkspace);
+		io.stdout(`wrote the open questions of ${scope$1(opts.project, filter)} to ${opts.output}\n`);
 	}
-	await writeOutput(path.resolve(io.cwd, opts.output), bytes ?? text, opts.output, opts.outputInWorkspace);
-	io.stdout(`wrote the open questions of ${scope$1(opts.project, filter)} to ${opts.output}\n`);
+	if (format === "md" || format === "csv") await warnOfContactData(io, api, opts.project, filter, format);
 }
 //#endregion
 //#region @analyzr/cli@0.0.0/src/commands/questions-answer.ts

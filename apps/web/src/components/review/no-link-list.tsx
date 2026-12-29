@@ -2,6 +2,7 @@ import type { NoLink } from '@analyzr/client';
 import { ArrowRightIcon, ChevronRightIcon, UnlinkIcon } from 'lucide-react';
 
 import { TypeLabel } from '@/components/badges';
+import { ContactHint } from '@/components/contact-hint';
 import {
   Empty,
   EmptyDescription,
@@ -21,8 +22,9 @@ import { Principal } from './provenance';
  * UX5 behind the foot link of „Zu prüfen“, owner decision 26 Q12): every
  * live, current no-link of an agent, also on pairs without a relation (on a
  * pair with one it shows as „Einwand“ in the queue as well), grouped by the
- * model of its first end, each group closed. Read-only for every role: a
- * no-link needs no decision.
+ * model of its first end, each group closed, with the hint on likely contact
+ * data at each reason ({@link ContactHint}): most no-links are read only here.
+ * Read-only for every role: a no-link needs no decision.
  */
 export function NoLinkList({
   items,
@@ -122,6 +124,7 @@ function NoLinkItem({ n, resolve }: { n: NoLink; resolve: RefResolver }) {
         ) : (
           <p className="text-muted-foreground">Ohne Begründung.</p>
         )}
+        <ContactHint text={n.reason} />
       </div>
     </li>
   );
