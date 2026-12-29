@@ -8310,16 +8310,21 @@ or stored value changes, and nothing blocks.
 - **In the web** (`ContactHint`): on the open-question card itself, so also with „Warum?“ closed; at
   a closed summary in „Zur Information“ (summaries stand nowhere else); in the review details and on
   the placement card at the rationale, the question, each no-link's reason, and also at the evidence
-  and the agent's earlier proposals in „Verlauf“. The check is a lazy chunk (entry +280 B); if it
-  cannot be loaded, the hint's place says so.
+  and the agent's earlier proposals in „Verlauf“; at each reason in the lists „Kein Zusammenhang
+  laut Agent“ (most no-links are read only there) and „Ohne Schritt“. The check is a lazy chunk
+  (entry +318 B); if it cannot be loaded, the hint's place says so.
 - **Before a text leaves:** the customer export's dialog counts the questions its current choice
-  holds with such a text, and says so while it still checks or cannot; `analyzr questions --format
-  md|csv` prints the count and the ids on stderr, never the data and never into the file.
-- **Calibration:** no hit in the 4,748 strings of the eight recordings on `nordwind-handel`
-  (`eval/tools/test/contact-hint.test.ts`). They hold no contact data, so this says nothing about
-  what the check misses.
-- **Limits:** names of people are never found; no hint in the lists „Kein Zusammenhang laut Agent“
-  and „Ohne Schritt“, on the map and in `analyzr questions` as text or JSON.
+  holds with such a text, and says so while it still checks or cannot. It names where the hints
+  stand: on the cards in „Offene Fragen“, and with „Auch Fragen der Agenten“ also that the tab shows
+  those only under the „Art“ „Frage eines Agenten“. `analyzr questions --format md|csv` prints the
+  count and the ids on stderr, never the data and never into the file.
+- **Calibration:** no hit in the eight recordings on `nordwind-handel`: 1,195 rationales,
+  questions, reasons and summaries, and 636 evidence entries (4,748 strings with the refs, step ids
+  and types; `eval/tools/test/contact-hint.test.ts`). They hold no contact data, so this says
+  nothing about what the check misses.
+- **Limits:** names of people are never found; no hint on the process map, whose code is at 32.9 of
+  its 33 KB (it shows a proposal's question, which the review screen shows with the hint), and none
+  in `analyzr questions` as text or JSON.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's

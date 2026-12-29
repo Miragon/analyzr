@@ -6935,12 +6935,14 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 - M6 S7 step 4 "The hint on contact data in agents' texts": contracts `test/answers.test.ts` (whose
   text it is per source, the hint's words), server `test/unit/open-questions.test.ts` (the agents'
   words of the synthetic landscape's items, joined no-links included), web `contact-hint.test.tsx`
-  (the component, the card with „Warum?“ closed and open, a summary, the review details, the
-  placement card, none for texts from code or humans, the export dialog's count per choice),
+  (the component, the card with „Warum?“ closed and open, a summary, the review details, „Kein
+  Zusammenhang laut Agent“, the placement card, „Ohne Schritt“, none for texts from code, rules or
+  humans, a human's hold included, the export dialog's count per choice), `open-questions.test.tsx`
+  (the dialog's sentence leads to the hints of both kinds of questions),
   `contact-hint-chunk.test.tsx` (a chunk that is gone) and `bundle.test.ts` (the check outside the
   entry), CLI `test/unit/questions.test.ts` (the warning on stderr, the export unchanged) and
   `eval/tools/test/contact-hint.test.ts` (no hit in the recordings on `nordwind-handel`, the only
-  files it opens).
+  files it opens, and how much of them is the agents' own words).
 - M6 S5c-1 "Actions": server `test/unit/open-question-actions.test.ts` (9 tests on a synthetic
   landscape from `test/support/open-questions-synthetic.ts`: every kind's actions with at most
   one primary and a note on every question; R1 for calls and pools, by the direction a link
