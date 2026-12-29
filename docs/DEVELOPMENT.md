@@ -5379,6 +5379,9 @@ the kind by its form only, so a new question kind needs no migration; a version 
 characters, only with a question and only on a ref or a process) (`0026_answer_question.sql`,
 generated, without a backfill; 0012's triggers stay, so nothing fills them in later);
 `migration-answer-question.test.ts` runs it on a database migrated to 0025 that holds answers.
+M6 S7 step 3 adds the nullable `unsure_kind` and `suggested_step` to `placement_input`, both
+checked (a kind only on an unsure verdict, a step only with `no-fitting-step`), without a backfill
+(`0027_placement_unsure_kind.sql`, generated).
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -7939,7 +7942,7 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   questioned placement, the same sheet again `unchanged`, each question back with its answer),
   `open-question-actions.test.ts` (the documentation offered while the process has none),
   `amendments.test.ts` (a value in the change list keeps its marks) and `placement-pipeline.test.ts`
-  (the fields make nothing due); integration `db-constraints.test.ts` (the checks of migration 0026),
+  (the fields make nothing due); integration `db-constraints.test.ts` (the checks of migration 0027),
   `placement-pipeline.test.ts` (a wrong kind or step never costs the verdict, stored, cleared and
   claimed again, the stored step on its card in „Offene Fragen“) and `open-question-actions.test.ts`
   (the documentation makes the process due; a sheet and the single route with the replaced ids, a
