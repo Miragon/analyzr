@@ -130,6 +130,7 @@ export {
   hasLexicalEvidence,
   levenshtein,
   quoteDe,
+  quoteValueDe,
   relativeLevenshtein,
   similarity,
   splitCamelCase,

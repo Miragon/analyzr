@@ -451,7 +451,8 @@ describe('tab „Offene Fragen“', () => {
           subject: { type: 'process', id: 'a/order#Process_Order' },
           subjectLabel: '„Auftrag“',
           text: 'Auf welchen Schritt der Wertschöpfungskette gehört „Auftrag“?',
-          detail: HOSTILE,
+          // Below its reason, the step it suggests (M6 S7).
+          detail: `${HOSTILE}\nVorschlag des Agenten für einen neuen Schritt: „${HOSTILE}“`,
           raisedBy: { sourceKind: 'agent', handle: 'agent:sim', seq: 10 },
         }),
       ],
@@ -473,7 +474,9 @@ describe('tab „Offene Fragen“', () => {
       'Auf welchen Schritt der Wertschöpfungskette gehört „Auftrag“?',
     );
     const words = within(unsure!).getByTestId('question-detail');
-    expect(words.textContent).toBe(`Laut Agent: ${HOSTILE}`);
+    expect(words.textContent).toBe(
+      `Laut Agent: ${HOSTILE}\nVorschlag des Agenten für einen neuen Schritt: „${HOSTILE}“`,
+    );
     expect(words.querySelector('img, b')).toBeNull();
     expect(unsure!.textContent).not.toContain('agent:sim');
   });

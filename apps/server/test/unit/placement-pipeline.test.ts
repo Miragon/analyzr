@@ -19,6 +19,7 @@ import type {
   HeadFact,
   PlacementRecord,
   StoredPlacementAssertion,
+  StoredPlacementInput,
 } from '../../src/domain/ports.ts';
 import { prepareRevision } from '../../src/domain/value-chain/document.ts';
 import {
@@ -37,6 +38,7 @@ import {
   selectClaimProcesses,
   type InputHashContext,
 } from '../../src/domain/value-chain/pipeline.ts';
+import { pipelineInputs } from '../../src/domain/value-chain/queue.ts';
 import { OUTSIDE } from '../../src/domain/value-chain/steps.ts';
 import type { ChainStructure } from '../../src/domain/value-chain/structure.ts';
 import { acceptedNeighbours, acceptedSteps } from '../../src/domain/value-chain/tiers.ts';
@@ -261,6 +263,46 @@ describe('placementInputHash', () => {
       ]),
     );
     expect(decided.get(P)).toBe(11);
+  });
+
+  it('ignores an earlier unsure verdict with its kind and suggested step, so nothing becomes due (M6 S7)', () => {
+    const process = { ref: P, label: 'Antrag', attrs: {} };
+    const inputs = (rows: Parameters<typeof pipelineInputs>[5]) =>
+      pipelineInputs(
+        { structure, live, processFacts: [process] },
+        [],
+        new Map(),
+        [],
+        [],
+        rows,
+        PROC,
+      );
+    const none = inputs(new Map());
+    expect(none.due.map((d) => d.process)).toEqual([P]);
+    const doubt = {
+      projectId: 'prj_X',
+      valueChainId: 'vch_X',
+      processRef: P,
+      inputHash: none.hashOf(P),
+      taskId: null,
+      principalId: AGENT,
+      outcome: 'unsure',
+      reason: 'Kein Schritt passt.',
+      seq: 1,
+      handle: 'agent:sim',
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    } as const;
+    for (const why of [
+      { unsureKind: null, suggestedStep: null },
+      { unsureKind: 'process-unclear', suggestedStep: null },
+      { unsureKind: 'no-fitting-step', suggestedStep: 'Fördermittel' },
+    ] as const) {
+      const row: StoredPlacementInput = { ...doubt, ...why };
+      const after = inputs(new Map([[P, row]]));
+      expect(after.hashOf(P)).toBe(none.hashOf(P));
+      expect(after.due).toEqual([]);
+    }
   });
 
   it('ignores notes on obsolete placements, which no claim shows', () => {
@@ -647,6 +689,8 @@ describe('claim rendering', () => {
         principalId: AGENT,
         outcome: 'unsure',
         reason: 'r'.repeat(400),
+        unsureKind: 'no-fitting-step',
+        suggestedStep: 'Fördermittel',
         seq: 1,
         handle: 'agent:sim',
         createdAt: new Date(0),
@@ -679,8 +723,13 @@ describe('claim rendering', () => {
         notes: [{ text: 'Antwort', at: new Date(4000).toISOString() }],
       }),
     ]);
-    expect(rendered.unsure?.reason).toHaveLength(300);
-    expect(rendered.unsure?.by).toBe('agent:sim');
+    expect(rendered.unsure).toEqual({
+      reason: 'r'.repeat(300),
+      kind: 'no-fitting-step',
+      suggestedStep: 'Fördermittel',
+      by: 'agent:sim',
+      at: new Date(0).toISOString(),
+    });
   });
 });
 

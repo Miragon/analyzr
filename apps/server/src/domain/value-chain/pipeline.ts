@@ -50,6 +50,7 @@ import { currentStances, decisionsInForce, sameProcedure } from '../status.ts';
 import { processHomes } from './findings.ts';
 import { linkTarget, type ChainStructure } from './structure.ts';
 import type { ProcessOwnFields } from './unplaced.ts';
+import { unsureWhyFields } from './unsure.ts';
 
 /** Version prefix of the input hash; a change to what it covers needs a new one. */
 export const PLACEMENT_INPUT_VERSION = 'analyzr-placement-input/1';
@@ -349,8 +350,9 @@ const iso = (d: Date): string => d.toISOString();
  * its live proposals on live generations (one per proposing principal, any
  * source; on an undecided placement with the human notes on it), the human
  * rejections, holds and acceptances on removed steps with their notes, and
- * an earlier `unsure` verdict. So every human note a process's input hash
- * counts reaches the agent.
+ * an earlier `unsure` verdict with its kind and suggested step. So every human
+ * note a process's input hash counts reaches the agent; the verdict itself is
+ * no part of that hash.
  */
 export function claimProcess(src: ClaimProcessSource): ClaimPlacementProcess {
   const proposals: ClaimPlacementProposal[] = [];
@@ -417,6 +419,7 @@ export function claimProcess(src: ClaimProcessSource): ClaimPlacementProcess {
       ? {
           unsure: {
             reason: cut(row.reason, CLAIM_PLACEMENT_NOTE_CHARS),
+            ...unsureWhyFields(row),
             by: row.handle,
             at: iso(row.updatedAt),
           },

@@ -317,12 +317,13 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
 
   it('reads once for requests at once that find no kept entry, and fails them together', async () => {
     let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const hold = () => new Promise<void>((resolve) => (release = resolve));
+    let held = hold();
     let fail = false;
     const { store, stats } = countingStore({
       topology: async () => {
-        if (fail) throw new Error('the snapshot failed');
         await held;
+        if (fail) throw new Error('the snapshot failed');
       },
     });
     // A memo that keeps nothing: every request reads, as past the entry bound.
@@ -357,10 +358,16 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
     expect([stats.snapshots, memo.size]).toEqual([1, 0]);
 
     // A failed read fails the requests that waited for it, and the next request reads again.
+    // It fails only once the other two wait for it: one that came later would read for itself.
     fail = true;
-    const failed = await Promise.allSettled(
+    held = hold();
+    const before = stats.reads;
+    const failing = Promise.allSettled(
       Array.from({ length: 3 }, () => useCases.getProcessNetwork(actor, P)),
     );
+    while (stats.reads < before + 2) await new Promise((resolve) => setTimeout(resolve, 5));
+    release();
+    const failed = await failing;
     expect(failed.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected']);
     expect(stats.snapshots).toBe(2);
     fail = false;

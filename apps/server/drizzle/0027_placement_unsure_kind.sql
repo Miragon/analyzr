@@ -1,0 +1,4 @@
+ALTER TABLE "placement_input" ADD COLUMN "unsure_kind" text;--> statement-breakpoint
+ALTER TABLE "placement_input" ADD COLUMN "suggested_step" text;--> statement-breakpoint
+ALTER TABLE "placement_input" ADD CONSTRAINT "placement_input_unsure_kind_check" CHECK ("placement_input"."unsure_kind" is null or ("placement_input"."outcome" = 'unsure' and "placement_input"."unsure_kind" in ('no-fitting-step', 'process-unclear', 'several-steps')));--> statement-breakpoint
+ALTER TABLE "placement_input" ADD CONSTRAINT "placement_input_suggested_step_check" CHECK ("placement_input"."suggested_step" is null or "placement_input"."unsure_kind" is not distinct from 'no-fitting-step');

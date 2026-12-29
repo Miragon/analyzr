@@ -14,6 +14,7 @@ import path from 'node:path';
 import type { OpenQuestion } from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { actionCommand } from '../../src/commands/questions-answer.ts';
 import {
   contactWarning,
   formatQuestions,
@@ -364,6 +365,48 @@ describe('analyzr questions (actions in the table)', () => {
     );
     expect(await runCli(['questions', '-p', 'p', '--format', 'json'], j.io)).toBe(0);
     expect(JSON.parse(j.out())).toEqual(ACTIONS);
+  });
+
+  it('asks by why the agent was unsure, and offers the documentation where the process was unclear (M6 S7)', () => {
+    const place = (primary: boolean, label: string) => ({ type: 'place' as const, primary, label });
+    const unsure = question(4, {
+      kind: 'placement-unsure',
+      source: 'unsure',
+      subjectLabel: '„Gutschrift“',
+      text: 'Was leistet „Gutschrift“, und auf welchen Schritt der Wertschöpfungskette gehört der Prozess?',
+      actions: [
+        { ...place(true, 'Schritt wählen …'), pick: 'step' },
+        {
+          type: 'amend',
+          primary: false,
+          label: 'Dokumentation ergänzen …',
+          amend: {
+            modelId: 'mdl_01JC0000000000000000000000',
+            modelKey: 'finanzen/gutschrift',
+            targets: [
+              {
+                elementId: 'Process_Gutschrift',
+                op: 'process-documentation',
+                label: 'Prozess „Gutschrift“',
+              },
+            ],
+          },
+        },
+        { ...place(false, 'Gehört zu keinem Schritt'), step: '@outside' },
+        { type: 'note', primary: false, label: 'Notiz hinzufügen' },
+      ],
+    });
+    const lines = formatQuestions([unsure]);
+    expect(lines[1]).toContain('placement-unsure');
+    expect(lines[1]).toContain('Schritt wählen … (place)');
+    expect(lines[1]).toContain(
+      '„Gutschrift“: Was leistet „Gutschrift“, und auf welchen Schritt der Wertschöpfungskette gehört der Prozess?',
+    );
+    const amend = unsure.actions.find((a) => a.type === 'amend');
+    if (!amend) throw new Error('no amend action');
+    expect(actionCommand('p', unsure, amend)).toBe(
+      `analyzr questions amend ${unsure.id} -p p --documentation <text>`,
+    );
   });
 
   it('names the primary action, or none', () => {

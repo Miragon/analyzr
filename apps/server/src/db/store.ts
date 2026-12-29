@@ -394,6 +394,8 @@ const toPlacementInput = (r: PlacementInputRow): PlacementInputRecord => ({
   principalId: r.principalId as PrincipalId,
   outcome: r.outcome,
   reason: r.reason,
+  unsureKind: r.unsureKind,
+  suggestedStep: r.suggestedStep,
   seq: r.seq,
 });
 
@@ -2754,6 +2756,8 @@ function repos(db: Conn): Tx {
                 principalId: sql`excluded.principal_id`,
                 outcome: sql`excluded.outcome`,
                 reason: sql`excluded.reason`,
+                unsureKind: sql`excluded.unsure_kind`,
+                suggestedStep: sql`excluded.suggested_step`,
                 seq: sql`excluded.seq`,
                 updatedAt: sql`now()`,
               },

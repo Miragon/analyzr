@@ -265,7 +265,7 @@ function undocumentedProcesses(ix: OpenQuestionIndex): Draft[] {
       ? 'was er leistet, lässt sich nur aus seinem Namen und seinem Ablauf schließen.'
       : 'die Agenten brauchen sie vor allem, um ihn auf der Wertschöpfungskette zu platzieren.';
   for (const p of [...ix.processes.values()].sort((a, b) => byCodePoint(a.ref, b.ref))) {
-    if ((p.fact?.attrs.documentation ?? '').trim() !== '') continue;
+    if (!ix.isUndocumented(p.ref)) continue;
     const name = quoteDe(ix.processName(p.ref));
     out.push({
       kind: 'undocumented-process',

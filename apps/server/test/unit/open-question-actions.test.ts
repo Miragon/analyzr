@@ -16,6 +16,7 @@ import {
   OpenQuestionKind,
   type OpenQuestionAction,
   type Ref,
+  type UnsureKind,
 } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -435,6 +436,45 @@ describe('the actions of every kind', () => {
       expect(q.actions.filter((a) => a.primary).length, `${q.kind} ${q.subject.id}`).toBe(
         q.actions.length === 0 ? 0 : 1,
       );
+    }
+  });
+});
+
+describe('an unsure verdict that found the process unclear (M6 S7)', () => {
+  it('offers the documentation too while the process has none', async () => {
+    const input = await synthetic();
+    const { chain } = input;
+    const verdict = chain?.unsure[0];
+    if (!chain || !verdict) throw new Error('no unsure verdict');
+    const of = (process: Ref, unsureKind: UnsureKind | null) => {
+      const unsure = [{ ...verdict, process, unsureKind }];
+      const found = openQuestions({ ...input, chain: { ...chain, unsure } }).find(
+        (q) => q.kind === 'placement-unsure',
+      );
+      if (!found) throw new Error('no unsure item');
+      return found;
+    };
+    const PLACE = [
+      'place* Schritt wählen … [step]',
+      'place Gehört zu keinem Schritt @@outside',
+      'note Notiz hinzufügen',
+    ];
+    // N has no documentation, R has one.
+    const unclear = of(N, 'process-unclear');
+    expect(unclear.actions.map(line)).toEqual([
+      'place* Schritt wählen … [step]',
+      'amend Dokumentation ergänzen …',
+      ...PLACE.slice(1),
+    ]);
+    const [amend] = unclear.actions.filter((a) => a.type === 'amend');
+    const own = openQuestions(input).find(
+      (q) => q.kind === 'undocumented-process' && q.subject.id === N,
+    );
+    // The field the separate item would have named, so the amendment stays allowed.
+    expect(amend?.amend).toEqual(own?.actions[0]?.amend);
+    expect(of(R, 'process-unclear').actions.map(line)).toEqual(PLACE);
+    for (const kind of [null, 'no-fitting-step', 'several-steps'] as const) {
+      expect(of(N, kind).actions.map(line), String(kind)).toEqual(PLACE);
     }
   });
 });

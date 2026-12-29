@@ -206,6 +206,33 @@ test('scores a recording: union, ranks, outcomes, unsure, skipped, invalid and t
     { process: 'm/p4#P4', top: null, class: 'unsure' },
   ]);
   assert.deepEqual(s.lists?.unsure, ['m/p4#P4']);
+  // No verdict names a kind: no field, so a report over earlier recordings stays as it is.
+  assert.ok(!('unsureKinds' in s));
+  assert.match(placementScoreLine(s), /; 1 unsure, 1 skipped, 2 invalid$/);
+});
+
+test('counts the stored unsure verdicts per kind the server took (M6 S7)', () => {
+  const line = recorded(
+    [],
+    [
+      ['m/p1#P1', 'stored'],
+      ['m/p2#P2', 'stored'],
+      ['m/p3#P3', 'stored'],
+      ['m/p4#P4', 'stored'],
+      ['m/p4#P4', 'duplicate'],
+    ],
+  );
+  const kinds = ['several-steps', 'no-fitting-step', ' several-steps ', 'weiss-nicht', 'process-unclear'];
+  line.submission.unsure = line.submission.unsure.map((u, i) => ({ ...u, kind: kinds[i] }));
+  const s = scorePlacementRecording(file([line]), run());
+  assert.equal(s.unsure, 4);
+  assert.equal(JSON.stringify(s.unsureKinds), '{"no-fitting-step":1,"several-steps":2}');
+  assert.match(placementScoreLine(s), /; 4 unsure \(no-fitting-step 1, several-steps 2\), 0 skipped/);
+  // A holdout recording's view has no counts, so none per kind.
+  assert.deepEqual(
+    keyPaths(placementReplayHoldoutView(scorePlacementRecording(file([line]), run('holdout')))),
+    RECORDING_KEYS,
+  );
 });
 
 test('refuses a recording on an edited chain: not comparable', () => {

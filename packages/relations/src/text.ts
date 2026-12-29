@@ -3,6 +3,7 @@
 // DE/EN synonym list, token Jaccard and a label-length-relative Levenshtein
 // distance. Deterministic and dependency-free.
 import { normalizeKey } from '@analyzr/bpmn-facts';
+import { innerQuotesDe } from '@analyzr/contracts';
 
 import { round4 } from './order.ts';
 
@@ -529,9 +530,9 @@ export function hasLexicalEvidence(s: Similarity): boolean {
 /**
  * What {@link quoteDe} escapes: control characters (C0, DEL, C1), format
  * characters (zero-width, bidi controls, the BOM, tag characters), line and
- * paragraph separators, lone surrogates, and `“`, the closing quote.
+ * paragraph separators, and lone surrogates.
  */
-const QUOTE_DE_ESCAPED = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\u201c]/gu;
+const QUOTE_DE_ESCAPED = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
 
 const SHORT_ESCAPES: Readonly<Record<string, string>> = {
   '\b': '\\b',
@@ -548,14 +549,26 @@ function escapeUnits(ch: string): string {
   return out;
 }
 
+const escaped = (s: string): string =>
+  s.replace(QUOTE_DE_ESCAPED, (ch) => SHORT_ESCAPES[ch] ?? escapeUnits(ch));
+
 /**
  * Quotes a name for a German server text: `„…“` around the name, verbatim
- * (`"` and `\` included) except for what would hide or break the text,
- * escaped JSON-style: control characters (`\n`, `\t`, `\u0007`), invisible
- * format characters (zero-width, bidi controls, `\u200b`, `\u202e`), line
- * and paragraph separators, lone surrogates, and the closing quote `“`
- * (`\u201c`), so the quote ends only where the name ends.
+ * (`"` and `\` included) except for what would hide or break the text:
+ * control characters (`\n`, `\t`, `\u0007`), invisible format characters
+ * (zero-width, bidi controls, `\u200b`, `\u202e`), line and paragraph
+ * separators and lone surrogates are escaped JSON-style, and its own German
+ * quotation marks turn single ({@link innerQuotesDe}), so the quote ends only
+ * where the name ends.
  */
 export function quoteDe(s: string): string {
-  return `„${s.replace(QUOTE_DE_ESCAPED, (ch) => SHORT_ESCAPES[ch] ?? escapeUnits(ch))}“`;
+  return `„${innerQuotesDe(escaped(s))}“`;
+}
+
+/**
+ * {@link quoteDe} for a value a person compares or carries over exactly (an
+ * amendment's): its quotation marks stay, the closing `“` escaped (`\u201c`).
+ */
+export function quoteValueDe(s: string): string {
+  return `„${escaped(s).replaceAll('“', escapeUnits('“'))}“`;
 }

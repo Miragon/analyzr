@@ -69,6 +69,10 @@ export interface PlacementProposal {
 export interface UnsureVerdict {
   process: string;
   reason: string;
+  /** Why (`UNSURE_KINDS`, M6 S7); the policy names none yet. */
+  kind?: string;
+  /** Beside `no-fitting-step`: the step it misses. */
+  suggestedStep?: string;
 }
 
 export interface PlacementJudgement {

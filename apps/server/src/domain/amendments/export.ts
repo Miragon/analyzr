@@ -18,7 +18,7 @@ import {
   type ModelAmendment,
   type ModelIdentity,
 } from '@analyzr/contracts';
-import { quoteDe } from '@analyzr/relations';
+import { quoteDe, quoteValueDe } from '@analyzr/relations';
 
 import { escapeMarkdown } from '../open-questions/export.ts';
 
@@ -91,9 +91,9 @@ export interface ChangeListHeader {
   since: number | undefined;
 }
 
-/** A value as the change list shows it: quoted, „(leer)“ for none. */
+/** A value as the change list shows it: quoted as it is, for a person to carry over; „(leer)“ for none. */
 function shownValue(value: string | null): string {
-  return value === null || value === '' ? '(leer)' : quoteDe(value);
+  return value === null || value === '' ? '(leer)' : quoteValueDe(value);
 }
 
 /**

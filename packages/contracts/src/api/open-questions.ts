@@ -35,7 +35,9 @@ import { MAX_VALUE_CHAIN_ID_CHARS } from './value-chains.ts';
  *   question, „Befunde“ lists it;
  * - `held`: a human hold on a relation or placement (note, question, label);
  * - `agent-question`: an agent's question on a live proposal of a relation or placement waiting for review;
- * - `placement-unsure`: an agent's current `unsure` verdict on an open process;
+ * - `placement-unsure`: an agent's current `unsure` verdict on an open process, its text by why
+ *   the agent was unsure (M6 S7); for an undocumented process it found unclear it also asks what
+ *   `undocumented-process` would;
  * - `process-without-step`, `step-without-process`, `unresolved-link`: value chain findings;
  * - `external-partner`: no-link code `collaboration`;
  * - `summary-note`: the summary of a current submission (decision 24.8, read-only);
@@ -301,6 +303,8 @@ export type OpenQuestionAnswerWithdrawal = z.infer<typeof OpenQuestionAnswerWith
  * counts (`role`), its text (for a note answer the note's text; an outside
  * mark's optional note, `null` without one) and the note it was recorded
  * as, who gave it, the event seq, and for an outside mark its withdrawal.
+ * `questionId` is the question it answers: the item's own id, or that of one
+ * merged into the item that shows it.
  */
 export const OpenQuestionAnswer = z
   .object({
@@ -569,8 +573,9 @@ export const OpenQuestion = z
      * export as the second sentence: from code for findings, signals, the
      * value chain's findings, uncovered pairs, amendment conflicts and import
      * losses; verbatim (plain text) for an unsure verdict (the agent's
-     * reason) and coded no-links (the agents' reasons); `null` where the
-     * question says it all (holds, agents' questions, summaries).
+     * reason, below it the step it suggests, named as such) and coded no-links
+     * (the agents' reasons); `null` where the question says it all (holds,
+     * agents' questions, summaries).
      */
     detail: z.string().nullable(),
     /**
@@ -803,8 +808,9 @@ export type AnswerOpenQuestionBody = z.infer<typeof AnswerOpenQuestionBody>;
  * The recorded note (`recorded`), or the item's latest note when the new
  * one is identical to it (`unchanged`: nothing written; an earlier note
  * that a later one followed is recorded again, so it becomes the latest);
- * the item as the list now shows it (a note leaves its state as it was);
- * the personal-data check's warnings on the text.
+ * the item as the list now shows it (a note leaves its state as it was),
+ * another one than the id names when that question was merged into it (M6
+ * S7); the personal-data check's warnings on the text.
  */
 export const AnswerOpenQuestionResult = z
   .object({
@@ -857,10 +863,12 @@ export type AnswerSheetQuery = z.infer<typeof AnswerSheetQuery>;
 /**
  * What became of a sheet row:
  * - `recorded`: stored (in a dry run: would be stored);
- * - `unchanged`: a note identical to the item's latest note, or an outside
- *   mark on an item a live mark already marks, so nothing is stored;
- * - `unknown`: the id names no current open question (also when its source
- *   changed since the export, which changes the id); never stored;
+ * - `unchanged`: a note identical to the item's latest note (sent to a
+ *   merged question's id: to a note for that id), or an outside mark on an
+ *   item a live mark already marks, so nothing is stored;
+ * - `unknown`: the id names no current open question and none merged into
+ *   one (also when its source changed since the export, which changes the
+ *   id); never stored;
  * - `invalid`: the row cannot be stored (`reason`); never stored.
  */
 export const AnswerSheetOutcome = z

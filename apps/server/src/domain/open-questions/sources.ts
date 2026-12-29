@@ -7,11 +7,13 @@
  */
 import {
   OUTSIDE_STEP,
+  SUGGESTED_STEP_WORDS,
   parseRef,
   type FindingKind,
   type OpenQuestionKind,
   type SourceKind,
   type TypedPair,
+  type UnsureKind,
   type ValueChainFinding,
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
@@ -193,11 +195,9 @@ function isSignalFinding(ix: OpenQuestionIndex, ref: string, detail: string): bo
 /**
  * The value chain's findings (M4 §3.4): one question each, versioned by what
  * it asks about (`process-without-step`: the process fact, since S5c-1; a
- * step finding: the step's fingerprint, with the link). A process whose
- * placement is held asks nothing here (M6 §4.8 a): the hold's own item asks
- * it, one question per process (since UX2a also for an agent's question on
- * one of its placements and an unsure verdict: `oneQuestionPerProcess` in
- * the read model). `proposed` marks the items the chain decides (UX2a:
+ * step finding: the step's fingerprint, with the link). A process something
+ * else asks about already gives its item up in the read model
+ * (`oneQuestionPerProcess`). `proposed` marks the items the chain decides (UX2a:
  * group `proposal`): a process with a proposed placement, a step with one on
  * it or below it. The reasons are plain German with step names (the chain
  * finding's `detail` names step ids and refs).
@@ -207,7 +207,7 @@ export function chainFindingQuestions(ix: OpenQuestionIndex): Draft[] {
   if (!chain) return [];
   return chain.findings.flatMap((f: ValueChainFinding): Draft[] => {
     if (f.kind === 'process-without-step') {
-      if (f.process === null || f.state === 'held') return [];
+      if (f.process === null) return [];
       const model = ix.modelOf(f.process);
       const name = quoteDe(ix.processName(f.process));
       const proposed = proposedPlacementsOf(ix, { process: f.process });
@@ -476,8 +476,28 @@ export function agentQuestions(ix: OpenQuestionIndex): Draft[] {
 }
 
 /**
+ * What an unsure verdict asks, by why the agent was unsure (M6 S7): whether
+ * the chain lacks a step, what the process does, or which of several steps;
+ * without a kind just the step.
+ */
+function unsureText(name: string, kind: UnsureKind | null): string {
+  switch (kind) {
+    case 'no-fitting-step':
+      return `Fehlt in der Wertschöpfungskette ein Schritt für ${name}, oder gehört der Prozess auf einen vorhandenen?`;
+    case 'process-unclear':
+      return `Was leistet ${name}, und auf welchen Schritt der Wertschöpfungskette gehört der Prozess?`;
+    case 'several-steps':
+      return `Auf welchen der infrage kommenden Schritte der Wertschöpfungskette gehört ${name}?`;
+    case null:
+      return `Auf welchen Schritt der Wertschöpfungskette gehört ${name}?`;
+  }
+}
+
+/**
  * The agent's current unsure verdicts on open processes (M4 §3.2): the
- * question from code, the agent's reason verbatim as the detail (UX2a).
+ * question from code ({@link unsureText}), the agent's reason verbatim as the
+ * detail (UX2a), and below it the step it suggests, named as its suggestion:
+ * the chain has no such step (M6 S7).
  */
 export function unsureQuestions(ix: OpenQuestionIndex): Draft[] {
   return (ix.input.chain?.unsure ?? []).map((u) => ({
@@ -487,8 +507,11 @@ export function unsureQuestions(ix: OpenQuestionIndex): Draft[] {
     subjectLabel: quoteDe(ix.processName(u.process)),
     version: u.inputHash,
     modelKeys: [ix.modelOf(u.process)],
-    text: `Auf welchen Schritt der Wertschöpfungskette gehört ${quoteDe(ix.processName(u.process))}?`,
-    detail: u.reason,
+    text: unsureText(quoteDe(ix.processName(u.process)), u.unsureKind),
+    detail:
+      u.suggestedStep === null
+        ? u.reason
+        : `${u.reason}\n${SUGGESTED_STEP_WORDS}: ${quoteDe(u.suggestedStep)}`,
     refs: [u.process],
     raisedBy: { sourceKind: 'agent', handle: u.handle, seq: u.seq },
     anchors: { processes: [u.process] },

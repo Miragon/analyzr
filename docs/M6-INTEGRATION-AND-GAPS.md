@@ -1472,7 +1472,7 @@ call of a CMMN case (`camunda:caseRef`, no `calledElement`) also arrives as „A
 | `held` „Vorgemerkt“ on a relation | `decide` „Entscheiden“: an inline panel with Annehmen, Ablehnen, Korrigieren (the review screen's components, `components/review/`) | – (the note is the S5a note on the relation) | `decideRelation` (existing route) | decided: no longer `held` |
 | `held` on a placement | `decide`: Annehmen, Ablehnen, Korrigieren to another step | – | `decidePlacement` (existing route) | decided |
 | `agent-question` „Frage eines Agenten“ (relation or placement) | `decide`, also Vormerken | – | `decideRelation`, `decidePlacement` | decided (`agentQuestions` lists only proposals waiting for review, `sources.ts`) |
-| `placement-unsure` „Einordnung unsicher“ | `place` „Schritt wählen …“ (step picker over the live chain) | `place` on `@outside` „Gehört zu keinem Schritt“ | `acceptManualPlacement` (`value-chain/placements.ts`, existing, as `postPlacements` kind `manual` uses it) through the action route, its rationale from code | the process is homed, so its unsure verdict is no longer listed |
+| `placement-unsure` „Einordnung unsicher“ | `place` „Schritt wählen …“ (step picker over the live chain) | `place` on `@outside` „Gehört zu keinem Schritt“; found `process-unclear` on an undocumented process also `amend` `process-documentation` (S7 step 3) | `acceptManualPlacement` (`value-chain/placements.ts`, existing, as `postPlacements` kind `manual` uses it) through the action route, its rationale from code | the process is homed, so its unsure verdict is no longer listed |
 | `process-without-step` „Prozess ohne Schritt“, `state: none` | `place` „Schritt wählen …“ | `place` on `@outside` | as above | the finding goes (`@outside` counts, `value-chain/findings.ts`) |
 | `process-without-step`, `state: proposed` (an agent's placement waits for review) | `decide` „Vorschlag prüfen“: Annehmen, Ablehnen, Korrigieren on the proposed placement, naming its step | `place` „Anderen Schritt wählen …“, `place` on `@outside` | `decidePlacement` (existing route); `acceptManualPlacement` | decided or homed |
 | `process-without-step`, `state: held` | none: the read model drops the item, since the `held` item of the same placement asks it (one question per process) | – | – | – |
@@ -1659,7 +1659,8 @@ today.
   …/open-questions/{q}/answers` with `{text}` only; where the text lands is S5a's table (a human
   note through `recordRelationNote` or `addPlacementNote` on a relation or placement, else the
   row's text), and so is everything a note does there (the next claim shows it; it blocks
-  auto-accept rules on the pair).
+  auto-accept rules on the pair). Since S7 step 3 the id of a question another one took over records
+  the note on that one (§8).
 - **The CSV round trip stays, with five columns**: `id`, `Art`, `Frage`,
   `Ansprechpartner` (`Ansprechpartner-Hinweis` before UX2a; a sheet with either header reads),
   `Antwort`; since UX2a `Frage` holds the question, its reason as the second sentence and
@@ -8296,6 +8297,46 @@ note of an action). API, claims, MCP and recordings are unchanged; nothing reads
   same answer given again to a question answered before 0026 still changes nothing (`unchanged`), so
   the older row stays the one: agents get it only once it is reworded, or the mark withdrawn and set
   again. Step 7 says so where a person can see it.
+
+**S7 step 3 as delivered** (2026-12-29, reasons for „Einordnung unsicher“): an unsure item takes an
+optional `kind` (`UNSURE_KINDS`) and, beside `no-fitting-step`, `suggestedStep` (one line, at most
+200 characters, as a step's name; white space and one pair of quotation marks around the whole of it
+are neither counted nor stored). Both are loose in the contract: a value the server
+does not take is left out of the verdict, which stays `stored` and names it in `warnings`
+(`kind-not-allowed`, `suggested-step-not-allowed`, `-too-long`, `-control-characters`); empty and
+`null` count as not given, and `invalid:` stays for the process and the reason. Migration 0027 adds
+`placement_input.unsure_kind` and `suggested_step`, nullable and checked, no backfill; every verdict
+that is no doubt clears them. The next claim, the chain detail, the unplaced list, the MCP tools,
+„Ohne Schritt“ and the recordings carry them only where there is one, so earlier bodies, recordings
+and reports stay byte-identical, and no input hash covers them, so nothing became due.
+- **The question** keeps its kind, id and group; its text follows the reason, and a suggested step
+  stands below the agent's reason as „Vorschlag des Agenten für einen neuen Schritt: „…““. Its own
+  German quotation marks turn single („‚Forderungen‘ verwalten“), on the card, in the exports and in
+  „Ohne Schritt“. `quoteDe` does so for every quoted name now, where it wrote `\u201c` before (the
+  same defect, since M4 S4): no id depends on it. The values of an amendment, which a person carries
+  over, keep their marks (`quoteValueDe`).
+- **One question per process:** for `process-unclear` on an undocumented process the card offers
+  „Dokumentation ergänzen …“ beside „Schritt wählen …“ (which stays primary), and the item „Prozess
+  ohne Dokumentation“ gives way; its notes show on the card. One with a live outside mark stays.
+- **Answers to a question another one took over** are recorded on the one that asks now, from the
+  single route and from a sheet, no longer refused as `not-found` or `unknown`: solved once for every
+  merge (`places` of `buildOpenQuestions`), since the coded no-links (`mergeCodedNoLinks`) and
+  „Prozess ohne Schritt“ beside a hold or an agent's question lost them alike. A row is stored under
+  one id: on a finding or a black box under that item's own, which outlasts the agent's no-link; on
+  a placement under that item's own too, as the placement's note, which agents read; on an unsure
+  item under the replaced question's, so it returns with that question once the verdict lapses. A
+  note on the unsure item itself is stored under the documentation question's id where that gave
+  way, else under that of „Prozess ohne Schritt“. An outside mark (an S5a sheet) stands on the item
+  that asks, on a placement as a note. A note for a replaced id is `unchanged` when any note for that
+  id says the same, so a sheet can be read in twice.
+- **Limits:** no released procedure asks for the kinds (step 7), and the simulation agent names
+  none. The CLI's table shows the reason through the question's text, the suggested step only in
+  `--format json` and the exports. A suggested step is not compared with the chain's steps: an
+  agent may name one that exists. A verdict stored before has no kind until its input changes. The
+  id of a replaced question takes notes only: its actions and the withdrawal of a mark need the
+  current item's id (404 `not-found`). A note on an unsure item does not return with „Prozess ohne
+  Schritt“ when it answered the documentation question, and goes when the process gets its
+  documentation, as a note on that question always did.
 
 **S7 step 4 as delivered: a hint on contact data in agents' texts** (2026-12-29). Where an agent's
 text likely holds an e-mail address, a phone number or an IBAN, analyzr says so with S5a's check

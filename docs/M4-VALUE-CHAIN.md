@@ -1340,9 +1340,10 @@ for the rule tier; no schema, route or MCP change.
   Signature, order and events of `derivedRulePlacements` are unchanged.
 - **German server texts** (names and refs verbatim in „…“ through `quoteDe` in
   `@analyzr/relations`, straight quotes and backslashes included; only control characters,
-  invisible format characters such as zero-width and bidi controls, line separators, lone
-  surrogates and the closing `“` are escaped JSON-style, so a name with a line break stays
-  visible and the quote ends where the name ends): the
+  invisible format characters such as zero-width and bidi controls, line separators and lone
+  surrogates are escaped JSON-style, and German quotation marks turn single, `‚…‘`, since M6 S7
+  (the closing `“` was escaped before), so a name with a line break stays visible and the quote
+  ends where the name ends): the
   rule tier's placement rationale (`Schlüsselregel: der Link des Schritts nennt diesen Prozess
   (analyzr:process/<ref>); der Name des Schritts entspricht dem Prozessnamen (normalisiert: „…“).`)
   and its withdrawal reason; the value chain finding details (`Keine angenommene Platzierung auf
@@ -1396,9 +1397,10 @@ for the rule tier; no schema, route or MCP change.
 - **Tests:** `packages/relations/test/placement.test.ts` (`derivePlacementRules`: link, equal
   name, both reasons, several processes with one name, a pasted link, unknown or malformed links,
   empty names, input order), `rules.test.ts` and `text.test.ts` (the German details, `quoteDe`:
-  quotes and backslashes verbatim, control and format characters, separators, lone surrogates
-  and the closing `“` escaped); `apps/server/test/unit/value-chain-golden.test.ts`; the server's
-  rule, findings and chain tests with the German strings; `eval/tools/test/placements.test.ts`
+  quotes and backslashes verbatim, control and format characters, separators and lone surrogates
+  escaped, German quotation marks single since M6 S7);
+  `apps/server/test/unit/value-chain-golden.test.ts`; the server's rule, findings and chain tests
+  with the German strings; `eval/tools/test/placements.test.ts`
   (both landscapes pass on their gates, two runs identical, the holdout without per-item fields,
   rule tier numbers or per-tag numbers of a tag with fewer than 5 processes, in JSON and
   Markdown; every class on a synthetic chain, the metrics, the level-0 trap rate over top-level

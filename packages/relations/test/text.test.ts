@@ -11,6 +11,7 @@ import {
   levenshtein,
   normalizeLabel,
   quoteDe,
+  quoteValueDe,
   relativeLevenshtein,
   similarity,
   splitCamelCase,
@@ -67,8 +68,12 @@ describe('normalization', () => {
     expect(quoteDe('a\u2028b\u2029c')).toBe('„a\\u2028b\\u2029c“');
     expect(quoteDe('x\u{e0041}y')).toBe('„x\\udb40\\udc41y“');
     expect(quoteDe('a\ud800b\udc00')).toBe('„a\\ud800b\\udc00“');
-    // The closing quote is escaped, so the quote ends only where the name ends.
-    expect(quoteDe('Auftrag „Express“')).toBe('„Auftrag „Express\\u201c“');
+    // German quotation marks in the name turn single, so the quote ends only where the name ends.
+    expect(quoteDe('Auftrag „Express“')).toBe('„Auftrag ‚Express‘“');
+    expect(quoteDe('„Eil“ und „Express“')).toBe('„‚Eil‘ und ‚Express‘“');
+    expect(quoteDe('Zoll“ „\n“')).toBe('„Zoll‘ ‚\\n‘“');
+    // An exact value keeps them, the closing one escaped.
+    expect(quoteValueDe('Auftrag „Express“\n')).toBe('„Auftrag „Express\\u201c\\n“');
   });
 
   it('splits camelCase names', () => {

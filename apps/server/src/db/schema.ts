@@ -44,6 +44,7 @@ import {
   SourceKind,
   Tier,
   TrustClass,
+  UNSURE_KINDS,
   type DeclaredProcedure,
   type ExtractWarning,
   type FactAttrs,
@@ -1096,7 +1097,8 @@ export const placementAssertion = pgTable(
 /**
  * The agent's last verdict per process and chain (M4 §3.2, judge each process
  * once): the process's input hash when it was judged, and the outcome
- * (`proposed`, `unsure` with the reason, or `skipped`). A process is offered
+ * (`proposed`, `unsure` with the reason and since M6 S7 its kind and a
+ * suggested step where the agent named them, or `skipped`). A process is offered
  * to a placement task again only when its current input hash differs. Written
  * by placement submissions (`task_id` set) and by agents' ad-hoc proposals
  * (`task_id` null); deleted when the judgement is lost (a revoked token, a
@@ -1119,6 +1121,10 @@ export const placementInput = pgTable(
     outcome: text({ enum: PLACEMENT_INPUT_OUTCOMES }).notNull(),
     /** The agent's reason, for `unsure` only. */
     reason: text(),
+    /** Why the agent was unsure, for `unsure` only; null where it named no kind (M6 S7). */
+    unsureKind: text({ enum: UNSURE_KINDS }),
+    /** The step the agent misses, in its words, for `no-fitting-step` only (M6 S7). */
+    suggestedStep: text(),
     /** Seq of the event of the write (the submission's `analysis.done`, else the project's last). */
     seq: seqColumn().notNull(),
     createdAt: createdAt(),
@@ -1140,6 +1146,15 @@ export const placementInput = pgTable(
     check(
       'placement_input_reason_check',
       sql`(${t.outcome} = 'unsure') = (${t.reason} is not null)`,
+    ),
+    check(
+      'placement_input_unsure_kind_check',
+      sql`${t.unsureKind} is null or (${t.outcome} = 'unsure' and ${oneOf(t.unsureKind, UNSURE_KINDS)})`,
+    ),
+    // `is not distinct from`: a step without any kind must fail, not be unknown.
+    check(
+      'placement_input_suggested_step_check',
+      sql`${t.suggestedStep} is null or ${t.unsureKind} is not distinct from 'no-fitting-step'`,
     ),
   ],
 );

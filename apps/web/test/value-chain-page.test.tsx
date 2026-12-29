@@ -1429,6 +1429,50 @@ describe('value chain page: the placement agent (M4 §3.2)', () => {
     expect(within(item).getByRole('button', { name: /Abbrechen/ })).toBeTruthy();
   });
 
+  it('names why the agent was unsure and the step it suggests, as its words (M6 S7)', async () => {
+    const [doubt] = agentDetail.unsure;
+    setup('/projects/demo/value-chain', {
+      chain: {
+        ...agentDetail,
+        unsure: [
+          { ...doubt!, kind: 'no-fitting-step', suggestedStep: '<b>Förder</b>mittel' },
+          { ...doubt!, process: 'v/a#P_A', name: 'A', kind: 'process-unclear', current: false },
+          { ...doubt!, process: 'v/b#P_B', name: 'B', kind: 'several-steps' },
+          { ...doubt!, process: 'v/c#P_C', name: 'C' },
+          {
+            ...doubt!,
+            process: 'v/d#P_D',
+            name: 'D',
+            kind: 'no-fitting-step',
+            suggestedStep: '„Forderungen“ verwalten',
+          },
+        ],
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'Ohne Schritt' });
+    const items = await within(section).findAllByTestId('unplaced-process');
+    const line = (process: string, id = 'unsure-reason') => {
+      const item = items.find((i) => i.dataset['process'] === process) as HTMLElement;
+      return within(item).queryByTestId(id)?.textContent ?? null;
+    };
+    const REASON = 'Kein Schritt beschreibt Fördermittel; <b>Dokumentation</b> leer.';
+    expect(line('v/foerder#P_Antrag')).toBe(`Agent unsicher (kein Schritt passt): ${REASON}`);
+    expect(line('v/foerder#P_Antrag', 'unsure-suggested-step')).toBe(
+      'Vorschlag des Agenten für einen neuen Schritt: „<b>Förder</b>mittel“',
+    );
+    expect(line('v/d#P_D', 'unsure-suggested-step')).toBe(
+      'Vorschlag des Agenten für einen neuen Schritt: „‚Forderungen‘ verwalten“',
+    );
+    expect(section.querySelector('b')).toBeNull();
+    expect(line('v/a#P_A')).toBe(
+      `Agent unsicher (Prozess unklar): ${REASON} (Eingaben geändert, der Agent prüft erneut)`,
+    );
+    expect(line('v/b#P_B')).toBe(`Agent unsicher (mehrere Schritte passen): ${REASON}`);
+    // A verdict without a kind reads as before.
+    expect(line('v/c#P_C')).toBe(`Agent unsicher: ${REASON}`);
+    expect(screen.getAllByTestId('unsure-suggested-step')).toHaveLength(2);
+  });
+
   it.each([
     ['waiting_for_agent', 'queued', 'Wartet auf den Agenten'],
     ['agent_working', 'claimed', 'Agent arbeitet'],
