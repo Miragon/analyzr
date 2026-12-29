@@ -1333,7 +1333,7 @@ exists. Where the text lands:
 | relation (held, or proposed with an agent question) | a human note through the existing `addRelationNote` use case (existing claim input field `notes`) | as any note today: shown to the next claim of either model; blocks auto-accept rules on the pair | the pair's agent judgements stop being current and the origin model of each is queued in the same transaction |
 | placement, proposed with an agent question | a human note through the existing placement note use case | as today: the process becomes due (`lastNonAgentSeqs`); nothing is queued | the placement task is queued in the same transaction (`queuePlacementTasks`) instead of waiting for a submit, an ingest or `analyzr value-chain requeue` |
 | placement, held | a human note through the existing placement note use case | as today: the hold keeps homing the process (`processHomes.held`), so it is not open and never due; no agent gets it until the reviewer decides the hold | nothing while the hold stands: the process stays homed, so a queued task finds it not due |
-| anything else (findings, signals, unsure verdicts, no-links without a relation, summaries) | `text` in the row | shown and exported; the dialog points at the path that works today: change the model's documentation and re-import (a new `facts_hash` re-queues the model) | reaches agents only with S7 (an optional `answers` field in both claim inputs, counted in the bases below) |
+| anything else (findings, signals, unsure verdicts, no-links without a relation, summaries) | `text` in the row | shown and exported; the dialog points at the path that works today: change the model's documentation and re-import (a new `facts_hash` re-queues the model) | no claim carries it before S7's release (an optional `answers` field in both claim inputs, counted in the bases below); agents outside the pipeline read it with its question |
 
 **Bulk answers (S5a).** `analyzr questions answer -p <project> --from antworten.csv [--dry-run]`
 and, in the web, „Antworten aus CSV übernehmen“ with a preview read the CSV the export wrote
@@ -8214,8 +8214,9 @@ gate and with the owner's own OK.
    `question_text` and `subject_version` (a migration, no backfill), filled by every way to answer.
    Today only a hash of the question is stored, so neither an agent nor the server could tell later
    what „Ja, macht DHL“ answered, or that its element changed since. Answers recorded before this
-   step have no question and reach no agent, ever: their dialog promised only that they stay with
-   the question and go into the export.
+   step have no question, so no claim ever carries them and no judgement uses them: their dialog
+   promised only that they stay with the question and go into the export. Who may read the questions
+   reads them there, as before (REST, the export, since step 5 also `list_open_questions`).
 2. **Gaps from the submission to „Offene Fragen“.** `gaps` in `SubmitAnalysisBody` with an outcome
    per item (one bad gap never rejects the analysis), stored with the submission, no table; the
    no-link code `missing-info`; one new question kind „Angabe fehlt“ in the group `agent` („Auch
@@ -8253,7 +8254,7 @@ gate and with the owner's own OK.
      which no claim would take up again) and of placements (`analyzr-placement-input/2`). The set of
      answers a claim showed is stored with its task, since `claimed_seq` cannot tell for claims made
      before. Answers on „Prozess ohne Schritt“ and „Einordnung unsicher“ touch the placement alone;
-     answers on models, chain steps and the chain reach no agent. A counting answer keeps
+     answers on models, chain steps and the chain go into no claim. A counting answer keeps
      auto-accept rules away from the pair, as a note on the relation does. A withdrawn mark takes
      back the queued work it caused. An ad-hoc proposal does not settle a process whose answer no
      claim has shown;
@@ -8290,11 +8291,13 @@ note of an action). API, claims, MCP and recordings are unchanged; nothing reads
   its name, target, message, event definition and scope, not its documentation. A pool without a
   process has its flows' ends with their facts, and the flows' names, as its question does. So the
   version changes exactly when a question that offers the outside mark is asked again as a new one.
-- **Null twice**: `question_kind` null means recorded before 0026, and such an answer reaches no
-  agent, ever. With a question, a null version means nothing tells whether the answer still holds:
-  a model, step or chain, or a ref the facts do not know (the message a name amendment writes); a
-  relation or placement needs none, its answer is a note there (S5b). Any other answer holds only
-  while its version is not null and equals the head's.
+- **Null twice**: `question_kind` null means recorded before 0026: no claim ever carries such an
+  answer and no judgement uses it, though the question shows it to every reader, an agent's read
+  token too (the merged migration's comment says „reaches no agent“ for this and stays as it is).
+  With a question, a null version means nothing tells whether the answer still holds: a model, step
+  or chain, or a ref the facts do not know (the message a name amendment writes); a relation or
+  placement needs none, its answer is a note there (S5b). Any other answer holds only while its
+  version is not null and equals the head's.
 - **The text is the item's question as shown**, cut to 2,000 characters like an answer (a pool's
   question names all its messages), without its reason (`detail`), which may change meanwhile.
 - **The kind's check is its form only**: kinds come and go with the read model, a row keeps its own.
@@ -8303,8 +8306,8 @@ note of an action). API, claims, MCP and recordings are unchanged; nothing reads
   gilt?“ is versioned by its first copy alone. A pool's new name changes nothing (facts v1 do not
   know it, and its question stays too). The event `open_question.answered` names no question. The
   same answer given again to a question answered before 0026 still changes nothing (`unchanged`), so
-  the older row stays the one: agents get it only once it is reworded, or the mark withdrawn and set
-  again. Step 7 says so where a person can see it.
+  the older row stays the one: a claim carries it only once it is reworded, or the mark withdrawn
+  and set again. Step 7 says so where a person can see it.
 
 **S7 step 2 as delivered** (2026-12-29). `gaps` in `submit_analysis` over REST and MCP, optional in
 body, result, `analysis.done` (counts, no text) and recordings, all of which stay byte-identical
@@ -8427,9 +8430,10 @@ its cursor pages (default 50) and its items with their notes and marks, without 
 `actions` and the page's `askByModel`, which serve only the web. Any token may read them, as on
 REST; another project is `not-found`. The snapshot has 24 tools, the other 23 entries unchanged.
 
-- **What agents are told**: people answer in the web, no tool answers or closes a question, and the
-  tool is no part of a claimed task, which is judged on its input as the procedure says. The
-  server's instructions name open questions, notes and answers as data, as they do labels.
+- **What agents are told**: people answer in the web, no tool answers a question, and the tool is no
+  part of a claimed task, which is judged on its input as the procedure says. (Agents do take
+  questions off the list: a withdrawn proposal its question, a later analysis its gap.) The server's
+  instructions name open questions, notes and answers as data, as they do labels.
 - **The interview skills** (integrate plugin 0.1.20) may use it, `impact_of` and
   `trace_landscape_path`. interview-guide keeps the file first (one the consultant names, else the
   CLI's list): the script copies every question and id from it, checks the guide and writes the
@@ -8437,14 +8441,18 @@ REST; another project is `not-found`. The snapshot has 24 tools, the other 23 en
   agent writes the guide itself in the script's structure, since the script reads files only and the
   read lock keeps the agent out of `interviews/questions/`. That guide holds none of the agent's own
   words and has no record, so its answers are entered by hand; the skill says so before it writes
-  and names the web's export as the way to have both. No script changed.
+  and at the hand-over, and names the web's export as the way to have both. The structure shows one
+  group read from a file, so the skill adds what differs: today's date, and with several groups the
+  joined title and a line „Ansprechpartner“ per question. The interview scripts are unchanged.
 - **Size**: on `nordwind-handel` after the simulation agent 103 items are 78 KB, the largest page of
   50 is 42.5 KB.
 - **Limits**: nothing but the tool's text keeps a pipeline agent from calling it while it works on a
   task. On `nordwind-gaps` that would show it the signals for much of what was removed, so the first
   live runs of step 7 should check whether it was called. The tool shows what the tab shows, so also
-  notes recorded before step 1, as REST always did for a read token; no claim carries them. The
-  Claude Desktop start prompt still takes the attached export.
+  the notes and marks no claim carries, those from before step 1 among them, as REST always did for
+  a read token (HANDOFF §8 asks the owner). `analyzr questions answer` therefore says of such a note
+  „no analysis uses it yet“, no longer that no agent sees it. The Claude Desktop start prompt still
+  takes the attached export.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
