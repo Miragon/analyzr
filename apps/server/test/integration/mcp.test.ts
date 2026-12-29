@@ -23,6 +23,7 @@ const READ_TOOLS = [
   'get_value_chain',
   'get_value_chain_document',
   'impact_of',
+  'list_open_questions',
   'list_processes',
   'list_projects',
   'list_unplaced_processes',
