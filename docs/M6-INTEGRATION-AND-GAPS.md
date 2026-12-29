@@ -8643,6 +8643,34 @@ under a new version no verdict is current; that alone queues nothing.
   that run the landscape counts as not judged; it costs one analysis per model and one or more
   placement tasks.
 
+**S7 step 7: the texts** (2026-12-29, part of the release): `analyzr-relations@0.3.0`,
+`analyzr-placements@0.2.0` and the plugin `analyzr` 0.4.0. What an agent does differently is listed
+in [M3](M3-RELATIONS-PROCEDURE.md#procedure-030-what-the-models-lack-and-what-people-answered); what
+the plan left open, the texts settle so:
+
+- **After an `outside` mark** a pair is ruled out with `other-context`. `collaboration`,
+  `call-target` and `missing-info` would raise the same question again; a test checks the text
+  against the codes „Offene Fragen“ asks about (`GAP_NO_LINK_CODES`).
+- **An answer on an element without a pair** sends the agent into its partner search again, also
+  over `compatible` pairs whose no-links are older than the answer; the fact is reported again only
+  if it is still missing.
+- **A suspected modelling gap** is reported, never asked: the question on a valid pair that 0.2.1
+  allowed for it is gone, so no agent reads the rule with two meanings.
+- **A lack in a model that is not executed** (no engine, no executable process) is reported only
+  where it leaves a pair or a partner open. `derived.kind` changes no confidence band, as decision
+  30 (2) asks: a cap for reconstructed models would have contradicted §8.1 of the text.
+- **Placements**: a kind explains a doubt and is no reason for one, so three named reasons to be
+  unsure do not make more processes unsure. An `outside` mark on an element never puts its process
+  on `@outside`. The gaps of a placement submission stay postponed (decision 62 (4)); the text says
+  never to send them.
+- **Personal data**: both texts forbid names of people, e-mail addresses, phone numbers and IBANs in
+  everything an agent writes. The hint of step 4 stays the only check.
+- **Pinned by tests**: the limits, the gap and unsure kinds, the no-link codes, the refusal reasons
+  and the values of `derived.kind`, each against the contracts. The claim's fields `answers`,
+  `derived` and `isExecutable` come with the server's part, and the tests of these names with it.
+- **Cost**: the relations text grew from 39 to 45 KB, the placements text from 23 to 24 KB,
+  both in the agent's context for a whole run.
+
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
 path; ad-hoc converters emit specs only; no `derived.kind` `generated` until a skill produces

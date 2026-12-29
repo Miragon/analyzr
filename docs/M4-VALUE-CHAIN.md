@@ -449,7 +449,8 @@ Contracts type the document as a JSON object; schema-model's `loadDocument` vali
 server, so two zod instances never mix.
 
 **Prompts and procedures.** `packages/procedures/placements.md` (`analyzr-placements@0.1.0`,
-released in S5 with frontmatter `kind: placement`; its 14 sections: ground rules, the failure
+`0.2.0` since M6 S7, released in S5 with frontmatter `kind: placement`; its 14 sections: ground
+rules, the failure
 modes of `baseline-prefix/1`, the loop, the claim input, the read tools, valid placements, the
 work order, the judgement rules, confidence bands and questions, unsure, human decisions and
 supersession, writing the submission, work without a task, the self-check) follows CONCEPT §7: the most specific step; every process its own home, called subprocesses
