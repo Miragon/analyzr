@@ -109,6 +109,7 @@ import type {
 import { requeueNotedRelations } from '../rejudge.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
+import { askedText, subjectVersion } from '../subject-answers.ts';
 import { liveChain, loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { acceptManualPlacement, addPlacementNote } from '../value-chain/placements.ts';
@@ -387,14 +388,17 @@ async function requireAnswering(tx: Tx, actor: Actor, projectRef: string): Promi
  * it): a note on a relation or placement through the note use cases' own
  * write plus a row naming the note, any other note as a row with the text,
  * an outside mark as a row of kind `outside-landscape` with its optional
- * note (never on a relation or placement).
+ * note (never on a relation or placement). Each row keeps the question it
+ * answers and its subject's version (M6 S7), which no later read could tell.
  *
+ * @param index the index the drafts' questions were computed over
  * @returns the recorded answers as the API shows them, in order
  */
 export async function recordAnswers(
   tx: Tx,
   projectId: ProjectId,
   actor: Actor,
+  index: OpenQuestionIndex,
   drafts: readonly AnswerDraft[],
 ): Promise<OpenQuestionAnswer[]> {
   if (sourceKindOf(actor) !== 'human') {
@@ -437,6 +441,9 @@ export async function recordAnswers(
       questionId: question.id,
       subjectType: subject.type,
       subjectId: subject.id,
+      questionKind: question.kind,
+      questionText: askedText(question),
+      subjectVersion: subjectVersion(index, subject),
       kind: draft.kind,
       text: noteAssertionId === null ? draft.text : null,
       noteAssertionId,
@@ -469,9 +476,10 @@ async function recordNotes(
   deps: UseCaseDeps,
   projectId: ProjectId,
   actor: Actor,
+  index: OpenQuestionIndex,
   drafts: readonly AnswerDraft[],
 ): Promise<OpenQuestionAnswer[]> {
-  const answers = await recordAnswers(tx, projectId, actor, drafts);
+  const answers = await recordAnswers(tx, projectId, actor, index, drafts);
   const noted = (type: 'relation' | 'placement'): Set<string> =>
     new Set(
       drafts
@@ -815,7 +823,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       }
     }
     if (note !== null) {
-      [writes.answer = null] = await recordNotes(tx, deps, projectId, actor, [
+      [writes.answer = null] = await recordNotes(tx, deps, projectId, actor, index, [
         { question, kind: 'answer', text: note },
       ]);
     }
@@ -917,7 +925,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
         async (tx, passes) => {
           const { project } = await requireAnswering(tx, actor, projectRef);
           await tx.projects.lockForWrite(project.id);
-          const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
+          const { index, items } = await built(tx, passes, project.id);
+          const question = currentItem(items, questionId);
           const text = normalizeAnswerText(body.text);
           // NFC can lengthen a few scripts' letters, so the limit holds for the stored text.
           if (text.length > MAX_ANSWER_CHARS) {
@@ -930,7 +939,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
           const warnings = personalDataWarnings(text);
           const same = sameAnswer(draft);
           if (same) return { result: 'unchanged', answer: same, question, warnings };
-          const [answer] = await recordNotes(tx, deps, project.id, actor, [draft]);
+          const [answer] = await recordNotes(tx, deps, project.id, actor, index, [draft]);
           if (!answer) throw new Error('the note was not recorded');
           // A note changes neither the status nor what the item rests on, so it keeps its id,
           // its state and everything but its answers until an agent judged with the note.
@@ -964,14 +973,16 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       const run = async (tx: Tx, passes: PassLookup): Promise<AnswerSheetResult> => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         if (!options.dryRun) await tx.projects.lockForWrite(project.id);
-        const items = new Map((await itemsOf(tx, passes, project.id)).map((q) => [q.id, q]));
-        const { counts, rows, record } = checkSheet(body.rows, items);
+        const { index, items } = await built(tx, passes, project.id);
+        const current = new Map(items.map((q) => [q.id, q]));
+        const { counts, rows, record } = checkSheet(body.rows, current);
         if (!options.dryRun) {
           const recorded = await recordNotes(
             tx,
             deps,
             project.id,
             actor,
+            index,
             record.map((r) => r.draft),
           );
           for (const [i, r] of record.entries()) {
@@ -1038,7 +1049,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
                   warnings,
                 };
               }
-              const [answer] = await recordAnswers(tx, project.id, actor, [
+              const [answer] = await recordAnswers(tx, project.id, actor, index, [
                 { question, kind: 'outside-landscape', text: note },
               ]);
               if (!answer) throw new Error('the outside mark was not recorded');

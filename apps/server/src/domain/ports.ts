@@ -47,6 +47,7 @@ import type {
   NoLinkId,
   OpenQuestionAnswerId,
   OpenQuestionAnswerKind,
+  OpenQuestionKind,
   OpenQuestionSubjectType,
   PlacementAssertionId,
   PlacementId,
@@ -1401,6 +1402,12 @@ export interface OpenQuestionAnswerRecord {
   questionId: string;
   subjectType: OpenQuestionSubjectType;
   subjectId: string;
+  /** The answered item's kind. */
+  questionKind: OpenQuestionKind;
+  /** The answered item's question as it was shown (`askedText`). */
+  questionText: string;
+  /** The subject's version when it was answered (`subjectVersion`); `null` where it has none. */
+  subjectVersion: string | null;
   kind: OpenQuestionAnswerKind;
   text: string | null;
   /** A relation assertion (`asr_…`) or placement assertion (`pas_…`) of kind `note`. */
@@ -1426,9 +1433,17 @@ export interface OpenQuestionAnswerWithdrawalRecord {
 /**
  * An answer as read back: with its text resolved (a note answer's note
  * text; `null` for an outside mark without a note), the handle, the time
- * and its withdrawal.
+ * and its withdrawal. An answer recorded before M6 S7 has no question
+ * (`questionKind` and `questionText` are `null`, and so is its
+ * `subjectVersion`): nobody can tell any more what it answered, so it stays
+ * with its item and the export and reaches no agent.
  */
-export interface StoredOpenQuestionAnswer extends OpenQuestionAnswerRecord {
+export interface StoredOpenQuestionAnswer extends Omit<
+  OpenQuestionAnswerRecord,
+  'questionKind' | 'questionText'
+> {
+  questionKind: OpenQuestionKind | null;
+  questionText: string | null;
   /** `text`, or the text of the note it was recorded as. */
   answerText: string | null;
   handle: string;

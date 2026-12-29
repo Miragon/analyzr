@@ -52,6 +52,7 @@ import { libraryAnalysis } from '../../src/analysis.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import { keptOf, keptQuestions } from '../support/kept-questions.ts';
 import {
   asAgent,
   claim,
@@ -588,6 +589,10 @@ describe('actions on the open questions of nordwind-handel', () => {
     );
     // The note: a note on the item, no mark.
     expect(result.answer).toMatchObject({ kind: 'answer', role: 'note', text: note });
+    const kept = await keptOf(database.db, P, item);
+    expect(kept).toMatchObject({ question_kind: 'duplicate-process-id', question_text: item.text });
+    expect(kept.subject_version).toMatch(/^[0-9a-f]{64}$/);
+    expect((await keptQuestions(database.db, P)).at(-1)).toEqual(kept);
     expect((await listAll()).some((q) => q.kind === 'duplicate-process-id')).toBe(false);
     // „Befunde“ still lists the duplicate.
     const findings = await getJson<FindingList>(`${API}/findings`);

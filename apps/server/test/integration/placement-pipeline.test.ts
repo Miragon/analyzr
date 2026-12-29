@@ -54,6 +54,7 @@ import { importForm } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeBpmn, type FakeProcess } from '../support/fake-analysis.ts';
 import { listen } from '../support/http.ts';
+import { keptQuestions } from '../support/kept-questions.ts';
 import {
   PLACEMENTS_PROCEDURE,
   asAgent,
@@ -1581,6 +1582,15 @@ describe('only what a claim shows moves an input hash', () => {
       target: 'placement-note',
       note: { type: 'placement', subjectId: proposed?.id },
     });
+    // The answer keeps the agent's question (M6 S7); a placement has no version of its own.
+    expect(await keptQuestions(database.db, f.key)).toEqual([
+      {
+        question_id: asked.id,
+        question_kind: 'agent-question',
+        question_text: 'Gehört der Eingang hierher?',
+        subject_version: null,
+      },
+    ]);
     const note = (await f.timeline(proposed?.id ?? '')).at(-1);
     expect(note).toMatchObject({
       id: answered.answer.note?.assertionId,
