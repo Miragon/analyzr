@@ -249,6 +249,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // M6 S7 step 4: analyzr.mjs warns on stderr where a `questions` export holds likely contact data in
   // an agent's text; the contracts' texts it bundles. No command, skill or other script changed.
   '0.1.17': '7a88e4a51f5445f833794e017ee0b121e0542b52c3884ece6e68b22adda09dab',
+  // M6 S7 step 3: the contracts analyzr.mjs bundles know why an agent was unsure and the step it suggests,
+  // and quote German names without an escape sequence. No command, skill or other script changed.
+  '0.1.18': '7cffbff9f03785f91adca6feb569a692e49035ee7f7bc219c044004a8bba89b5',
 };
 
 async function pluginFiles(): Promise<string[]> {

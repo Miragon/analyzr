@@ -8403,6 +8403,18 @@ const PlacementInputOutcome = _enum([
 	id: "PlacementInputOutcome",
 	description: "The agent's last verdict on a process."
 });
+const UnsureKind = _enum([
+	"no-fitting-step",
+	"process-unclear",
+	"several-steps"
+]).meta({
+	id: "UnsureKind",
+	description: "Why an agent was unsure about a process."
+});
+const unsureWhy = {
+	kind: UnsureKind.optional(),
+	suggestedStep: string().optional()
+};
 const ValueChainPipeline = object({
 	stage: ModelStage,
 	task: orNull(object({
@@ -8424,6 +8436,7 @@ const ValueChainUnsure = object({
 	process: Ref,
 	name: string().nullable(),
 	reason: string(),
+	...unsureWhy,
 	by: string(),
 	at: Timestamp,
 	current: boolean()
@@ -8700,6 +8713,7 @@ const UnplacedProcess = object({
 	judged: object({
 		outcome: PlacementInputOutcome,
 		reason: string().optional(),
+		...unsureWhy,
 		by: string(),
 		at: Timestamp
 	}).optional(),
@@ -9056,6 +9070,8 @@ const ClaimPlacementProcess = UnplacedProcess.omit({
 	decisions: array(ClaimPlacementDecision),
 	unsure: object({
 		reason: string(),
+		kind: UnsureKind.optional(),
+		suggestedStep: string().optional(),
 		by: string(),
 		at: Timestamp
 	}).optional()
@@ -9147,7 +9163,9 @@ const NoLinkItem = object({
 });
 const UnsureItem = object({
 	process: string().max(LOOSE_REF),
-	reason: string().max(LOOSE_TEXT).default("")
+	reason: string().max(LOOSE_TEXT).default(""),
+	kind: string().max(LOOSE_TEXT).nullable().optional(),
+	suggestedStep: string().max(LOOSE_TEXT).nullable().optional()
 }).meta({
 	id: "UnsureItem",
 	description: "A process the agent could not place with confidence."
@@ -9307,6 +9325,15 @@ const UnsureOutcome = _enum([
 	id: "UnsureOutcome",
 	description: "Outcome of one unsure item."
 });
+const UnsureWarning = _enum([
+	"kind-not-allowed",
+	"suggested-step-not-allowed",
+	"suggested-step-too-long",
+	"suggested-step-control-characters"
+]).meta({
+	id: "UnsureWarning",
+	description: "What a stored unsure item lost: the verdict stands without it."
+});
 const PlacementSubmissionResult = object({
 	kind: literal("placement"),
 	taskId: AnalysisTaskId,
@@ -9330,7 +9357,8 @@ const PlacementSubmissionResult = object({
 	unsure: object({
 		items: array(object({
 			index: number$1().int().min(0),
-			result: UnsureOutcome
+			result: UnsureOutcome,
+			warnings: array(UnsureWarning).optional()
 		})),
 		counts: object({
 			stored: number$1().int().min(0),
@@ -12305,7 +12333,7 @@ withDemoReadOnly({
 		operationId: "listOpenQuestions",
 		tags: ["open-questions"],
 		summary: "Open questions: the gaps that block links and placements, from every source and the gap signals",
-		description: "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
+		description: "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item, and an undocumented process an agent found unclear (`process-unclear`) no `undocumented-process` item: the unsure item offers the amendment. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
 		request: {
 			params: projectParams,
 			query: OpenQuestionQuery
@@ -12347,7 +12375,7 @@ withDemoReadOnly({
 		operationId: "answerOpenQuestion",
 		tags: ["open-questions"],
 		summary: "Add a note to an open question (humans only)",
-		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by \`addRelationNote\`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by \`addPlacementNote\` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
+		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by \`addRelationNote\`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by \`addPlacementNote\` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. Where another question took over the one the id names (an unsure verdict, a hold or an agent's question on a placement the process's own, a finding an agent's no-link), the note is recorded on that one, the \`question\` of the answer (\`unchanged\` when a note for that id says the same already). An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
 		request: {
 			params: openQuestionParams,
 			body: jsonBody(AnswerOpenQuestionBody)
@@ -12364,7 +12392,7 @@ withDemoReadOnly({
 		operationId: "answerOpenQuestions",
 		tags: ["open-questions"],
 		summary: "Record the answers of a filled-in sheet (`?dryRun=true` first; humans only)",
-		description: `The rows of the CSV the export wrote (\`id\`, \`Antwort\`; \`readAnswerSheet\` in \`@analyzr/contracts/open-question-csv\` reads them), each filled \`Antwort\` recorded as a note as by \`answerOpenQuestion\`, all in one transaction, each model and the chain queued once. A sheet exported before M6 S5c-1 still reads: its \`Antwortart\` „Liegt außerhalb der Landschaft“ (\`outside-landscape\`) records an outside mark with the text as its note, except on a relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty cell record a note. Rows with an empty answer are ignored (counted only); an id that names no current open question (also one whose source changed since the export) is listed \`unknown\` and never stored; a row with a text over ${MAX_ANSWER_CHARS} characters, control characters, an unknown \`Antwortart\` or an id an earlier row answers is listed \`invalid\` and never stored; a note identical to the item's latest note, or a mark on an item a live mark marks, is \`unchanged\`. \`row\` is the position in \`rows\`. \`dryRun=true\` lists the same, stores and queues nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above). ${BUSY_REFUSED} So is the dry run.`,
+		description: `The rows of the CSV the export wrote (\`id\`, \`Antwort\`; \`readAnswerSheet\` in \`@analyzr/contracts/open-question-csv\` reads them), each filled \`Antwort\` recorded as a note as by \`answerOpenQuestion\`, all in one transaction, each model and the chain queued once. A sheet exported before M6 S5c-1 still reads: its \`Antwortart\` „Liegt außerhalb der Landschaft“ (\`outside-landscape\`) records an outside mark with the text as its note, except on a relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty cell record a note. An answer to a question another one took over is recorded on that one, as by \`answerOpenQuestion\`. Rows with an empty answer are ignored (counted only); an id that names no current open question (also one whose source changed since the export) is listed \`unknown\` and never stored; a row with a text over ${MAX_ANSWER_CHARS} characters, control characters, an unknown \`Antwortart\` or an id an earlier row answers is listed \`invalid\` and never stored; a note identical to the item's latest note (for a question another one took over: to any note for it), or a mark on an item a live mark marks, is \`unchanged\`. \`row\` is the position in \`rows\`. \`dryRun=true\` lists the same, stores and queues nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ${MAX_ANSWER_SHEET_BODY_BYTES} bytes per call (413 \`payload-too-large\` above). ${BUSY_REFUSED} So is the dry run.`,
 		request: {
 			params: projectParams,
 			query: AnswerSheetQuery,
@@ -12819,7 +12847,7 @@ withDemoReadOnly({
 		operationId: "submitAnalysis",
 		tags: ["analyses"],
 		summary: "Submit the result of a claimed task (idempotent by submissionId)",
-		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome, the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
+		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
 		request: {
 			params: analysisParams,
 			body: jsonBody(SubmitAnalysisBody)
