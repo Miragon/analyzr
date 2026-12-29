@@ -148,6 +148,8 @@ async function loadChain(
     unsure.push({
       process,
       reason: row.reason,
+      unsureKind: row.unsureKind,
+      suggestedStep: row.suggestedStep,
       inputHash: row.inputHash,
       handle: row.handle,
       seq: row.seq,

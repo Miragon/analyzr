@@ -35,7 +35,9 @@ import { MAX_VALUE_CHAIN_ID_CHARS } from './value-chains.ts';
  *   question, „Befunde“ lists it;
  * - `held`: a human hold on a relation or placement (note, question, label);
  * - `agent-question`: an agent's question on a live proposal of a relation or placement waiting for review;
- * - `placement-unsure`: an agent's current `unsure` verdict on an open process;
+ * - `placement-unsure`: an agent's current `unsure` verdict on an open process, its text by why
+ *   the agent was unsure (M6 S7); for an undocumented process it found unclear it also asks what
+ *   `undocumented-process` would;
  * - `process-without-step`, `step-without-process`, `unresolved-link`: value chain findings;
  * - `external-partner`: no-link code `collaboration`;
  * - `summary-note`: the summary of a current submission (decision 24.8, read-only);
@@ -569,8 +571,9 @@ export const OpenQuestion = z
      * export as the second sentence: from code for findings, signals, the
      * value chain's findings, uncovered pairs, amendment conflicts and import
      * losses; verbatim (plain text) for an unsure verdict (the agent's
-     * reason) and coded no-links (the agents' reasons); `null` where the
-     * question says it all (holds, agents' questions, summaries).
+     * reason, below it the step it suggests, named as such) and coded no-links
+     * (the agents' reasons); `null` where the question says it all (holds,
+     * agents' questions, summaries).
      */
     detail: z.string().nullable(),
     /**

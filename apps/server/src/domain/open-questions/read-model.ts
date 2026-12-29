@@ -70,7 +70,7 @@ export function buildOpenQuestions(
   const ix = new OpenQuestionIndex(input);
   const drafts = mergeCodedNoLinks(
     ix,
-    oneQuestionPerProcess([
+    oneQuestionPerProcess(ix, [
       ...findingQuestions(ix),
       ...chainFindingQuestions(ix),
       ...holdQuestions(ix),
@@ -100,10 +100,15 @@ export function buildOpenQuestions(
  * `process-without-step` item is left out while an agent's question on a
  * placement of the process or an unsure verdict about it asks already (a
  * held placement leaves it out at its source, `chainFindingQuestions`).
+ * Since M6 S7 an undocumented process an agent found unclear
+ * (`process-unclear`) has no `undocumented-process` item either: the unsure
+ * item asks what the process does and offers the documentation amendment,
+ * and shows the notes recorded under the item it replaces (one that carries
+ * a live outside mark stays, as in {@link mergeCodedNoLinks}).
  * Read model only: the chain's findings, „Befunde“ and the claim inputs stay
  * as they are.
  */
-export function oneQuestionPerProcess(drafts: readonly Draft[]): Draft[] {
+export function oneQuestionPerProcess(ix: OpenQuestionIndex, drafts: readonly Draft[]): Draft[] {
   const asked = new Set<string>();
   for (const d of drafts) {
     if (d.kind === 'placement-unsure') asked.add(d.subject.id);
@@ -111,7 +116,19 @@ export function oneQuestionPerProcess(drafts: readonly Draft[]): Draft[] {
       for (const process of d.anchors.processes ?? []) asked.add(process);
     }
   }
-  return drafts.filter((d) => d.kind !== 'process-without-step' || !asked.has(d.subject.id));
+  const undocumented = new Map<string, string>();
+  const kept = drafts.filter((d) => {
+    if (d.kind === 'process-without-step') return !asked.has(d.subject.id);
+    if (d.kind !== 'undocumented-process') return true;
+    if (ix.unsure.get(d.subject.id)?.unsureKind !== 'process-unclear') return true;
+    if (ix.answersOf(draftId(d)).some(isLiveMark)) return true;
+    undocumented.set(d.subject.id, draftId(d));
+    return false;
+  });
+  return kept.map((d) => {
+    const merged = d.kind === 'placement-unsure' ? undocumented.get(d.subject.id) : undefined;
+    return merged === undefined ? d : { ...d, merged: [merged] };
+  });
 }
 
 /** The draft's id, to look up what was recorded under it. */

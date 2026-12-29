@@ -34,6 +34,8 @@ import {
   isInformationalKind,
   readAnswerSheet,
   type OpenQuestionAnswerId,
+  type Ref,
+  type UnsureKind,
 } from '@analyzr/contracts';
 import { landscapeVariants } from '@analyzr/eval-tools/descriptive';
 import { describe, expect, it } from 'vitest';
@@ -1175,6 +1177,21 @@ describe('the export, after review', () => {
 
 // ------------------------------------------------------- groups and totals (UX2a)
 
+/** The input with one current unsure verdict: on `process`, with this kind and suggested step. */
+function unsureAs(
+  input: OpenQuestionInput,
+  process: Ref,
+  unsureKind: UnsureKind | null,
+  suggestedStep: string | null = null,
+): OpenQuestionInput {
+  const [verdict] = input.chain?.unsure ?? [];
+  if (!input.chain || !verdict) throw new Error('no unsure verdict');
+  return {
+    ...input,
+    chain: { ...input.chain, unsure: [{ ...verdict, process, unsureKind, suggestedStep }] },
+  };
+}
+
 describe('groups and totals (UX2a)', () => {
   it('give every kind a group, by a Record over the kinds', () => {
     // A kind without a group fails here (and does not compile in `model.ts`).
@@ -1299,7 +1316,15 @@ describe('groups and totals (UX2a)', () => {
         ...none.chain,
         unsure: [
           ...none.chain.unsure,
-          { process: N, reason: 'Unklar.', inputHash: 'h-n', handle: 'agent:sim', seq: 71 },
+          {
+            process: N,
+            reason: 'Unklar.',
+            unsureKind: null,
+            suggestedStep: null,
+            inputHash: 'h-n',
+            handle: 'agent:sim',
+            seq: 71,
+          },
         ],
       },
     };
@@ -1307,6 +1332,95 @@ describe('groups and totals (UX2a)', () => {
     expect(
       openQuestions(unsure).filter((q) => q.kind === 'placement-unsure' && q.subject.id === N),
     ).toHaveLength(1);
+  });
+
+  it('asks by why the agent was unsure, and names a suggested step as its suggestion (M6 S7)', async () => {
+    const input = await synthetic();
+    const asked = (kind: UnsureKind | null, step: string | null = null) => {
+      const [q, ...more] = openQuestions(unsureAs(input, R, kind, step)).filter(
+        (x) => x.kind === 'placement-unsure',
+      );
+      expect(more).toEqual([]);
+      if (!q) throw new Error('no unsure item');
+      return OpenQuestion.parse(q);
+    };
+    const before = asked(null);
+    expect(before.text).toBe(
+      'Auf welchen Schritt der Wertschöpfungskette gehört „Rechnungsstellung“?',
+    );
+    expect(before.detail).toBe('Kein Schritt passt eindeutig.');
+    expect(asked('process-unclear').text).toBe(
+      'Was leistet „Rechnungsstellung“, und auf welchen Schritt der Wertschöpfungskette gehört der Prozess?',
+    );
+    expect(asked('several-steps').text).toBe(
+      'Auf welchen der infrage kommenden Schritte der Wertschöpfungskette gehört „Rechnungsstellung“?',
+    );
+    const missing = asked('no-fitting-step');
+    expect(missing).toMatchObject({
+      text: 'Fehlt in der Wertschöpfungskette ein Schritt für „Rechnungsstellung“, oder gehört der Prozess auf einen vorhandenen?',
+      detail: 'Kein Schritt passt eindeutig.',
+    });
+    // Its words come below the reason: no text of ours says the step exists or is missing.
+    const suggested = asked('no-fitting-step', 'Forderungen');
+    expect(suggested.text).toBe(missing.text);
+    expect(suggested.detail).toBe(
+      'Kein Schritt passt eindeutig.\nVorschlag des Agenten für einen neuen Schritt: „Forderungen“',
+    );
+    const md = renderOpenQuestionsMarkdown([suggested], { projectName: 'P', asOf: AT, filter: {} });
+    expect(md).toContain(
+      'Laut Agent: Kein Schritt passt eindeutig.  \nVorschlag des Agenten für einen neuen Schritt: „Forderungen“',
+    );
+    // The kind is no part of the item's identity: its notes stay with the input asked about.
+    for (const q of [missing, suggested, asked('process-unclear')]) {
+      expect({ id: q.id, subject: q.subject }).toEqual({ id: before.id, subject: before.subject });
+    }
+  });
+
+  it('asks one question about an undocumented process an agent found unclear (M6 S7)', async () => {
+    const input = await synthetic();
+    const about = (i: OpenQuestionInput) =>
+      openQuestions(i).filter(
+        (q) =>
+          q.subject.id === N &&
+          (q.kind === 'undocumented-process' || q.kind === 'placement-unsure'),
+      );
+    const kinds = (i: OpenQuestionInput) => about(i).map((q) => q.kind);
+    const [undocumented] = about(input);
+    expect(undocumented?.kind).toBe('undocumented-process');
+    if (!undocumented) throw new Error('no undocumented-process item');
+    // Only this reason is about the missing documentation: every other verdict keeps both.
+    for (const kind of [null, 'no-fitting-step', 'several-steps'] as const) {
+      expect(kinds(unsureAs(input, N, kind)).sort(), String(kind)).toEqual([
+        'placement-unsure',
+        'undocumented-process',
+      ]);
+    }
+    const unclear = unsureAs(input, N, 'process-unclear');
+    expect(kinds(unclear)).toEqual(['placement-unsure']);
+    // A documented process has no such item; the other processes keep theirs.
+    const others = (i: OpenQuestionInput) =>
+      openQuestions(i).filter((q) => q.kind === 'undocumented-process' && q.subject.id !== N);
+    expect(others(unclear)).toEqual(others(input));
+
+    // What was noted under the item shows on the one that asks now.
+    const noted = about({
+      ...unclear,
+      answers: [stored(1, undocumented, { answerText: 'Sammelt Notizen des Vertriebs.' })],
+    });
+    expect(noted).toHaveLength(1);
+    expect(noted[0]).toMatchObject({ kind: 'placement-unsure', state: 'open' });
+    expect(noted[0]?.answers.map((a) => [a.questionId, a.role, a.text])).toEqual([
+      [undocumented.id, 'note', 'Sammelt Notizen des Vertriebs.'],
+    ]);
+    // A live outside mark keeps the item it stands on, as a merged no-link's does.
+    const marked = about({
+      ...unclear,
+      answers: [stored(2, undocumented, { kind: 'outside-landscape' })],
+    });
+    expect(marked.map((q) => [q.kind, q.state]).sort()).toEqual([
+      ['placement-unsure', 'open'],
+      ['undocumented-process', 'answered'],
+    ]);
   });
 
   it('exports the bundle of the Signavio fixture without an id, ref or seq in its text', async () => {

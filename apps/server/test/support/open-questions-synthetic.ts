@@ -313,6 +313,8 @@ export async function synthetic(
       {
         process: R,
         reason: 'Kein Schritt passt eindeutig.',
+        unsureKind: null,
+        suggestedStep: null,
         inputHash: 'h-rechnung',
         handle: 'agent:sim',
         seq: 70,

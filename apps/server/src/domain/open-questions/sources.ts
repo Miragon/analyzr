@@ -12,6 +12,7 @@ import {
   type OpenQuestionKind,
   type SourceKind,
   type TypedPair,
+  type UnsureKind,
   type ValueChainFinding,
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
@@ -476,8 +477,28 @@ export function agentQuestions(ix: OpenQuestionIndex): Draft[] {
 }
 
 /**
+ * What an unsure verdict asks, by why the agent was unsure (M6 S7): whether
+ * the chain lacks a step, what the process does, or which of several steps;
+ * without a kind just the step.
+ */
+function unsureText(name: string, kind: UnsureKind | null): string {
+  switch (kind) {
+    case 'no-fitting-step':
+      return `Fehlt in der Wertschöpfungskette ein Schritt für ${name}, oder gehört der Prozess auf einen vorhandenen?`;
+    case 'process-unclear':
+      return `Was leistet ${name}, und auf welchen Schritt der Wertschöpfungskette gehört der Prozess?`;
+    case 'several-steps':
+      return `Auf welchen der infrage kommenden Schritte der Wertschöpfungskette gehört ${name}?`;
+    case null:
+      return `Auf welchen Schritt der Wertschöpfungskette gehört ${name}?`;
+  }
+}
+
+/**
  * The agent's current unsure verdicts on open processes (M4 §3.2): the
- * question from code, the agent's reason verbatim as the detail (UX2a).
+ * question from code ({@link unsureText}), the agent's reason verbatim as the
+ * detail (UX2a), and below it the step it suggests, named as its suggestion:
+ * the chain has no such step (M6 S7).
  */
 export function unsureQuestions(ix: OpenQuestionIndex): Draft[] {
   return (ix.input.chain?.unsure ?? []).map((u) => ({
@@ -487,8 +508,11 @@ export function unsureQuestions(ix: OpenQuestionIndex): Draft[] {
     subjectLabel: quoteDe(ix.processName(u.process)),
     version: u.inputHash,
     modelKeys: [ix.modelOf(u.process)],
-    text: `Auf welchen Schritt der Wertschöpfungskette gehört ${quoteDe(ix.processName(u.process))}?`,
-    detail: u.reason,
+    text: unsureText(quoteDe(ix.processName(u.process)), u.unsureKind),
+    detail:
+      u.suggestedStep === null
+        ? u.reason
+        : `${u.reason}\nVorschlag des Agenten für einen neuen Schritt: ${quoteDe(u.suggestedStep)}`,
     refs: [u.process],
     raisedBy: { sourceKind: 'agent', handle: u.handle, seq: u.seq },
     anchors: { processes: [u.process] },

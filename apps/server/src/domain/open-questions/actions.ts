@@ -12,8 +12,9 @@
  * Model amendments (S5c-2, §4.8 a): `amend` is the primary action of a call
  * without a target, a nameless message or signal endpoint, unnamed start or
  * end events and an undocumented process, and a secondary one on a call
- * whose target names no process and on a named endpoint (never over an
- * expression in either dialect); an `amendment-conflict` offers
+ * whose target names no process, on a named endpoint (never over an
+ * expression in either dialect) and, since M6 S7, on an undocumented process
+ * an agent found unclear; an `amendment-conflict` offers
  * `withdraw-amendment` first and, where the incoming value does not resolve
  * (a call target naming no process, a name pairing with nothing), „Meine
  * Ergänzung behalten“.
@@ -446,6 +447,18 @@ function amendAction(
   ];
 }
 
+/** „Dokumentation ergänzen …“ on a process without one. */
+function amendDocumentation(
+  ix: OpenQuestionIndex,
+  process: string,
+  primary: boolean,
+): OpenQuestionAction[] {
+  const { elementId } = parseRef(process);
+  return amendAction(ix, process, { primary, label: LABEL.amendDocumentation }, [
+    amendTarget(ix, { ref: process as Ref, elementId }, 'process-documentation', 'process'),
+  ]);
+}
+
 /** A `withdraw-amendment` action: one amendment, or every live one of the model. */
 function withdrawAction(
   ix: OpenQuestionIndex,
@@ -702,7 +715,16 @@ function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAct
         : [];
     }
     case 'placement-unsure':
-      return [{ type: 'place', primary: true, label: LABEL.place, pick: 'step' }, placeOnOutside()];
+      return [
+        { type: 'place', primary: true, label: LABEL.place, pick: 'step' },
+        // The documentation the agent missed: this card asks for it instead of the separate
+        // one (`oneQuestionPerProcess`, M6 S7).
+        ...(ix.unsure.get(subject.id)?.unsureKind === 'process-unclear' &&
+        ix.isUndocumented(subject.id)
+          ? amendDocumentation(ix, subject.id, false)
+          : []),
+        placeOnOutside(),
+      ];
     // The `proposal` items (UX2a): „Auf der Kette prüfen“ while the chain has a proposal.
     case 'process-without-step': {
       const review = reviewOnChain(ix, { process: subject.id });
@@ -777,12 +799,8 @@ function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAct
       );
       return amendAction(ix, subject.id, { primary: true, label: LABEL.amendEventName }, targets);
     }
-    case 'undocumented-process': {
-      const { elementId } = parseRef(subject.id);
-      return amendAction(ix, subject.id, { primary: true, label: LABEL.amendDocumentation }, [
-        amendTarget(ix, { ref: subject.id as Ref, elementId }, 'process-documentation', 'process'),
-      ]);
-    }
+    case 'undocumented-process':
+      return amendDocumentation(ix, subject.id, true);
     case 'amendment-conflict':
       return conflictActions(ix, item);
     case 'summary-note':
