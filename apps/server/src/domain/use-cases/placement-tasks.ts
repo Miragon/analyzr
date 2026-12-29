@@ -377,7 +377,18 @@ export async function submitPlacementAnalysis(
   const unsureCount = (r: string) => unsureItems.filter((i) => i.result === r).length;
 
   // 3. Supersession: stale pipeline proposals of the claim's processes (any principal) and
-  //    the caller's own ones on processes it gave a verdict without repeating them.
+  //    the caller's own ones on processes it gave a verdict without repeating them. A proposal a
+  //    human noted during the lease stays with its note for the follow-up (M6 S5b): withdrawn, it
+  //    would be obsolete, and no claim shows the notes on those. Only one a claim shows: on a
+  //    live step, of a process no human homed meanwhile.
+  const open = new Set(inputs.open);
+  const notedSinceClaim = (p: PlacementRecord): boolean =>
+    p.status === 'proposed' &&
+    open.has(p.processRef) &&
+    state.live.get(p.elementId) === p.generation &&
+    (ctx.histories.get(p.id) ?? []).some(
+      (a) => a.kind === 'note' && a.seq > (task.claimedSeq ?? 0),
+    );
   const verdicts = new Set([...placed, ...unsureReasons.keys()]);
   const live = [...ctx.placements.values()].filter((p) => inputProcesses.has(p.processRef));
   const plan = planPlacementSupersession({
@@ -399,7 +410,7 @@ export async function submitPlacementAnalysis(
       ) ?? (placement as PlacementRecord);
     const stances = currentStances(ctx.histories.get(current.id) ?? []);
     const own = stances.find((a) => a.principalId === stance.principalId && a.kind === 'proposal');
-    if (!own) continue;
+    if (!own || notedSinceClaim(current)) continue;
     await withdrawPlacementStance(
       ctx,
       current,
@@ -415,9 +426,21 @@ export async function submitPlacementAnalysis(
   // 4. The verdict per claimed process, on the input its claim showed. A withdrawal above may
   //    have left a noted proposal obsolete, whose notes no claim shows any more: the verdict then
   //    rests on the input as this submission leaves it, or an answer the agent followed to
-  //    another step would make its process due again at once.
+  //    another step would make its process due again at once. The other way round, a proposal
+  //    that revived an obsolete placement brings back notes the claim did not show: its process
+  //    stays due, so the next claim shows them (nothing is queued for it: two such steps would
+  //    have agents go back and forth between them).
+  const revived = new Set<string>();
+  for (const was of inputs.placements) {
+    if (was.status !== 'obsolete') continue;
+    const p = ctx.placements.get(
+      placementKey(chain.id, was.elementId, was.generation, was.processRef),
+    );
+    if (!p || p.status === 'obsolete') continue;
+    if ((ctx.histories.get(p.id) ?? []).some((a) => a.kind === 'note')) revived.add(p.processRef);
+  }
   const after =
-    withdrawn === 0
+    withdrawn === 0 && revived.size === 0
       ? inputs
       : pipelineInputs(
           state,
@@ -435,8 +458,12 @@ export async function submitPlacementAnalysis(
       projectId: project.id,
       valueChainId: chain.id,
       processRef: p.process,
-      // Changed during the lease: the claim's own hash, so the process stays due.
-      inputHash: inputs.hashOf(p.process) === p.inputHash ? after.hashOf(p.process) : p.inputHash,
+      // Changed during the lease, or older notes back: the claim's own hash, so the process
+      // stays due.
+      inputHash:
+        inputs.hashOf(p.process) === p.inputHash && !revived.has(p.process)
+          ? after.hashOf(p.process)
+          : p.inputHash,
       taskId: task.id,
       principalId: actor.principalId,
     };

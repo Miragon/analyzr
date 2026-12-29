@@ -18,10 +18,18 @@ import {
   linkJudgements,
   missingNote,
   noLinkJudgement,
+  pairKey,
   relationPair,
 } from './judgements.ts';
 import type { RelationRecord, StoredAssertion, Tx } from './ports.ts';
 import { byRelation } from './relation-state.ts';
+
+/**
+ * From this many relations on, their histories are read with the project's:
+ * a read by id binds one parameter each, and PostgreSQL takes 65,535 (the
+ * one-time step and a revocation may bring every relation of a project).
+ */
+const READ_BY_ID_MAX = 1000;
 
 /**
  * Queues the origin model of every agent judgement on `relations` that a
@@ -41,24 +49,25 @@ export async function requeueNotedRelations(
 ): Promise<void> {
   const open = relations.filter(isAssignedRelation);
   if (open.length === 0) return;
+  const ids = open.map((r) => r.id);
   const histories = byRelation<StoredAssertion>(
-    await tx.assertions.listForRelations(
-      projectId,
-      open.map((r) => r.id),
-    ),
+    await (ids.length > READ_BY_ID_MAX
+      ? tx.assertions.listForProject(projectId)
+      : tx.assertions.listForRelations(projectId, ids)),
   );
   const notes = lastHumanNotes(open, histories);
-  if (notes.size === 0) return;
+  const noted = open.filter((r) => notes.has(pairKey(relationPair(r))));
+  if (noted.length === 0) return;
   const origins = await tx.submissions.origins(projectId);
   const heads = await tx.revisions.headHashes(projectId);
   const noLinks = await tx.noLinks.listLive(
     projectId,
-    { pairs: open.map(relationPair) },
+    { pairs: noted.map(relationPair) },
     procedure,
   );
   const outdated = missingNote(
     [
-      ...linkJudgements(open, histories, origins, heads, procedure),
+      ...linkJudgements(noted, histories, origins, heads, procedure),
       ...noLinks.map((n) => noLinkJudgement(n, origins, notes)),
     ],
     heads,

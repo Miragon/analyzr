@@ -76,8 +76,13 @@ if (config.demo) {
   }
   // Notes written before M6 S5b (migration 0025) have the pairs they concern judged again.
   try {
-    const projects = await useCases.requeueNotedPairs();
-    if (projects > 0) console.log(`queued what earlier notes concern in ${projects} project(s)`);
+    const { done, failed } = await useCases.requeueNotedPairs();
+    if (done > 0) console.log(`queued what earlier notes concern in ${done} project(s)`);
+    for (const { projectId, error } of failed) {
+      console.error(
+        `analyzr: could not queue what earlier notes concern in ${projectId}, the next start tries again: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   } catch (err) {
     console.error(
       `analyzr: could not queue what earlier notes concern: ${err instanceof Error ? err.message : String(err)}`,

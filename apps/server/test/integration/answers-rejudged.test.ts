@@ -551,15 +551,43 @@ describe('the one-time step for notes written before S5b', () => {
     await database.db.execute(sql`
       UPDATE analysis_task SET state = 'cancelled' WHERE state = 'queued'
         AND project_id = (SELECT id FROM project WHERE key = ${f.key})`);
-    expect(await t.useCases.requeueNotedPairs()).toBe(0);
+    expect(await t.useCases.requeueNotedPairs()).toEqual({ done: 0, failed: [] });
     expect(await f.open()).toEqual({});
     await database.db.execute(sql`
       INSERT INTO pending_start_step (project_id, step)
       SELECT id, 'requeue-noted-pairs' FROM project WHERE key IN (${f.key}, ${quiet.key})`);
-    expect(await t.useCases.requeueNotedPairs()).toBe(2);
+    expect(await t.useCases.requeueNotedPairs()).toEqual({ done: 2, failed: [] });
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     expect((await f.queuedBy()).at(-1)).toBe(`${SENDER}: server start`);
     expect(await quiet.open()).toEqual({});
-    expect(await t.useCases.requeueNotedPairs()).toBe(0);
+    expect(await t.useCases.requeueNotedPairs()).toEqual({ done: 0, failed: [] });
+  });
+
+  it('keeps a failing project on the list, for the next start, and does the others', async () => {
+    const broken = await Fixture.create('before-s5b-broken');
+    const next = await Fixture.create('before-s5b-next');
+    const ids = await database.db.execute<{ id: string; key: string }>(sql`
+      SELECT id, key FROM project WHERE key IN (${broken.key}, ${next.key})`);
+    const brokenId = ids.rows.find((r) => r.key === broken.key)?.id ?? '';
+    await database.db.execute(
+      sql.raw(`
+        INSERT INTO pending_start_step (project_id, step)
+          SELECT id, 'requeue-noted-pairs' FROM project
+          WHERE key IN ('${broken.key}', '${next.key}');
+        CREATE FUNCTION test_break_step() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
+        CREATE TRIGGER test_break_step BEFORE DELETE ON pending_start_step FOR EACH ROW
+          WHEN (OLD.project_id = '${brokenId}') EXECUTE FUNCTION test_break_step();`),
+    );
+    try {
+      expect(brokenId < (ids.rows.find((r) => r.key === next.key)?.id ?? '')).toBe(true);
+      expect(await t.useCases.requeueNotedPairs()).toMatchObject({
+        done: 1,
+        failed: [{ projectId: brokenId }],
+      });
+    } finally {
+      await database.db.execute(sql`DROP FUNCTION test_break_step CASCADE`);
+    }
+    expect(await t.useCases.requeueNotedPairs()).toEqual({ done: 1, failed: [] });
   });
 });

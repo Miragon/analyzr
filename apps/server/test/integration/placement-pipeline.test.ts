@@ -1369,6 +1369,107 @@ describe('only what a claim shows moves an input hash', () => {
     expect(next.input.processes.map((p) => p.process)).toEqual([P2]);
   });
 
+  /** A chain whose other step got another name: every process is due on it. */
+  const RENAMED = STEPS.map((s) =>
+    s.id === 'step-lehre' ? { ...s, name: 'Lehre und Studium' } : s,
+  );
+
+  it.each([
+    ['moves the process', 'replaced', false],
+    ['is unsure about it', 'unsure', false],
+    ['worked on an older chain', 'stale', true],
+  ] as const)(
+    'keeps a proposal noted while the agent %s, for a follow-up that shows the note (M6 S5b)',
+    async (_, how, renamed) => {
+      const P1 = 'nk/eins#P_Eins';
+      const f = await Fixture.create(`pl-note-kept-${how}`, {
+        'nk/eins': [{ id: 'P_Eins', name: 'Eingang' }],
+      });
+      const c1 = await only(f.agent, f.key);
+      const first = placementSubmission(c1, [item('step-pruefung', P1)]);
+      await submitPlacement(f.agent, c1.taskId, first);
+      const id = (await f.placementOn('step-pruefung', P1))?.id ?? '';
+      const note = async (text: string) => {
+        const res = await post(owner, chainPath(f.key, `/placements/${id}/notes`), { text });
+        expect(res.status).toBe(201);
+      };
+      if (renamed) await f.save(RENAMED);
+      else await note('Eher Bescheidausgabe?');
+      const running = await only(f.agent, f.key);
+      await note('Nein, hier ist richtig.');
+      const verdict = how === 'unsure' ? [] : [item('step-ausgabe', P1)];
+      const unsure = how === 'unsure' ? [{ process: P1, reason: 'Unklar.' }] : [];
+      const result = await submitPlacement(
+        f.agent,
+        running.taskId,
+        placementSubmission(running, verdict, { unsure }),
+      );
+      expect(result).toMatchObject({ withdrawn: 0, followUp: true });
+      expect((await f.placementOn('step-pruefung', P1))?.status).toBe('proposed');
+      const next = await only(f.agent, f.key);
+      const shown = next.input.processes[0]?.proposals.find((p) => p.step === 'step-pruefung');
+      expect(shown?.notes?.map((n) => n.text)).toContain('Nein, hier ist richtig.');
+      // Judged with the note, the other proposal goes and the process rests.
+      const last = placementSubmission(next, [item('step-pruefung', P1)]);
+      const settled = await submitPlacement(f.agent, next.taskId, last);
+      expect(settled).toMatchObject({ withdrawn: how === 'unsure' ? 0 : 1, followUp: false });
+      expect((await f.detail()).pipeline).toMatchObject({ due: 0, task: { state: 'done' } });
+    },
+  );
+
+  it('keeps a process due when the agent returns to a step whose note its claim did not show (M6 S5b)', async () => {
+    const P1 = 'nr/eins#P_Eins';
+    const f = await Fixture.create('pl-note-revived', {
+      'nr/eins': [{ id: 'P_Eins', name: 'Eingang' }],
+    });
+    const judge = async (step: string) => {
+      const c = await only(f.agent, f.key);
+      const submission = placementSubmission(c, [item(step, P1)]);
+      return { claim: c, result: await submitPlacement(f.agent, c.taskId, submission) };
+    };
+    await judge('step-pruefung');
+    const id = (await f.placementOn('step-pruefung', P1))?.id ?? '';
+    const note = { text: 'Nicht hier, eher Bescheidausgabe.' };
+    expect((await post(owner, chainPath(f.key, `/placements/${id}/notes`), note)).status).toBe(201);
+    await judge('step-ausgabe');
+    expect((await f.detail()).pipeline.due).toBe(0);
+    await f.save(RENAMED);
+    // The noted proposal is obsolete, so this claim does not show the note against it.
+    const back = await judge('step-pruefung');
+    expect(back.claim.input.processes[0]?.proposals.map((p) => p.step)).toEqual(['step-ausgabe']);
+    expect(back.result).toMatchObject({ withdrawn: 1, followUp: false });
+    expect((await f.detail()).pipeline).toMatchObject({ due: 1, task: { state: 'done' } });
+    expect(await f.requeue()).toMatchObject({ outcome: 'queued' });
+    const shown = await judge('step-pruefung');
+    expect(shown.claim.input.processes[0]?.proposals).toEqual([
+      expect.objectContaining({
+        step: 'step-pruefung',
+        notes: [{ ...note, at: expect.any(String) as unknown }],
+      }),
+    ]);
+    expect((await f.detail()).pipeline).toMatchObject({ due: 0, task: { state: 'done' } });
+  });
+
+  it('lets no ad-hoc proposal settle a process that waits for a claim with a note (M6 S5b)', async () => {
+    const P1 = 'na/eins#P_Eins';
+    const f = await Fixture.create('pl-note-adhoc', {
+      'na/eins': [{ id: 'P_Eins', name: 'Eingang' }],
+    });
+    const c1 = await only(f.agent, f.key);
+    const first = placementSubmission(c1, [item('step-pruefung', P1)]);
+    await submitPlacement(f.agent, c1.taskId, first);
+    const id = (await f.placementOn('step-pruefung', P1))?.id ?? '';
+    const note = { text: 'Eher Bescheidausgabe?' };
+    expect((await post(owner, chainPath(f.key, `/placements/${id}/notes`), note)).status).toBe(201);
+    const other = (await f.newToken()).agent;
+    const adHoc = { kind: 'propose', placements: [item('step-lehre', P1)] };
+    expect((await post(other, chainPath(f.key, '/placements'), adHoc)).status).toBe(200);
+    expect((await f.detail()).pipeline).toMatchObject({ due: 1, task: { state: 'queued' } });
+    const c2 = await only(f.agent, f.key);
+    const shown = c2.input.processes[0]?.proposals.find((p) => p.step === 'step-pruefung');
+    expect(shown?.notes?.map((n) => n.text)).toEqual([note.text]);
+  });
+
   it('queues nothing for a note on a held placement while another process is due (M6 S5b)', async () => {
     const P1 = 'nh/eins#P_Eins';
     const P2 = 'nh/zwei#P_Zwei';
