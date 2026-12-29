@@ -37,7 +37,7 @@ describe('procedures', () => {
     const p = getProcedure('analyzr-placements');
     expect(p).toMatchObject({
       id: 'analyzr-placements',
-      version: '0.1.0',
+      version: '0.2.0',
       title: 'Place processes on the value chain',
       status: 'released',
       kind: 'placement',

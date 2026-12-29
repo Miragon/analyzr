@@ -26,6 +26,7 @@ import {
   MAX_QUESTION_CHARS,
   MAX_RATIONALE_CHARS,
   MAX_SUBMISSION_BYTES,
+  MAX_SUGGESTED_STEP_CHARS,
   MAX_SUMMARY_CHARS,
   MAX_UNSURE_ITEMS,
   MAX_UNSURE_REASON_CHARS,
@@ -35,6 +36,7 @@ import {
   UNPLACED_EVENT_LABELS,
   UNPLACED_HINTS,
   UNSURE_INVALID_REASONS,
+  UNSURE_KINDS,
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 import { describe, expect, it } from 'vitest';
@@ -85,6 +87,7 @@ describe('the placements procedure text', () => {
     expect(text).toMatch(phrase`\`evidence\`: at most ${MAX_EVIDENCE_ITEMS} entries`);
     expect(text).toMatch(phrase`German reason of at most ${MAX_UNSURE_REASON_CHARS} characters`);
     expect(text).toMatch(phrase`confidence\` lies in ${0}–${1}`);
+    expect(text).toMatch(phrase`is one line of at most ${MAX_SUGGESTED_STEP_CHARS} characters`);
   });
 
   it('states the whole-submission refusals', () => {
@@ -127,6 +130,22 @@ describe('the placements procedure text', () => {
         'Other unsure outcomes:',
       ),
     ).toEqual([...UNSURE_INVALID_REASONS]);
+  });
+
+  it('names exactly the unsure kinds, the suggested step only with its own', () => {
+    const start = text.indexOf('## 10.');
+    const section = text.slice(start, text.indexOf('## 11.', start));
+    expect([...section.matchAll(/^- `([a-z-]+)`:/gm)].map((m) => m[1])).toEqual([...UNSURE_KINDS]);
+    expect(text).toContain('`suggestedStep`, only with `no-fitting-step`,');
+    // a wrong kind or step costs the item nothing but that field (`UNSURE_WARNINGS`)
+    expect(text).toContain(
+      '`stored`, with `warnings` where a wrong `kind` or `suggestedStep` was left out of the verdict',
+    );
+    expect(section).toContain('A kind explains a doubt and is no reason for one');
+  });
+
+  it('never sends what a relations task reports', () => {
+    expect(text).toContain('Never send `relations`, `noLinks` or `gaps`.');
   });
 
   it('names the other outcomes, skipped and the follow-up', () => {
