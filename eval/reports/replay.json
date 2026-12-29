@@ -3987,6 +3987,23 @@
         }
       },
       {
+        "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout",
+        "headline": {
+          "precision": null,
+          "recall": null,
+          "recallAt1": null,
+          "recallAt3": null,
+          "areaRecallAt1": null,
+          "f1": null,
+          "trapRate": null
+        }
+      },
+      {
         "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl",
         "procedure": "analyzr-placements@0.1.0",
         "agent": "claude-code-p2",
@@ -5061,6 +5078,23 @@
           "wrongAt1": [],
           "missed": [],
           "unsure": []
+        }
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout",
+        "headline": {
+          "precision": null,
+          "recall": null,
+          "recallAt1": null,
+          "recallAt3": null,
+          "areaRecallAt1": null,
+          "f1": null,
+          "trapRate": null
         }
       },
       {
@@ -6139,6 +6173,23 @@
           "missed": [],
           "unsure": []
         }
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout",
+        "headline": {
+          "precision": null,
+          "recall": null,
+          "recallAt1": null,
+          "recallAt3": null,
+          "areaRecallAt1": null,
+          "f1": null,
+          "trapRate": null
+        }
       }
     ],
     "baselines": [
@@ -6219,6 +6270,14 @@
             "trapsHighConfidence": 0
           }
         ]
+      },
+      {
+        "procedure": "analyzr-placements@0.1.0",
+        "landscape": "stadtwerke-auental",
+        "llmModel": "claude-sonnet-5-6",
+        "split": "holdout",
+        "status": "pass",
+        "runs": 3
       }
     ]
   },
@@ -7127,6 +7186,14 @@
         "items": []
       },
       {
+        "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
+      },
+      {
         "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl",
         "procedure": "analyzr-placements@0.1.0",
         "agent": "claude-code-p2",
@@ -7182,6 +7249,14 @@
         "items": []
       },
       {
+        "file": "analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
+      },
+      {
         "file": "analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/nordwind-handel.jsonl",
         "procedure": "analyzr-placements@0.1.0",
         "agent": "claude-code-p3",
@@ -7235,6 +7310,14 @@
           "question": 0
         },
         "items": []
+      },
+      {
+        "file": "analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.1.0",
+        "agent": "claude-code-p3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
       }
     ]
   }

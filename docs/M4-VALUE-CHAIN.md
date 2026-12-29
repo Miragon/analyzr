@@ -1640,8 +1640,8 @@ recordings, `eval/reports` relations sections and the released relations skill u
   `placements/*.md`, `analyzr.value_chain_steps` on `processes/*.md`; tasks and `placement_input`
   are never exported.
 - The live runs of `analyzr-placements@0.1.0` (three per landscape and model, dev first,
-  [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md) "Placements"): on `nordwind-handel` the gate passes with Claude
-  Sonnet 5.6 (2026-12-29), the holdout is open; then the placement live gate in
+  [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md) "Placements"): done with Claude Sonnet 5.6 (2026-12-29), the
+  gate passes on `nordwind-handel` and on the holdout; for another model again the live gate in
   `eval/reports/replay.md`; only then change the procedure (as `0.1.1`/`0.2.0`, a new plugin
   version and a new row in `PLUGIN_RELEASES`).
 - A chain drafted in Claude Desktop with `start-prompt-draft.de.md` or `draft_value_chain`,

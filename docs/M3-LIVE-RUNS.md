@@ -1,9 +1,8 @@
 # analyzr – M3 live runs
 
 Status: **the first live runs are done** (2026-12-29, owner decision 58, Claude Sonnet 5.6, three
-runs each): the live gates of `analyzr-relations@0.2.1` on both landscapes and of
-`analyzr-placements@0.1.0` on `nordwind-handel` **pass** ([Results](#results)); placements on the
-holdout and other clients are open ·
+runs each): the live gates of `analyzr-relations@0.2.1` and of `analyzr-placements@0.1.0` **pass**
+on both landscapes ([Results](#results)); other clients are open ·
 Branch: `main` (up to date with `origin/main`) ·
 Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agents/README.md) ·
 Reference: [DEVELOPMENT.md](DEVELOPMENT.md)
@@ -46,16 +45,17 @@ http://127.0.0.1:7400 ([Quickstart](DEVELOPMENT.md#quickstart-docker)).
 
 ## Results
 
-Nine runs on 2026-12-29 (owner decision 58), with `run-headless.sh --allow-api-billing`, Claude
-Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of `f7df461`, each run in a fresh project
-with a token of its own; the recordings are in `eval/recordings`, every number in
-`eval/reports/replay.md`.
+Twelve runs on 2026-12-29 (owner decisions 58 and 59), with `run-headless.sh --allow-api-billing`,
+Claude Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of `f7df461`, each run in a fresh
+project with a token of its own (the placements on the holdout on `b60b36e`, whose application is
+the same); the recordings are in `eval/recordings`, every number in `eval/reports/replay.md`.
 
 | Procedure, landscape | Runs | Live gate | Result | A run |
 |---|--:|---|---|---|
 | `analyzr-relations@0.2.1`, `nordwind-handel` (dev) | 3 | pass | each: 39 pairs, precision 100 %, recall 78.6 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 9 min, $3.70 |
 | `analyzr-relations@0.2.1`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: recall 90–95 % (∪ rules 95–100 %) in each run | 9 min, $3.80 |
 | `analyzr-placements@0.1.0`, `nordwind-handel` (dev) | 3 | pass | each: 32 of 32 processes on an expected step, recall@1 100 % (bar 66.9 %), no trap | 1 min, $0.20 |
+| `analyzr-placements@0.1.0`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: status and runs only, as the landscape has too few processes for a range | 1 min, $0.29 |
 
 - **78.6 % is all an agent can reach on the dev landscape**: 33 of the 42 expected relations; the
   other 9 are unique calls that the rule tier accepts itself. The 6 pairs that `expected.yaml`
@@ -65,8 +65,8 @@ with a token of its own; the recordings are in `eval/recordings`, every number i
 - **What an auto-accept rule would have done** (`eval:replay`, dev only): at 0.8 it accepts 31
   relations and 26 or 27 placements per run, none of them wrong.
 - The dev landscape is small and the procedures were written on it, so its full marks say that the
-  setup works. What says something about other landscapes is the holdout; only the relations have
-  been measured there.
+  setup works. What says something about other landscapes is the holdout, where both procedures
+  pass too.
 - `/analyzr:relations` and `/analyzr:placements` work in `claude -p` with `--tools ""`. On the dev
   landscape nothing hints at a claim input cut off: no assigned pair was left unjudged.
 
