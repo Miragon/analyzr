@@ -8270,6 +8270,29 @@ a mark on facts a person amended in the claim, a server check of no-link codes (
 cost a verdict), a lower confidence limit for drawn models (rules already leave their pairs to
 people, decision 30 (2)).
 
+**S7 step 1 as delivered** (2026-12-29): every answer keeps its question. Migration 0026 adds the
+nullable `question_kind`, `question_text` and `subject_version` to `open_question_answer`, and
+`recordAnswers` fills them for every way to answer (a note, a sheet's rows, an outside mark, the
+note of an action). API, claims, MCP and recordings are unchanged; nothing reads the columns yet.
+
+- **The version is the one the subject's questions have** (`subjectVersion`,
+  `domain/subject-answers.ts`, hashed): the kinds and fingerprints of an element or a process, so
+  its name, target, message, event definition and scope, not its documentation. A pool without a
+  process has its flows' ends with their facts, and the flows' names, as its question does. So the
+  version changes exactly when a question that offers the outside mark is asked again as a new one.
+- **Null twice**: `question_kind` null means recorded before 0026, and such an answer reaches no
+  agent, ever. With a question, a null version means nothing tells whether the answer still holds:
+  a model, step or chain, or a ref the facts do not know (the message a name amendment writes); a
+  relation or placement needs none, its answer is a note there (S5b). Any other answer holds only
+  while its version is not null and equals the head's.
+- **The text is the item's question as shown**, cut to 2,000 characters like an answer (a pool's
+  question names all its messages), without its reason (`detail`), which may change meanwhile.
+- **The kind's check is its form only**: kinds come and go with the read model, a row keeps its own.
+- **Limits**: a question that only goes (its partner was imported, a link accepted) leaves the
+  version as it is, so step 7 must still ask whether a mark's partner is there by now. „Welche Kopie
+  gilt?“ is versioned by its first copy alone. A pool's new name changes nothing (facts v1 do not
+  know it, and its question stays too). The event `open_question.answered` names no question.
+
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
 path; ad-hoc converters emit specs only; no `derived.kind` `generated` until a skill produces
