@@ -1,8 +1,10 @@
 // Calibration of the hint on contact data in agents' texts (M6 S7 step 4): the
 // contracts' personal-data check, which the web and the CLI run over them, on
-// every text of every recorded submission on the dev landscape nordwind-handel,
-// simulated and live. The landscape and its models hold no contact data, so a
-// hit is a false positive of the pattern, or an agent that made one up.
+// every string of every recorded submission on the dev landscape
+// nordwind-handel, simulated and live. The landscape and its models hold no
+// contact data, so a hit is a false positive of the pattern, or an agent that
+// made one up. Most strings are refs, step ids and types; the basis is the
+// agents' own words and their evidence, counted apart below.
 //
 // Only files named exactly nordwind-handel.jsonl are opened; the test asks for
 // that name in each folder, so it neither reads nor names another landscape's
@@ -38,11 +40,14 @@ async function recordingFiles(): Promise<string[]> {
     .sort();
 }
 
-/** Every string in a submission: rationales, questions, evidence, reasons, the summary, and refs. */
-function strings(value: unknown): string[] {
-  if (typeof value === 'string') return [value];
-  if (Array.isArray(value)) return value.flatMap(strings);
-  if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(strings);
+/** The fields in an agent's own words; `evidence` holds quotes and refs. */
+const WORDS = ['rationale', 'question', 'reason', 'summary'];
+
+/** Every string in a submission with its field's name, so a later field is checked, too. */
+function strings(value: unknown, field = ''): { field: string; text: string }[] {
+  if (typeof value === 'string') return [{ field, text: value }];
+  if (Array.isArray(value)) return value.flatMap((v) => strings(v, field));
+  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([k, v]) => strings(v, k));
   return [];
 }
 
@@ -50,18 +55,23 @@ test('finds no contact data in the recorded agent texts on nordwind-handel', asy
   const files = await recordingFiles();
   const procedures = new Set(files.map((f) => f.split('@')[0]));
   assert.deepEqual([...procedures].sort(), ['analyzr-placements', 'analyzr-relations']);
-  let texts = 0;
+  const counts = new Map<string, number>();
   const hits: string[] = [];
   for (const file of files) {
     const recording = parseRecording(file, await readFile(path.join(RECORDINGS_DIR, file), 'utf8'));
     for (const line of recording.lines) {
-      for (const text of strings(line.submission)) {
-        texts++;
+      for (const { field, text } of strings(line.submission)) {
+        counts.set(field, (counts.get(field) ?? 0) + 1);
         for (const w of personalDataWarnings(text)) hits.push(`${file}: ${w.kind} ${JSON.stringify(text.slice(w.start, w.end))}`);
       }
     }
   }
   assert.deepEqual(hits, []);
-  // eight recordings with 4,748 texts on 2026-12-29: the check ran over what agents really wrote
-  assert.ok(texts > 4000, `${texts} texts in ${files.length} recordings`);
+  // The basis on 2026-12-29, eight recordings: 1,195 texts in the agents' words (290 rationales, 51
+  // questions, 726 reasons, 128 summaries) and 636 evidence entries. The other 2,917 of the 4,748
+  // strings are refs, step ids and types.
+  const basis = `${files.length} recordings: ${JSON.stringify(Object.fromEntries(counts))}`;
+  for (const field of [...WORDS, 'evidence']) assert.ok(counts.get(field), `no ${field} in ${basis}`);
+  assert.ok(WORDS.reduce((n, field) => n + counts.get(field)!, 0) >= 1000, basis);
+  assert.ok(counts.get('evidence')! >= 500, basis);
 });
