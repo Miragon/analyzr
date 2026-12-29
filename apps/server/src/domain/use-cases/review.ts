@@ -449,11 +449,22 @@ export function reviewUseCases(deps: UseCaseDeps) {
           confidence: null,
         };
         const decided: RelationRecord[] = [];
+        const heldAgain: RelationRecord[] = [];
         for (const r of relations) {
-          decided.push(
-            await recordDecision(tx, project.id, actor, r, histories.get(r.id) ?? [], fps, fields),
+          const stored = await recordDecision(
+            tx,
+            project.id,
+            actor,
+            r,
+            histories.get(r.id) ?? [],
+            fps,
+            fields,
           );
+          decided.push(stored);
+          if (settles(r) && stored.status === 'held') heldAgain.push(stored);
         }
+        // As for a single decision.
+        await requeueNotedRelations(tx, actor, project.id, heldAgain, deps.expectedProcedure());
         return { items: await relationViews(tx, project.id, decided, deps.expectedProcedure()) };
       });
     },

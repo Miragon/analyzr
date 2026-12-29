@@ -1127,7 +1127,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    follow-up below judges the pair with the note. So does a noted relation nobody
         //    judged on what is known now (a partner has the pair, or the agent left it out):
         //    obsolete, its note would reach no claim. Whoever judges the pair then withdraws
-        //    what is not current on it.
+        //    what is not current on it. A relation with a missing end goes: no claim gets it.
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
         const notes = lastHumanNotes(relations.values(), histories);
         const touching = await tx.noLinks.listLive(
@@ -1188,6 +1188,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
             if (
               notes.has(key) &&
               relation.status === 'proposed' &&
+              isAssignedRelation(relation) &&
+              !seen.has(key) &&
               !judgedNoLinks.has(key) &&
               !settled.has(key)
             ) {

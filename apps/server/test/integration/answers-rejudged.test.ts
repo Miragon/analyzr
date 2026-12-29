@@ -108,10 +108,10 @@ class Fixture {
     this.base = `/api/v1/projects/${key}`;
   }
 
-  static async create(key: string): Promise<Fixture> {
+  static async create(key: string, receiver = RECEIVER_XML): Promise<Fixture> {
     await t.createProject(key);
     expect((await t.putModel(key, SENDER, SENDER_XML)).status).toBe(201);
-    expect((await t.putModel(key, RECEIVER, RECEIVER_XML)).status).toBe(201);
+    expect((await t.putModel(key, RECEIVER, receiver)).status).toBe(201);
     return new Fixture(key);
   }
 
@@ -459,6 +459,41 @@ describe('a note on a relation that could leave the list', () => {
     expect(await f.open()).toEqual({});
   });
 
+  it('keeps a link only an agent found, whose pair no other claim would be assigned', async () => {
+    // Other names: the pair is only `compatible`, assigned as long as its relation lives.
+    const other = RECEIVER_XML.replace('Auftrag erledigt', 'Fahrer ruft an');
+    const f = await Fixture.create('partner-first-compatible', other);
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    await f.note(TRIGGER, 'Ja, der Fahrer ruft an.');
+    const changed = other.replace('Empfang', 'Wareneingang');
+    expect((await t.putModel(f.key, RECEIVER, changed)).status).toBe(200);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    const origin = await f.claim(agent, SENDER);
+    expect(await f.assignment(origin)).toContain(keyOf(TRIGGER));
+    expect(notesOf(origin.input, TRIGGER)).toEqual(['Ja, der Fahrer ruft an.']);
+    await f.submit(agent, origin, [link(MESSAGE), link(TRIGGER)]);
+    expect((await f.relation(TRIGGER))?.status).toBe('proposed');
+    expect(await f.open()).toEqual({});
+    expect(await f.pairsToJudge()).toBe(0);
+  });
+
+  it('lets a relation go whose element is gone: no agent is assigned it any more', async () => {
+    const f = await Fixture.create('element-gone');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    await f.note(TRIGGER, 'Doch, das gehört zusammen.');
+    const without = process('Process_Send', 'Versand', [
+      { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware versandt', ref: 'WareVersandt' },
+    ]);
+    expect((await t.putModel(f.key, SENDER, without)).status).toBe(200);
+    const next = await f.claim(agent, SENDER);
+    expect(await f.assignment(next)).toEqual([keyOf(MESSAGE)]);
+    expect(await f.submit(agent, next, [], [noLink(MESSAGE)])).toMatchObject({ withdrawn: 1 });
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+    expect(await f.open()).toEqual({});
+  });
+
   it('has a relation that came back judged once more: the claim before it did not list it', async () => {
     const f = await Fixture.create('came-back');
     const agent = await f.agent();
@@ -493,6 +528,29 @@ describe('a note on a relation that could leave the list', () => {
     await f.decide(TRIGGER, { verdict: 'hold', note: 'Wann genau?' });
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     expect(await f.pairsToJudge()).toBe(1);
+    // Holding what a claim already showed needs no further judgement.
+    await f.submit(agent, await f.claim(agent, SENDER), [link(TRIGGER)]);
+    await f.decide(TRIGGER, { verdict: 'accept' });
+    await f.decide(TRIGGER, { verdict: 'hold', note: 'Moment.' });
+    expect(await f.open()).toEqual({});
+  });
+
+  it('does so for many at once', async () => {
+    const f = await Fixture.create('held-again-bulk');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER), link(MESSAGE)]);
+    await f.decide(TRIGGER, { verdict: 'accept' });
+    await f.note(TRIGGER, 'Laut Fachbereich nur in Ausnahmen.');
+    const items = [];
+    for (const pair of [TRIGGER, MESSAGE]) {
+      const r = await f.relation(pair);
+      items.push({ id: r?.id, version: r?.version });
+    }
+    const body = { verdict: 'hold', note: 'Wann genau?', items, expectedCount: 2 };
+    await json(await post(owner, `${f.base}/decisions`, body));
+    expect(await f.queuedBy()).toEqual([`${SENDER}: human note`]);
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(TRIGGER)]);
   });
 });
 
