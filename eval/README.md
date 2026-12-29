@@ -578,9 +578,12 @@ the demo do not know it, and the Docker images leave it out.
 A recording's gaps are those the server stored, one per subject and the newest of
 it; a pool and its process are one subject (`tools/src/gap-score.ts`):
 
-- **planted**: of a fitting kind on a plant's subject. A no-link coded
-  `missing-info` with an end there reports the plant too; for a plant on a
-  process, one with an end anywhere inside it, since pairs end at elements;
+- **planted**: of a fitting kind on a plant's subject, or on another place where
+  „Offene Fragen“ asks the same (the pool of a removed partner, the process of a
+  start without a label). A no-link coded `missing-info` with an end at the
+  subject reports the plant too; for a plant on a process, one with an end
+  anywhere inside it, since pairs end at elements. Where the tasks of both models
+  no-linked a pair, one such code is enough;
 - **natural**: of a fitting kind on a natural gap;
 - **neutral**: on nordwind-gaps, a missing partner at the untouched end of a
   pair that lost its evidence;
@@ -597,7 +600,7 @@ at least three on each. Counts are summed over the runs, then divided:
 |---|---|---|---|---|
 | planted gaps reported | nordwind-gaps | plants reported | 14 × runs | at least 80 % |
 | false gaps | nordwind-handel | gaps neither planted nor natural | stored gaps | at most 15 % |
-| missing-info share | nordwind-handel | pairs no-linked with `missing-info` | pairs no-linked and never proposed | at most 10 % |
+| missing-info share | nordwind-handel | pairs no-linked with `missing-info` in at least one task | pairs no-linked and never proposed | at most 10 % |
 | lost recall | both | proposed pairs of the 31 both landscapes require, without the rule tier | 31 × runs, on each side | at most 5 points less on nordwind-gaps |
 
 Without any gap none is false, and without a no-link none is one too many: an
@@ -606,6 +609,9 @@ confirms them (`confirmed` in `GAP_THRESHOLDS`) every gap gate is **open**. An
 open gate shows its numbers and what would miss a limit, never counts as passed
 and fails nothing. Once they are confirmed, a missed limit is **fail**
 (eval:live then exits 1), fewer runs **incomplete**, everything else **pass**.
+Not every plant is equally hard to infer from what is left; one,
+`message-shipment-dispatched`, a good agent may well propose and not report
+([its README](gaps/nordwind-gaps/README.md#what-the-landscape-still-tells)).
 
 The sections "Gaps" and "Gap gate" of `reports/replay.md` (`gaps` in
 `replay.json`), the console lines and eval:live's `gaps` and `gapGates` appear

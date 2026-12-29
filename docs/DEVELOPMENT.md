@@ -7054,16 +7054,19 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   bytes twice, `--check` on a changed, a missing and an extra file, untouched models byte for byte,
   the facts that differ are the planted ones only, the rule tier no longer finds a lost pair, no
   text says that something was removed, complete diagrams, the 31, nine and two pairs, every subject
-  exists, what it refuses), `gap-score.test.ts` (18 tests on synthetic recordings from
-  `support/gap-recordings.ts`: planted, natural, neutral and false gaps, no-links, a pool and its
-  process, refused and unsubmitted ones, the shared pairs; the gate open, passing, failing and
-  incomplete, each limit at its bound, empty denominators; `eval:replay` on a temporary folder; a
-  copy marked holdout, as gap landscape and as base, without any gap number), `live-gaps.test.ts`
-  (`eval:live` on both landscapes against a fake server, exit 0 with an open gate), server
-  `test/unit/eval-gaps.test.ts` (the eval's subjects and "asked by code" against
-  `src/domain/gaps.ts` and the open questions, every kind on every element of both landscapes),
-  `demo-image.test.ts` (both ignore files, what the demo seeds) and CLI
-  `test/unit/seed-status.test.ts` (seeded under a neutral key, nothing sent names the landscape).
+  exists, no other call without a target, how close the labels stay without a message name, what it
+  refuses, lost pairs that do not follow from their plant included), `gap-score.test.ts` (22 tests
+  on synthetic recordings from `support/gap-recordings.ts`: planted, natural, neutral and false
+  gaps, every kind that joins a question of analyzr itself, no-links, also of a pair two models
+  judged, a pool and its process, refused and unsubmitted ones, the shared pairs; the gate open,
+  passing, failing and incomplete, each limit at its bound, empty denominators; `eval:replay` on a
+  temporary folder; a copy marked holdout, as gap landscape and as base, without any gap number),
+  `live-gaps.test.ts` (`eval:live` on both landscapes against a fake server, exit 0 with an open
+  gate, 1 with a confirmed one that fails), server `test/unit/eval-gaps.test.ts` (the eval's
+  subjects and "asked by code" against `src/domain/gaps.ts` and the open questions, every kind on
+  every element of both landscapes), `demo-image.test.ts` (both ignore files, what the demo seeds)
+  and CLI `test/unit/seed-status.test.ts` (seeded under a neutral key, nothing sent names the
+  landscape).
 - M6 S5c-1 "Actions": server `test/unit/open-question-actions.test.ts` (9 tests on a synthetic
   landscape from `test/support/open-questions-synthetic.ts`: every kind's actions with at most
   one primary and a note on every question; R1 for calls and pools, by the direction a link

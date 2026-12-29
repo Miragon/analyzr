@@ -8458,17 +8458,24 @@ REST; another project is `not-found`. The snapshot has 24 tools, the other 23 en
 **S7 step 6 as delivered: `nordwind-gaps`, its scorer and the gap gate** (2026-12-29). Nothing about
 what agents judge changes, and no recording exists yet; the reports are byte for byte the same.
 
-- **The landscape** ([README](../eval/gaps/nordwind-gaps/README.md)): 29 models, 12 of them with one
-  or two facts removed, 17 copies of `nordwind-handel`'s; 5 documentations, 3 message names, 2 call
+- **The landscape** ([README](../eval/gaps/nordwind-gaps/README.md)): 29 models, 13 of them with one
+  or two facts removed, 16 copies of `nordwind-handel`'s; 5 documentations, 3 message names, 2 call
   targets, 2 partner models behind a pool, 2 start labels, nine required pairs without their
   evidence. `eval/tools/gaps.mjs` writes everything but `expected-gaps.yaml` and the README, the
-  relations' truth included, and refuses a plant that removes nothing or loses a pair it does not
-  list. CI checks it with the corpus (`pnpm --filter @analyzr/eval-tools check`).
+  relations' truth included. It refuses a plant that removes nothing, a lost pair that ends
+  elsewhere, and a required pair at a removed model, message name, call target or start label that
+  no plant lists; which pairs a removed documentation costs only a reader can tell. CI checks the
+  landscape with the corpus (`pnpm --filter @analyzr/eval-tools check`).
 - **Two message names replaced** the first choice, since the models tell the partner elsewhere: the
   order import's documentation („forwards them to the shop“) and the credit check's (the dealers it
-  checks). Removed instead: `logistik/shipping#Event_ShipmentDispatched` and
-  `vertrieb/order-handling#Event_PaymentAllocated`. The two start events also lost their telling
-  ids.
+  checks). Removed instead: `service/returns#Task_AwaitCreditNote` and
+  `logistik/shipping#Event_ShipmentDispatched`. The latter is the weakest plant, kept for want of a
+  better one: its label translates into its partner's, so an agent may rightly propose the pair and
+  report nothing (the README compares it with the other message ends). The two start events also
+  lost their telling ids.
+- **Allowed kinds**: per plant every kind under which „Offene Fragen“ asks the same at that place,
+  so a start without a label counts at its process too („Was startet …?“). A test holds the lists
+  against the server's merging rules, exceptions with their reason.
 - **The natural gaps**: twelve facts somebody would have to be asked for at `nordwind-handel` as it
   is, judged by reading its models and committed before any live run; no run may change them.
 - **The score** (`gap-score.ts`): planted, natural, neutral (the missing partner at the untouched
@@ -8482,7 +8489,7 @@ what agents judge changes, and no recording exists yet; the reports are byte for
   |---|---|---|
   | planted gaps reported (`nordwind-gaps`) | plants with a fitting gap or a `missing-info` no-link / 14 × runs | at least 80 % |
   | false gaps (`nordwind-handel`) | gaps neither planted nor natural / gaps stored | at most 15 % |
-  | `missing-info` share (`nordwind-handel`) | pairs no-linked with it / pairs no-linked and never proposed | at most 10 % |
+  | `missing-info` share (`nordwind-handel`) | pairs no-linked with it in at least one task / pairs no-linked and never proposed | at most 10 % |
   | lost recall (both) | proposed pairs among the 31 both require / 31 × runs, the difference | at most 5 points |
 
   **Open for the owner:** these limits. Until they are confirmed (`GAP_THRESHOLDS`) the gate says
