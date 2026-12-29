@@ -1297,7 +1297,7 @@ without a warning, and ships with S2, which stores the warnings.
   md|csv|json] [-o <file>]` (`--group` since UX2a).
 - **Summaries** (`summary-note`) are shown only if the owner reverses the resolution of
   M3-RELATIONS-PROCEDURE.md question 1 (§10.2); without it S4 leaves them out.
-- **MCP** `list_open_questions` (read) comes with S7, after the live runs.
+- **MCP** `list_open_questions` (read) came with S7 step 5 (§8 "S7 step 5 as delivered").
 
 ### 4.5 Answering in the UI, and re-analysis only where the input changed
 
@@ -1408,7 +1408,8 @@ every open process again, because the judgement bases include the procedure.
   Model amendments need none of this: they reach agents as facts of a new revision (S5c-2).
   Optionally the facts a human set by amendment are marked in the claim input, so agents weigh them
   as human input.
-- **MCP** `list_open_questions`; the interview skills' texts as MCP prompts.
+- **MCP** `list_open_questions` (§8 "S7 step 5 as delivered"); the interview skills' texts as MCP
+  prompts (postponed, decision 62 (4)).
 - **Personal-data guard** on agent free text (e-mail, phone, IBAN patterns, as S5a checks human
   answers), warning-only at first, calibrated on the corpus: a hint where people read or pass on
   such a text, nothing at the submission (§8 "S7 step 4 as delivered").
@@ -1452,7 +1453,7 @@ per target, saved in one request). Types: `decide`, `link`, `place`, `choose-cop
 `requeue`, `fix-link`, `amend` and `withdraw-amendment` (S5c-2), `note`. At most one action is
 primary; `label` is German and from code, so the tab, the model view and the CLI say the same.
 Informational items get none; every other item also has `note` („Notiz hinzufügen“, not
-repeated below). Only REST carries `actions` (MCP `list_open_questions` comes with S7).
+repeated below). Only REST carries `actions` (MCP `list_open_questions` leaves them out).
 `actionsFor` reads the chain finding's `state` (`value-chain/findings.ts`: `held`, `proposed`,
 `none`) and never offers `amend` on a call whose target is an expression in either dialect
 (`^\s*=`, `${`, `#{`), whatever the engine: without an engine facts v1 treat only JUEL as
@@ -2044,8 +2045,9 @@ change list; the personal-data check warns and never blocks, as for notes. Erasu
 
 Skills in `analyzr-integrate`, nothing new in analyzr's core:
 
-1. **Interview guide** (`interview-guide`): reads the open questions (a file now: the CLI's JSON
-   list, else the web's Markdown or CSV export; MCP after S7), groups them by `askWho`, keeps
+1. **Interview guide** (`interview-guide`): reads the open questions (a file: the CLI's JSON
+   list, else the web's Markdown or CSV export; since S7 step 5 over MCP where neither the
+   consultant nor the CLI gives one), groups them by `askWho`, keeps
    analyzr's order (the questions that unlock the most first), adds per question what the landscape
    already says (refs) and keeps the question ids, so answers map back. Output Markdown. Address
    form for customer employees: „du“ (decision 31 (2), §10.3). Delivered in S6 step 2 with
@@ -8418,6 +8420,31 @@ or stored value changes, and nothing blocks.
 - **Limits:** names of people are never found; no hint on the process map, whose code is at 32.9 of
   its 33 KB (it shows a proposal's question, which the review screen shows with the hint), and none
   in `analyzr questions` as text or JSON.
+
+**S7 step 5 as delivered: `list_open_questions` over MCP** (2026-12-29). A read tool over the use
+case of `GET …/open-questions`, for agents outside the pipeline: REST's filters (`group` as a list),
+its cursor pages (default 50) and its items with their notes and marks, without each item's
+`actions` and the page's `askByModel`, which serve only the web. Any token may read them, as on
+REST; another project is `not-found`. The snapshot has 24 tools, the other 23 entries unchanged.
+
+- **What agents are told**: people answer in the web, no tool answers or closes a question, and the
+  tool is no part of a claimed task, which is judged on its input as the procedure says. The
+  server's instructions name open questions, notes and answers as data, as they do labels.
+- **The interview skills** (integrate plugin 0.1.20) may use it, `impact_of` and
+  `trace_landscape_path`. interview-guide keeps the file first (one the consultant names, else the
+  CLI's list): the script copies every question and id from it, checks the guide and writes the
+  record interview-facts needs. Only without either does it read the questions over MCP. Then the
+  agent writes the guide itself in the script's structure, since the script reads files only and the
+  read lock keeps the agent out of `interviews/questions/`. That guide holds none of the agent's own
+  words and has no record, so its answers are entered by hand; the skill says so before it writes
+  and names the web's export as the way to have both. No script changed.
+- **Size**: on `nordwind-handel` after the simulation agent 103 items are 78 KB, the largest page of
+  50 is 42.5 KB.
+- **Limits**: nothing but the tool's text keeps a pipeline agent from calling it while it works on a
+  task. On `nordwind-gaps` that would show it the signals for much of what was removed, so the first
+  live runs of step 7 should check whether it was called. The tool shows what the tab shows, so also
+  notes recorded before step 1, as REST always did for a read token; no claim carries them. The
+  Claude Desktop start prompt still takes the attached export.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's

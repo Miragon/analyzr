@@ -4765,8 +4765,8 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 (M5 §9 "S7 as delivered"): the MCP tools `impact_of` and
 `trace_landscape_path` answer what REST answers, and the description of `get_value_chain` and the
 prompt `draft_value_chain` no longer send a human to a tab that a project without a chain does not
-have. With it M5's slices are done; S8 is not built (decision 50 (2)). Left for the next plugin
-release: the two tools in the interview skills' list of read tools.
+have. With it M5's slices are done; S8 is not built (decision 50 (2)). The interview skills' list of
+read tools has the two since the integrate plugin 0.1.20 (M6 S7 step 5).
 
 **Open since decision 56:** the way back from a chain saved by mistake is done, „Mehr ›
 Wertschöpfungskette löschen…“ on the chain page for owners (decision 57 (4); M4 §4 "Deleting the
