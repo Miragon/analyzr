@@ -3,7 +3,8 @@
  * personal-data check (true and false positives on texts as process
  * landscapes have them), the answer kinds and their labels, and the reader
  * of a filled-in sheet; the groups, their filter and the export's default
- * (UX2a).
+ * (UX2a); the agents' words in an item and the hint on contact data in them
+ * (M6 S7 step 4).
  */
 import { readFileSync } from 'node:fs';
 
@@ -19,6 +20,7 @@ import {
   OpenQuestionGroup,
   OpenQuestionPage,
   OpenQuestionQuery,
+  OpenQuestionSource,
   exportGroups,
 } from '../src/api/open-questions.ts';
 import {
@@ -30,10 +32,12 @@ import {
 import {
   OPEN_QUESTION_ANSWER_KIND_LABELS,
   OPEN_QUESTION_GROUP_LABELS,
+  agentTexts,
   answerKindFromCell,
 } from '../src/open-question-labels.ts';
 import {
   PERSONAL_DATA_KINDS,
+  agentContactHint,
   personalDataHint,
   personalDataWarnings,
 } from '../src/personal-data.ts';
@@ -239,10 +243,60 @@ describe('the personal-data check', () => {
     expect(PERSONAL_DATA_KINDS).toEqual(['email', 'phone', 'iban']);
   });
 
+  it('says at an agent’s text what it found, before the text is passed on (M6 S7 step 4)', () => {
+    const hint = (text: string) => agentContactHint(personalDataWarnings(text));
+    expect(hint('Der Prozess passt fachlich nicht.')).toBeNull();
+    expect(hint('Laut a@b.de.')).toBe(
+      'Enthält vermutlich eine E-Mail-Adresse. Prüf das, bevor du den Text weitergibst.',
+    );
+    expect(hint('Tel. 0171 1234567')).toBe(
+      'Enthält vermutlich eine Telefonnummer. Prüf das, bevor du den Text weitergibst.',
+    );
+    expect(hint('IBAN DE89 3704 0044 0532 0130 00')).toBe(
+      'Enthält vermutlich eine IBAN. Prüf das, bevor du den Text weitergibst.',
+    );
+    expect(hint('a@b.de, 0171 1234567, c@d.de, DE89370400440532013000')).toBe(
+      'Enthält vermutlich 2 E-Mail-Adressen, eine Telefonnummer und eine IBAN. ' +
+        'Prüf das, bevor du den Text weitergibst.',
+    );
+  });
+
   it('is zod-free, so the web can load it in a lazy chunk', () => {
     for (const file of ['personal-data.ts', 'open-question-csv.ts', 'open-question-labels.ts']) {
       const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
       expect(source, file).not.toMatch(/^import (?!type )/m);
+    }
+  });
+});
+
+describe('the agents’ words in an item (M6 S7 step 4)', () => {
+  const texts = (source: OpenQuestionSource, detail: string | null = null) =>
+    agentTexts({ source, text: 'Der Text.', detail });
+
+  it('are the question or summary itself, or the reason behind a question from code', () => {
+    expect(texts('agent-question')).toEqual(['Der Text.']);
+    expect(texts('summary')).toEqual(['Der Text.']);
+    expect(texts('unsure', 'Passt zu zwei Schritten.')).toEqual(['Passt zu zwei Schritten.']);
+    expect(texts('no-link', 'call-target: A.\ncall-target: B.')).toEqual([
+      'call-target: A.\ncall-target: B.',
+    ]);
+    expect(texts('unsure')).toEqual([]);
+  });
+
+  it('are the attributed lines alone where a no-link joined a question from code', () => {
+    const detail =
+      'Das Ziel „service@firma.de“ gibt es in keinem Modell.\n' +
+      'Laut Agent: call-target: Frag a@b.de.\n' +
+      'Laut Agent: Zweite Zeile.';
+    for (const source of ['finding', 'signal'] as const)
+      expect(texts(source, detail)).toEqual(['call-target: Frag a@b.de.', 'Zweite Zeile.']);
+  });
+
+  it('are none of a human’s and none of analyzr’s', () => {
+    for (const source of OpenQuestionSource.options) {
+      if (['agent-question', 'summary', 'unsure', 'no-link'].includes(source)) continue;
+      expect(texts(source, 'Aus dem Code.'), source).toEqual([]);
+      expect(texts(source), source).toEqual([]);
     }
   });
 });
