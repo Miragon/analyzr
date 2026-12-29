@@ -3450,10 +3450,15 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   addresses, phone numbers and IBANs (`@analyzr/contracts/personal-data`, warnings only). On a
   relation or placement the text becomes a human note through `recordRelationNote` or
   `addPlacementNote` (since M6 S5b that queues agents to judge the pair or process again; a held
-  placement stays held and its process not due), else it stays in `open_question_answer`. The CSV
-  export holds an answered item's latest answer and kind; `readAnswerSheet`
-  (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's spreadsheet
-  number, and both clients send only the filled rows (UTF-8 only).
+  placement stays held and its process not due), else it stays in `open_question_answer`. Every
+  answer keeps its question there (M6 S7 step 1, `domain/subject-answers.ts`): the item's kind, its
+  text cut to 2,000 characters (`askedText`) and `subjectVersion` of its subject, which a later
+  read computes again from the head facts and which changes exactly when a question about it that
+  offers the outside mark gets a new id; null for a subject without facts of its own and on rows
+  recorded before migration 0026. No route shows them yet. The CSV export holds an answered item's
+  latest answer and kind; `readAnswerSheet` (`@analyzr/contracts/open-question-csv`) reads a
+  re-saved sheet with each row's spreadsheet number, and both clients send only the filled rows
+  (UTF-8 only).
 - **Answering by action (S5c-1):** every item carries `actions` (`{type, primary, label}` plus
   the picker, `suggested` targets with the `proposals` a link to each accepts, `exclude`d
   processes, the pairs, the copies, the fixed step or what `decide` decides; at most one primary;
@@ -5349,7 +5354,13 @@ with a human note on a relation (`0025_pending_start_step.sql`, generated, the i
 hand); `requeueNotedPairs` in `main.ts` queues what the notes from before S5b affect, each project
 in a transaction of its own that deletes its row, never on the read-only demo. A project whose
 step fails is logged and keeps its row for the next start; the others go on.
-`migration-noted-pairs.test.ts` runs it on a database migrated to 0024 that holds notes.
+`migration-noted-pairs.test.ts` runs it on a database migrated to 0024 that holds notes. M6 S7
+step 1 adds the nullable `question_kind`, `question_text` and `subject_version` to
+`open_question_answer` (checks: kind and text together or not at all, the text 1–2,000 characters,
+the kind by its form only, so a new question kind needs no migration; a version of 64 hex
+characters, only with a question and only on a ref or a process) (`0026_answer_question.sql`,
+generated, without a backfill; 0012's triggers stay, so nothing fills them in later);
+`migration-answer-question.test.ts` runs it on a database migrated to 0025 that holds answers.
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -6913,6 +6924,13 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   process waiting for a claim with a note), unit `judge-once.test.ts` ("the human notes in the
   basis") and `status.test.ts`; the texts in the web's `open-question-answers-lib.test.ts` and the
   CLI's `questions-answer.test.ts`.
+- M6 S7 step 1 "Answers keep their question": server `test/unit/subject-answers.test.ts` (10 tests:
+  the version of an element, a process and a black box, what must and must not change it, null for
+  every other subject and once the head no longer tells what it is, in step with the ids of the
+  questions that offer the outside mark), `test/integration/migration-answer-question.test.ts` (0026
+  on a database with answers: rows stay as they were, still append-only, half a question refused),
+  and what each way to answer keeps (`test/support/kept-questions.ts`) in
+  `open-question-answers.test.ts`, `open-question-actions.test.ts` and `placement-pipeline.test.ts`.
 - M6 S5c-1 "Actions": server `test/unit/open-question-actions.test.ts` (9 tests on a synthetic
   landscape from `test/support/open-questions-synthetic.ts`: every kind's actions with at most
   one primary and a note on every question; R1 for calls and pools, by the direction a link

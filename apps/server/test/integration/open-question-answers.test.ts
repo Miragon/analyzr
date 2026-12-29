@@ -22,6 +22,9 @@
  *   breaks and Unicode form a spreadsheet writes; an S5a sheet with
  *   `Antwortart` still reads („Liegt außerhalb …“ marks, on a relation it
  *   is a note);
+ * - every way to answer keeps the item's kind and question and its subject's
+ *   version (M6 S7), which the head facts alone give again; the version stays
+ *   through a change elsewhere and changes with the subject;
  * - humans only (agents get `human-decision-required` with the tab's URL),
  *   ids that name no current item are 404, both tables are append-only and
  *   their checks hold.
@@ -54,6 +57,7 @@ import { libraryAnalysis } from '../../src/analysis.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import { headSubjectVersion, keptOf, keptQuestions } from '../support/kept-questions.ts';
 import { asAgent, claim, post } from '../support/pipeline.ts';
 import { NORDWIND_CHAIN, chainPath } from '../support/value-chain.ts';
 
@@ -275,6 +279,15 @@ describe('notes and outside marks on nordwind-handel', () => {
         seq: String(result.answer.seq),
       },
     ]);
+    // The row keeps the hold's question; a relation has no version of its own.
+    expect(await keptQuestions(database.db, P)).toEqual([
+      {
+        question_id: item.id,
+        question_kind: 'held',
+        question_text: 'Gilt diese Verbindung in jedem Fall?',
+        subject_version: null,
+      },
+    ]);
     // The list shows the item as the response did, still open; nothing is answered.
     const after = await listAll();
     heldItem = after.find((q) => q.id === item.id) as OpenQuestion;
@@ -394,6 +407,14 @@ describe('notes and outside marks on nordwind-handel', () => {
       ['outside-mark', false],
       ['outside-mark', true],
     ]);
+    // The note and both marks keep the same question on the same state of the call.
+    const kept = await keptOf(database.db, P, item);
+    expect(kept).toMatchObject({
+      question_kind: 'call-target-unknown',
+      question_text: 'Welchen Prozess ruft „Run fraud check“ auf?',
+    });
+    expect(kept.subject_version).toMatch(/^[0-9a-f]{64}$/);
+    expect((await keptQuestions(database.db, P)).slice(1)).toEqual([kept, kept, kept]);
   });
 
   let changedId: string;
@@ -407,6 +428,8 @@ describe('notes and outside marks on nordwind-handel', () => {
     ).toBe(200);
     expect(await csvIds()).toEqual(ids);
     expect((await listAll()).find((q) => q.id === findingItem.id)?.state).toBe('answered');
+    const answered = (await keptQuestions(database.db, P)).at(-1)?.subject_version;
+    expect(await headSubjectVersion(database.db, P, findingItem.subject)).toBe(answered);
     // The subject changes: a new id, open again; the rows stay with the old id.
     expect(
       (
@@ -421,6 +444,7 @@ describe('notes and outside marks on nordwind-handel', () => {
     expect(items.some((q) => q.id === findingItem.id)).toBe(false);
     const reopened = items.find((q) => q.source === 'finding' && q.subject.id === FRAUD_CHECK);
     expect(reopened).toMatchObject({ state: 'open', answers: [] });
+    expect(await headSubjectVersion(database.db, P, findingItem.subject)).not.toBe(answered);
     changedId = findingItem.id;
     // The held relation is untouched by the other model's change.
     expect(items.find((q) => q.id === heldItem.id)?.answers).toHaveLength(1);
@@ -502,6 +526,10 @@ describe('notes and outside marks on nordwind-handel', () => {
     expect(done).toMatchObject({ dryRun: false, ...expected });
     expect(await rows()).toHaveLength(stored + 2);
     const items = new Map((await listAll()).map((q) => [q.id, q]));
+    const recorded = done.rows.filter((r) => r.outcome === 'recorded').map((r) => items.get(r.id));
+    expect((await keptQuestions(database.db, P)).slice(stored)).toEqual(
+      await Promise.all(recorded.map((q) => keptOf(database.db, P, q as OpenQuestion))),
+    );
     expect(items.get(a.id)?.answers.map((x) => x.text)).toEqual(['Gehört zum Vertrieb.']);
     expect(items.get(d.id)?.answers.map((x) => [x.kind, x.role])).toEqual([['answer', 'note']]);
     // Notes leave every item open.
@@ -570,6 +598,10 @@ describe('notes and outside marks on nordwind-handel', () => {
       [pool.id, 'recorded', 'outside-landscape', 'answer'],
       [heldItem.id, 'recorded', 'answer', 'relation-note'],
     ]);
+    // The pool has no fact, and still a version: its message flows.
+    const kept = await Promise.all([pool, heldItem].map((q) => keptOf(database.db, P, q)));
+    expect(kept.map((k) => k.subject_version !== null)).toEqual([true, false]);
+    expect((await keptQuestions(database.db, P)).slice(-2)).toEqual(kept);
     const after = new Map((await listAll()).map((q) => [q.id, q]));
     expect(after.get(pool.id)?.state).toBe('answered');
     expect(after.get(pool.id)?.answers.at(-1)).toMatchObject({
@@ -593,6 +625,30 @@ describe('notes and outside marks on nordwind-handel', () => {
       ).json(),
     );
     expect(again.rows).toMatchObject([{ outcome: 'unchanged', kind: 'outside-landscape' }]);
+  });
+
+  it('cuts a question longer than an answer may be, so its answer is still recorded', async () => {
+    // A pool's question names every message it exchanges.
+    const flows = Array.from(
+      { length: 30 },
+      (_, i) =>
+        `<bpmn:messageFlow id="Flow_${i}" name="Meldung ${i} ${'x'.repeat(100)}" sourceRef="Task_Melden" targetRef="Pool_Amt"/>`,
+    ).join('');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="Defs" targetNamespace="http://example.org/bpmn">
+  <bpmn:collaboration id="Collab"><bpmn:participant id="Pool_M" processRef="P_Melden"/><bpmn:participant id="Pool_Amt" name="Amt"/>${flows}</bpmn:collaboration>
+  <bpmn:process id="P_Melden" name="Meldewesen"><bpmn:sendTask id="Task_Melden" name="Melden"/></bpmn:process>
+</bpmn:definitions>`;
+    expect((await t.putModel(P, 'recht/meldewesen', xml)).status).toBe(201);
+    const pool = (await listAll()).find((q) => q.subject.id === 'recht/meldewesen#Pool_Amt');
+    if (!pool) throw new Error('no pool');
+    expect(pool.text.length).toBeGreaterThan(3000);
+    expect((await act(pool.id, { type: 'outside' })).status).toBe(201);
+    const kept = (await keptQuestions(database.db, P)).at(-1);
+    expect(kept).toEqual({
+      ...(await keptOf(database.db, P, pool)),
+      question_text: `${pool.text.slice(0, 1999)}…`,
+    });
   });
 
   it('lets only humans answer and act, and only on current questions', async () => {
@@ -640,6 +696,10 @@ describe('notes and outside marks on nordwind-handel', () => {
     for (const [statement, message] of [
       [
         'UPDATE open_question_answer SET kind = kind',
+        /open_question_answer is append-only: UPDATE/,
+      ],
+      [
+        'UPDATE open_question_answer SET question_text = question_text',
         /open_question_answer is append-only: UPDATE/,
       ],
       ['DELETE FROM open_question_answer', /open_question_answer is append-only: DELETE/],

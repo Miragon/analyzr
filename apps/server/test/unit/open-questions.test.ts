@@ -90,6 +90,7 @@ import type {
 } from '../../src/domain/ports.ts';
 import { pairKey } from '../../src/domain/judgements.ts';
 import { recomputeStatus } from '../../src/domain/status.ts';
+import { subjectVersion } from '../../src/domain/subject-answers.ts';
 import { CORPUS_DIR, corpusFiles } from '../support/corpus.ts';
 import {
   AT,
@@ -1352,6 +1353,9 @@ function stored(
     questionId: q.id,
     subjectType: q.subject.type,
     subjectId: q.subject.id,
+    questionKind: q.kind,
+    questionText: q.text,
+    subjectVersion: null,
     kind: 'answer',
     text: note === null ? `Antwort ${n}` : null,
     noteAssertionId: note,
@@ -1840,14 +1844,14 @@ describe('where an answer lands (the use case on a stand-in transaction)', () =>
 
   it('records a note on a relation or placement, a text otherwise, a mark with or without a note', async () => {
     const input = await synthetic();
-    const items = openQuestions(input);
+    const { index, items } = buildOpenQuestions(input);
     const relation = items.find((q) => q.kind === 'held' && q.subject.type === 'relation');
     const placementItem = items.find((q) => q.subject.type === 'placement');
     const finding = items.find((q) => q.source === 'finding');
     const pool = items.find((q) => q.kind === 'black-box-partner');
     if (!relation || !placementItem || !finding || !pool) throw new Error('missing items');
     const { tx, written, events } = standIn(input);
-    const recorded = await recordAnswers(tx, PROJECT, HUMAN_ACTOR, [
+    const recorded = await recordAnswers(tx, PROJECT, HUMAN_ACTOR, index, [
       { question: relation, kind: 'answer', text: 'Ja, als Nachricht.' },
       { question: placementItem, kind: 'answer', text: 'Kommt ins Modell.' },
       { question: finding, kind: 'outside-landscape', text: 'Extern.' },
@@ -1873,6 +1877,25 @@ describe('where an answer lands (the use case on a stand-in transaction)', () =>
     expect(written[3]?.row['noteAssertionId']).toBe(written[2]?.row['id']);
     expect(written[4]?.row['noteAssertionId']).toBeNull();
     expect(written[5]?.row).toMatchObject({ text: null, noteAssertionId: null });
+    // Each row keeps the question it answers; an element and a pool have a version (M6 S7).
+    expect(
+      [relation, placementItem, finding, pool].map((q) => [
+        q.kind,
+        q.text,
+        subjectVersion(index, q.subject),
+      ]),
+    ).toEqual(
+      [1, 3, 4, 5].map((i) => {
+        const row = written[i]?.row;
+        return [row?.['questionKind'], row?.['questionText'], row?.['subjectVersion']];
+      }),
+    );
+    expect([1, 3, 4, 5].map((i) => written[i]?.row['subjectVersion'] !== null)).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
     expect(events.map((e) => e.type)).toEqual([
       'relation.noted',
       'open_question.answered',
@@ -1896,7 +1919,7 @@ describe('where an answer lands (the use case on a stand-in transaction)', () =>
     ]);
     // Never a mark on a relation or placement (they are decided instead).
     await expect(
-      recordAnswers(tx, PROJECT, HUMAN_ACTOR, [
+      recordAnswers(tx, PROJECT, HUMAN_ACTOR, index, [
         { question: relation, kind: 'outside-landscape', text: null },
       ]),
     ).rejects.toThrow(/outside mark on a relation or placement/);
@@ -1904,11 +1927,12 @@ describe('where an answer lands (the use case on a stand-in transaction)', () =>
 
   it('lets only humans answer', async () => {
     const input = await synthetic();
-    const finding = openQuestions(input).find((q) => q.source === 'finding');
+    const { index, items } = buildOpenQuestions(input);
+    const finding = items.find((q) => q.source === 'finding');
     if (!finding) throw new Error('no finding');
     const { tx, written } = standIn(input);
     await expect(
-      recordAnswers(tx, PROJECT, { ...HUMAN_ACTOR, kind: 'service', interactive: false }, [
+      recordAnswers(tx, PROJECT, { ...HUMAN_ACTOR, kind: 'service', interactive: false }, index, [
         { question: finding, kind: 'answer', text: 'Agent.' },
       ]),
     ).rejects.toBeInstanceOf(DomainError);
