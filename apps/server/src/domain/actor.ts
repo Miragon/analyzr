@@ -44,3 +44,16 @@ export const DEMO_VISITOR_SUBJECT = 'visitor';
 export function sourceKindOf(actor: Actor): Exclude<SourceKind, 'rule'> {
   return actor.kind === 'user' && actor.interactive ? 'human' : 'agent';
 }
+
+/** The rule tier's system principal as the actor of a server step (no caller). */
+export function systemActor(principalId: PrincipalId): Actor {
+  return {
+    principalId,
+    kind: 'service',
+    handle: RULES_SUBJECT,
+    clientId: null,
+    interactive: false,
+    scopes: [],
+    binding: null,
+  };
+}

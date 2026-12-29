@@ -50,17 +50,21 @@ import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { visibleFindings } from '../findings.ts';
 import { headFingerprints } from '../fingerprints.ts';
-import { cancelTask, queueTask } from '../ingest.ts';
+import { cancelTask, queueTask, type RelationsQueueReason } from '../ingest.ts';
 import {
+  currentlyJudged,
+  heldAssignment,
   isAssignedRelation,
-  isCurrent,
+  lastHumanNotes,
   linkJudgements,
   livePipelineProposals,
   modelOf,
   noLinkJudgement,
+  notedSince,
   pairKey,
   planClaim,
   relationPair,
+  sawNotes,
   settles,
   staleFor,
   type PartnerTask,
@@ -80,6 +84,7 @@ import {
   type RelationRecord,
   type StoredAssertion,
   type StoredNoLink,
+  type SubmissionOrigin,
   type TaskDetail,
   type Tx,
 } from '../ports.ts';
@@ -309,13 +314,9 @@ async function renderClaims(
     // As `GET …/findings` lists them; the input keeps those touching the model.
     const findings = visibleFindings(await tx.findings.list(projectId), relations);
     const heads = await tx.revisions.headHashes(projectId);
-    const links = linkJudgements(
-      relations,
-      histories,
-      await tx.submissions.originModels(projectId),
-      heads,
-      procedure,
-    );
+    const origins = await tx.submissions.origins(projectId);
+    const notes = lastHumanNotes(relations, histories);
+    const links = linkJudgements(relations, histories, origins, heads, procedure);
     const settled = new Set(
       relations.filter(settles).map((r) => naturalKey(r.type, r.fromRef, r.toRef)),
     );
@@ -373,7 +374,7 @@ async function renderClaims(
           });
           continue;
         }
-        const assignment = new Set((t.assignment ?? []).map(pairKey));
+        const assignment = new Set(heldAssignment(t.assignment, t.claimedSeq, notes).map(pairKey));
         const live = t.leaseUntil !== null && t.leaseUntil > now;
         partners.set(t.modelKey, {
           state: 'claimed',
@@ -395,7 +396,7 @@ async function renderClaims(
         relations: pairs.relations(task.modelKey),
         judgements: [
           ...links.filter((j) => touchesPair(j, task.modelKey)),
-          ...noLinks.map(noLinkJudgement),
+          ...noLinks.map((n) => noLinkJudgement(n, origins, notes)),
         ],
         settled,
         partners,
@@ -993,16 +994,30 @@ export function analysisUseCases(deps: UseCaseDeps) {
           if (hash === undefined) throw new Error(`no head of ${key} for a validated ref`);
           return hash;
         };
+        const histories = byRelation<AssertionRecord>(
+          await tx.assertions.listForProject(project.id),
+        );
+        // The human notes this claim showed, by pair (M6 S5b): a judgement whose own claim
+        // missed one rests on less than this submission's.
+        const origins: Map<string, SubmissionOrigin> = await tx.submissions.origins(project.id);
+        const shown = lastHumanNotes(relations.values(), histories, task.claimedSeq ?? 0);
+        const missedNote = (id: string | null, key: string): boolean =>
+          !sawNotes(
+            (id === null ? undefined : origins.get(id))?.claimedSeq ?? null,
+            shown.get(key),
+          );
+        origins.set(submissionId, { modelKey: task.modelKey, claimedSeq: task.claimedSeq });
         const ctx: ProposalContext = {
           tx,
           projectId: project.id,
           actor,
           fps: headFingerprints(projectFacts),
           relations,
-          histories: byRelation<AssertionRecord>(await tx.assertions.listForProject(project.id)),
+          histories,
           declared: { procedure: body.procedure, llmModel: body.llmModel },
           submissionId,
           basisOf: (from, to) => ({ fromHash: hashOf(from), toHash: hashOf(to) }),
+          missedNote,
         };
         const by = { principalId: actor.principalId, clientId: actor.clientId };
 
@@ -1049,10 +1064,11 @@ export function analysisUseCases(deps: UseCaseDeps) {
           items.push({ index, result: effect, relationId: relation.id, status: null });
         }
 
-        // 2. No-links: `duplicate` against the caller's live, current no-link on the typed pair.
+        // 2. No-links: `duplicate` against the caller's live, current no-link on the typed pair,
+        //    unless its claim missed a note this one showed.
         const ownCurrent = new Set(
           (await tx.noLinks.listLive(project.id, { principalId: actor.principalId }, procedure))
-            .filter((n) => n.current)
+            .filter((n) => n.current && !missedNote(n.submissionId, noLinkKey(n)))
             .map(noLinkKey),
         );
         const noLinkItems: { index: number; result: NoLinkOutcome }[] = [];
@@ -1103,7 +1119,19 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    caller's own judgement from an analysis of this model that a judgement of
         //    this submission replaces: its proposal by a valid no-link item (stored or
         //    duplicate), its no-link by a valid proposal item or a stored no-link.
-        const origins = await tx.submissions.originModels(project.id);
+        //    A judgement on a pair this submission judged on a note it missed is stale, too
+        //    (M6 S5b). A relation noted since this claim keeps its proposals: the verdict missed
+        //    the note, and without them the relation would leave the review list with it; the
+        //    follow-up below judges the pair with the note.
+        const noted = notedSince(relations.values(), histories, task.claimedSeq);
+        let deferred = false;
+        const answered = (key: string, relation: RelationRecord | undefined): boolean =>
+          judgedNoLinks.has(key) ||
+          (seen.has(key) &&
+            relation !== undefined &&
+            livePipelineProposals(histories.get(relation.id) ?? []).some(
+              (a) => a.principalId === actor.principalId && !missedNote(a.submissionId, key),
+            ));
         const stale = (j: Parameters<typeof staleFor>[3]) =>
           staleFor(task.modelKey, task.factsHash, procedure, j);
         let withdrawn = 0;
@@ -1111,21 +1139,27 @@ export function analysisUseCases(deps: UseCaseDeps) {
           if (relation.type === 'manual' || !touches(relation, task.modelKey)) continue;
           const key = naturalKey(relation.type, relation.fromRef, relation.toRef);
           let current = relation;
-          for (const stance of livePipelineProposals(ctx.histories.get(relation.id) ?? [])) {
+          for (const stance of livePipelineProposals(histories.get(relation.id) ?? [])) {
             if (stance.submissionId === submissionId) continue;
-            const superseded = stale({
-              from: relation.fromRef,
-              to: relation.toRef,
-              fromHash: stance.fromHash,
-              toHash: stance.toHash,
-              procedure: stance.declared?.procedure ?? null,
-            });
+            const superseded =
+              stale({
+                from: relation.fromRef,
+                to: relation.toRef,
+                fromHash: stance.fromHash,
+                toHash: stance.toHash,
+                procedure: stance.declared?.procedure ?? null,
+              }) ||
+              (missedNote(stance.submissionId, key) && answered(key, relation));
             const replaced =
               stance.principalId === actor.principalId &&
               stance.submissionId !== null &&
-              origins.get(stance.submissionId) === task.modelKey &&
+              origins.get(stance.submissionId)?.modelKey === task.modelKey &&
               judgedNoLinks.has(key);
             if (!superseded && !replaced) continue;
+            if (noted.has(key)) {
+              deferred = true;
+              continue;
+            }
             current = await withdrawStance(
               ctx,
               current,
@@ -1154,7 +1188,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
               fromHash: n.fromHash,
               toHash: n.toHash,
               procedure: n.declared.procedure,
-            })
+            }) ||
+            (missedNote(n.submissionId, key) && answered(key, relations.get(key)))
           ) {
             supersededNoLinks.push(n);
           } else if (
@@ -1167,19 +1202,18 @@ export function analysisUseCases(deps: UseCaseDeps) {
         }
 
         // 4. The assigned pairs this submission left without a judgement.
-        const covered = new Set([...seen, ...judgedNoLinks]);
-        for (const n of touching) {
-          if (n.current) covered.add(noLinkKey(n));
-        }
-        for (const r of relations.values()) {
-          if (r.type === 'manual' || !touches(r, task.modelKey)) continue;
-          for (const a of livePipelineProposals(ctx.histories.get(r.id) ?? [])) {
-            const pair = { from: r.fromRef, to: r.toRef, fromHash: a.fromHash, toHash: a.toHash };
-            if (isCurrent(pair, a.declared?.procedure ?? null, heads, procedure)) {
-              covered.add(naturalKey(r.type, r.fromRef, r.toRef));
-            }
-          }
-        }
+        const covered = new Set([
+          ...seen,
+          ...judgedNoLinks,
+          ...currentlyJudged(
+            [...relations.values()].filter((r) => touches(r, task.modelKey)),
+            touching,
+            histories,
+            origins,
+            heads,
+            procedure,
+          ),
+        ]);
         const unjudged = (task.assignment ?? []).filter((p) => !covered.has(pairKey(p)));
 
         const byId = new Map([...relations.values()].map((r) => [r.id, r]));
@@ -1276,7 +1310,33 @@ export function analysisUseCases(deps: UseCaseDeps) {
         // 5. The owner's auto-accept rules (owner decision 19) on the proposals just recorded;
         //    the result above reports the state before them.
         await autoAcceptRelations(ctx, recorded, { procedure, heads });
-        if (task.requeueAfter) await queueFollowUp(tx, actor, project.id, task);
+        // 6. A follow-up where this claim relied on a judgement lost or outdated meanwhile
+        //    (`requeue_after`), or judged a pair a human noted since, with no judgement that saw
+        //    the note: its claim shows it.
+        const missed = [...notedSince(relations.values(), histories, task.claimedSeq)]
+          .filter(([key]) => seen.has(key) || judgedNoLinks.has(key))
+          .map(([, relation]) => relation);
+        const judgedSince = currentlyJudged(
+          missed,
+          missed.length === 0
+            ? []
+            : await tx.noLinks.listLive(project.id, { pairs: missed.map(relationPair) }, procedure),
+          histories,
+          origins,
+          heads,
+          procedure,
+        );
+        const late =
+          deferred || missed.some((relation) => !judgedSince.has(pairKey(relationPair(relation))));
+        if (task.requeueAfter || late) {
+          await queueFollowUp(
+            tx,
+            actor,
+            project.id,
+            task,
+            late ? 'human note' : 'judgement withdrawn',
+          );
+        }
         return result;
       });
     },
@@ -1501,19 +1561,21 @@ async function requeueChain(
 
 /**
  * The follow-up of a task whose claim relied on a judgement that was
- * withdrawn meanwhile (`requeue_after`): a new queued task for the model's
- * head, whose claim judges the lost pairs.
+ * withdrawn or outdated by a human note meanwhile (`requeue_after`), or
+ * that judged a pair without a note written since: a new queued task for the
+ * model's head, whose claim judges those pairs.
  */
 async function queueFollowUp(
   tx: Tx,
   actor: Actor,
   projectId: ProjectId,
   task: ModelTaskDetail,
+  reason: RelationsQueueReason,
 ): Promise<void> {
   const model = await tx.models.findInProject(projectId, task.modelId);
   if (!model?.headRevisionId) return;
   const head = await tx.revisions.findInProject(projectId, model.id, model.headRevisionId);
-  if (head) await queueTask(tx, actor, projectId, model, head, 'judgement withdrawn');
+  if (head) await queueTask(tx, actor, projectId, model, head, reason);
 }
 
 /** The model of a claimed task: its head, or (deleted meanwhile) the task's revision. */

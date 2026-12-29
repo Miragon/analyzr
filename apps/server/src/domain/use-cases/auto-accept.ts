@@ -85,6 +85,7 @@ import {
 import { DomainError } from '../errors.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { modelOf } from '../judgements.ts';
+import { requeueNotedRelations } from '../rejudge.ts';
 import { policy } from '../policy.ts';
 import type {
   AutoAcceptRuleHead,
@@ -950,6 +951,7 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
         const reason = body.reason ?? null;
         const done: AutoAcceptRevocationItem[] = [];
         const lostModels = new Set<string>();
+        const revoked: RelationRecord[] = [];
         let placementsRevoked = false;
         // In multi-row statements (owner decision 38's second choice): the count is not bounded.
         const relationItems = outcomes.filter((o) => o.item.entry.kind === 'relation');
@@ -968,6 +970,7 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
             const w = written[i];
             if (!w) return;
             const stored = w.relation;
+            revoked.push(stored);
             // The judgement that triggered the acceptance is kept while it is live: an agent's
             // proposal for an agent rule, the rule tier's proposal of the derived call for a rule
             // for derived calls (M6 S2c-3: revoking it loses nothing, so nothing is queued). Else
@@ -1013,8 +1016,10 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
             });
           }
         }
-        // A lost judgement is judged again (as a withdrawn pipeline proposal is).
+        // A lost judgement is judged again (as a withdrawn pipeline proposal is), and so is one a
+        // human noted while the acceptance settled its pair (M6 S5b).
         if (lostModels.size > 0) await requeueAfterLoss(tx, actor, project.id, lostModels);
+        await requeueNotedRelations(tx, actor, project.id, revoked, procedureOf('relation'));
         if (placementsRevoked) {
           await queuePlacementTasks(
             tx,

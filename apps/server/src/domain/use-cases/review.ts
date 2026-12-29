@@ -31,6 +31,7 @@ import { DomainError } from '../errors.ts';
 import { headFingerprints, type HeadFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { modelOf } from '../judgements.ts';
+import { requeueNotedRelations } from '../rejudge.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type { AssertionRecord, RelationRecord, StoredAssertion, Tx } from '../ports.ts';
 import {
@@ -93,7 +94,8 @@ export interface DecisionFields {
  * agent's question, a remark), in the caller's transaction: it never changes
  * the relation's status, tier or version, and the next claim of either
  * model shows it. Used by `addRelationNote` and by the answers to open
- * questions on a relation (M6 S5a).
+ * questions on a relation (M6 S5a); both queue what the note has judged
+ * again (`requeueNotedRelations`, once per write).
  */
 export async function recordRelationNote(
   tx: Tx,
@@ -452,7 +454,11 @@ export function reviewUseCases(deps: UseCaseDeps) {
       });
     },
 
-    /** A human note, e.g. the answer to a held question; it never changes the status. */
+    /**
+     * A human note, e.g. the answer to a held question; it never changes the
+     * status. An agent judgement on the pair that did not know it is judged
+     * again: its origin model is queued with the note (M6 S5b).
+     */
     async addRelationNote(
       actor: Actor,
       projectRef: string,
@@ -465,6 +471,7 @@ export function reviewUseCases(deps: UseCaseDeps) {
         const relation = await tx.relations.findInProject(project.id, relationId);
         if (!relation) throw new DomainError('not-found', 'relation not found');
         const note = await recordRelationNote(tx, project.id, actor, relation, body.text);
+        await requeueNotedRelations(tx, actor, project.id, [relation], deps.expectedProcedure());
         const stored = (await tx.assertions.listForRelations(project.id, [relation.id])).find(
           (a) => a.id === note.id,
         );

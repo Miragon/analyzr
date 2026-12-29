@@ -49,6 +49,7 @@ import {
   type RevisionSource,
   type RevisionTrust,
   type RevisionUpstream,
+  type SubmissionId,
 } from '@analyzr/contracts';
 
 import { sourceKindOf, type Actor } from './actor.ts';
@@ -75,7 +76,12 @@ import {
   type FileHeads,
   type TaskInput,
 } from './import-impact.ts';
-import { linkJudgements, noLinkJudgement, type RelationState } from './judgements.ts';
+import {
+  lastHumanNotes,
+  linkJudgements,
+  noLinkJudgement,
+  type RelationState,
+} from './judgements.ts';
 import { touchNoLinkRelations } from './no-links.ts';
 import { evaluate, policy, roleIn } from './policy.ts';
 import { declaredIdentity, identityUpdate, isDeclared } from './provenance.ts';
@@ -96,6 +102,7 @@ import {
   type Store,
   type StoredAssertion,
   type StoredNoLink,
+  type SubmissionOrigin,
   type Tx,
 } from './ports.ts';
 import { recomputeProject } from './recompute.ts';
@@ -735,17 +742,19 @@ export async function queueAnalysis(
 
 /**
  * After pipeline judgements were withdrawn outside an analysis (a revoked
- * token, `withdraw_proposal`), the live models among `modelKeys` judge
+ * token, `withdraw_proposal`) or outdated by a human note (M6 S5b,
+ * `requeueNotedRelations`), the live models among `modelKeys` judge
  * their pairs again: a model without an open task gets a queued one, a
  * claimed task gets `requeue_after` (its submit queues a follow-up, since
- * its claim may have skipped the lost pairs); a queued task's claim sees the
- * loss anyway.
+ * its claim may have skipped the lost pairs or did not show the note); a
+ * queued task's claim sees the change anyway.
  */
 export async function requeueAfterLoss(
   tx: Tx,
   actor: Actor,
   projectId: ProjectId,
   modelKeys: Iterable<string>,
+  reason: RelationsQueueReason = 'judgement withdrawn',
 ): Promise<void> {
   for (const key of [...new Set(modelKeys)].sort()) {
     const model = await tx.models.findByKey(projectId, key);
@@ -754,9 +763,19 @@ export async function requeueAfterLoss(
     if (open?.state === 'claimed') await tx.tasks.setRequeueAfter(projectId, open.id);
     if (open) continue;
     const head = await tx.revisions.findInProject(projectId, model.id, model.headRevisionId);
-    if (head) await queueTask(tx, actor, projectId, model, head, 'judgement withdrawn');
+    if (head) await queueTask(tx, actor, projectId, model, head, reason);
   }
 }
+
+/** Why a relations task is queued (the `reason` of `analysis.queued`). */
+export type RelationsQueueReason =
+  | 'new head'
+  | 'requeue'
+  | 'judgement withdrawn'
+  /** A human noted a pair since the claim that judged it (M6 S5b). */
+  | 'human note'
+  /** The one-time step after S5b's migration: notes written before it. */
+  | 'server start';
 
 /** Inserts a queued `relations` task for `revision` and records `analysis.queued`. */
 export async function queueTask(
@@ -765,7 +784,7 @@ export async function queueTask(
   projectId: ProjectId,
   model: Pick<ModelRecord, 'id' | 'key'>,
   revision: Pick<RevisionRecord, 'id' | 'factsHash'>,
-  reason: 'new head' | 'requeue' | 'judgement withdrawn',
+  reason: RelationsQueueReason,
 ): Promise<ModelTaskRecord> {
   const id = newId('analysisTask');
   const seq = await tx.events.append(projectId, {
@@ -939,6 +958,8 @@ interface TaskReads {
   heads: Map<string, string>;
   /** The live no-links touching the models (current or stale: a revert makes one current again). */
   noLinks: StoredNoLink[];
+  /** The origin of every stored submission. */
+  origins: Map<SubmissionId, SubmissionOrigin>;
   /** The open (queued or claimed) relations task of each of the models, by key. */
   open: Map<string, ModelTaskDetail>;
 }
@@ -972,6 +993,7 @@ async function readTasks(
   return {
     heads: await tx.revisions.headHashes(projectId),
     noLinks: await tx.noLinks.listLive(projectId, { touchingModelKeys: [...wanted] }, procedure),
+    origins: await tx.submissions.origins(projectId),
     open,
   };
 }
@@ -1037,19 +1059,17 @@ function taskInput(
   deleted?: string,
 ): TaskInput {
   const procedure = deps.expectedProcedure();
+  const judgements = (t: TaskReads) => {
+    const relations = head.relations.filter((r) => r.status !== 'obsolete');
+    const histories = byRelation<StoredAssertion>(head.history);
+    const notes = lastHumanNotes(relations, histories);
+    return [
+      ...linkJudgements(relations, histories, t.origins, t.heads, procedure),
+      ...t.noLinks.map((n) => noLinkJudgement(n, t.origins, notes)),
+    ];
+  };
   return {
-    judgements: tasks
-      ? [
-          ...linkJudgements(
-            head.relations.filter((r) => r.status !== 'obsolete'),
-            byRelation<StoredAssertion>(head.history),
-            new Map(),
-            tasks.heads,
-            procedure,
-          ),
-          ...tasks.noLinks.map(noLinkJudgement),
-        ]
-      : [],
+    judgements: tasks ? judgements(tasks) : [],
     before: tasks?.heads ?? new Map(),
     procedure,
     open: tasks?.open ?? new Map(),

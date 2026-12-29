@@ -57,7 +57,11 @@ import {
   type PlacementContext,
   type PlacementDecision,
 } from '../value-chain/placements.ts';
-import { loadPipelineInputs, queuePlacementTask } from '../value-chain/queue.ts';
+import {
+  loadPipelineInputs,
+  queueNotedPlacements,
+  queuePlacementTask,
+} from '../value-chain/queue.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import { lexicalMatcher } from '../value-chain/tiers.ts';
 import { placementViews, toPlacementAssertion } from '../value-chain/views.ts';
@@ -640,7 +644,11 @@ export function placementUseCases(deps: ValueChainDeps) {
       });
     },
 
-    /** A human note, e.g. the answer to a held question; it never changes the status or the version. */
+    /**
+     * A human note, e.g. the answer to a held question; it never changes the
+     * status or the version. On an open proposal it makes the process due
+     * and queues the chain's placement task (M6 S5b).
+     */
     async addPlacementNote(
       actor: Actor,
       projectRef: string,
@@ -654,6 +662,13 @@ export function placementUseCases(deps: ValueChainDeps) {
         const chain = await liveChain(tx, project.id, key);
         const placement = await findPlacement(tx, project.id, chain, id);
         const note = await addPlacementNote(tx, project.id, actor, placement, body.text);
+        await queueNotedPlacements(
+          tx,
+          actor,
+          chain,
+          [placement],
+          deps.expectedPlacementProcedure(),
+        );
         const stored = (
           await tx.placementAssertions.listForPlacements(project.id, [placement.id])
         ).find((a) => a.id === note.id);

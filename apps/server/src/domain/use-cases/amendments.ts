@@ -101,7 +101,6 @@ import {
   noLinkJudgement,
   pairsToJudge,
 } from '../judgements.ts';
-import type { OpenQuestionInput } from '../open-questions/model.ts';
 import { buildOpenQuestions } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type {
@@ -123,7 +122,7 @@ import { callTargets, trustByModel, type ModelTrust } from '../trust.ts';
 import { toModel, toRevision } from '../views.ts';
 import type { UseCaseDeps } from './deps.ts';
 import { passVersion, withPasses, type PassLookup } from './head-passes.ts';
-import { loadOpenQuestionInput } from './open-questions.ts';
+import { loadOpenQuestionInput, type LoadedOpenQuestionInput } from './open-questions.ts';
 import { recordDecision } from './review.ts';
 
 /** What the amendment use cases get injected. */
@@ -184,7 +183,7 @@ interface LoadedBase {
   uploadedBytes: Uint8Array;
   stored: StoredModelAmendment[];
   live: LiveAmendment[];
-  input: OpenQuestionInput;
+  input: LoadedOpenQuestionInput;
 }
 
 /** {@link LoadedBase} with everything the checks need, the stored bytes read for amendments. */
@@ -510,8 +509,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       procedure,
     );
     const judgements = [
-      ...linkJudgements(input.relations, input.histories, new Map(), before, procedure),
-      ...noLinks.map(noLinkJudgement),
+      ...linkJudgements(input.relations, input.histories, input.origins, before, procedure),
+      ...noLinks.map((n) => noLinkJudgement(n, input.origins, input.notes)),
     ];
     const afterFacts = replaceModel(input.projectFacts, l.model.key, derivation.extracted);
     const history = await tx.assertions.listForProject(projectId);

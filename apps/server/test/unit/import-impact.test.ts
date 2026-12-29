@@ -287,6 +287,7 @@ describe('the relations tasks of an impact (S2b follow-up)', () => {
       fromHash: (side === 'before' ? before : hashes).get(c.from.split('#')[0] ?? '') ?? null,
       toHash: (side === 'before' ? before : hashes).get(c.to.split('#')[0] ?? '') ?? null,
       procedure: PROCEDURE,
+      unseenNote: false,
     });
     const call = {
       type: 'call',

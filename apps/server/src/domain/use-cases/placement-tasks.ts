@@ -58,6 +58,7 @@ import {
 import {
   insertPlacementTask,
   loadPipelineInputs,
+  pipelineInputs,
   type PipelineInputs,
 } from '../value-chain/queue.ts';
 import { lexicalMatcher, processOfRefs } from '../value-chain/tiers.ts';
@@ -221,8 +222,8 @@ export interface PlacementSubmitContext {
  * (`proposed`, `unsure`, `skipped`; none after only invalid items, so it is
  * offered again), marks the task done, stores the submission and queues a
  * follow-up when the claim was truncated and the submission recorded a
- * verdict, or when the chain or the models changed during the lease
- * (`requeue_after`), and something is still due.
+ * verdict, or when the chain or the models changed or a human noted an open
+ * proposal during the lease (`requeue_after`), and something is still due.
  *
  * @throws {DomainError} `wrong-task-kind` for relations items, `task-cancelled` when the chain is gone
  */
@@ -411,7 +412,22 @@ export async function submitPlacementAnalysis(
     withdrawn++;
   }
 
-  // 4. The verdict per claimed process.
+  // 4. The verdict per claimed process, on the input its claim showed. A withdrawal above may
+  //    have left a noted proposal obsolete, whose notes no claim shows any more: the verdict then
+  //    rests on the input as this submission leaves it, or an answer the agent followed to
+  //    another step would make its process due again at once.
+  const after =
+    withdrawn === 0
+      ? inputs
+      : pipelineInputs(
+          state,
+          [...ctx.placements.values()],
+          ctx.histories,
+          inputs.facts,
+          inputs.relations,
+          inputs.rows,
+          c.procedure,
+        );
   const verdictRows: Omit<PlacementInputRecord, 'seq'>[] = [];
   const skipped: string[] = [];
   for (const p of [...claim.processes].sort((a, b) => byCodePoint(a.process, b.process))) {
@@ -419,7 +435,8 @@ export async function submitPlacementAnalysis(
       projectId: project.id,
       valueChainId: chain.id,
       processRef: p.process,
-      inputHash: p.inputHash,
+      // Changed during the lease: the claim's own hash, so the process stays due.
+      inputHash: inputs.hashOf(p.process) === p.inputHash ? after.hashOf(p.process) : p.inputHash,
       taskId: task.id,
       principalId: actor.principalId,
     };
@@ -433,15 +450,16 @@ export async function submitPlacementAnalysis(
   }
 
   // 5. A follow-up for processes still due: after a truncated claim that made progress, or
-  //    when the chain or the models changed during the lease. Agent writes never change an
-  //    input hash, so the due set after the rows follows from the inputs loaded above.
+  //    when the chain, the models or a noted proposal changed during the lease. The rows carry
+  //    the only change an agent's writes make to an input hash (4.), so the due set follows from
+  //    the inputs as they leave them.
   let followUpDue: DueProcess[] = [];
   if ((claim.truncated && verdictRows.length > 0) || task.requeueAfter) {
     const rows = new Map<string, { inputHash: string }>(inputs.rows);
     for (const r of verdictRows) rows.set(r.processRef, { inputHash: r.inputHash });
     followUpDue = dueProcesses(
       inputs.open,
-      new Map(inputs.open.map((ref) => [ref, inputs.hashOf(ref)])),
+      new Map(inputs.open.map((ref) => [ref, after.hashOf(ref)])),
       rows,
     );
   }

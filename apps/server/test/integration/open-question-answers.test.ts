@@ -225,7 +225,7 @@ describe('notes and outside marks on nordwind-handel', () => {
     const answeredAt = await lastSeq();
     const res = await answer(item.id, { text: `  ${text}\n` });
     expect(res.status).toBe(201);
-    // Live-run neutral: the note queues nothing (S5b would); only its note and its event.
+    // No agent judged the pair, so the note queues nothing (M6 S5b): only its note and its event.
     expect(await queueState()).toEqual(queued);
     const types = await eventTypes(answeredAt);
     expect(types.filter((type) => type.startsWith('analysis.'))).toEqual([]);

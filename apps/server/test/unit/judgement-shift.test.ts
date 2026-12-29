@@ -42,6 +42,7 @@ const judgement = (
   fromHash,
   toHash,
   procedure,
+  unseenNote: false,
 });
 
 const shift = (judgements: JudgementBasis[], after: Map<string, string>) =>

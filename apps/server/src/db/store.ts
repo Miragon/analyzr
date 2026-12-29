@@ -2192,9 +2192,13 @@ function repos(db: Conn): Tx {
         return found ?? null;
       },
       findByTasks: storedSubmissions,
-      async originModels(projectId) {
+      async origins(projectId) {
         const rows = await db
-          .select({ id: s.analysisSubmission.id, key: s.model.key })
+          .select({
+            id: s.analysisSubmission.id,
+            key: s.model.key,
+            claimedSeq: s.analysisTask.claimedSeq,
+          })
           .from(s.analysisSubmission)
           .innerJoin(
             s.analysisTask,
@@ -2216,7 +2220,9 @@ function repos(db: Conn): Tx {
               eq(s.analysisTask.subjectKind, 'model'),
             ),
           );
-        return new Map(rows.map((r) => [r.id as SubmissionId, r.key]));
+        return new Map(
+          rows.map((r) => [r.id as SubmissionId, { modelKey: r.key, claimedSeq: r.claimedSeq }]),
+        );
       },
     },
 
@@ -3070,6 +3076,26 @@ function repos(db: Conn): Tx {
             },
           ]),
         );
+      },
+    },
+
+    startSteps: {
+      async pending(step) {
+        const p = s.pendingStartStep;
+        const rows = await db
+          .select({ projectId: p.projectId })
+          .from(p)
+          .where(eq(p.step, step))
+          .orderBy(asc(p.projectId));
+        return rows.map((r) => r.projectId as ProjectId);
+      },
+      async finish(projectId, step) {
+        const p = s.pendingStartStep;
+        const rows = await db
+          .delete(p)
+          .where(and(eq(p.projectId, projectId), eq(p.step, step)))
+          .returning({ projectId: p.projectId });
+        return rows.length > 0;
       },
     },
 

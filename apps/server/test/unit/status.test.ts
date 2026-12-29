@@ -288,6 +288,15 @@ describe('classifyProposal', () => {
     expect(classifyProposal(own, proposal(basis('hx1', { ...v1, version: '0.3.0' }))).effect).toBe(
       'applied',
     );
+    // So is a repeat by a claim that showed a human note the first one missed (M6 S5b).
+    const noted = (missed: string) => ({
+      basis: { ...basis('hx1').basis, missedNote: (id: string) => id === missed },
+    });
+    expect(classifyProposal(own, proposal(noted('sbm_1')))).toEqual({
+      effect: 'applied',
+      record: true,
+    });
+    expect(classifyProposal(own, proposal(noted('sbm_0'))).effect).toBe('duplicate');
     // An ad-hoc stance is no pipeline judgement: a pipeline repeat is recorded.
     const adHoc = h(a(AGENT, 'proposal', { tier: 'semantic', confidence: 0.8 }));
     expect(classifyProposal(adHoc, proposal(basis('hx1'))).effect).toBe('applied');

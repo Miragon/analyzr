@@ -136,6 +136,11 @@ export interface ProposalContext {
    * endpoint models as the claim showed them (judge each pair once).
    */
   basisOf?: (from: Ref, to: Ref) => { fromHash: string; toHash: string };
+  /**
+   * Pipeline proposals: whether the claim behind `submissionId` missed a
+   * human note on the pair (its key) that this submission's claim showed.
+   */
+  missedNote?: (submissionId: string, pairKey: string) => boolean;
 }
 
 export function endpointFingerprints(
@@ -179,7 +184,11 @@ export async function applyProposal(
     question: p.question,
     fromFp,
     toFp,
-    ...(basis && procedure ? { basis: { ...basis, procedure } } : {}),
+    ...(basis && procedure
+      ? {
+          basis: { ...basis, procedure, missedNote: (id) => ctx.missedNote?.(id, key) ?? false },
+        }
+      : {}),
   });
   if (!record && existing) return { effect, relation: existing, assertion: null };
 
