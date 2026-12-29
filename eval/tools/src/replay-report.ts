@@ -7,6 +7,7 @@ import {
   type AutoAcceptWhatIf,
   type AutoAcceptWhatIfView,
 } from './auto-accept-whatif.ts';
+import { renderGapSections, type GapReport } from './gap-report.ts';
 import {
   HOLDOUT_ROWS_NOTE,
   LIVE_GATE_HOLDOUT_NOTE,
@@ -57,6 +58,8 @@ export interface ReplayReport {
   placements?: PlacementReplayReport;
   /** What owner auto-accept rules would have accepted (owner decision 19; report only). */
   autoAcceptWhatIf?: AutoAcceptWhatIf;
+  /** What agents say is missing (M6 §4.7); left out until a recording speaks of gaps. Never a holdout's. */
+  gaps?: GapReport;
 }
 
 /** The report as written (replay.json) and printed: holdout recordings, gates and what-ifs as their views. */
@@ -65,6 +68,7 @@ export interface ReplayReportView {
   liveGate: Array<LiveGate | LiveGateHoldoutView>;
   placements?: PlacementReplayReportView;
   autoAcceptWhatIf?: AutoAcceptWhatIfView;
+  gaps?: GapReport;
 }
 
 /** The report as written and printed ({@link ReplayReportView}). */
@@ -82,6 +86,7 @@ export function replayView(report: ReplayReport): ReplayReportView {
       placements: w.placements.map((x) => viewOf(x, whatIfHoldoutView)),
     };
   }
+  if (report.gaps) view.gaps = report.gaps;
   return view;
 }
 
@@ -388,5 +393,6 @@ export function renderReplayMarkdown(full: ReplayReport): string {
   for (const s of report.recordings) parts.push(isHoldout(s) ? holdoutSection(s) : section(s));
   if (report.autoAcceptWhatIf) parts.push(renderRelationWhatIf(report.autoAcceptWhatIf.relations));
   parts.push(...placements);
+  if (report.gaps) parts.push(...renderGapSections(report.gaps));
   return `${parts.join('\n\n')}\n`;
 }

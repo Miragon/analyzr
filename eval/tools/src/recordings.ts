@@ -97,14 +97,28 @@ export function recordingKind(file: RecordingFile): 'relations' | 'placement' {
   throw new RecordingError(`${file.path}: mixes placement and relations lines`);
 }
 
+/** The names in a directory; an absent one has none. */
+async function namesIn(dir: string): Promise<string[]> {
+  try {
+    return await readdir(dir);
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') return [];
+    throw err;
+  }
+}
+
 /**
- * The corpus directory of a recorded landscape: `<corpus>/<landscape>`, or
- * `<corpus>/_<landscape>` (`analyzr seed _sample` loads into project `sample`).
+ * The directory of a recorded landscape: `<corpus>/<landscape>`, or
+ * `<corpus>/_<landscape>` (`analyzr seed _sample` loads into project
+ * `sample`), else `<gaps>/<landscape>` (eval/gaps), where the caller can work
+ * on one.
  */
-export async function landscapeDir(corpusDir: string, landscape: string): Promise<string> {
+export async function landscapeDir(corpusDir: string, landscape: string, gapsDir?: string): Promise<string> {
   const names = await readdir(corpusDir);
   for (const candidate of [landscape, `_${landscape}`]) {
     if (names.includes(candidate)) return path.join(corpusDir, candidate);
   }
-  throw new RecordingError(`no landscape ${landscape} in ${corpusDir}`);
+  if (gapsDir === undefined) throw new RecordingError(`no landscape ${landscape} in ${corpusDir}`);
+  if ((await namesIn(gapsDir)).includes(landscape)) return path.join(gapsDir, landscape);
+  throw new RecordingError(`no landscape ${landscape} in ${corpusDir} or ${gapsDir}`);
 }

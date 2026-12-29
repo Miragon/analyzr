@@ -1,6 +1,7 @@
 // The importable API of @analyzr/eval-tools, for tests of other packages (the
 // server's integration test reads a live project the way eval:live does, its
-// unit test pins eval:descriptive's claim estimate to the real renderer) and
+// unit tests pin eval:descriptive's claim estimate to the real renderer and
+// the gap scorer's copies of its rules to its own) and
 // the placement scorer M4b (S5) plugs recorded submissions into.
 // The commands themselves run as scripts: candidates.ts, replay.ts, live.ts,
 // placements.ts, descriptive.ts. Only light modules are exported here: none
@@ -51,6 +52,7 @@ export {
   modelNameOf,
   type ClaimEstimateSource,
 } from './claim-estimate.ts';
+export { askedByCode, gapSubjectsOf } from './gap-subjects.ts';
 export { RECORDINGS_DIR, RecordingError, loadRecordings, parseRecording, type RecordingFile } from './recordings.ts';
 export {
   OUTSIDE,
