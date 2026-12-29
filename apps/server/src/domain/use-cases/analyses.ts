@@ -1001,14 +1001,15 @@ export function analysisUseCases(deps: UseCaseDeps) {
         );
         // The human notes this claim showed, by pair (M6 S5b): a judgement whose own claim
         // missed one rests on less than this submission's.
-        const origins: Map<string, SubmissionOrigin> = await tx.submissions.origins(project.id);
+        const origins: ReadonlyMap<string, SubmissionOrigin> = await tx.submissions.origins(
+          project.id,
+        );
         const shown = shownHumanNotes(relations.values(), histories, task.claimedSeq);
         const missedNote = (id: string | null, key: string): boolean =>
           !sawNotes(
             (id === null ? undefined : origins.get(id))?.claimedSeq ?? null,
             shown.get(key),
           );
-        origins.set(submissionId, { modelKey: task.modelKey, claimedSeq: task.claimedSeq });
         const ctx: ProposalContext = {
           tx,
           projectId: project.id,
@@ -1131,13 +1132,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
         const notes = lastHumanNotes(relations.values(), histories);
         let deferred = false;
-        const answered = (key: string, relation: RelationRecord | undefined): boolean =>
-          judgedNoLinks.has(key) ||
-          (seen.has(key) &&
-            relation !== undefined &&
-            livePipelineProposals(histories.get(relation.id) ?? []).some(
-              (a) => a.principalId === actor.principalId && !missedNote(a.submissionId, key),
-            ));
+        const answered = (key: string): boolean => seen.has(key) || judgedNoLinks.has(key);
         const stale = (j: Parameters<typeof staleFor>[3]) =>
           staleFor(task.modelKey, task.factsHash, procedure, j);
         let withdrawn = 0;
@@ -1159,7 +1154,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
               (notes.has(key) &&
                 (missedNote(stance.submissionId, key) ||
                   !isCurrent(basis, basis.procedure, heads, procedure)) &&
-                answered(key, relation));
+                answered(key));
             const replaced =
               stance.principalId === actor.principalId &&
               stance.submissionId !== null &&
@@ -1174,8 +1169,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
               notes.has(key) &&
               relation.status === 'proposed' &&
               isAssignedRelation(relation) &&
-              !seen.has(key) &&
-              !judgedNoLinks.has(key)
+              !answered(key)
             ) {
               continue;
             }
@@ -1208,7 +1202,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
               toHash: n.toHash,
               procedure: n.declared.procedure,
             }) ||
-            (missedNote(n.submissionId, key) && answered(key, relations.get(key)))
+            (missedNote(n.submissionId, key) && answered(key))
           ) {
             supersededNoLinks.push(n);
           } else if (

@@ -6892,14 +6892,15 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   the API, an answer in the model view's section, the CSV filled in and taken back) and
   `demo.spec.ts` (neither button on the demo).
 - M6 S5b "Answers re-judged": server `test/integration/answers-rejudged.test.ts` (real PostgreSQL,
-  fake analysis, 25 tests: exactly the noted pair assigned again and the others `judged`; a no-link
+  fake analysis, 32 tests: exactly the noted pair assigned again and the others `judged`; a no-link
   still listed as an objection; every origin of a disagreement queued; judgements that missed the
   note withdrawn by another model's analysis; a second note; notes during a lease, with the
   follow-up, the partner's claim and the withdrawal left out; a noted relation kept while the
   partner submits first, also for a pair only an agent found, and let go with its element; one that
   was obsolete at the claim judged once more; a settled pair held again, one or many; what queues
   nothing; one answer, a sheet and its dry run; a revoked auto-acceptance; the one-time step, also
-  past a project where it fails),
+  past a project where it fails; what a dry run and the open questions count meanwhile),
+  `amendment-cost.test.ts` (a noted pair costs no amendment its judgement),
   `migration-noted-pairs.test.ts` (0025 on a database that holds notes), `claim-golden.test.ts` (the
   claims of a judged project without notes, `__snapshots__/claims-nordwind-handel-judged.json`,
   taken before the change), `placement-pipeline.test.ts` (a note queues the chain's task, a claimed

@@ -18,6 +18,7 @@ import type {
   DecisionResult,
   OpenQuestionPage,
   ProjectSummary,
+  PutModelDryRunResult,
   Relation,
   RelationPage,
   SaveAutoAcceptRuleResult,
@@ -340,6 +341,18 @@ describe('a note on a judged pair', () => {
     expect(await f.assignment(origin)).toEqual([]);
   });
 
+  it('withdraws another agent’s no-link that missed the note, but only by a verdict', async () => {
+    const f = await Fixture.create('note-no-link-other');
+    const [a, b] = [await f.agent(), await f.agent()];
+    await f.judged(a, [link(TRIGGER)], [MESSAGE]);
+    await f.note(MESSAGE, 'Doch, seit 2024.');
+    expect(await f.submit(b, await f.claim(b, SENDER), [])).toMatchObject({ withdrawnNoLinks: 0 });
+    await json(await post(owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    const result = await f.submit(b, await f.claim(b, SENDER), [link(MESSAGE)]);
+    expect(result).toMatchObject({ withdrawnNoLinks: 1 });
+    expect(await f.pairsToJudge()).toBe(0);
+  });
+
   it('queues again for a second note when the agent left the pair out after the first', async () => {
     const f = await Fixture.create('note-twice');
     const agent = await f.agent();
@@ -386,6 +399,68 @@ describe('a note while an agent works', () => {
     expect(notesOf(again.input, MESSAGE)).toEqual(['Ja, immer.']);
     await f.submit(agent, again, [link(MESSAGE)]);
     expect(await f.open()).toEqual({ [RECEIVER]: 'queued' });
+  });
+
+  it('has a first no-link without the note judged once more, too', async () => {
+    const f = await Fixture.create('lease-first-no-link');
+    const agent = await f.agent();
+    const running = await f.claim(agent, SENDER);
+    await f.note(MESSAGE, 'Ja, immer.');
+    await f.submit(agent, running, [], [noLink(MESSAGE), noLink(TRIGGER)]);
+    expect(await f.queuedBy()).toEqual([`${SENDER}: human note`]);
+    expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(MESSAGE)]);
+  });
+
+  it('counts the same verdict without the note as a repetition, and queues only the origin', async () => {
+    const f = await Fixture.create('lease-repeated');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE)], [TRIGGER]);
+    const both = { modelKeys: [SENDER, RECEIVER] };
+    await json(await post(owner, `${f.base}/analyses/requeue`, both));
+    const [running, partner] = [await f.claim(agent, SENDER), await f.claim(agent, RECEIVER)];
+    await f.note(MESSAGE, 'Ja, immer.');
+    const repeated = await f.submit(agent, running, [link(MESSAGE)]);
+    expect(repeated.items.map((i) => i.result)).toEqual(['duplicate']);
+    // The receiver's analysis judged nothing: the noted pair is not its business.
+    await f.submit(agent, partner, []);
+    expect(await f.queuedBy()).toEqual([
+      `${SENDER}: requeue`,
+      `${RECEIVER}: requeue`,
+      `${SENDER}: human note`,
+    ]);
+  });
+
+  it('gives a pair whose judgement was outdated anyway its follow-up from the submission', async () => {
+    const f = await Fixture.create('lease-stale');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    const changed = SENDER_XML.replace('Versand', 'Warenausgang');
+    expect((await t.putModel(f.key, SENDER, changed)).status).toBe(200);
+    const running = await f.claim(agent, SENDER);
+    await f.note(TRIGGER, 'Doch, das gehört zusammen.');
+    // The new head already had the pair judged again: the note itself asks for nothing.
+    expect(await f.open()).toEqual({ [SENDER]: 'claimed' });
+    // The agent leaves the pair out, not knowing the note: once more, with it.
+    await f.submit(agent, running, [], [noLink(MESSAGE)]);
+    expect((await f.relation(TRIGGER))?.status).toBe('proposed');
+    expect((await f.queuedBy()).at(-1)).toBe(`${SENDER}: human note`);
+    const again = await f.claim(agent, SENDER);
+    expect(notesOf(again.input, TRIGGER)).toEqual(['Doch, das gehört zusammen.']);
+    // Left out again, now knowing it: that is the agent's answer, no further round.
+    await f.submit(agent, again, []);
+    expect(await f.open()).toEqual({});
+  });
+
+  it('needs no follow-up when another model’s analysis denied the pair with the note meanwhile', async () => {
+    const f = await Fixture.create('lease-partner-no-link');
+    const [a, b] = [await f.agent(), await f.agent()];
+    const running = await f.claim(a, SENDER);
+    await f.note(MESSAGE, 'Nein, das war früher so.');
+    const partner = await f.claim(b, RECEIVER);
+    expect(await f.assignment(partner)).toEqual([keyOf(MESSAGE)]);
+    await f.submit(b, partner, [], [noLink(MESSAGE)]);
+    await f.submit(a, running, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect(await f.open()).toEqual({});
   });
 
   it('lets another model’s claim take the pair instead of leaving it to the claim that missed the note', async () => {
@@ -633,6 +708,54 @@ describe('a note that queues nothing', () => {
     await f.note(TRIGGER, 'Schade.');
     expect(await f.open()).toEqual({});
     expect(await f.pairsToJudge()).toBe(0);
+  });
+});
+
+describe('what counts the noted pair', () => {
+  const dryPut = async (f: Fixture, xml: string) => {
+    const path = `${f.base}/models/by-key/${encodeURIComponent(RECEIVER)}?dryRun=true`;
+    const headers = { 'content-type': 'application/xml' };
+    const res = await owner(path, { method: 'PUT', headers, body: xml });
+    const { relationsTasks } = (await json<PutModelDryRunResult>(res)).impact;
+    return { pairs: relationsTasks.pairs, rejudged: relationsTasks.rejudged.items.map(keyOf) };
+  };
+
+  it('is a dry run: what waits for a judgement anyway is not lost by the upload', async () => {
+    const f = await Fixture.create('dry-run-noted');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER)], [MESSAGE]);
+    const changed = RECEIVER_XML.replace('Empfang', 'Wareneingang');
+    const both = [keyOf(MESSAGE), keyOf(TRIGGER)];
+    expect(await dryPut(f, changed)).toEqual({ pairs: 2, rejudged: both });
+    await f.note(TRIGGER, 'Doch, das gehört zusammen.');
+    await f.note(MESSAGE, 'Nein.');
+    expect(await dryPut(f, changed)).toEqual({ pairs: 2, rejudged: [] });
+    // Judged with the notes, link and no-link count again.
+    await f.submit(agent, await f.claim(agent, SENDER), [link(TRIGGER)], [noLink(MESSAGE)]);
+    expect(await dryPut(f, changed)).toEqual({ pairs: 2, rejudged: both });
+    // Uploaded, then noted: going back makes the judgements current on the facts, not the noted one.
+    expect((await t.putModel(f.key, RECEIVER, changed)).status).toBe(200);
+    expect(await dryPut(f, RECEIVER_XML)).toEqual({ pairs: 0, rejudged: [] });
+    await f.note(TRIGGER, 'Ganz sicher.');
+    expect(await dryPut(f, RECEIVER_XML)).toEqual({ pairs: 1, rejudged: [] });
+  });
+
+  it('are not the open questions: it was judged and waits for its next judgement', async () => {
+    const f = await Fixture.create('questions-noted');
+    const agent = await f.agent();
+    const first = await f.claim(agent, SENDER);
+    // The pair left out here is judged by the receiver's analysis.
+    await f.submit(agent, first, [link(TRIGGER)]);
+    const unjudged = async () =>
+      (
+        await json<OpenQuestionPage>(await owner(`${f.base}/open-questions?limit=200`))
+      ).items.filter((q) => q.kind === 'unjudged').length;
+    expect(await unjudged()).toBe(1);
+    await f.submit(agent, await f.claim(agent, RECEIVER), [link(MESSAGE)]);
+    expect(await unjudged()).toBe(0);
+    await f.note(MESSAGE, 'Ja, immer.');
+    expect(await f.pairsToJudge()).toBe(1);
+    expect(await unjudged()).toBe(0);
   });
 });
 

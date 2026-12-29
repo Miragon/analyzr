@@ -22,6 +22,7 @@ import {
   type ClaimedRelationsAnalysis,
   type CreatedAgentToken,
   type PutModelDryRunResult,
+  type RelationPage,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -40,7 +41,7 @@ import {
 } from '../support/amend-fixtures.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
-import { asAgent, claim, post, submission, submit } from '../support/pipeline.ts';
+import { asAgent, claim, item, post, submission, submit } from '../support/pipeline.ts';
 
 const P = 'amendcost';
 const API = `/api/v1/projects/${P}`;
@@ -224,5 +225,50 @@ describe('the amendment cost', () => {
       pairsToRejudge: 0,
       taskClaimed: false,
     });
+  });
+
+  it('counts no pair that waits for its judgement anyway since a note (M6 S5b)', async () => {
+    if (!held) throw new Error('the partner test runs first');
+    const a = asAgent(t, agent.secret);
+    const LINK = [
+      'trigger',
+      `${AUFTRAG_KEY}#End_Auftrag`,
+      `${RECHNUNG_KEY}#Start_Rechnung`,
+    ] as const;
+    const DENIED = [
+      'call',
+      `${AUFTRAG_KEY}#Call_Versand`,
+      `${VERSAND_KEY}#Process_Versand`,
+    ] as const;
+    const judge = async (task: ClaimedRelationsAnalysis) => {
+      const reason = 'no-evidence: nicht verbunden';
+      const denied = { type: DENIED[0], from: DENIED[1], to: DENIED[2], reason };
+      const body = { ...submission(task, [item(...LINK)]), noLinks: [denied] };
+      await submit(a, task.taskId, body);
+    };
+    // Taking the message name back changes the caller's facts.
+    const list = await t.asOwner(`${API}/amendments?modelKey=${AUFTRAG_KEY}`);
+    const named = ModelAmendmentList.parse(await list.json()).items.find(
+      (x) => x.op === 'message-name',
+    );
+    const withdrawal = `${API}/amendments/${named?.id ?? ''}/withdrawal?dryRun=true`;
+    const cost = async () => {
+      const res = await post((p, init) => t.asOwner(p, init), withdrawal, {});
+      expect(res.status, await res.clone().text()).toBe(200);
+      return WithdrawAmendmentsResult.parse(await res.json()).cost?.pairsToRejudge ?? 0;
+    };
+    await judge(held);
+    const before = await cost();
+    expect(before).toBeGreaterThanOrEqual(2);
+    const page = await t.asOwner(`${API}/relations?limit=200`);
+    const { items } = (await page.json()) as RelationPage;
+    const relation = items.find((r) => keyOf(r) === LINK.join(' '));
+    const note = { text: 'Nur bei Neukunden.' };
+    const path = `${API}/relations/${relation?.id ?? ''}/notes`;
+    expect((await post((p, init) => t.asOwner(p, init), path, note)).status).toBe(201);
+    expect(await cost()).toBe(before - 1);
+    // Judged with the note, the pair is one the amendment would cost again.
+    await judge(await claimCaller());
+    expect(await cost()).toBe(before);
   });
 });

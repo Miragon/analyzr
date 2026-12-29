@@ -1365,6 +1365,8 @@ describe('only what a claim shows moves an input hash', () => {
       placementSubmission(running, [item('step-ausgabe', P1)]),
     );
     expect(result.followUp).toBe(true);
+    // For P2 alone: P1 rests on its step without the note.
+    expect(await f.queuedDue(before)).toEqual([1]);
     const next = await only(f.agent, f.key);
     expect(next.input.processes.map((p) => p.process)).toEqual([P2]);
   });
@@ -1499,6 +1501,40 @@ describe('only what a claim shows moves an input hash', () => {
       const res = await post(owner, chainPath(f.key, `/placements/${id}/notes`), { text });
       expect(res.status).toBe(201);
     }
+    expect(await f.chainEvents(before)).toEqual([]);
+    expect((await f.detail()).pipeline).toMatchObject({ due: 1, task: { state: 'done' } });
+  });
+
+  it('queues nothing for a note on a proposal whose process a human placed elsewhere (M6 S5b)', async () => {
+    const P1 = 'nh/eins#P_Eins';
+    const P2 = 'nh/zwei#P_Zwei';
+    const f = await Fixture.create('pl-note-placed', {
+      'nh/eins': [{ id: 'P_Eins', name: 'Eingang' }],
+      'nh/zwei': [{ id: 'P_Zwei', name: 'Zweitschrift' }],
+    });
+    const c = await only(f.agent, f.key);
+    await submitPlacement(
+      f.agent,
+      c.taskId,
+      placementSubmission(c, [item('step-ausgabe', P1), item('step-lehre', P2)]),
+    );
+    const process = { step: 'step-pruefung', process: P1, rationale: 'Gehört zur Prüfung.' };
+    const manual = await post(owner, chainPath(f.key, '/placements'), {
+      kind: 'manual',
+      ...process,
+    });
+    expect(manual.status).toBe(200);
+    // P2 is due and waits for a reviewer; the note on P1's other proposal must not start it.
+    const zwei = (await f.placementOn('step-lehre', P2))?.id ?? '';
+    const rejected = { verdict: 'reject', reason: 'Gehört nicht zur Lehre.' };
+    expect((await f.decide(zwei, rejected)).status).toBe(200);
+    expect((await f.detail()).pipeline.due).toBe(1);
+    const eins = await f.placementOn('step-ausgabe', P1);
+    expect(eins?.status).toBe('proposed');
+    const before = await f.lastSeq();
+    const note = { text: 'Hier eher nicht.' };
+    const res = await post(owner, chainPath(f.key, `/placements/${eins?.id ?? ''}/notes`), note);
+    expect(res.status).toBe(201);
     expect(await f.chainEvents(before)).toEqual([]);
     expect((await f.detail()).pipeline).toMatchObject({ due: 1, task: { state: 'done' } });
   });
