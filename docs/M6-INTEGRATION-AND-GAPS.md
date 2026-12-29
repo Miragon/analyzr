@@ -1410,7 +1410,8 @@ every open process again, because the judgement bases include the procedure.
   as human input.
 - **MCP** `list_open_questions`; the interview skills' texts as MCP prompts.
 - **Personal-data guard** on agent free text (e-mail, phone, IBAN patterns, as S5a checks human
-  answers), warning-only at first, calibrated on the corpus.
+  answers), warning-only at first, calibrated on the corpus: a hint where people read or pass on
+  such a text, nothing at the submission (§8 "S7 step 4 as delivered").
 - **Gate:** the existing live gates per landscape and model, plus §4.7.
 
 ### 4.7 Eval `nordwind-gaps`
@@ -8295,6 +8296,30 @@ note of an action). API, claims, MCP and recordings are unchanged; nothing reads
   same answer given again to a question answered before 0026 still changes nothing (`unchanged`), so
   the older row stays the one: agents get it only once it is reworded, or the mark withdrawn and set
   again. Step 7 says so where a person can see it.
+
+**S7 step 4 as delivered: a hint on contact data in agents' texts** (2026-12-29). Where an agent's
+text likely holds an e-mail address, a phone number or an IBAN, analyzr says so with S5a's check
+(`personalDataWarnings`): „Enthält vermutlich eine E-Mail-Adresse. Prüf das, bevor du den Text
+weitergibst.“ It is computed when the text is shown, so older texts are covered; no contract, table
+or stored value changes, and nothing blocks.
+
+- **Whose text it is** follows from the item's source (`agentTexts` in `open-question-labels.ts`):
+  an agent's question or summary, the reason of an unsure verdict or a coded no-link, and, where a
+  no-link joined a finding or a signal, only its lines „Laut Agent: …“. Texts from code (which quote
+  the models) and from humans get none. A new source does not compile until it is placed there.
+- **In the web** (`ContactHint`): on the open-question card itself, so also with „Warum?“ closed; at
+  a closed summary in „Zur Information“ (summaries stand nowhere else); in the review details and on
+  the placement card at the rationale, the question, each no-link's reason, and also at the evidence
+  and the agent's earlier proposals in „Verlauf“. The check is a lazy chunk (entry +280 B); if it
+  cannot be loaded, the hint's place says so.
+- **Before a text leaves:** the customer export's dialog counts the questions its current choice
+  holds with such a text, and says so while it still checks or cannot; `analyzr questions --format
+  md|csv` prints the count and the ids on stderr, never the data and never into the file.
+- **Calibration:** no hit in the 4,748 strings of the eight recordings on `nordwind-handel`
+  (`eval/tools/test/contact-hint.test.ts`). They hold no contact data, so this says nothing about
+  what the check misses.
+- **Limits:** names of people are never found; no hint in the lists „Kein Zusammenhang laut Agent“
+  and „Ohne Schritt“, on the map and in `analyzr questions` as text or JSON.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
