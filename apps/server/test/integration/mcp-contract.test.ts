@@ -680,6 +680,10 @@ describe.each<Negotiation>(['default', 'auto'])('every tool (%s negotiation)', (
   });
 
   it('list_open_questions: the questions without their actions, filtered and paged', async () => {
+    // Not „closes“: a withdrawn proposal does take its question off the list (withdraw_proposal below).
+    const { tools } = await c.listTools();
+    const description = tools.find((x) => x.name === 'list_open_questions')?.description;
+    expect(description).toContain('People answer in that tab; no tool answers a question.');
     const out = await call(c, 'list_open_questions', { projectId: 'contract' });
     expect(out.isError, out.text).toBe(false);
     expect(items(out).length).toBeGreaterThan(1);
@@ -1140,16 +1144,27 @@ describe.each<Negotiation>(['default', 'auto'])(
         to: own?.['to'],
         confidence: 0.9,
         rationale: `contract ${negotiation}`,
+        question: 'Gilt das noch?',
       });
       expect(proposed.isError, proposed.text).toBe(false);
       expect(['applied', 'duplicate']).toContain(proposed.data['result']);
       const relation = proposed.data['relation'] as { id: string };
+      // Its question goes with it: agents do take questions off the list, but answer none.
+      const asked = async () =>
+        items(
+          await call(reader, 'list_open_questions', {
+            projectId: 'contract',
+            kind: 'agent-question',
+          }),
+        ).map((q) => (q['subject'] as { id: string }).id);
+      expect(await asked()).toContain(relation.id);
       const withdrawn = await call(agent, 'withdraw_proposal', {
         projectId: 'contract',
         relationId: relation.id,
       });
       expect(withdrawn.isError, withdrawn.text).toBe(false);
       expect(withdrawn.data['id']).toBe(relation.id);
+      expect(await asked()).not.toContain(relation.id);
       expect(
         await problem(agent, 'withdraw_proposal', {
           projectId: 'contract',
