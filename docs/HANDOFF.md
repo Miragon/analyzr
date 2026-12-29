@@ -100,15 +100,15 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-29 (after the live runs, owner decisions 59 and 60):** `main` is `76a46d3`, the
+- **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` is `d3c285d`, the
   squash merge of
-  [#91 feat(server): the MCP tools impact_of and trace_landscape_path (M5 S7)](https://github.com/Miragon/analyzr/pull/91),
-  after `0f336b4`,
-  [#90 docs(eval): placements on the holdout with Claude Sonnet 5.6, the live gate passes](https://github.com/Miragon/analyzr/pull/90).
-  Next, in the owner's order: **„Antworten wirken auf Prüfungen“** (M6 S5b, built on the branch
-  `dominikhorn93/answers-rejudged`, M6 §8 "S5b as delivered"), **„Abhängigkeiten prüfen“** (the open
-  Dependabot pull requests and the esbuild advisory: checked and proposed, never merged without a
-  further OK), **„Offene Fragen für Agenten“** (M6 S7, with live runs whose cost needs an OK first).
+  [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),
+  after `b0d1dd0`,
+  [#92 feat(server): a human note has agents judge the pair or process again (M6 S5b)](https://github.com/Miragon/analyzr/pull/92).
+  Two of the three things the owner ordered in decision 60 are done with them: **„Antworten wirken
+  auf Prüfungen“** (M6 S5b, M6 §8 "S5b as delivered") and **„Abhängigkeiten prüfen“** (decision 61).
+  Next: **„Offene Fragen für Agenten“** (M6 S7, decision 62, M6 §8 "S7's plan": six small pull
+  requests, then one release with live runs).
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
   [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
   (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
@@ -2186,6 +2186,32 @@ and code are in English.
     proposal what can be merged; each merge needs its own OK. (4) **M6 S7** („Offene Fragen für
     Agenten“): new versions of both procedures and one round of live runs, whose cost the owner
     confirms before they start.
+61. **Answers act on judgements and the dependency updates merged** (2026-12-29): (1) #92 („Ja,
+    mergen“) as `b0d1dd0`. (2) The checked updates in one pull request, merged once its CI was green
+    („PR anlegen und mergen“): #93 as `d3c285d`. It carries Dependabot's
+    [#85 fix(deps): bump the npm-minor-patch group with 4 updates](https://github.com/Miragon/analyzr/pull/85),
+    [#87 chore(deps-dev): bump jsdom from 30.1.2 to 31.3.0](https://github.com/Miragon/analyzr/pull/87) and
+    [#39 fix(deps): bump bpmnlint from 11.14.0 to 12.2.0](https://github.com/Miragon/analyzr/pull/39),
+    hono 4.13.28 instead of
+    [#86 fix(deps): bump hono from 4.13.27 to 5.0.3](https://github.com/Miragon/analyzr/pull/86),
+    the integrate plugin 0.1.16 (rolldown 1.6.0), an override for esbuild, after which `pnpm audit`
+    reports nothing, and a fix for the keyboard focus after „Weitere Aktionen“ on a question, which
+    jsdom 31 brought to light. Three stay open on purpose: #86, since hono 5 is a real major and
+    needs a step of its own (its green CI tested 4.13.27, which the override pins);
+    [#36 fix(deps): bump postgres from 17.11 to 19.0 in /docker](https://github.com/Miragon/analyzr/pull/36),
+    since PostgreSQL 19 does not start on a data volume of 17; and
+    [#9 chore(deps): bump camunda/camunda from 8.9.22 to 8.10.11 in /eval/tools in the eval-engines-minor-patch group across 1 directory](https://github.com/Miragon/analyzr/pull/9),
+    since the corpus declares 8.9 (its models deploy to 8.10.11 too, checked once). Seen on the way:
+    Docker Hub no longer answers for `camunda/camunda-bpm-platform:run-7.24.0`, so on a machine
+    without that image `pnpm engines:up` cannot start Camunda 7; the reason is unknown.
+62. **How M6 S7 is built** (2026-12-29; an interview; M6 §8 "S7's plan"): (1) **Merging**: the small
+    preparation pull requests and the docs pull request with this state and the plan are merged by
+    the implementing agent once all gates and the CI are green („Kleine selbst mergen“); the one
+    that switches S7 on is shown to the owner first. (2) **The live runs** with Claude Sonnet 5.6
+    run over the agent's API access, without a budget limit („so viel du willst“). (3) **An answer
+    on a whole process** has all its open pairs judged again („Ja, alle des Prozesses“). (4)
+    **Postponed**: the interview texts as MCP prompts and `gaps` from the placements agent („Ja,
+    beide später“).
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -3231,9 +3257,9 @@ recall 78.6 %, which with the rule tier is every expected relation) and on the h
 view: recall 90–95 %, with the rule tier 95–100 %), and for `analyzr-placements@0.1.0` on
 `nordwind-handel` (32 of 32) and on the holdout (status and runs only: too few processes for a
 range). "Judged twice" and `uncovered` are 0 on the dev landscape. The freeze that waited for these
-runs can end: M6 S5b is built (decision 60), S7 and facts v2 may start (M6 §6); M5 S7 is done
-("Process network map, M5" below). The procedures must not be tuned on the holdout's result (§9).
-Open: Claude Desktop and Codex as clients, a threshold for auto-accept rules (§7, S5).
+runs can end: M6 S5b is merged (`b0d1dd0`, decision 61), S7 and facts v2 may start (M6 §6); M5 S7 is
+done ("Process network map, M5" below). The procedures must not be tuned on the holdout's result
+(§9). Open: Claude Desktop and Codex as clients, a threshold for auto-accept rules (§7, S5).
 
 The code, procedure (`analyzr-relations@0.2.1` on decision 40's branch, judge each pair once, with
 the claim's bounds; `0.2.0` before), plugin, reference setups and tooling are done
