@@ -10,8 +10,9 @@
  * of the append-only `open_question_answer`. The actions delegate to the
  * use cases that exist (`recordDecision`, `acceptManual`,
  * `acceptManualPlacement`), in one transaction under the project lock.
- * Notes on other subjects and outside marks reach no agent before S7: they
- * queue nothing.
+ * No claim carries notes on other subjects and outside marks before S7's
+ * release, so they queue nothing; the list shows them to every reader, an
+ * agent's read token too (REST and the MCP tool `list_open_questions`).
  */
 import {
   MAX_ANSWER_CHARS,

@@ -154,8 +154,10 @@ function storedAs(target: OpenQuestionAnswerTarget, subjectId?: string): string 
  * where an agent judged it (a hold stays for a human to decide); on a
  * placement an agent asked about, the chain's task is queued while no step
  * holds the process; a held placement keeps homing its process, so no agent gets it until a human
- * decides the hold; for steps and the value chain, which no model documents,
- * the chain is the way in; else the model's documentation.
+ * decides the hold. No claim carries any other note yet, though agents may read
+ * it with its question (`list_open_questions`): for steps and the value chain,
+ * which no model documents, the chain is the way in; else the model's
+ * documentation.
  */
 export function answerEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string {
   const held = question.kind === 'held';
@@ -170,11 +172,11 @@ export function answerEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): 
         : 'unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note';
     case 'step':
     case 'value-chain':
-      return 'no agent sees it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
+      return 'no analysis uses it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
     case 'ref':
     case 'process':
     case 'model':
-      return 'no agent sees it yet; to change the analysis, change the model (e.g. its documentation) and import it again';
+      return 'no analysis uses it yet; to change the analysis, change the model (e.g. its documentation) and import it again';
   }
 }
 

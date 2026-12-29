@@ -33,6 +33,7 @@ import {
   type ValueChainDetail,
   type ValueChainFindingList,
 } from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
@@ -736,6 +737,16 @@ describe('open questions on nordwind-handel', () => {
     expect(
       (await post(owner, `${BASE}/${marked.id}/actions`, { type: 'outside', note: MARK })).status,
     ).toBe(201);
+    // And a note as from before migration 0026, without its question: no claim ever carries one, but
+    // who may read the questions reads it with them, over MCP as over REST.
+    const OLD = 'Notiz von vor 0026.';
+    await database.db.execute(
+      sql`INSERT INTO open_question_answer (id, project_id, question_id, subject_type, subject_id,
+                                            kind, text, principal_id, source_kind, seq)
+          SELECT 'oqa_01J9Z3N4X5Q6R7S8T9V0W1X2A1', project_id, question_id, subject_type, subject_id,
+                 kind, ${OLD}, principal_id, source_kind, seq - 1
+          FROM open_question_answer WHERE question_id = ${noted.id}`,
+    );
 
     // A read token is enough, and gives REST's own page.
     const asViewer: Call = (path, init) => t.asToken(viewer.secret, path, init);
@@ -798,7 +809,10 @@ describe('open questions on nordwind-handel', () => {
       // The notes and marks come along.
       const answersOf = (id: string) =>
         all.items.find((q) => q.id === id)?.answers.map((a) => [a.role, a.text]);
-      expect(answersOf(noted.id)).toEqual([['note', NOTE]]);
+      expect(answersOf(noted.id)).toEqual([
+        ['note', OLD],
+        ['note', NOTE],
+      ]);
       expect(answersOf(marked.id)).toEqual([['outside-mark', MARK]]);
     } finally {
       await mcp.close();

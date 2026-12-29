@@ -1327,7 +1327,8 @@ export const apiRoutes = withDemoReadOnly({
       "human note as by `addPlacementNote` (on an agent's question the process becomes due and " +
       "the chain's task is queued; a held placement keeps homing its process, so nothing is " +
       'due until a human decides the hold); anything else stays with the answer ' +
-      '(shown and exported, it reaches no agent before M6 S7). A question an agent asked ends ' +
+      "(shown and exported with its question, for agents' read tokens too; no claim carries it " +
+      "and no judgement uses it before M6 S7's release). A question an agent asked ends " +
       'with its judgement: once agents judged again, it may be gone or a new item with a new id. ' +
       'A note identical to the ' +
       "id's latest note answers " +
