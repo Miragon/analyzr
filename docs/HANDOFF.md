@@ -100,14 +100,15 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-29 (after the live runs, owner decisions 59 to 61):** `main` is `d3c285d`, the
+- **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` is `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),
   after `b0d1dd0`,
   [#92 feat(server): a human note has agents judge the pair or process again (M6 S5b)](https://github.com/Miragon/analyzr/pull/92).
   Two of the three things the owner ordered in decision 60 are done with them: **„Antworten wirken
   auf Prüfungen“** (M6 S5b, M6 §8 "S5b as delivered") and **„Abhängigkeiten prüfen“** (decision 61).
-  Next: **„Offene Fragen für Agenten“** (M6 S7, with live runs whose cost needs an OK first).
+  Next: **„Offene Fragen für Agenten“** (M6 S7, decision 62, M6 §8 "S7's plan": six small pull
+  requests, then one release with live runs).
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
   [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
   (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
@@ -2203,6 +2204,14 @@ and code are in English.
     since the corpus declares 8.9 (its models deploy to 8.10.11 too, checked once). Seen on the way:
     Docker Hub no longer answers for `camunda/camunda-bpm-platform:run-7.24.0`, so on a machine
     without that image `pnpm engines:up` cannot start Camunda 7; the reason is unknown.
+62. **How M6 S7 is built** (2026-12-29; an interview; M6 §8 "S7's plan"): (1) **Merging**: the small
+    preparation pull requests and the docs pull request with this state and the plan are merged by
+    the implementing agent once all gates and the CI are green („Kleine selbst mergen“); the one
+    that switches S7 on is shown to the owner first. (2) **The live runs** with Claude Sonnet 5.6
+    run over the agent's API access, without a budget limit („so viel du willst“). (3) **An answer
+    on a whole process** has all its open pairs judged again („Ja, alle des Prozesses“). (4)
+    **Postponed**: the interview texts as MCP prompts and `gaps` from the placements agent („Ja,
+    beide später“).
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is

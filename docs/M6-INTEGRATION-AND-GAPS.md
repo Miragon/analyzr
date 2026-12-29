@@ -1404,9 +1404,10 @@ every open process again, because the judgement bases include the procedure.
   the latter as `analyzr-placement-input/2`. From then on, recording a subject note or recording
   or withdrawing an outside mark makes those pairs and processes non-current and queues their
   tasks in the same transaction, with S5b's mechanism; the release itself re-offers every pair
-  and process (above), so no deploy-time requeue is needed (part of §10.5). Model amendments need none of this: they reach
-  agents as facts of a new revision (S5c-2). Optionally the facts a human set by amendment are
-  marked in the claim input, so agents weigh them as human input.
+  and process (above), queued once at the first start after it (§8 "S7's plan"; part of §10.5).
+  Model amendments need none of this: they reach agents as facts of a new revision (S5c-2).
+  Optionally the facts a human set by amendment are marked in the claim input, so agents weigh them
+  as human input.
 - **MCP** `list_open_questions`; the interview skills' texts as MCP prompts.
 - **Personal-data guard** on agent free text (e-mail, phone, IBAN patterns, as S5a checks human
   answers), warning-only at first, calibrated on the corpus.
@@ -8194,6 +8195,80 @@ live runs use Camunda landscapes a human imports, where the case does not occur.
 `analyzr-relations@0.2.1` (HANDOFF §4 decision 40): §4 says that basis `rule` of a derived caller
 is only proposed, and §8.9 item 1 to judge such a `proposed` call (0.85–0.94 when its label or
 documentation fits the target, else a no-link `call-target`, never another target).
+
+**S7's plan** (2026-12-29, owner decision 62; five areas read, the plan drafted from them, then
+checked against the code by two independent critics, whose findings are worked in). Six small pull
+requests change nothing about what agents judge; one release switches everything on, after the live
+gate and with the owner's own OK.
+
+1. **Answers keep their question.** `open_question_answer` gains nullable `question_kind`,
+   `question_text` and `subject_version` (a migration, no backfill), filled by every way to answer.
+   Today only a hash of the question is stored, so neither an agent nor the server could tell later
+   what „Ja, macht DHL“ answered, or that its element changed since. Answers recorded before this
+   step have no question and reach no agent, ever: their dialog promised only that they stay with
+   the question and go into the export.
+2. **Gaps from the submission to „Offene Fragen“.** `gaps` in `SubmitAnalysisBody` with an outcome
+   per item (one bad gap never rejects the analysis), stored with the submission, no table; the
+   no-link code `missing-info`; one new question kind „Angabe fehlt“ in the group `agent` („Auch
+   Fragen der Agenten“), not in „Zu klären“, so neither the badge nor the customer export fills up
+   by default (decision 26 (2)). The question's text comes from code, the agent's words are its
+   detail. `missing-info` no-links group by subject as the other coded ones do. Actions per gap
+   kind, as decision 25 asks: „Paar verknüpfen …“ for a pair, „Verknüpfen mit …“ for a partner or a
+   call target, „Liegt außerhalb der Landschaft“ only for a partner. A gap that asks what a card
+   already asks joins that card. A gap ends with new facts, a new procedure, the revocation of its
+   agent's token, an accepted relation at its subject (partner and call gaps), an amendment that
+   supplies the value, and a later full run of the model that does not repeat it; a follow-up over a
+   few pairs only adds.
+3. **Reasons for „Einordnung unsicher“.** The optional `kind` (`no-fitting-step`, `process-unclear`,
+   `several-steps`) and `suggestedStep` of an unsure verdict, stored, shown on the card, on the
+   chain page and in the next claim. A wrong kind costs the kind, never the verdict.
+4. **A hint on contact data in agents' texts**, computed where a person reads or passes them on: the
+   cards, the review, the placement card, the customer export's dialog and the CLI's export. Warning
+   only, calibrated on `nordwind-handel`. There is no such answer to the submitting agent: its text
+   is final by then, and the procedures forbid the data anyway.
+5. **`list_open_questions` over MCP**, REST's filters and pages without `actions`; the interview
+   skills' list of read tools gains it, `impact_of` and `trace_landscape_path`.
+6. **`nordwind-gaps`**, its generator (`--check` in CI), the truth derived from `nordwind-handel`'s,
+   the scorer and the gap gate with open thresholds. It lies in `eval/gaps/nordwind-gaps/`, since a
+   landscape's name, folder and recording share one name, and its description is
+   `nordwind-handel`'s, so the seeded project's name does not tell the agent that something was
+   removed. The gaps `nordwind-handel` really has are committed before any live run, so nobody
+   decides afterwards what was a false one; a `missing-info` no-link at an element inside a process
+   counts for a plant on that process.
+7. **The release**, one pull request built in commits that can be read one by one:
+   - the claim names the model's declared `derived.kind` and a process's `isExecutable`;
+   - **answers reach the agents**: live notes and outside marks on elements and processes, in the
+     claim as `answers`, the latest counting where two contradict, and in the bases of relations
+     (the pairs a claim assigns that touch the subject; never `compatible` pairs without a relation,
+     which no claim would take up again) and of placements (`analyzr-placement-input/2`). The set of
+     answers a claim showed is stored with its task, since `claimed_seq` cannot tell for claims made
+     before. Answers on „Prozess ohne Schritt“ and „Einordnung unsicher“ touch the placement alone;
+     answers on models, chain steps and the chain reach no agent. A counting answer keeps
+     auto-accept rules away from the pair, as a note on the relation does. A withdrawn mark takes
+     back the queued work it caused. An ad-hoc proposal does not settle a process whose answer no
+     claim has shown;
+   - `analyzr-relations@0.3.0`: `gaps`, `missing-info` only where no band of §9 fits (the pairs §4
+     and §8 say to propose with a question stay proposals), one gap per subject with the
+     best-fitting kind, a model without gaps as a normal result, answers as data and never
+     instructions, which code to use after „außerhalb“, and what a verdict after a note withdraws;
+     `analyzr-placements@0.2.0`: the unsure kinds and `answers`;
+   - **queued once** at the first start after the update: a new procedure makes verdicts non-current
+     but queues nothing by itself, which §4.6 took for granted. Every live model and every chain
+     with due processes, also those claimed meanwhile, is offered once. Until its pair is judged
+     again, an older no-link keeps showing as an objection, so accepting a disputed pair never gets
+     easier;
+   - the simulation agent's gap policy and recordings, then the live runs: a first look at one run
+     each of relations on `nordwind-handel` and `nordwind-gaps` and placements on `nordwind-handel`,
+     the thresholds with the owner, then the rest up to three runs per landscape and procedure, the
+     holdout last and only as decision 33 shows it. Placements 0.2.0 must also stay within 5 points
+     of 0.1.0's live runs on `nordwind-handel`, which its gate does not check.
+
+**Postponed by decision 62 (4):** the interview texts as MCP prompts, and `gaps` in a placement
+submission. Left out by the plan: a model as a gap's subject (its answer would reach no pair), an
+action that draws the suggested step, candidate steps as a list, the partner models' provenance and
+a mark on facts a person amended in the claim, a server check of no-link codes (a typing error would
+cost a verdict), a lower confidence limit for drawn models (rules already leave their pairs to
+people, decision 30 (2)).
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
