@@ -1335,7 +1335,11 @@ export const apiRoutes = withDemoReadOnly({
       'deterministic check for e-mail ' +
       'addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor ' +
       'on an interactive client: agent tokens get 403 `human-decision-required` with ' +
-      '`reviewUrl`. An id that names no current open question (its source changed, which ' +
+      '`reviewUrl`. Where another question took over the one the id names (an unsure ' +
+      "verdict, a hold or an agent's question on a placement the process's own, a finding an " +
+      "agent's no-link), the note is recorded on that " +
+      'one, the `question` of the answer (`unchanged` when a note for that id says the same ' +
+      'already). An id that names no current open question (its source changed, which ' +
       `changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
     request: { params: openQuestionParams, body: jsonBody(AnswerOpenQuestionBody) },
     responses: {
@@ -1358,12 +1362,14 @@ export const apiRoutes = withDemoReadOnly({
       'S5c-1 still reads: its `Antwortart` „Liegt außerhalb der Landschaft“ ' +
       '(`outside-landscape`) records an outside mark with the text as its note, except on a ' +
       'relation or placement item (a note); „Antwort“, „Wird im Modell ergänzt“ and an empty ' +
-      'cell record a note. Rows with an empty answer are ' +
+      'cell record a note. An answer to a question another one took over is recorded on ' +
+      'that one, as by `answerOpenQuestion`. Rows with an empty answer are ' +
       'ignored (counted only); an id that names no current open question (also one whose ' +
       'source changed since the export) is listed `unknown` and never stored; a row with a ' +
       `text over ${MAX_ANSWER_CHARS} characters, control characters, an unknown ` +
       '`Antwortart` or an id an earlier row answers is listed `invalid` and never stored; a ' +
-      "note identical to the item's latest note, or a mark on an item a live mark marks, is " +
+      "note identical to the item's latest note (for a question another one took over: to any " +
+      'note for it), or a mark on an item a live mark marks, is ' +
       '`unchanged`. `row` is the position in `rows`. ' +
       '`dryRun=true` lists the same, ' +
       `stores and queues nothing. At most ${MAX_ANSWER_SHEET_ROWS} rows and ` +

@@ -74,6 +74,7 @@ import {
   isLiveMark,
   liveMark,
   markable,
+  recordedUnder,
   sameAnswer,
   toOpenQuestionAnswer,
   type AnswerDraft,
@@ -91,6 +92,7 @@ import {
   buildOpenQuestions,
   filterOpenQuestions,
   openQuestionPage,
+  type BuiltOpenQuestions,
 } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type {
@@ -391,7 +393,9 @@ async function requireAnswering(tx: Tx, actor: Actor, projectRef: string): Promi
  * write plus a row naming the note, any other note as a row with the text,
  * an outside mark as a row of kind `outside-landscape` with its optional
  * note (never on a relation or placement). Each row keeps the question it
- * answers and its subject's version (M6 S7), which no later read could tell.
+ * answers ({@link recordedUnder}: a note on an item that stands in for others
+ * answers theirs) and its subject's version (M6 S7), which no later read
+ * could tell.
  *
  * @param index the index the drafts' questions were computed over
  * @returns the recorded answers as the API shows them, in order
@@ -408,8 +412,8 @@ export async function recordAnswers(
   }
   const ids: string[] = [];
   for (const draft of drafts) {
-    const { question } = draft;
-    const { subject } = question;
+    const { subject } = draft.question;
+    const asked = recordedUnder(draft);
     let noteAssertionId: OpenQuestionAnswerRecord['noteAssertionId'] = null;
     if (draft.kind === 'outside-landscape') {
       if (!markable(subject)) throw new Error('an outside mark on a relation or placement');
@@ -430,7 +434,7 @@ export async function recordAnswers(
       clientId: actor.clientId,
       subjectRef: subject.id,
       payload: {
-        questionId: question.id,
+        questionId: asked.id,
         kind: draft.kind,
         subject: { type: subject.type, id: subject.id },
         target: answerTarget(subject),
@@ -440,11 +444,11 @@ export async function recordAnswers(
     const row: OpenQuestionAnswerRecord = {
       id: newId('openQuestionAnswer'),
       projectId,
-      questionId: question.id,
+      questionId: asked.id,
       subjectType: subject.type,
       subjectId: subject.id,
-      questionKind: question.kind,
-      questionText: askedText(question),
+      questionKind: asked.kind,
+      questionText: askedText(asked),
       subjectVersion: subjectVersion(index, subject),
       kind: draft.kind,
       text: noteAssertionId === null ? draft.text : null,
@@ -543,12 +547,12 @@ interface ActionWrites {
 export function openQuestionUseCases(deps: UseCaseDeps) {
   const read = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.read(fn);
   const write = <T>(fn: (tx: Tx) => Promise<T>) => deps.store.write(fn);
-  /** The read model's input, its index and every open question, in list order. */
+  /** The read model's input and every open question, in list order, with its index and places. */
   async function built(
     tx: Tx,
     passes: PassLookup,
     projectId: ProjectId,
-  ): Promise<{ input: OpenQuestionInput; index: OpenQuestionIndex; items: OpenQuestion[] }> {
+  ): Promise<{ input: OpenQuestionInput } & BuiltOpenQuestions> {
     const input = await loadOpenQuestionInput(tx, deps, projectId, passes);
     return { input, ...buildOpenQuestions(input) };
   }
@@ -562,15 +566,18 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
     return (await built(tx, passes, projectId)).items;
   }
 
-  /** The current item with this id, or 404 (its id changes when what it asks about changes). */
+  /** 404 for an id that names no current item (it changes when what the item asks about changes). */
+  function gone(): DomainError {
+    return new DomainError(
+      'not-found',
+      'open question not found; its id changes when its source changes, so list the questions again',
+    );
+  }
+
+  /** The current item with this id, or 404. */
   function currentItem(items: readonly OpenQuestion[], questionId: string): OpenQuestion {
     const question = items.find((q) => q.id === questionId);
-    if (!question) {
-      throw new DomainError(
-        'not-found',
-        'open question not found; its id changes when its source changes, so list the questions again',
-      );
-    }
+    if (!question) throw gone();
     return question;
   }
 
@@ -908,12 +915,14 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
      * A note on one open question („Notiz hinzufügen“, M6 §4.8 b): recorded
      * as a note on its relation or placement, else with its text; when the
      * item's latest note is identical it is returned `unchanged` and nothing
-     * is written. The text is normalized first (LF line breaks, NFC), as for
-     * a sheet. A note leaves the item's state as it is; one on a relation or
-     * placement queues what agents judge again with it (S5b). The personal-data
-     * check warns and never blocks.
+     * is written. The id of an item merged into another one records it on
+     * that one, the `question` of the result. The text is normalized first
+     * (LF line breaks, NFC), as for a sheet. A note leaves the item's state as
+     * it is; one on a relation or placement queues what agents judge again
+     * with it (S5b). The personal-data check warns and never blocks.
      *
-     * @throws {DomainError} `not-found` for an id that names no current item; policy errors
+     * @throws {DomainError} `not-found` for an id that names neither a current item nor one
+     *   merged into it; policy errors
      */
     async answerOpenQuestion(
       actor: Actor,
@@ -927,8 +936,10 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
         async (tx, passes) => {
           const { project } = await requireAnswering(tx, actor, projectRef);
           await tx.projects.lockForWrite(project.id);
-          const { index, items } = await built(tx, passes, project.id);
-          const question = currentItem(items, questionId);
+          const { index, places } = await built(tx, passes, project.id);
+          const place = places.get(questionId);
+          if (!place) throw gone();
+          const { question } = place;
           const text = normalizeAnswerText(body.text);
           // NFC can lengthen a few scripts' letters, so the limit holds for the stored text.
           if (text.length > MAX_ANSWER_CHARS) {
@@ -937,7 +948,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
               `text: at most ${MAX_ANSWER_CHARS} characters after normalization`,
             );
           }
-          const draft: AnswerDraft = { question, kind: 'answer', text };
+          const draft: AnswerDraft = { ...place, kind: 'answer', text };
           const warnings = personalDataWarnings(text);
           const same = sameAnswer(draft);
           if (same) return { result: 'unchanged', answer: same, question, warnings };
@@ -975,9 +986,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       const run = async (tx: Tx, passes: PassLookup): Promise<AnswerSheetResult> => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         if (!options.dryRun) await tx.projects.lockForWrite(project.id);
-        const { index, items } = await built(tx, passes, project.id);
-        const current = new Map(items.map((q) => [q.id, q]));
-        const { counts, rows, record } = checkSheet(body.rows, current);
+        const { index, places } = await built(tx, passes, project.id);
+        const { counts, rows, record } = checkSheet(body.rows, places);
         if (!options.dryRun) {
           const recorded = await recordNotes(
             tx,

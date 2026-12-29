@@ -194,11 +194,9 @@ function isSignalFinding(ix: OpenQuestionIndex, ref: string, detail: string): bo
 /**
  * The value chain's findings (M4 §3.4): one question each, versioned by what
  * it asks about (`process-without-step`: the process fact, since S5c-1; a
- * step finding: the step's fingerprint, with the link). A process whose
- * placement is held asks nothing here (M6 §4.8 a): the hold's own item asks
- * it, one question per process (since UX2a also for an agent's question on
- * one of its placements and an unsure verdict: `oneQuestionPerProcess` in
- * the read model). `proposed` marks the items the chain decides (UX2a:
+ * step finding: the step's fingerprint, with the link). A process something
+ * else asks about already gives its item up in the read model
+ * (`oneQuestionPerProcess`). `proposed` marks the items the chain decides (UX2a:
  * group `proposal`): a process with a proposed placement, a step with one on
  * it or below it. The reasons are plain German with step names (the chain
  * finding's `detail` names step ids and refs).
@@ -208,7 +206,7 @@ export function chainFindingQuestions(ix: OpenQuestionIndex): Draft[] {
   if (!chain) return [];
   return chain.findings.flatMap((f: ValueChainFinding): Draft[] => {
     if (f.kind === 'process-without-step') {
-      if (f.process === null || f.state === 'held') return [];
+      if (f.process === null) return [];
       const model = ix.modelOf(f.process);
       const name = quoteDe(ix.processName(f.process));
       const proposed = proposedPlacementsOf(ix, { process: f.process });

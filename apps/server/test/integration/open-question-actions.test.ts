@@ -26,7 +26,10 @@
  *   note without a mark, and the item leaves the list (R1b); a new caller's
  *   proposal to a copy brings it back; the seeded project lists it once;
  * - an undocumented process an agent found unclear is one item, which places
- *   it and takes its documentation; both send it back to the agent (M6 S7);
+ *   it and takes its documentation; both send it back to the agent (M6 S7).
+ *   Answers to the questions it replaced (a sheet, a single one) are
+ *   recorded and stand on it; once the verdict lapses they are back on their
+ *   questions, with the notes given on it;
  * - an `external-partner` mark survives a re-judgement that replaces the
  *   coded no-link after a change elsewhere in the model;
  * - an action the item does not offer is 422 `action-not-offered`, a link
@@ -36,6 +39,8 @@
 import { readFile } from 'node:fs/promises';
 
 import {
+  AnswerOpenQuestionResult,
+  AnswerSheetResult,
   OpenQuestionActionResult,
   OpenQuestionPage,
   type ApplyAutoAcceptResult,
@@ -728,42 +733,55 @@ describe('an undocumented process an agent found unclear (M6 S7)', () => {
   </bpmn:process>
 </bpmn:definitions>`;
 
-  it('is one question that takes a step or the documentation, and the documentation makes it due', async () => {
-    await t.createProject(KEY, KEY);
-    const put = await t.putModel(KEY, MODEL, XML);
-    expect(put.status).toBe(201);
-    const saved = await owner(chainPath(KEY, '/content'), {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json', 'if-none-match': '*' },
-      body: JSON.stringify(
-        chain({
-          steps: [
-            { id: 'step-kern', name: 'Kerngeschäft' },
-            { id: 'step-vertrieb', name: 'Vertrieb', parent: 'step-kern' },
-          ],
-        }),
-      ),
-    });
-    expect(saved.status, await saved.clone().text()).toBe(201);
-    const about = async () =>
-      OpenQuestionPage.parse(
-        await getJson(`/api/v1/projects/${KEY}/open-questions?limit=200`),
-      ).items.filter((q) => q.subject.id === PROCESS && q.kind !== 'isolated-process');
-    const undocumented = find(
-      await about(),
-      (q) => q.kind === 'undocumented-process',
-      'the process without documentation',
-    );
-    const note = await post(
-      owner,
-      `/api/v1/projects/${KEY}/open-questions/${undocumented.id}/answers`,
-      { text: 'Weiß die Stabsstelle.' },
-    );
-    expect(note.status, await note.clone().text()).toBe(201);
+  const STEPS = [
+    { id: 'step-kern', name: 'Kerngeschäft' },
+    { id: 'step-vertrieb', name: 'Vertrieb', parent: 'step-kern' },
+  ];
 
-    const token = await t.createToken(KEY, ['analyzr:read', 'analyzr:propose']);
+  /** Saves the chain of `key`; `match` is the revision it replaces, if any. */
+  async function saveChain(
+    key: string,
+    steps: Parameters<typeof chain>[0]['steps'],
+    match?: string,
+  ) {
+    const saved = await owner(chainPath(key, '/content'), {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        ...(match === undefined ? { 'if-none-match': '*' } : { 'if-match': match }),
+      },
+      body: JSON.stringify(chain({ steps })),
+    });
+    expect(saved.status, await saved.clone().text()).toBe(match === undefined ? 201 : 200);
+  }
+
+  /** The items about the process, but for its missing relations. */
+  async function aboutProcess(key: string): Promise<OpenQuestion[]> {
+    return OpenQuestionPage.parse(
+      await getJson(`/api/v1/projects/${key}/open-questions?limit=200`),
+    ).items.filter((q) => q.subject.id === PROCESS && q.kind !== 'isolated-process');
+  }
+
+  /** A project with the undocumented process and a chain, before any agent. */
+  async function project(key: string): Promise<{ undocumented: OpenQuestion }> {
+    await t.createProject(key, key);
+    const put = await t.putModel(key, MODEL, XML);
+    expect(put.status).toBe(201);
+    await saveChain(key, STEPS);
+    return {
+      undocumented: find(
+        await aboutProcess(key),
+        (q) => q.kind === 'undocumented-process',
+        'the process without documentation',
+      ),
+    };
+  }
+
+  /** An agent's verdict: the process is unclear. */
+  async function judgeUnclear(key: string) {
+    const token = await t.createToken(key, ['analyzr:read', 'analyzr:propose']);
     const probe = asAgent(t, token.secret);
-    const [task] = await claimPlacement(probe, { projectId: KEY });
+    const [task] = await claimPlacement(probe, { projectId: key });
     if (!task) throw new Error('no placement task');
     await submitPlacement(
       probe,
@@ -774,6 +792,20 @@ describe('an undocumented process an agent found unclear (M6 S7)', () => {
         ],
       }),
     );
+    return probe;
+  }
+
+  it('is one question that takes a step or the documentation, and the documentation makes it due', async () => {
+    const { undocumented } = await project(KEY);
+    const about = () => aboutProcess(KEY);
+    const note = await post(
+      owner,
+      `/api/v1/projects/${KEY}/open-questions/${undocumented.id}/answers`,
+      { text: 'Weiß die Stabsstelle.' },
+    );
+    expect(note.status, await note.clone().text()).toBe(201);
+
+    const probe = await judgeUnclear(KEY);
     const items = await about();
     expect(items.map((q) => q.kind)).toEqual(['placement-unsure']);
     const [item] = items;
@@ -816,5 +848,90 @@ describe('an undocumented process an agent found unclear (M6 S7)', () => {
       },
     ]);
     expect(again?.input.processes[0]?.unsure).not.toHaveProperty('suggestedStep');
+  });
+
+  it('takes the answers to the questions it replaced, and gives them and its own notes back', async () => {
+    const key = 'unklar-antworten';
+    const base = `/api/v1/projects/${key}/open-questions`;
+    await project(key);
+    // The customer's sheet, exported before an agent judged: both questions about the process.
+    const sheet = await aboutProcess(key);
+    const [documentation, step] = (['undocumented-process', 'process-without-step'] as const).map(
+      (kind) => find(sheet, (q) => q.kind === kind, kind),
+    );
+    if (!documentation || !step) throw new Error('missing items');
+    const rows = [
+      { id: documentation.id, text: 'Nimmt Förderanträge an.' },
+      { id: step.id, text: 'Gehört zum Vertrieb.' },
+    ];
+    await judgeUnclear(key);
+    const only = async () => {
+      const [item, ...more] = await aboutProcess(key);
+      expect(more).toEqual([]);
+      if (item?.kind !== 'placement-unsure') throw new Error(`no unsure item: ${item?.kind}`);
+      return item;
+    };
+    const item = await only();
+
+    const send = async (query = '') => {
+      const res = await post(owner, `${base}/answers${query}`, { rows });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return AnswerSheetResult.parse(await res.json());
+    };
+    const none = { recorded: 0, unchanged: 0, unknown: 0, invalid: 0, ignored: 0 };
+    expect((await send('?dryRun=true')).counts).toEqual({ ...none, recorded: 2 });
+    expect((await send()).counts).toEqual({ ...none, recorded: 2 });
+    // The same sheet again writes nothing, although the item has a later note.
+    expect((await send()).counts).toEqual({ ...none, unchanged: 2 });
+    // Each answer keeps the id of the question it answers and stands on the item that asks now.
+    const recorded = (q: OpenQuestion) => q.answers.map((a) => [a.questionId, a.text]);
+    expect(recorded(await only())).toEqual([
+      [documentation.id, 'Nimmt Förderanträge an.'],
+      [step.id, 'Gehört zum Vertrieb.'],
+    ]);
+
+    // One answer to the replaced question, from a list read before.
+    const single = await post(owner, `${base}/${documentation.id}/answers`, {
+      text: 'Weiß die Stabsstelle.',
+    });
+    expect(single.status, await single.clone().text()).toBe(201);
+    const answered = AnswerOpenQuestionResult.parse(await single.json());
+    expect(answered.question).toMatchObject({ id: item.id, kind: 'placement-unsure' });
+    expect(answered.question.answers).toHaveLength(3);
+    // And one on the item itself: a row of its own.
+    const own = await post(owner, `${base}/${item.id}/answers`, { text: 'Seit 2024 digital.' });
+    expect(own.status, await own.clone().text()).toBe(201);
+    expect(recorded(await only()).map(([, text]) => text)).toEqual([
+      'Nimmt Förderanträge an.',
+      'Gehört zum Vertrieb.',
+      'Weiß die Stabsstelle.',
+      'Seit 2024 digital.',
+    ]);
+    // Each row keeps the question it is recorded under, never the unsure item's (M6 S7 step 1).
+    const doc = await keptOf(database.db, key, documentation);
+    expect(doc.subject_version).not.toBeNull();
+    expect(await keptQuestions(database.db, key)).toEqual([
+      doc,
+      await keptOf(database.db, key, step),
+      doc,
+      doc,
+    ]);
+
+    // Another step changes what the agent judged: the verdict lapses, both questions return,
+    // each with its answers, the documentation also with the note given on the unsure item.
+    await saveChain(key, [...STEPS, { id: 'step-foerderung', name: 'Förderung' }], '"r1"');
+    const back = await aboutProcess(key);
+    expect(new Map(back.map((q) => [q.kind, recorded(q)]))).toEqual(
+      new Map([
+        [
+          'undocumented-process',
+          ['Nimmt Förderanträge an.', 'Weiß die Stabsstelle.', 'Seit 2024 digital.'].map((text) => [
+            documentation.id,
+            text,
+          ]),
+        ],
+        ['process-without-step', [[step.id, 'Gehört zum Vertrieb.']]],
+      ]),
+    );
   });
 });

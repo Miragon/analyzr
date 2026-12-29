@@ -55,7 +55,13 @@ import {
 } from '../../src/domain/open-questions/export.ts';
 import type { Actor } from '../../src/domain/actor.ts';
 import { DomainError } from '../../src/domain/errors.ts';
-import { checkSheet, sameAnswer } from '../../src/domain/open-questions/answers.ts';
+import {
+  checkSheet,
+  recordedUnder,
+  sameAnswer,
+  type AnswerPlace,
+  type CheckedSheet,
+} from '../../src/domain/open-questions/answers.ts';
 import {
   OPEN_QUESTION_GROUP_RULES,
   POSITION_SHAPE,
@@ -1507,6 +1513,10 @@ function stored(
   };
 }
 
+/** Where an answer to each of these items goes: to the item itself. */
+const placesOf = (items: readonly OpenQuestion[]): Map<string, AnswerPlace> =>
+  new Map(items.map((q) => [q.id, { sentTo: q.id, question: q, noteUnder: q }]));
+
 /** A withdrawal of a stored mark. */
 const withdrawal = (seq: number) => ({ seq, principalId: HUMAN, handle: 'owner', createdAt: AT });
 
@@ -1667,7 +1677,7 @@ describe('notes and outside marks on the items', () => {
     expect(sheet.filter((r) => r.text !== '')).toEqual([
       { id: finding.id, text: '=Dann so.', kind: '', line: expect.any(Number) as unknown },
     ]);
-    const checked = checkSheet(sheet, new Map(answered.map((q) => [q.id, q])));
+    const checked = checkSheet(sheet, placesOf(answered));
     expect(checked.counts).toMatchObject({ recorded: 0, unchanged: 1, ignored: sheet.length - 1 });
     const md = renderOpenQuestionsMarkdown(answered, {
       projectName: 'P',
@@ -1771,7 +1781,7 @@ describe('a filled-in sheet', () => {
     const [a, b, c, d, e] = items.filter((q) => !isInformationalKind(q.kind));
     if (!a || !b || !c || !d || !e) throw new Error('too few items');
     const answered = openQuestions({ ...input, answers: [stored(1, e)] });
-    const current = new Map(answered.map((q) => [q.id, q]));
+    const current = placesOf(answered);
     const rows = [
       { id: a.id, text: '  Ja, über a@b.de.  ', kind: '' },
       { id: ` ${b.id} `, text: 'x'.repeat(2000), kind: 'Wird im Modell ergänzt' },
@@ -1841,7 +1851,7 @@ describe('a filled-in sheet', () => {
       ...input,
       answers: [stored(1, pool, { kind: 'outside-landscape', answerText: 'Bank.' })],
     });
-    const current = new Map(marked.map((q) => [q.id, q]));
+    const current = placesOf(marked);
     const checked = checkSheet(
       [
         { id: finding.id, text: 'Ein Dienstleister.', kind: 'Liegt außerhalb der Landschaft' },
@@ -1883,8 +1893,8 @@ describe('a filled-in sheet', () => {
         stored(3, finding, { kind: 'outside-landscape', answerText: 'z' }),
       ],
     });
-    const current = new Map(answered.map((q) => [q.id, q]));
-    const item = current.get(finding.id);
+    const current = placesOf(answered);
+    const item = current.get(finding.id)?.question;
     if (!item) throw new Error('no item');
     // Back to x: recorded, so x becomes the latest again.
     expect(sameAnswer({ question: item, kind: 'answer', text: 'x' })).toBeUndefined();
@@ -1911,7 +1921,7 @@ describe('a filled-in sheet', () => {
       ...input,
       answers: [stored(1, finding, { answerText: 'Zeile 1\nZeile 2: ergänzt' })],
     });
-    const current = new Map(answered.map((q) => [q.id, q]));
+    const current = placesOf(answered);
     // CRLF from Windows tools, a lone CR, decomposed umlauts: the same answer.
     const checked = checkSheet(
       [{ id: finding.id, text: 'Zeile 1\r\nZeile 2: erga\u0308nzt\r\n', kind: 'Antwort' }],
@@ -1923,6 +1933,177 @@ describe('a filled-in sheet', () => {
       current,
     );
     expect(recorded.record.map((r) => r.draft.text)).toEqual(['Neu\nmit Umbruch: Straße']);
+  });
+});
+
+describe('answers to the id of a merged item (M6 S7)', () => {
+  const note = (id: string, text: string) => ({ id, text, kind: '' });
+  const mark = (id: string, text: string) => ({ id, text, kind: 'Liegt außerhalb der Landschaft' });
+  /** Per draft of a checked sheet: the item it lands on, the id of its row and its kind. */
+  const landing = (checked: CheckedSheet) =>
+    checked.record.map(({ draft }) => [draft.question.id, recordedUnder(draft).id, draft.kind]);
+  /** The items about `N`, as if nothing were placed, held, asked or judged. */
+  async function unplaced() {
+    const input = await synthetic();
+    if (!input.chain) throw new Error('no chain');
+    const chain = { ...input.chain, unsure: [], placements: [] };
+    const about = openQuestions({ ...input, chain }).filter((q) => q.subject.id === N);
+    const step = about.find((q) => q.kind === 'process-without-step');
+    const documentation = about.find((q) => q.kind === 'undocumented-process');
+    if (!step || !documentation) throw new Error('missing items');
+    return { input, chain, step, documentation };
+  }
+
+  it('records them on the rule tier’s item a coded no-link joined', async () => {
+    const input = await synthetic();
+    // The no-link items as a list showed them before the items they join came up.
+    const alone = openQuestions(
+      { ...input, findings: input.findings.filter((f) => !f.refs.includes(CALL)) },
+      { signals: SHIPPED_SIGNALS.filter((sig) => sig !== 'black-box-partner') },
+    );
+    const call = alone.find((q) => q.source === 'no-link' && q.subject.id === CALL);
+    const partner = alone.find((q) => q.source === 'no-link' && q.kind === 'external-partner');
+    const { items, places } = buildOpenQuestions(input);
+    const finding = items.find((q) => q.source === 'finding' && q.subject.id === CALL);
+    const pool = items.find((q) => q.kind === 'black-box-partner');
+    if (!call || !partner || !finding || !pool) throw new Error('missing items');
+    // Under the item's own id: it asks on when the agents' no-link goes.
+    expect(
+      landing(
+        checkSheet([note(call.id, 'Die Auskunftei.'), mark(partner.id, 'Die Bank.')], places),
+      ),
+    ).toEqual([
+      [finding.id, finding.id, 'answer'],
+      [pool.id, pool.id, 'outside-landscape'],
+    ]);
+    // A note recorded under the no-link before is the same answer, not a new one.
+    const noted = buildOpenQuestions({
+      ...input,
+      answers: [
+        stored(1, call, { answerText: 'Die Auskunftei.' }),
+        stored(2, finding, { answerText: 'Später mehr.' }),
+      ],
+    });
+    expect(checkSheet([note(call.id, 'Die Auskunftei.')], noted.places).rows).toMatchObject([
+      { outcome: 'unchanged', answer: { id: answerId(1) } },
+    ]);
+    // An item that left the list takes none, nor do the ids merged into it.
+    const gone = buildOpenQuestions({ ...input, findings: [], noLinks: [] });
+    expect(
+      checkSheet([note(call.id, 'x'), note(finding.id, 'x')], gone.places).counts,
+    ).toMatchObject({ recorded: 0, unknown: 2 });
+  });
+
+  it('records them on the unsure item, each under the question it answers', async () => {
+    const { input, chain, step, documentation } = await unplaced();
+    const unclear = unsureAs(
+      { ...input, chain: { ...chain, unsure: input.chain!.unsure } },
+      N,
+      'process-unclear',
+    );
+    const { items, places } = buildOpenQuestions(unclear);
+    const unsure = items.find((q) => q.kind === 'placement-unsure');
+    if (!unsure) throw new Error('no unsure item');
+    const rows = [note(documentation.id, 'Sammelt Notizen.'), note(step.id, 'Zur Ablage.')];
+    expect(landing(checkSheet(rows, places))).toEqual([
+      [unsure.id, documentation.id, 'answer'],
+      [unsure.id, step.id, 'answer'],
+    ]);
+    // A note on the unsure item itself answers the documentation first; a mark stands on it.
+    expect(landing(checkSheet([note(unsure.id, 'Beides.')], places))).toEqual([
+      [unsure.id, documentation.id, 'answer'],
+    ]);
+    expect(
+      landing(checkSheet([mark(step.id, 'Extern.'), mark(unsure.id, 'Extern.')], places)),
+    ).toEqual([
+      [unsure.id, unsure.id, 'outside-landscape'],
+      [unsure.id, unsure.id, 'outside-landscape'],
+    ]);
+    // Beside another verdict the documentation asks for itself, so the note goes to the step.
+    const several = buildOpenQuestions(unsureAs(unclear, N, 'several-steps'));
+    expect(landing(checkSheet([...rows, note(unsure.id, 'Beides.')], several.places))).toEqual([
+      [documentation.id, documentation.id, 'answer'],
+      [unsure.id, step.id, 'answer'],
+      [unsure.id, step.id, 'answer'],
+    ]);
+
+    // Recorded, both stand on the unsure item and the sheet again changes nothing, whichever
+    // came last; a note of the item is repeated only as its latest.
+    const answered = buildOpenQuestions({
+      ...unclear,
+      answers: [
+        stored(1, documentation, { answerText: 'Sammelt Notizen.' }),
+        stored(2, step, { answerText: 'Zur Ablage.' }),
+      ],
+    });
+    expect(
+      answered.items.find((q) => q.id === unsure.id)?.answers.map((a) => [a.questionId, a.text]),
+    ).toEqual([
+      [documentation.id, 'Sammelt Notizen.'],
+      [step.id, 'Zur Ablage.'],
+    ]);
+    expect(checkSheet(rows, answered.places).rows.map((r) => [r.outcome, r.answer?.id])).toEqual([
+      ['unchanged', answerId(1)],
+      ['unchanged', answerId(2)],
+    ]);
+    // Another question's note does not make this one's answer known.
+    expect(checkSheet([note(step.id, 'Sammelt Notizen.')], answered.places).counts).toMatchObject({
+      recorded: 1,
+    });
+    expect(checkSheet([note(unsure.id, 'Sammelt Notizen.')], answered.places).counts).toMatchObject(
+      { recorded: 1 },
+    );
+    // The verdict lapsed: each question is back with its answer.
+    const back = openQuestions({
+      ...input,
+      chain,
+      answers: [
+        stored(1, documentation, { answerText: 'Sammelt Notizen.' }),
+        stored(2, step, { answerText: 'Zur Ablage.' }),
+      ],
+    });
+    expect(
+      [documentation.id, step.id].map((id) => back.find((q) => q.id === id)?.answers.length),
+    ).toEqual([1, 1]);
+  });
+
+  it('records them on the placement a hold or an agent asks about', async () => {
+    const { input, step } = await unplaced();
+    if (!input.chain) throw new Error('no chain');
+    const asked = buildOpenQuestions({
+      ...input,
+      chain: { ...input.chain, unsure: [] },
+      answers: [stored(1, step, { answerText: 'Zur Ablage.' })],
+    });
+    const question = asked.items.find(
+      (q) => q.kind === 'agent-question' && q.subject.type === 'placement',
+    );
+    const held = asked.items.find((q) => q.kind === 'held' && q.subject.type === 'placement');
+    if (!question || !held) throw new Error('missing items');
+    // A note on the placement reaches the agents, so it is recorded as the item's own.
+    expect(landing(checkSheet([note(step.id, 'Zu Finanzen.')], asked.places))).toEqual([
+      [question.id, question.id, 'answer'],
+    ]);
+    expect(checkSheet([note(step.id, 'Zu Finanzen.')], asked.places).rows).toMatchObject([
+      { target: 'placement-note' },
+    ]);
+    expect(question.answers.map((a) => a.text)).toEqual(['Zur Ablage.']);
+    expect(checkSheet([note(step.id, 'Zur Ablage.')], asked.places).counts).toMatchObject({
+      unchanged: 1,
+    });
+    // The held process's own question has given way too.
+    const free = buildOpenQuestions({
+      ...input,
+      chain: { ...input.chain, unsure: [], histories: new Map() },
+    });
+    const invoicing = free.items.find(
+      (q) => q.kind === 'process-without-step' && q.subject.id === R,
+    );
+    if (!invoicing) throw new Error('no item of the held process without its hold');
+    expect(asked.items.some((q) => q.id === invoicing.id)).toBe(false);
+    expect(landing(checkSheet([note(invoicing.id, 'Zu Finanzen.')], asked.places))).toEqual([
+      [held.id, held.id, 'answer'],
+    ]);
   });
 });
 

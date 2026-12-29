@@ -16,9 +16,10 @@ import {
 import { encodeCursor } from '../cursor.ts';
 import { actionsFor, resolvedByLink, resolvedCopies } from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
-import { isLiveMark } from './answers.ts';
+import { isLiveMark, type AnswerPlace } from './answers.ts';
 import {
   OpenQuestionIndex,
+  answerPlaces,
   comparePositions,
   finish,
   openQuestionId,
@@ -62,11 +63,19 @@ export function openQuestions(
   return buildOpenQuestions(input, options).items;
 }
 
-/** {@link openQuestions} with the index it was computed over (the action use case reads both). */
+/** {@link openQuestions} with what else the use cases read. */
+export interface BuiltOpenQuestions {
+  /** The index the items were computed over. */
+  index: OpenQuestionIndex;
+  items: OpenQuestion[];
+  /** Where an answer goes, by the id it names: every item's and every merged item's (M6 S7). */
+  places: ReadonlyMap<string, AnswerPlace>;
+}
+
 export function buildOpenQuestions(
   input: OpenQuestionInput,
   options: OpenQuestionOptions = {},
-): { index: OpenQuestionIndex; items: OpenQuestion[] } {
+): BuiltOpenQuestions {
   const ix = new OpenQuestionIndex(input);
   const drafts = mergeCodedNoLinks(
     ix,
@@ -83,51 +92,74 @@ export function buildOpenQuestions(
     ]),
   );
   const byId = new Map<string, OpenQuestion>();
+  const places = new Map<string, AnswerPlace>();
   for (const d of drafts) {
     if (resolvedByLink(ix, d)) continue;
     if (d.kind === 'duplicate-process-id' && resolvedCopies(ix, d.refs)) continue;
     const q = finish(ix, d, actionsFor);
-    if (!byId.has(q.id)) byId.set(q.id, q);
+    if (byId.has(q.id)) continue;
+    byId.set(q.id, q);
+    for (const place of answerPlaces(d, q)) places.set(place.sentTo, place);
   }
   return {
     index: ix,
     items: [...byId.values()].sort((a, b) => comparePositions(positionOf(a), positionOf(b))),
+    places,
   };
 }
 
 /**
  * One question per process (M6 §4.8 a, extended by UX2a): a process's
- * `process-without-step` item is left out while an agent's question on a
- * placement of the process or an unsure verdict about it asks already (a
- * held placement leaves it out at its source, `chainFindingQuestions`).
- * Since M6 S7 an undocumented process an agent found unclear
- * (`process-unclear`) has no `undocumented-process` item either: the unsure
- * item asks what the process does and offers the documentation amendment,
- * and shows the notes recorded under the item it replaces (one that carries
- * a live outside mark stays, as in {@link mergeCodedNoLinks}).
+ * `process-without-step` item gives way to an unsure verdict about it, else to
+ * a hold or an agent's question on one of its placements. Since M6 S7 an
+ * undocumented process an agent found unclear (`process-unclear`) has no
+ * `undocumented-process` item either: the unsure item asks what the process
+ * does and offers the documentation amendment (one that carries a live outside
+ * mark stays, as in {@link mergeCodedNoLinks}). The item that asks shows the
+ * notes of those that gave way and takes the answers sent to them: on a
+ * placement as its own notes, on an unsure item under their ids
+ * ({@link Draft.standsFor}).
  * Read model only: the chain's findings, „Befunde“ and the claim inputs stay
  * as they are.
  */
 export function oneQuestionPerProcess(ix: OpenQuestionIndex, drafts: readonly Draft[]): Draft[] {
-  const asked = new Set<string>();
+  const unsure = new Map<string, Draft>();
+  const placed = new Map<string, Draft>();
   for (const d of drafts) {
-    if (d.kind === 'placement-unsure') asked.add(d.subject.id);
-    if (d.kind === 'agent-question' && d.subject.type === 'placement') {
-      for (const process of d.anchors.processes ?? []) asked.add(process);
+    if (d.kind === 'placement-unsure') unsure.set(d.subject.id, d);
+    if (d.subject.type === 'placement') {
+      for (const process of d.anchors.processes ?? []) {
+        if (!placed.has(process)) placed.set(process, d);
+      }
     }
   }
-  const undocumented = new Map<string, string>();
+  const survivorOf = (d: Draft): Draft | undefined => {
+    const doubt = unsure.get(d.subject.id);
+    if (d.kind === 'process-without-step') return doubt ?? placed.get(d.subject.id);
+    return d.kind === 'undocumented-process' &&
+      ix.unsure.get(d.subject.id)?.unsureKind === 'process-unclear' &&
+      !ix.answersOf(draftId(d)).some(isLiveMark)
+      ? doubt
+      : undefined;
+  };
+  const gone = new Map<Draft, Draft[]>();
   const kept = drafts.filter((d) => {
-    if (d.kind === 'process-without-step') return !asked.has(d.subject.id);
-    if (d.kind !== 'undocumented-process') return true;
-    if (ix.unsure.get(d.subject.id)?.unsureKind !== 'process-unclear') return true;
-    if (ix.answersOf(draftId(d)).some(isLiveMark)) return true;
-    undocumented.set(d.subject.id, draftId(d));
+    const survivor = survivorOf(d);
+    if (survivor === undefined) return true;
+    gone.set(survivor, [...(gone.get(survivor) ?? []), d]);
     return false;
   });
   return kept.map((d) => {
-    const merged = d.kind === 'placement-unsure' ? undocumented.get(d.subject.id) : undefined;
-    return merged === undefined ? d : { ...d, merged: [merged] };
+    const replaced = gone.get(d);
+    if (replaced === undefined) return d;
+    const documentation = (x: Draft) => x.kind === 'undocumented-process';
+    const asked = [
+      ...replaced.filter(documentation),
+      ...replaced.filter((x) => !documentation(x)),
+    ].map((x) => ({ id: draftId(x), kind: x.kind, text: x.text }));
+    return d.kind === 'placement-unsure'
+      ? { ...d, standsFor: asked }
+      : { ...d, merged: asked.map((q) => q.id) };
   });
 }
 
@@ -194,7 +226,7 @@ export function mergeCodedNoLinks(ix: OpenQuestionIndex, drafts: readonly Draft[
       detail: [d.detail ?? null, ...reasons.map((r) => `${AGENT_WORDS}: ${r}`)]
         .filter((p) => p !== null)
         .join('\n'),
-      merged: merged.map(draftId),
+      merged: [...(d.merged ?? []), ...merged.map(draftId)],
     };
   });
 }

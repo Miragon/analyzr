@@ -48,7 +48,12 @@ import { processHomes } from '../value-chain/findings.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import type { ChainStructure } from '../value-chain/structure.ts';
 import type { UnsureWhy } from '../value-chain/unsure.ts';
-import { isLiveMark, toOpenQuestionAnswer } from './answers.ts';
+import {
+  isLiveMark,
+  toOpenQuestionAnswer,
+  type AnswerPlace,
+  type AskedQuestion,
+} from './answers.ts';
 
 // ------------------------------------------------------------------ input
 
@@ -241,9 +246,18 @@ export interface Draft {
   proposed?: boolean;
   /**
    * The ids of the items merged into this one (`mergeCodedNoLinks`,
-   * `oneQuestionPerProcess`): their notes and withdrawn marks show among its answers.
+   * `oneQuestionPerProcess`): their notes and withdrawn marks show among its
+   * answers, and an answer sent to one of them is recorded on it.
    */
   merged?: readonly string[];
+  /**
+   * The process's own questions an unsure item stands in for while the
+   * verdict is current (`oneQuestionPerProcess`), the documentation's first.
+   * They show and take answers as {@link merged} ones, but return when the
+   * verdict lapses, so a note sent to one is recorded under it, and a note on
+   * the unsure item under the first.
+   */
+  standsFor?: readonly AskedQuestion[];
 }
 
 interface ProcessEntry {
@@ -787,7 +801,7 @@ export function openQuestionId(
 /**
  * A draft as an open question: `answered` while a live outside mark names
  * its id (M6 S5c-1), with its answers (and the notes and withdrawn marks of
- * the items merged into it, oldest first) and its actions (`actionsOf`, the
+ * the items merged into it or it stands in for, oldest first) and its actions (`actionsOf`, the
  * read model passes `actionsFor` of `actions.ts`).
  */
 export function finish(
@@ -796,8 +810,8 @@ export function finish(
   actionsOf: (item: OpenQuestion, index: OpenQuestionIndex) => OpenQuestion['actions'] = () => [],
 ): OpenQuestion {
   const id = openQuestionId(draft.kind, draft.subject, draft.version);
-  const merged = (draft.merged ?? []).flatMap((m) =>
-    index.answersOf(m).filter((a) => !isLiveMark(a)),
+  const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? []).map((q) => q.id)].flatMap(
+    (m) => index.answersOf(m).filter((a) => !isLiveMark(a)),
   );
   const answers = [...index.answersOf(id), ...merged].sort((a, b) => a.seq - b.seq);
   const item: OpenQuestion = {
@@ -822,6 +836,20 @@ export function finish(
   };
   item.actions = actionsOf(item, index);
   return item;
+}
+
+/**
+ * Where an answer goes for every id that reaches the item: its own and those
+ * of {@link Draft.merged} and {@link Draft.standsFor}.
+ */
+export function answerPlaces(draft: Draft, question: OpenQuestion): AnswerPlace[] {
+  const { id } = question;
+  const { merged = [], standsFor = [] } = draft;
+  return [
+    { sentTo: id, question, noteUnder: standsFor[0] ?? question },
+    ...merged.map((sentTo) => ({ sentTo, question, noteUnder: question })),
+    ...standsFor.map((asked) => ({ sentTo: asked.id, question, noteUnder: asked })),
+  ];
 }
 
 const KIND_RANK = new Map(OpenQuestionKind.options.map((k, i) => [k, i]));

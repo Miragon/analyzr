@@ -101,25 +101,57 @@ export function latestNote(
   return question.answers.findLast((a) => a.role === 'note');
 }
 
+/** A question as an answer's row keeps it (M6 S7). */
+export type AskedQuestion = Pick<OpenQuestion, 'id' | 'kind' | 'text'>;
+
+/**
+ * Where an answer sent to an id goes (M6 S7; the read model's `places`): to
+ * the current item with that id, or to the one its item was merged into.
+ */
+export interface AnswerPlace {
+  /** The id the answer names. */
+  sentTo: string;
+  /** The item that asks now: it shows the answer, and carries an outside mark. */
+  question: OpenQuestion;
+  /** The question a note is recorded under; an outside mark takes the item's own. */
+  noteUnder: AskedQuestion;
+}
+
 /**
  * One answer to record: the current item, and a note (`answer`: its text,
  * normalized and valid) or an outside mark (`outside-landscape`: its
- * optional note, `null` without one).
+ * optional note, `null` without one). Without the rest of its
+ * {@link AnswerPlace} it was sent to the item itself and stays under its id.
  */
-export type AnswerDraft =
-  | { question: OpenQuestion; kind: 'answer'; text: string }
-  | { question: OpenQuestion; kind: 'outside-landscape'; text: string | null };
+export type AnswerDraft = Pick<AnswerPlace, 'question'> &
+  Partial<AnswerPlace> &
+  ({ kind: 'answer'; text: string } | { kind: 'outside-landscape'; text: string | null });
+
+/** The question the draft's row is recorded under. */
+export function recordedUnder(draft: AnswerDraft): AskedQuestion {
+  return draft.kind === 'answer' ? (draft.noteUnder ?? draft.question) : draft.question;
+}
 
 /**
  * The answer that makes recording the draft a no-op (§4.8 b): for a note,
  * the item's latest note when its text is identical (going back to an
  * earlier note records it again, so it becomes the latest); for an outside
- * mark, a live mark of the item, whatever the latest note says.
+ * mark, a live mark of the item, whatever the latest note says. A note sent
+ * to a merged id comes from an earlier list or sheet, and one sheet may
+ * answer several questions the item asks now, so any note already recorded
+ * for that id with its text counts, not only the item's latest.
  */
 export function sameAnswer(draft: AnswerDraft): OpenQuestionAnswer | undefined {
   if (draft.kind === 'outside-landscape') return liveMark(draft.question);
-  const latest = latestNote(draft.question);
-  return latest?.text === draft.text ? latest : undefined;
+  const { question, text, sentTo = question.id } = draft;
+  if (sentTo !== question.id) {
+    const ids = [sentTo, recordedUnder(draft).id];
+    return question.answers.findLast(
+      (a) => a.role === 'note' && a.text === text && ids.includes(a.questionId),
+    );
+  }
+  const latest = latestNote(question);
+  return latest?.text === text ? latest : undefined;
 }
 
 /** The rows of a sheet as `POST …/open-questions/answers` takes them. */
@@ -140,20 +172,22 @@ export interface CheckedSheet {
 /**
  * Checks a filled-in sheet (M6 §4.5 "Bulk answers", §4.8 b) against the
  * current items, row by row: an empty answer is ignored (counted only); an
- * id that names no current item is `unknown` (also one whose source changed
- * since the export, which changed the id); a second row for an id, a text
- * over {@link MAX_ANSWER_CHARS} characters, control characters or an
- * unknown `Antwortart` are `invalid`. Every filled `Antwort` is a note,
+ * id that names neither a current item nor one merged into it is `unknown`
+ * (also one whose source changed since the export, which changed the id); a
+ * second row for an id, a text over {@link MAX_ANSWER_CHARS} characters,
+ * control characters or an unknown `Antwortart` are `invalid`. Every filled `Antwort` is a note,
  * except that S5a's `Antwortart` „Liegt außerhalb der Landschaft“ records
  * an outside mark with the text as its note on an item that can carry one
  * (on a relation or placement it is a note). A note identical to the item's
  * latest note, or a mark on an item a live mark marks, is `unchanged`; the
  * rest is `recorded`. Texts are normalized ({@link normalizeAnswerText});
  * every listed row carries the personal-data check's warnings.
+ *
+ * @param places where an answer to each id goes (`buildOpenQuestions`)
  */
 export function checkSheet(
   rows: readonly SheetRow[],
-  items: ReadonlyMap<string, OpenQuestion>,
+  places: ReadonlyMap<string, AnswerPlace>,
 ): CheckedSheet {
   const counts = { recorded: 0, unchanged: 0, unknown: 0, invalid: 0, ignored: 0 };
   const out: AnswerSheetRowResult[] = [];
@@ -173,26 +207,27 @@ export function checkSheet(
       warnings: personalDataWarnings(text),
     };
     out.push(result);
-    const question = items.get(id);
+    const place = places.get(id);
     const kind = answerKindFromCell(cells.kind);
-    if (!question) result.outcome = 'unknown';
+    if (!place) result.outcome = 'unknown';
     else if (seen.has(id)) result.reason = 'duplicate-id';
     else if (text.length > MAX_ANSWER_CHARS) result.reason = 'too-long';
     else if (hasControlCharacters(text)) result.reason = 'control-characters';
     else if (kind === null) result.reason = 'unknown-kind';
     else {
+      const { subject } = place.question;
       const draft: AnswerDraft =
-        kind === 'outside-landscape' && markable(question.subject)
-          ? { question, kind: 'outside-landscape', text }
-          : { question, kind: 'answer', text };
+        kind === 'outside-landscape' && markable(subject)
+          ? { ...place, kind: 'outside-landscape', text }
+          : { ...place, kind: 'answer', text };
       const same = sameAnswer(draft);
       result.outcome = same ? 'unchanged' : 'recorded';
       result.kind = draft.kind;
-      result.target = answerTarget(question.subject);
+      result.target = answerTarget(subject);
       if (same) result.answer = same;
       else record.push({ result, draft });
     }
-    if (question) seen.add(id);
+    if (place) seen.add(id);
     counts[result.outcome]++;
   }
   return { counts, rows: out, record };
