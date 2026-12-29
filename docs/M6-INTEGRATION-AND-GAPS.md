@@ -6048,17 +6048,38 @@ route descriptions).
   `duplicate`, and it replaces the judgements of the pair that missed the note, whoever made them.
   Written during the lease, a note is not lost: the submission leaves the noted relation's
   judgements in place, and a follow-up is queued when the pair was judged without it.
+- **A noted relation stays until its pair is judged with the note.** Claims list no obsolete
+  relation, so withdrawing a noted relation's last proposal hides the note from the next judgement.
+  A submission that leaves the pair to its partner, or leaves it out, therefore keeps the outdated
+  proposals, unless an end is missing (nobody is assigned the pair then); whoever judges it next
+  withdraws them. Where a relation became obsolete in another way (`withdraw_proposal`, a revoked
+  token) and an agent proposes it again, its claim counts as not having seen the note, and a
+  follow-up is queued (`HumanNote.hidden`). A settled pair noted meanwhile and then held is queued,
+  too.
 - **Placements.** A note on a proposal whose process is still open queues the chain's task
   (`queueNotedPlacements`; a claimed one gets a follow-up). A held, accepted or rejected placement
   and one on a removed step queue nothing. Found on the way: when the agent followed a note to
   another step, its own withdrawal of the noted proposal changed the process's input, and the
-  process was due again at once; a verdict now rests on the input its own submission leaves.
+  process was due again at once; a verdict now rests on the input its own submission leaves. Three
+  cases the review found: a proposal noted during the lease is not withdrawn by that submission; a
+  process whose agent returned to a step with a note its claim did not show stays due (offered by
+  the next task, not queued, since two noted steps would alternate); and an ad-hoc proposal does not
+  settle a process that waits for a claim with a note.
 - **At the update.** Migration 0025 lists every project with a human note on a relation in
   `pending_start_step`; the next start queues what those notes affect, one transaction per project,
-  and deletes the row. It covers relations only: a process a note made due is offered by the chain's
+  and deletes the row; a project where that fails is logged, keeps its row and stops no other. It
+  covers relations only: a process a note made due is offered by the chain's
   next task, as before.
 - **Texts.** The note dialog, `analyzr questions answer` and the route descriptions say that a pair
-  or process an agent judged is judged again, no longer that nothing is queued.
+  or process an agent judged is judged again, no longer that nothing is queued, and that someone has
+  to start the agent. On an agent's own question they add that it stays open until the human decides
+  or the agent judged again, and may then come back as a new question without the note.
+
+**Known limits.** A relation the rule tier accepted, noted while accepted and proposed again by a
+recompute (a deleted model uploaded again), is not queued; the next claim of either model takes the
+pair with the note. A model whose task failed after its last attempt waits for a requeue, with or
+without a note. A placement note shown to no claim is passed over when a newer note or decision on
+the same process counts.
 
 **Consequences to know.** One note turns its origin model to „Wartet auf Agent“, also while that
 model still has proposals to review, and every note on a judged open pair costs an agent run of that

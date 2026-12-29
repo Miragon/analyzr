@@ -319,9 +319,9 @@ placements; §9 "S5 as delivered" lists the decisions):
   reason `server start`, recorded under `analyzr-rules`). A trigger while the task is claimed sets
   `requeue_after`; the submission then queues the follow-up. A human note on a
   proposal whose process is still open queues too (M6 S5b, owner decision 60, reason
-  `human note`). Deleting a model or a human decision never queues: the next task picks them up,
-  and a reviewer can queue one at once.
-  Deleting the chain cancels its task.
+  `human note`); a submission whose claim did not show the note keeps that proposal. Deleting a
+  model or a human decision never queues: the next task picks them up, and a reviewer can queue one
+  at once. Deleting the chain cancels its task.
 - **One open placement task per chain** (partial unique index `analysis_task_open_chain_unique`
   on `(value_chain_id, kind)`): two placement claims never coexist, so no process is judged twice
   concurrently; the cost is no parallel placement agents per project. A claim whose due set is

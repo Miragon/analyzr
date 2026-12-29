@@ -1285,18 +1285,22 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   A model-level hash covers documentation and message flows, so a documentation change re-judges
   the model's pairs, and a procedure release plus a requeue re-judges every pair once.
 - **Human notes in the basis** (M6 S5b, owner decision 60). A judgement is current only while its
-  claim (`analysis_task.claimed_seq` of the task its submission belongs to) is not older than the
-  pair's last human note (`lastHumanNotes`, `sawNotes`; notes on `manual` and `obsolete` relations
-  never count, nor do decisions, agent activity or auto-acceptances). This half is computed in
-  TypeScript only (`Judgement.unseenNote`): `isCurrent` and the SQL currency of no-links keep
-  meaning facts and procedure, so a no-link a note outdated stays an objection in the review and
-  keeps blocking the bulk accept until the pair is judged again. A note (`addRelationNote`, an
-  answer, a sheet, the note of an action) queues the origin model of each judgement that missed it
-  (`domain/rejudge.ts`, reason `human note`; a claimed task gets `requeue_after`), only on relations
-  a claim would assign. Notes during a lease: a submission does not withdraw judgements on a pair
-  noted since its claim, and it queues a follow-up for a pair it judged without the note. A
-  judgement of a pair made with a note withdraws the earlier ones that missed it, whoever made
-  them. Revoking an auto-acceptance opens a pair again and queues it if a note came meanwhile.
+  claim (`analysis_task.claimed_seq` of the task its submission belongs to) showed the pair's last
+  human note: it is not older, and the relation was not obsolete at that seq, since a claim lists no
+  obsolete relation (`lastHumanNotes`, `HumanNote.hidden`, `sawNotes`; notes on `manual` and
+  `obsolete` relations never count, nor do decisions, agent activity or auto-acceptances). This half
+  is computed in TypeScript only (`Judgement.unseenNote`): `isCurrent` and the SQL currency of
+  no-links keep meaning facts and procedure, so a no-link a note outdated stays an objection in the
+  review and keeps blocking the bulk accept until the pair is judged again. A note
+  (`addRelationNote`, an answer, a sheet, the note of an action) queues the origin model of each
+  judgement that missed it (`domain/rejudge.ts`, reason `human note`; a claimed task gets
+  `requeue_after`), only on relations a claim would assign. Notes during a lease: a submission does
+  not withdraw judgements on a pair noted since its claim, and it queues a follow-up for a pair it
+  judged without the note. A judgement of a pair made with a note withdraws the earlier ones that
+  missed it, whoever made them. A noted `proposed` relation whose pair a submission did not judge
+  keeps its outdated proposals (unless an end is missing): obsolete, its note would reach no claim.
+  Revoking an auto-acceptance, or holding a pair that was accepted or rejected, opens the pair again
+  and queues it if a note came meanwhile.
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
   relation touching the model whatever its pair's basis (`isAssignedRelation`: not `manual`, not
   obsolete, no missing end; a `compatible` candidate or no candidate at all), without a current
@@ -5340,7 +5344,8 @@ row changes). M6 S5b adds `pending_start_step` (project, `step`; primary key bot
 steps the next server start runs per project, and lists `requeue-noted-pairs` for every project
 with a human note on a relation (`0025_pending_start_step.sql`, generated, the insert added by
 hand); `requeueNotedPairs` in `main.ts` queues what the notes from before S5b affect, each project
-in a transaction of its own that deletes its row, never on the read-only demo.
+in a transaction of its own that deletes its row, never on the read-only demo. A project whose
+step fails is logged and keeps its row for the next start; the others go on.
 `migration-noted-pairs.test.ts` runs it on a database migrated to 0024 that holds notes.
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
@@ -6887,17 +6892,23 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   the API, an answer in the model view's section, the CSV filled in and taken back) and
   `demo.spec.ts` (neither button on the demo).
 - M6 S5b "Answers re-judged": server `test/integration/answers-rejudged.test.ts` (real PostgreSQL,
-  fake analysis, 15 tests: exactly the noted pair assigned again and the others `judged`; a no-link
+  fake analysis, 25 tests: exactly the noted pair assigned again and the others `judged`; a no-link
   still listed as an objection; every origin of a disagreement queued; judgements that missed the
   note withdrawn by another model's analysis; a second note; notes during a lease, with the
-  follow-up, the partner's claim and the withdrawal left out; what queues nothing; one answer, a
-  sheet and its dry run; a revoked auto-acceptance; the one-time step),
+  follow-up, the partner's claim and the withdrawal left out; a noted relation kept while the
+  partner submits first, also for a pair only an agent found, and let go with its element; one that
+  was obsolete at the claim judged once more; a settled pair held again, one or many; what queues
+  nothing; one answer, a sheet and its dry run; a revoked auto-acceptance; the one-time step, also
+  past a project where it fails),
   `migration-noted-pairs.test.ts` (0025 on a database that holds notes), `claim-golden.test.ts` (the
   claims of a judged project without notes, `__snapshots__/claims-nordwind-handel-judged.json`,
   taken before the change), `placement-pipeline.test.ts` (a note queues the chain's task, a claimed
   one gets a follow-up, a held or rejected placement queues nothing, a process the agent moved on a
-  note rests), unit `judge-once.test.ts` ("the human notes in the basis") and `status.test.ts`; the
-  texts in the web's `open-question-answers-lib.test.ts` and the CLI's `questions-answer.test.ts`.
+  note rests; a proposal noted during the lease kept for the follow-up, a process due while its
+  claim did not show the note of a step the agent returned to, an ad-hoc proposal that settles no
+  process waiting for a claim with a note), unit `judge-once.test.ts` ("the human notes in the
+  basis") and `status.test.ts`; the texts in the web's `open-question-answers-lib.test.ts` and the
+  CLI's `questions-answer.test.ts`.
 - M6 S5c-1 "Actions": server `test/unit/open-question-actions.test.ts` (9 tests on a synthetic
   landscape from `test/support/open-questions-synthetic.ts`: every kind's actions with at most
   one primary and a note on every question; R1 for calls and pools, by the direction a link

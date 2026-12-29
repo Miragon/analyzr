@@ -2190,11 +2190,12 @@ and code are in English.
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
 judged again, so a note never makes accepting easier; notes on settled pairs, on pairs no agent
-judged, and on held, accepted or rejected placements queue nothing; the origin model of a noted pair
-reads „Wartet auf Agent“ again, also while it still has proposals to review; the answer routes do
-not report what was queued; the one-time step after the update covers relations only, since a
-process a note made due is offered by the chain's next task anyway; the MCP descriptions and the
-procedure texts stay as they are until S7 releases both.
+judged, and on held, accepted or rejected placements queue nothing; a noted relation stays proposed
+until its pair is judged with the note, even when its proposal is outdated; the origin model of a
+noted pair reads „Wartet auf Agent“ again, also while it still has proposals to review; the answer
+routes do not report what was queued; the one-time step after the update covers relations only,
+since a process a note made due is offered by the chain's next task anyway; the MCP descriptions and
+the procedure texts stay as they are until S7 releases both.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
