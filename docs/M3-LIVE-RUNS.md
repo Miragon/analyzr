@@ -124,6 +124,7 @@ per landscape and client:
 |---|---|---|
 | Claude Code, run n on the dev landscape | `nordwind-handel-cc-<n>` | `claude-code-<n>` |
 | Claude Desktop, run n on the dev landscape | `nordwind-handel-cd-<n>` | `claude-desktop-<n>` |
+| Claude Code, run n on the gap landscape ([step 6b](#6b-the-gap-landscape-nordwind-gaps)) | `nordwind-handel-cc-<10 + n>`, never a key with `gaps` in it | `claude-code-<10 + n>` |
 | the same on the holdout (step 6) | `stadtwerke-auental-cc-<n>`, `stadtwerke-auental-cd-<n>` | `claude-code-<n>`, `claude-desktop-<n>` |
 
 Project keys are lowercase slugs of at most 64 characters (`ProjectKey`); token names 1–100
@@ -626,6 +627,62 @@ pnpm eval:replay                        # commit the recording with the reports
   edit and save it. Rate it against the golden chain by eye (steps, kinds, sub-steps); never draft
   on the holdout in a chat used for procedure work.
 
+## 6b. The gap landscape: `nordwind-gaps`
+
+For a relations procedure that lets agents say what a model lacks (`gaps`, `missing-info`; from
+`analyzr-relations@0.3.0` on, M6 S7). [`nordwind-gaps`](../eval/gaps/nordwind-gaps/README.md) is
+`nordwind-handel` with 14 facts removed: 29 models, so 29 tasks. A run works like one on
+`nordwind-handel`, with the same client, model, steps and script; only the seeding differs, for two
+reasons:
+
+- **The key must not tell.** The agent reads the project's key and name. The name is the same as for
+  `nordwind-handel`, since the description is; the key you choose. Continue the dev landscape's
+  numbers from 11 on, and never seed without `--project`, which would take `nordwind-gaps` as the
+  key.
+- **The image does not have it.** The Docker images leave `eval/gaps` out, since its
+  `expected-gaps.yaml` names what was removed. So the checkout's CLI seeds it, with a copy of the
+  container's owner key ([DEVELOPMENT.md](DEVELOPMENT.md#local-mode-who-is-calling-concept-6)).
+
+```sh
+cd /path/to/analyzr                # your checkout
+LANDSCAPE=nordwind-gaps
+RUN_AGENT=claude-code-11           # 12 and 13 for the next runs
+RUN_PROJECT=nordwind-handel-cc-11
+RUN_FILE=$HOME/.local/state/analyzr/runs/$RUN_PROJECT.json
+KEY_FILE=$HOME/.local/state/analyzr/runs/owner-key   # a copy for this seed only
+mkdir -p "$HOME/.local/state/analyzr/runs" && chmod 700 "$HOME/.local/state/analyzr/runs"
+(umask 077; docker compose -p analyzr -f docker/compose.yaml exec -T server \
+  cat /var/lib/analyzr/owner-key > "$KEY_FILE")
+if [ -s "$RUN_FILE" ]; then echo "$RUN_FILE exists: RUN_PROJECT was used before; pick another key"
+else (umask 077; ANALYZR_OWNER_KEY_FILE="$KEY_FILE" pnpm --silent seed "$LANDSCAPE" \
+  --corpus eval/gaps --project "$RUN_PROJECT" --issue-tokens \
+  --token-name "$RUN_AGENT" --json > "$RUN_FILE"); fi
+rm "$KEY_FILE"
+export ANALYZR_TOKEN=$(node -p 'require(process.argv[1])[0].token.secret' "$RUN_FILE")
+```
+
+Then go on with [step 3a](#3a-claude-code-recommended-first), [step 4](#4-watch-progress) and
+[step 5](#5-record-and-score), whose commands stay as they are (`--landscape "$LANDSCAPE"` is
+`nordwind-gaps` now, which `eval:live` finds in `eval/gaps`). The recording is
+`eval/recordings/<procedure>@<version>/claude-code-11/<llmModel>/nordwind-gaps.jsonl`.
+
+`eval:live` adds two lines for runs on `nordwind-gaps` and `nordwind-handel`, counts only:
+
+```text
+gaps <recording>: planted reported …/14; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
+gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, false …, missing-info …, recall over the shared pairs … against …, … lower
+```
+
+The gap gate needs three runs on each of the two landscapes with one model. What it measures, and
+over what, is in [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). Its limits are
+proposals until you confirm them: **thresholds open** is neither a pass nor a failure, and the exit
+code stays that of the live gate. The live gate of `nordwind-gaps` itself is `INCOMPLETE` while no
+earlier version and no simulation agent has a recording there.
+
+Never change `eval/gaps/nordwind-gaps/expected-gaps.yaml` after a run, whatever the run says: its
+natural gaps decide what counts as a false one. There is no golden value chain for `nordwind-gaps`,
+so no placement run.
+
 ## 7. Review the proposals (optional)
 
 Once the run is recorded, its proposals wait in the run project's „Relationen › Zu prüfen“:
@@ -689,7 +746,7 @@ ANALYZR_TOKEN=$(docker compose -p analyzr -f docker/compose.yaml exec -T server 
 | The agent reports `uncovered` above 0 | It left pairs of its assignment without a verdict (call budget, lease, a skipped candidate). Nothing is queued for them. A partner task claimed later gets such a pair assigned again when it is among the partner's `rule`/`key`/`lexical` candidates or relations, and judges it then; the pair stays unjudged until one of its models changes only when the partner was analysed already or held it under a concurrent claim, when it is a `compatible` candidate for the partner and no relation, or when it is intra-model. Only then is a link among them missing from the run's recall. The `uncovered` sum in `eval:replay` adds up the results' counts, so it also counts pairs a later partner judged. Let the run go on; note it for procedure work on the dev landscape. |
 | `stopped: batch … failed; see <log>` | `claude` exited non-zero, or its JSON result is missing, not a `success` (`error_max_turns`, `error_max_budget_usd`, …) or has `is_error`: read `subtype` and `result` in that log. A task the batch claimed stays leased for up to 15 minutes, and that attempt counts (3 expired leases fail a task, [step 4](#4-watch-progress)). Fix the cause (usage limit, budget, connection), check the run, then start the script again; with `ANALYZR_LOG_DIR` set, name a new directory. |
 | `stopped: batch … made no progress (pending … -> …)` | The batch succeeded, but the pending count did not go down: read its `result` in the log directory. Usually the agent had no analyzr tools (did the analyzr MCP server connect? `ANALYZR_URL`, `ANALYZR_TOKEN`; see the row on missing tools above) or handed its tasks back. |
-| `eval:live: project … is not named after a corpus landscape; …` | Add `--landscape nordwind-handel` (or `stadtwerke-auental`). |
+| `eval:live: project … is not named after a corpus landscape; …` | Add `--landscape nordwind-handel` (or `stadtwerke-auental`, or `nordwind-gaps` in step 6b). |
 | `eval:live: project … has no done analyses yet` | No task of the project was submitted yet. |
 | `eval:live: project … has analyses of N models not in landscape …; name the landscape the project was seeded from with --landscape` (exit 2) | `--landscape` (`$LANDSCAPE`) names another landscape than the one the project was seeded from. Nothing was written: set it right and record again. |
 | `eval:live: warning: project … was worked under N tokens (…)` | More than one agent token submitted in the project (also two tokens of one name): that is no run, whatever the files. Do not commit it; `--agent` does not fix it. Start the run again in a fresh project ([step 2](#2-seed-a-run-project)). |

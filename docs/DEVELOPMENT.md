@@ -736,8 +736,10 @@ examples/agents/  reference setups: claude-code/, claude-desktop/, codex/; not w
                   claude-desktop/start-prompt-{integrate-landscape,interview-guide,interview-facts}.de.md generated from tools/integrate/skills)
 eval/tools/       @analyzr/eval-tools: corpus generator/validator (.mjs) + eval:candidates, eval:replay, eval:live, eval:placements,
                   eval:descriptive (src/*.ts; its transforms in lib/descriptive.mjs), eval:network (src/network*.ts, M5 S2;
-                  elkjs in a worker thread); spike/network-worker: the ELK worker spike under the web UI's CSP (by hand)
+                  elkjs in a worker thread); spike/network-worker: the ELK worker spike under the web UI's CSP (by hand);
+                  gaps.mjs: the generator of eval/gaps
 eval/recordings/  agent recordings <procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl (eval:replay input)
+eval/gaps/        gap landscapes (M6 §4.7): nordwind-gaps, nordwind-handel with facts removed
 eval/value-chains/  golden value chains + expected placements (M4); validate-value-chains.mjs (deps from eval/tools)
 docker/           compose.yaml (project analyzr), Dockerfile; the read-only demo: Dockerfile.demo (+ .dockerignore),
                   compose.demo.yaml (project analyzr-demo), fly.demo.toml
@@ -804,13 +806,14 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm notices` | regenerates `THIRD-PARTY-NOTICES.md` from `pnpm licenses list --prod --json` (`tools/notices`): every production dependency with its license text, plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS` in `tools/notices/src/notices.ts`: rolldown, tailwindcss and vite, devDependencies of `@analyzr/web`, from `pnpm licenses list --json --filter @analyzr/web`; add a tool there when another one injects code into `apps/web/dist`); run it after every dependency change, since a test in `pnpm test` fails while the file is stale |
 | `pnpm eval:candidates` | the LLM-free eval gate; writes `eval/reports/candidates.{md,json}`, exit 1 if a gate fails |
 | `pnpm eval:replay` | scores the recordings in `eval/recordings` against `expected.yaml` and evaluates the live gate; writes `eval/reports/replay.{md,json}`, exit 1 only for an unreadable recording, whatever the gate says, 2 on a usage error (an unknown option, a named `--recordings` directory that does not exist) ([below](#simulation-agent-and-evalreplay-m2)) |
-| `pnpm eval:live --project <key> [--landscape <name>] [--url] [--token] [--agent] [--out] [--corpus] [--no-write] [--json]` | records a live run from the project's stored submissions in `eval/recordings/<procedure>@<version>/<token name>/<llmModel>/<landscape>.jsonl`, scores it and checks the live gate; token: the run's agent token or the owner key (`ANALYZR_TOKEN`); exit 1 when a gate fails or on a runtime error, 2 on a usage error ([below](#live-runs-evallive-and-the-live-gate-m3)) |
+| `pnpm eval:live --project <key> [--landscape <name>] [--url] [--token] [--agent] [--out] [--corpus] [--gaps] [--no-write] [--json]` | records a live run from the project's stored submissions in `eval/recordings/<procedure>@<version>/<token name>/<llmModel>/<landscape>.jsonl`, scores it and checks the live gate; token: the run's agent token or the owner key (`ANALYZR_TOKEN`); exit 1 when a gate fails or on a runtime error, 2 on a usage error ([below](#live-runs-evallive-and-the-live-gate-m3)) |
 | `pnpm eval:placements [--out <dir>] [--no-write] [landscape…]` | the LLM-free placement eval (M4 §6): per scored landscape the validator, golden placements = process facts, every key-tier rule proposal a must or may; scores the rule tier and `baseline-prefix/1` (with and without votes); writes `eval/reports/placements.{md,json}` (the holdout as gate status and headline ranges only); exit 1 if a gate fails or golden data cannot be read, 2 on a usage error or a validator that cannot run ([below](#value-chain-and-placements-m4)) |
 | `pnpm eval:descriptive [--out <dir>] [--no-write] [landscape…]` | M6 §3.11: five cumulative, deterministic transforms of every scored landscape's models (`engine-stripped`, `descriptive`, `pools`, `tasks`, `no-docs`), each scored like `eval:candidates`: must_link coverage among rules ∪ candidates, within key/lexical and within the rule tier, rule-tier acceptances and their precision, acceptances under decision 24.2, candidate volume, estimated claim input size against 100 KB, findings, per relation type; writes `eval/reports/descriptive.{md,json}` (the holdout as headline ranges per variant only); report only: exit 1 when a transform fails or yields BPMN the extractor warns about, 2 on a usage error ([eval/README.md](../eval/README.md)) |
 | `pnpm eval:network [landscape…]` | M5 §6.1: the process network's layout per scored landscape (the rule tier's network; on `nordwind-handel` also the event-253 fixture; a stress variant with every candidate pair, reported) and synthetic landscapes at the overview cap, laid out with `@analyzr/contracts/network-layout` and elkjs in a worker thread; checks G1 to G6 and determinism with every number for dev landscapes, the holdout as `NETWORK_HEADLINES` only; console only; exit 1 when a gated check fails, 2 on a usage error. `node src/network.ts --dev` (in `eval/tools`) leaves out holdout-split landscapes, `--grid` runs the grid of the overview cap, `--placement <strategy>` another ELK node placement ([eval/README.md](../eval/README.md)) |
 | `pnpm --filter @analyzr/eval-tools spike:network-worker` | M5 S2's ELK worker spike: elk-api and the pin's `elk-worker.min.js` under the server's `securityHeaders()` in Playwright's Chromium, headless and sandboxed ("Process network layout" under [Conventions](#conventions)); by hand, out of CI |
 | `pnpm agent-sim [options]` | the simulation agent `analyzr-agent-sim` from the checkout (`ANALYZR_URL`, `ANALYZR_TOKEN`; `--help`) |
-| `pnpm --filter @analyzr/eval-tools check` / `validate:all` / `test` | the corpus: models in sync with their specs, full validation of every landscape, the toolchain tests |
+| `pnpm --filter @analyzr/eval-tools check` / `validate:all` / `test` | the corpus: models in sync with their specs and the gap landscapes with their base (`eval/gaps`), full validation of every corpus landscape, the toolchain tests |
+| `pnpm --filter @analyzr/eval-tools gaps` | writes the gap landscapes of `eval/gaps` again from their base in `eval/corpus` and their `expected-gaps.yaml` (M6 §4.7); run it after a change to `nordwind-handel` ([eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate)) |
 | `node eval/value-chains/validate-value-chains.mjs [--builtin] [<landscape> ...]` | validates the golden value chains (M4) with `@miragon/value-chain-schema-model` from npm, as `eval/tools` pins it, plus the built-in cross-check; `--builtin` uses the built-in copy alone, `--help` prints the usage; exit 1 on a finding, 2 when it cannot run as configured (failed import, stale install, unverified version) ([eval/value-chains/README.md](../eval/value-chains/README.md#validation)) |
 | `pnpm docker:up` | the whole Compose stack (PostgreSQL + analyzr on 127.0.0.1:7400), built fresh |
 | `pnpm db:up` / `pnpm db:down` | only PostgreSQL up (for `pnpm dev`) / the whole stack down (volumes stay) |
@@ -1491,7 +1494,8 @@ keeps scoring it.
 
 **`eval:replay`** (`eval/tools/src/replay.ts`, `recordings.ts`, `replay-score.ts`,
 `replay-report.ts`) reads every recording below `eval/recordings`, finds the landscape in
-`eval/corpus` (by name, or `_<name>`: `_sample` is seeded as `sample`), runs the rule tier on it
+`eval/corpus` or `eval/gaps` (by name, or `_<name>`: `_sample` is seeded as `sample`), runs the
+rule tier on it
 and scores each file: the agent's link set is the union of its valid proposals over all
 submissions (an item answered `invalid:<reason>` is not a proposal; unsubmitted dry-run items are
 checked for type and refs locally), deduplicated by `(from, to)` with the highest confidence and
@@ -1513,10 +1517,22 @@ summary table has both columns, each section a "Judge each pair once" sentence, 
 ends with the section "Live gate" (`liveGate` in `replay.json`; "_No live runs yet._" while only
 `agent-sim` recordings exist), and the console prints one line per gate, but `eval:replay` exits
 0 whatever the gate says; `eval:live` enforces it ([below](#live-runs-evallive-and-the-live-gate-m3)).
-`--recordings`, `--corpus` and `--out` name other directories; relative ones resolve against
+`--recordings`, `--corpus`, `--gaps` and `--out` name other directories; relative ones resolve
+against
 `INIT_CWD`, the repository root for `pnpm eval:replay` wherever in the checkout it is started, as
 eval:live's do, and a named `--recordings` directory that does not exist is a usage error (exit
 2), while an absent `eval/recordings` just has no recordings.
+
+**Gaps** (M6 §4.7; `gap-truth.ts`, `gap-score.ts`, `gap-gate.ts`, `gap-report.ts`). Once a procedure
+version speaks of gaps, its recordings on `nordwind-gaps` and `nordwind-handel` are also scored
+against `eval/gaps/nordwind-gaps/expected-gaps.yaml`: the removed facts reported, the false gaps
+(those that repeat a question of code apart), the share of `missing-info` among the no-links, the
+recall over the 31 pairs both landscapes require. The gap gate judges them over the live runs, with
+at least 80 % planted gaps reported, at most 15 % false gaps, at most 10 % `missing-info` and at
+most 5 points less recall. **These limits wait for the owner** (`GAP_THRESHOLDS.confirmed`): until
+then the gate is „thresholds open“, which never counts as passed and never fails a command.
+Numerators and denominators: [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). A
+holdout gets no gap number.
 
 Current numbers (`eval/reports/replay.md`):
 
@@ -1585,9 +1601,10 @@ first one's file, so give every run a new token name. To re-record a run whose t
 wrongly with `--agent <name>`, first delete the file already written under the token name: the
 gate would count it as another run. When a file exists with other content, eval:live prints
 `replacing <file> (n lines before, m now)` on stderr and writes it all the same: recording a run
-again after it went on is legitimate. `--landscape` names the corpus landscape the project was
-seeded from (default: the project key, if it is one; otherwise a usage error). Relative `--out`
-and `--corpus` resolve against `INIT_CWD`, which pnpm sets to the repository root for
+again after it went on is legitimate. `--landscape` names the landscape the project was
+seeded from, of `eval/corpus` or `eval/gaps` (default: the project key, if it is one; otherwise a
+usage error). Relative `--out`, `--corpus` and `--gaps` resolve against `INIT_CWD`, which pnpm
+sets to the repository root for
 `pnpm eval:live` wherever in the checkout it is started (not to the shell's directory), never
 `eval/tools`. A declared procedure version other than the checkout's draws a
 warning. The new files are scored with the `eval:replay` scorer together with every recording of
@@ -1598,7 +1615,7 @@ is the baseline of every model's gate of its version). `--no-write` scores witho
 its headline ranges only ([holdout headline view](../eval/README.md#holdout-headline-view)). Exit 0
 when every gate shown passes or is incomplete; 1 when one fails or on a runtime error (server
 unreachable, 401, 404, no done analyses, invalid data); 2 on a usage error (unknown option, no
-`--project` or token, a landscape not in the corpus, analyses of models the landscape does not
+`--project` or token, an unknown landscape, analyses of models the landscape does not
 have; nothing is written), as `analyzr-agent-sim` and `run-headless.sh` have it. Then run
 `pnpm eval:replay` and commit the recording with the regenerated reports: CI requires them to
 match.
@@ -7033,6 +7050,20 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `tools/integrate`'s `plugin.test.ts` (the read tools of the skills; the order of the sources, the
   tool's arguments and fields against the snapshot, the kinds left out, the guide's structure and
   what the skill says is missing) and `interview-facts-skill.test.ts`.
+- M6 S7 step 6 "`nordwind-gaps`": `eval/tools/test/gaps.test.mjs` (the generator: in sync, the same
+  bytes twice, `--check` on a changed, a missing and an extra file, untouched models byte for byte,
+  the facts that differ are the planted ones only, the rule tier no longer finds a lost pair, no
+  text says that something was removed, complete diagrams, the 31, nine and two pairs, every subject
+  exists, what it refuses), `gap-score.test.ts` (18 tests on synthetic recordings from
+  `support/gap-recordings.ts`: planted, natural, neutral and false gaps, no-links, a pool and its
+  process, refused and unsubmitted ones, the shared pairs; the gate open, passing, failing and
+  incomplete, each limit at its bound, empty denominators; `eval:replay` on a temporary folder; a
+  copy marked holdout, as gap landscape and as base, without any gap number), `live-gaps.test.ts`
+  (`eval:live` on both landscapes against a fake server, exit 0 with an open gate), server
+  `test/unit/eval-gaps.test.ts` (the eval's subjects and "asked by code" against
+  `src/domain/gaps.ts` and the open questions, every kind on every element of both landscapes),
+  `demo-image.test.ts` (both ignore files, what the demo seeds) and CLI
+  `test/unit/seed-status.test.ts` (seeded under a neutral key, nothing sent names the landscape).
 - M6 S5c-1 "Actions": server `test/unit/open-question-actions.test.ts` (9 tests on a synthetic
   landscape from `test/support/open-questions-synthetic.ts`: every kind's actions with at most
   one primary and a note on every question; R1 for calls and pools, by the direction a link
