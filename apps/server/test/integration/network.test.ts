@@ -8,7 +8,8 @@
  * `analysis.claimed` moves `seq`, not `graphKey`), an entry kept without its snapshot, one cold
  * read for requests at once; 404 and 422; no wait on a busy candidate pass; §3.2's consistency
  * pin with the chain's `reachedByCall`; and §2.3's fourth step on a collaboration whose message
- * flows end at embedded subprocesses. Dev landscape and synthetic models only.
+ * flows end at embedded subprocesses; and over MCP (S7) `impact_of` and `trace_landscape_path`
+ * with REST's answers. Dev landscape and synthetic models only.
  */
 import {
   NetworkImpact,
@@ -39,6 +40,7 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeAnalysis, fakeBpmn } from '../support/fake-analysis.ts';
+import { mcpCaller } from '../support/mcp.ts';
 import {
   asJson,
   endsOf,
@@ -469,6 +471,80 @@ describe('the event-253 fixture (nordwind-handel with the fixture’s relations)
       const res = await t.asOwner(`${API}/${query}`);
       expect(res.status, query).toBe(422);
       expect(((await res.json()) as { code: string }).code).toBe('validation-failed');
+    }
+  });
+
+  it('answers impact_of and trace_landscape_path over MCP as REST does (S7)', async () => {
+    const mcp = await mcpCaller(t, (await t.createToken(P, ['analyzr:read'])).secret);
+    try {
+      /** The tool's answer, equal to REST's body as structured content and as text. */
+      const same = async (tool: string, args: Record<string, string | number>, path: string) => {
+        const rest = await json<Record<string, unknown>>(await t.asOwner(`${API}/network/${path}`));
+        const answer = await mcp.call(tool, { projectId: P, ...args });
+        expect(answer.isError, answer.text).toBe(false);
+        expect(answer.data, path).toEqual(rest);
+        expect(JSON.parse(answer.text), path).toEqual(rest);
+        return rest;
+      };
+      const refs = pure.graph.nodes.map((n) => n.ref);
+      let reached = 0;
+      let paths = 0;
+      const hints = new Set<unknown>();
+      for (const [i, ref] of refs.entries()) {
+        // The defaults are REST's: dependents, depth 3, open; 6 hops, open.
+        const impact = await same(
+          'impact_of',
+          { process: ref },
+          `impact?process=${enc(ref)}&direction=dependents&depth=3&include=open`,
+        );
+        expect(impact).toMatchObject({ direction: 'dependents', depth: 3, include: 'open' });
+        reached += (impact as unknown as NetworkImpact).reachedCount;
+        await same(
+          'impact_of',
+          { process: ref, direction: 'dependencies', depth: 10, include: 'accepted' },
+          `impact?process=${enc(ref)}&direction=dependencies&depth=10&include=accepted`,
+        );
+        for (const to of [refs[(i + 1) % refs.length] ?? '', refs[(i + 7) % refs.length] ?? '']) {
+          const open = await same(
+            'trace_landscape_path',
+            { from: ref, to },
+            `paths?from=${enc(ref)}&to=${enc(to)}&maxHops=6&include=open`,
+          );
+          expect(open).toMatchObject({ maxHops: 6, include: 'open' });
+          const accepted = await same(
+            'trace_landscape_path',
+            { from: ref, to, maxHops: 10, include: 'accepted' },
+            `paths?from=${enc(ref)}&to=${enc(to)}&maxHops=10&include=accepted`,
+          );
+          paths += (open as unknown as NetworkPaths).pathCount;
+          hints.add(open['hint']).add(accepted['hint']);
+        }
+      }
+      expect(reached).toBeGreaterThan(0);
+      expect(paths).toBeGreaterThan(0);
+      expect([...hints]).toEqual(
+        expect.arrayContaining([null, 'exists-with-open', 'reverse-exists']),
+      );
+
+      // An unknown process is REST's problem, as a tool error; a fact's ref is no process's.
+      const [ref] = refs;
+      for (const unknown of [
+        'vertrieb/order-handling#Process_Nope',
+        fixture.relations[0]?.fromRef,
+      ]) {
+        for (const [tool, args] of [
+          ['impact_of', { process: unknown }],
+          ['trace_landscape_path', { from: ref, to: unknown }],
+          ['trace_landscape_path', { from: unknown, to: ref }],
+        ] as const) {
+          const answer = await mcp.call(tool, { projectId: P, ...args });
+          expect(answer.isError, tool).toBe(true);
+          expect(answer.data, tool).toBeUndefined();
+          expect(JSON.parse(answer.text), tool).toMatchObject({ code: 'not-found', status: 404 });
+        }
+      }
+    } finally {
+      await mcp.close();
     }
   });
 

@@ -216,7 +216,7 @@ and code are in English.
   other clients; a chain drafted in Claude Desktop and rated, the holdout import
   check. The owner can now choose auto-accept thresholds from the what-if (§7
   "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
-  left are S7 (MCP), free to start since the live runs, and small open points (§7); asked whether
+  S7 (MCP) is done on a branch of its own, small open points are left (§7); asked whether
   the holdout's map is readable (M5 §6.6), the owner answered on 2026-12-28 „prozessnetz passt
   erstmal so“; OKF (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
@@ -3199,9 +3199,9 @@ recall 78.6 %, which with the rule tier is every expected relation) and on the h
 view: recall 90–95 %, with the rule tier 95–100 %), and for `analyzr-placements@0.1.0` on
 `nordwind-handel` (32 of 32) and on the holdout (status and runs only: too few processes for a
 range). "Judged twice" and `uncovered` are 0 on the dev landscape. The freeze that waited for these
-runs can end: M6 S5b and S7, M5 S7 and facts v2 may start (M6 §6). The procedures must not be tuned
-on the holdout's result (§9). Open: Claude Desktop and Codex as clients, a threshold for auto-accept
-rules (§7, S5).
+runs can end: M6 S5b and S7 and facts v2 may start (M6 §6); M5 S7 is done ("Process network map, M5"
+below). The procedures must not be tuned on the holdout's result (§9). Open: Claude Desktop and
+Codex as clients, a threshold for auto-accept rules (§7, S5).
 
 The code, procedure (`analyzr-relations@0.2.1` on decision 40's branch, judge each pair once, with
 the claim's bounds; `0.2.0` before), plugin, reference setups and tooling are done
@@ -4527,25 +4527,23 @@ session with the integrate plugin, both the owner's; (2) the simulation agent do
 
 ### Process network map, M5 (owner decisions 22, 24, 41 and 42)
 
-The bottom-up network of relations, „Prozessnetz“ in the UI; the spec is issue
-[#2 Process network map](https://github.com/Miragon/analyzr/issues/2), the concept
-`docs/M5-PROCESS-MAP.md`. Paused since 2026-10-10, resumed on 2026-12-18 with a prototype first
-(decision 41 (1)); the concept followed on 2026-12-19, written on the owner's „mach weiter“ after
-the prototype, and the owner answered its Q1 to Q6 the same day (decision 42). Scope (M5 §9): a
-process-level read model over the stored relations, findings and in-model message flows (S1, pure,
-in `@analyzr/relations`; S3 over REST, three GET routes, with the plugin version after 0.1.13);
-the layout with elkjs and the readability check `eval:network` (S2); a read-only map on
-diagram-js with elkjs in a browser worker, accepted, proposed and held relations drawn from the
-start, a focus view, search, filters and a list, reached from „Übersicht“ and „Im Prozessnetz
-zeigen“ (S4); impact and end-to-end paths on the map (S5); the step filter „Schritt“ instead of
-groups by value chain step (S6); views as links; MCP `impact_of` and `trace_landscape_path` after
-the owner's live runs (S7); named views only on Q8 (b) or (c) (S8, not built: Q8 is decided as
-(a), decision 50 (2)). Not in M5: runtime overlays from Camunda (§7 "Later"), editing on the map,
-the OKF export. Q7 (what impact counts as affected, the reply rule) is decided (decision 49 (2)),
-and so is Q8 (saved views, with or without positions; decision 50 (2)). Since decision 56 (1) the
-map has a tab of its own instead of the button on „Übersicht“. S0 (the
-concept, decision 42, the doc fixes of M5 §12, a drafted comment on issue #2) is on the branch
-`dominikhorn93/m5-concept`.
+The bottom-up network of relations, „Prozessnetz“ in the UI; the spec is issue [#2 Process network
+map](https://github.com/Miragon/analyzr/issues/2), the concept `docs/M5-PROCESS-MAP.md`. Paused
+since 2026-10-10, resumed on 2026-12-18 with a prototype first (decision 41 (1)); the concept
+followed on 2026-12-19, written on the owner's „mach weiter“ after the prototype, and the owner
+answered its Q1 to Q6 the same day (decision 42). Scope (M5 §9): a process-level read model over the
+stored relations, findings and in-model message flows (S1, pure, in `@analyzr/relations`; S3 over
+REST, three GET routes, with the plugin version after 0.1.13); the layout with elkjs and the
+readability check `eval:network` (S2); a read-only map on diagram-js with elkjs in a browser worker,
+accepted, proposed and held relations drawn from the start, a focus view, search, filters and a
+list, reached from „Übersicht“ and „Im Prozessnetz zeigen“ (S4); impact and end-to-end paths on the
+map (S5); the step filter „Schritt“ instead of groups by value chain step (S6); views as links; MCP
+`impact_of` and `trace_landscape_path` (S7); named views only on Q8 (b) or (c) (S8, not built: Q8 is
+decided as (a), decision 50 (2)). Not in M5: runtime overlays from Camunda (§7 "Later"), editing on
+the map, the OKF export. Q7 (what impact counts as affected, the reply rule) is decided (decision 49
+(2)), and so is Q8 (saved views, with or without positions; decision 50 (2)). Since decision 56 (1)
+the map has a tab of its own instead of the button on „Übersicht“. S0 (the concept, decision 42, the
+doc fixes of M5 §12, a drafted comment on issue #2) is on the branch `dominikhorn93/m5-concept`.
 
 **The prototype (2026-12-18)** is a single page outside the repository, not part of the product:
 the public demo's `nordwind-handel` read as the visitor (`GET …/landscape` at event 253, each
@@ -4697,11 +4695,12 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 `?step=2019`. The map, the model view and the review screen drop what they cannot read
 (`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
-**Next:** S7 (MCP), now that the live runs have begun (decision 58, "M3 – the live runs"); it also
-rewords the frozen MCP texts that send a human to the "tab Wertschöpfungskette" of a project without
-a chain, where the way is „Einstellungen → Wertschöpfungskette anlegen“ since decision 56: the
-description of `get_value_chain` (`apps/server/src/mcp/server.ts`) and the prompt
-`draft_value_chain` (`packages/procedures/prompts/draft-value-chain.md`).
+**The process network for agents** (S7, decision 59 (3)) is done on the branch
+`dominikhorn93/mcp-network` (M5 §9 "S7 as delivered"): the MCP tools `impact_of` and
+`trace_landscape_path` answer what REST answers, and the description of `get_value_chain` and the
+prompt `draft_value_chain` no longer send a human to a tab that a project without a chain does not
+have. With it M5's slices are done; S8 is not built (decision 50 (2)). Left for the next plugin
+release: the two tools in the interview skills' list of read tools.
 
 **Open since decision 56:** the way back from a chain saved by mistake is done, „Mehr ›
 Wertschöpfungskette löschen…“ on the chain page for owners (decision 57 (4); M4 §4 "Deleting the

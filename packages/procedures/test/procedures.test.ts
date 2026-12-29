@@ -162,6 +162,8 @@ describe('the draft_value_chain prompt (M4 §3.3)', () => {
   it('ends with the import reminder', () => {
     expect(text).toContain('one `.vc.json` code block');
     expect(text).toContain('Bearbeiten → Importieren');
+    // A project without a chain has no tab for one (owner decision 56).
+    expect(text).toContain('Einstellungen → Wertschöpfungskette anlegen → Importieren');
     expect(text).toContain('Wertschöpfungskette');
   });
 });

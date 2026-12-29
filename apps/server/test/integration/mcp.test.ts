@@ -22,9 +22,11 @@ const READ_TOOLS = [
   'get_relations',
   'get_value_chain',
   'get_value_chain_document',
+  'impact_of',
   'list_processes',
   'list_projects',
   'list_unplaced_processes',
+  'trace_landscape_path',
   'which_processes_use',
 ];
 const WRITE_TOOLS = [

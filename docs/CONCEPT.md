@@ -334,8 +334,8 @@ Problem types: 422 `validation-failed`, `bpmn-invalid`, `value-chain-invalid` (w
 | `claim_analysis`, `submit_analysis`, `release_analysis` | propose | MVP |
 | `get_landscape`, `propose_relation`, `withdraw_proposal` | read, propose | v1 |
 | `get_value_chain`, `get_value_chain_document`, `list_unplaced_processes`, `propose_placement`, `withdraw_placement_proposal` | read, propose | M4 (S2) |
-| `impact_of`, `trace_landscape_path` | read | M5 S7, after the owner's live runs (`docs/M5-PROCESS-MAP.md` §3.6) |
-| `put_model` (≤ 1 MB), `requeue_analysis`, `get_findings` | write, read | R1; not delivered (M6 §7: 21 tools, 3 prompts, no resources) |
+| `impact_of`, `trace_landscape_path` | read | M5 (S7, `docs/M5-PROCESS-MAP.md` §3.6) |
+| `put_model` (≤ 1 MB), `requeue_analysis`, `get_findings` | write, read | R1; not delivered (M6 §7; 23 tools since M5 S7, 3 prompts, no resources) |
 
 There is no decide tool; an attempt returns `human-decision-required` with the review URL (the stubs `decide_relation` and `decide_placement` exist only to say so). Prompts and `instructions`: §7. Resources, not delivered (M6 §7): `analyzr://projects/{p}/models/{key}.bpmn` and `…/landscape.json`.
 
@@ -520,7 +520,7 @@ packages/{contracts,client,bpmn-facts,relations,procedures}
 | Step | Scope | Effort |
 |---|---|---|
 | v1 UI (local) | projects and agent tokens; a "connect an agent" page with ready-made configurations for Claude Desktop, Claude Code, Cursor, VS Code and Codex; upload; inbox by stage; review screen (evidence, bpmn-js highlight, accept/reject/hold/correct, bulk per tier, held list); `analyze_model`, `propose_relation`; Playwright; one `docker compose up` | 1.5–2 weeks |
-| M5 | the „Prozessnetz“, the process network map (owner decisions 22, 41 and 42; `docs/M5-PROCESS-MAP.md`): a process-level read model over the stored relations, a read-only map in the web UI, views as links (named views are asked at its S6), impact and end-to-end paths over REST and, after the owner's live runs, as the MCP tools `impact_of` and `trace_landscape_path` | about 4.5 weeks |
+| M5 | the „Prozessnetz“, the process network map (owner decisions 22, 41 and 42; `docs/M5-PROCESS-MAP.md`): a process-level read model over the stored relations, a read-only map in the web UI, views as links (named views are asked at its S6), impact and end-to-end paths over REST and as the MCP tools `impact_of` and `trace_landscape_path` | about 4.5 weeks |
 | R1 | server mode: OIDC (Keycloak), users, memberships, invitations, PRM and OAuth for MCP, a public URL for claude.ai, ChatGPT and Claude Code Routines, the auth spike; lint; `describe` and `landscape` procedures; minimal OKF export and `eval-export`; npm package and Desktop Extension for the bridge; `put_model` | 3–4 weeks |
 | R2 | bpmiq.yml import; rename and re-anchoring; an MCP App widget; webhooks; a WorkOS deployment incl. M2M audience check; a review assistant, if approved | 2–3 weeks |
 
