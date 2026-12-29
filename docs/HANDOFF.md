@@ -212,8 +212,8 @@ and code are in English.
 - **Next:** the rest of M6 S6 step 5 (§7 "M6"), which needs the owner's sample transcripts;
   the remaining owner actions of decision 23 (§7 "Migration owner actions":
   the MCP clients; the rules on `main` are set, decision 32), then what decision 58 left of the
-  **live runs** (the first round passes, `docs/M3-LIVE-RUNS.md` "Results"): placements on the
-  holdout and other clients; a chain drafted in Claude Desktop and rated, the holdout import
+  **live runs** (the first round passes on both landscapes, `docs/M3-LIVE-RUNS.md` "Results"):
+  other clients; a chain drafted in Claude Desktop and rated, the holdout import
   check. The owner can now choose auto-accept thresholds from the what-if (§7
   "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
   left are S7 (MCP), free to start since the live runs, and small open points (§7); asked whether
@@ -2159,6 +2159,13 @@ and code are in English.
     `nordwind-handel`, and with their numbers in hand **three on the holdout** and **three
     placement runs on `nordwind-handel`**. All three live gates pass (§7 "M3 – the live runs",
     M3-LIVE-RUNS.md "Results"). Not chosen, as not offered yet: placements on the holdout.
+59. **After the first live runs** (2026-12-29): (1) their pull request merged
+    ([#88 docs(eval): the first live runs with Claude Sonnet 5.6, all three live gates pass](https://github.com/Miragon/analyzr/pull/88),
+    `b60b36e`). (2) **Placements on the holdout**, three runs with Claude Sonnet 5.6 on the
+    agent's machine: done the same day, the gate passes. (3) **The process network for agents**
+    („Prozessnetz für Agenten“): M5 S7 with `impact_of` and `trace_landscape_path`, and with it
+    the two outdated texts for agents on where a value chain is created. Offered and not chosen:
+    M6 S5b (notes that queue what they affect) and M6 S7 (open questions for agents).
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -3186,14 +3193,15 @@ start; a container's key lives in its volume (`analyzr_analyzr-state`).
 
 ### M3 – the live runs (first round done)
 
-**Done 2026-12-29** (decision 58, M3-LIVE-RUNS.md "Results"): nine runs with Claude Sonnet 5.6. The
-live gate passes for `analyzr-relations@0.2.1` on `nordwind-handel` (precision 100 %, recall 78.6 %,
-which with the rule tier is every expected relation) and on the holdout (headline view: recall
-90–95 %, with the rule tier 95–100 %), and for `analyzr-placements@0.1.0` on `nordwind-handel`
-(32 of 32). "Judged twice" and `uncovered` are 0 on the dev landscape. The freeze that waited for
-these runs can end: M6 S5b and S7, M5 S7 and facts v2 may start (M6 §6). The procedures must not be
-tuned on the holdout's result (§9). Open: placements on the holdout (step 6a), Claude Desktop and
-Codex as clients, a threshold for auto-accept rules (§7, S5).
+**Done 2026-12-29** (decisions 58 and 59, M3-LIVE-RUNS.md "Results"): twelve runs with Claude Sonnet
+5.6. The live gate passes for `analyzr-relations@0.2.1` on `nordwind-handel` (precision 100 %,
+recall 78.6 %, which with the rule tier is every expected relation) and on the holdout (headline
+view: recall 90–95 %, with the rule tier 95–100 %), and for `analyzr-placements@0.1.0` on
+`nordwind-handel` (32 of 32) and on the holdout (status and runs only: too few processes for a
+range). "Judged twice" and `uncovered` are 0 on the dev landscape. The freeze that waited for these
+runs can end: M6 S5b and S7, M5 S7 and facts v2 may start (M6 §6). The procedures must not be tuned
+on the holdout's result (§9). Open: Claude Desktop and Codex as clients, a threshold for auto-accept
+rules (§7, S5).
 
 The code, procedure (`analyzr-relations@0.2.1` on decision 40's branch, judge each pair once, with
 the claim's bounds; `0.2.0` before), plugin, reference setups and tooling are done
@@ -3386,7 +3394,7 @@ falling due count as progress; marketplace and README name both skills; the draf
 drift test; an import on the empty state asks before it replaces a stored new-chain draft.
 
 **Owner actions from S5:**
-- Three placement live runs per landscape and model (dev done 2026-12-29, the holdout open):
+- Three placement live runs per landscape and model (both done 2026-12-29, the gate passes):
   `M3-LIVE-RUNS.md` step 6a (`analyzr seed <landscape> --project <key> --value-chains --issue-tokens
   --token-name <run>`, `/analyzr:placements` or `work_pipeline` with kind `placement`, `pnpm
   eval:live`, then commit the recording with `pnpm eval:replay`'s reports). Never edit a run

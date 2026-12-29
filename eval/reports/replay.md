@@ -496,8 +496,11 @@ Recorded submissions of `placement` tasks (M4-VALUE-CHAIN.md §6), scored with t
 | analyzr-placements@0.1.0 / agent-sim / sim-policy-1 / nordwind-handel | dev | 1 | 29 | 57.7 % | 46.9 % | 46.9 % | 46.9 % | 56.3 % | 51.7 % | 29.2 % | 6 | 3 | 0 | 0 |
 | analyzr-placements@0.1.0 / agent-sim / sim-policy-1 / stadtwerke-auental | holdout | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | analyzr-placements@0.1.0 / claude-code-p1 / claude-sonnet-5-6 / nordwind-handel | dev | 1 | 32 | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 0 | 0 | 0 | 0 |
+| analyzr-placements@0.1.0 / claude-code-p1 / claude-sonnet-5-6 / stadtwerke-auental | holdout | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | analyzr-placements@0.1.0 / claude-code-p2 / claude-sonnet-5-6 / nordwind-handel | dev | 1 | 32 | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 0 | 0 | 0 | 0 |
+| analyzr-placements@0.1.0 / claude-code-p2 / claude-sonnet-5-6 / stadtwerke-auental | holdout | – | – | – | – | – | – | – | – | – | – | – | – | – |
 | analyzr-placements@0.1.0 / claude-code-p3 / claude-sonnet-5-6 / nordwind-handel | dev | 1 | 32 | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 100.0 % | 0.0 % | 0 | 0 | 0 | 0 |
+| analyzr-placements@0.1.0 / claude-code-p3 / claude-sonnet-5-6 / stadtwerke-auental | holdout | – | – | – | – | – | – | – | – | – | – | – | – | – |
 
 Holdout rows show the headline ratios as ranges of five points („–“ over too few items) and no counts (eval/README.md, holdout hygiene).
 
@@ -517,6 +520,9 @@ Per procedure version, landscape and declared llmModel, over the live runs (ever
 | Procedure / landscape / llmModel | split | status | runs | recall@1 | bar | baseline with votes | without votes | precision | recall | must_not ≥ 0.8 |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
 | analyzr-placements@0.1.0 / nordwind-handel / claude-sonnet-5-6 | dev | pass | 3 | 100.0 % | 66.9 % | 43.8 % | 46.9 % | 100.0 % | 100.0 % | 0 |
+| analyzr-placements@0.1.0 / stadtwerke-auental / claude-sonnet-5-6 | holdout | pass | 3 | – | – | – | – | – | – | – |
+
+Holdout gates show their status and runs only (eval/README.md, holdout hygiene).
 
 ## analyzr-placements@0.1.0 / agent-sim / sim-policy-1 / nordwind-handel
 
@@ -635,6 +641,22 @@ _none_
 
 _none_
 
+## analyzr-placements@0.1.0 / claude-code-p1 / claude-sonnet-5-6 / stadtwerke-auental
+
+`analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/stadtwerke-auental.jsonl` · holdout
+
+_holdout: only the headline ratios, rounded down to ranges of five points, „–“ over too few items (eval/README.md, holdout hygiene)._
+
+| Headline ratio | Range |
+|---|--:|
+| precision | – |
+| recall | – |
+| recall@1 | – |
+| recall@3 | – |
+| area recall@1 | – |
+| F1 | – |
+| trap rate | – |
+
 ## analyzr-placements@0.1.0 / claude-code-p2 / claude-sonnet-5-6 / nordwind-handel
 
 `analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl` · dev · 1 placement task (1 submitted, 0 dry run, 0 failed, 0 queued a follow-up) on chain r1 (the golden chain) · 32 placement items (outcomes: applied 32) · 4 with a question, 1 on `@outside` · 0 unsure, 0 skipped, 32 processes.
@@ -673,6 +695,22 @@ _none_
 
 _none_
 
+## analyzr-placements@0.1.0 / claude-code-p2 / claude-sonnet-5-6 / stadtwerke-auental
+
+`analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/stadtwerke-auental.jsonl` · holdout
+
+_holdout: only the headline ratios, rounded down to ranges of five points, „–“ over too few items (eval/README.md, holdout hygiene)._
+
+| Headline ratio | Range |
+|---|--:|
+| precision | – |
+| recall | – |
+| recall@1 | – |
+| recall@3 | – |
+| area recall@1 | – |
+| F1 | – |
+| trap rate | – |
+
 ## analyzr-placements@0.1.0 / claude-code-p3 / claude-sonnet-5-6 / nordwind-handel
 
 `analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/nordwind-handel.jsonl` · dev · 1 placement task (1 submitted, 0 dry run, 0 failed, 0 queued a follow-up) on chain r1 (the golden chain) · 32 placement items (outcomes: applied 32) · 4 with a question, 1 on `@outside` · 0 unsure, 0 skipped, 32 processes.
@@ -710,6 +748,22 @@ _none_
 ### Musts missed (the top-ranked step, `unsure` or `none`)
 
 _none_
+
+## analyzr-placements@0.1.0 / claude-code-p3 / claude-sonnet-5-6 / stadtwerke-auental
+
+`analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/stadtwerke-auental.jsonl` · holdout
+
+_holdout: only the headline ratios, rounded down to ranges of five points, „–“ over too few items (eval/README.md, holdout hygiene)._
+
+| Headline ratio | Range |
+|---|--:|
+| precision | – |
+| recall | – |
+| recall@1 | – |
+| recall@3 | – |
+| area recall@1 | – |
+| F1 | – |
+| trap rate | – |
 
 ## Auto-accept what-if (placements)
 
@@ -750,6 +804,10 @@ Wrong and trap placements at ≥ 0.8:
 
 _none_
 
+### analyzr-placements@0.1.0 / claude-code-p1 / claude-sonnet-5-6 / stadtwerke-auental
+
+`analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/stadtwerke-auental.jsonl` · holdout · no what-if rows for the holdout (eval/README.md, holdout hygiene).
+
 ### analyzr-placements@0.1.0 / claude-code-p2 / claude-sonnet-5-6 / nordwind-handel
 
 `analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/nordwind-handel.jsonl` · dev · excluded at ≥ 0.8: 1 on `@outside`, 0 with a competing step, 0 with a question.
@@ -764,6 +822,10 @@ Wrong and trap placements at ≥ 0.8:
 
 _none_
 
+### analyzr-placements@0.1.0 / claude-code-p2 / claude-sonnet-5-6 / stadtwerke-auental
+
+`analyzr-placements@0.1.0/claude-code-p2/claude-sonnet-5-6/stadtwerke-auental.jsonl` · holdout · no what-if rows for the holdout (eval/README.md, holdout hygiene).
+
 ### analyzr-placements@0.1.0 / claude-code-p3 / claude-sonnet-5-6 / nordwind-handel
 
 `analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/nordwind-handel.jsonl` · dev · excluded at ≥ 0.8: 1 on `@outside`, 0 with a competing step, 0 with a question.
@@ -777,3 +839,7 @@ _none_
 Wrong and trap placements at ≥ 0.8:
 
 _none_
+
+### analyzr-placements@0.1.0 / claude-code-p3 / claude-sonnet-5-6 / stadtwerke-auental
+
+`analyzr-placements@0.1.0/claude-code-p3/claude-sonnet-5-6/stadtwerke-auental.jsonl` · holdout · no what-if rows for the holdout (eval/README.md, holdout hygiene).
