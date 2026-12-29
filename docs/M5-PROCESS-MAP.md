@@ -3625,8 +3625,8 @@ procedure changed. §4.3 to §4.9 say what it does; here why, and what was measu
 
 ### S7 as delivered
 
-2026-12-29, after the first live runs passed (decisions 58 and 59), on the branch
-`dominikhorn93/mcp-network`: `impact_of` and `trace_landscape_path` in
+2026-12-29, after the first live runs passed (decisions 58 and 59), merged as `76a46d3`
+([#91 feat(server): the MCP tools impact_of and trace_landscape_path (M5 S7)](https://github.com/Miragon/analyzr/pull/91)): `impact_of` and `trace_landscape_path` in
 `apps/server/src/mcp/server.ts`, over S3's use cases, so a tool's `structuredContent` and its text
 are REST's body.
 

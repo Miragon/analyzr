@@ -74,6 +74,20 @@ if (config.demo) {
       `analyzr: could not queue first placement tasks: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
+  // Notes written before M6 S5b (migration 0025) have the pairs they concern judged again.
+  try {
+    const { done, failed } = await useCases.requeueNotedPairs();
+    if (done > 0) console.log(`queued what earlier notes concern in ${done} project(s)`);
+    for (const { projectId, error } of failed) {
+      console.error(
+        `analyzr: could not queue what earlier notes concern in ${projectId}, the next start tries again: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } catch (err) {
+    console.error(
+      `analyzr: could not queue what earlier notes concern: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {

@@ -255,11 +255,12 @@ export function normalizeAnswerText(text: string): string {
 /**
  * Where an answer's text is stored (M6 §4.5 "Where the text lands"): a human
  * note on the item's relation (`relation-note`, through the note use case:
- * the next claim of either model shows it; a hold stays until a human
+ * the next claim of either model shows it, and the models whose analyses
+ * judged the pair without it are queued (S5b); a hold stays until a human
  * decides) or placement (`placement-note`, through the placement note use
- * case: on an agent's question the process becomes due and nothing is
- * queued; a held placement keeps homing its process, so it is not due and
- * no agent gets it until a human decides the hold), else the answer itself
+ * case: on an agent's question the process becomes due and the chain's task
+ * is queued (S5b); a held placement keeps homing its process, so it is not
+ * due and no agent gets it until a human decides the hold), else the answer itself
  * (`answer`: shown and exported; it reaches agents only with S7). A note
  * holds the text only, never the kind.
  */

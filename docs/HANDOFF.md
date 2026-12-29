@@ -100,6 +100,15 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
+- **Status 2026-12-29 (after the live runs, owner decisions 59 and 60):** `main` is `76a46d3`, the
+  squash merge of
+  [#91 feat(server): the MCP tools impact_of and trace_landscape_path (M5 S7)](https://github.com/Miragon/analyzr/pull/91),
+  after `0f336b4`,
+  [#90 docs(eval): placements on the holdout with Claude Sonnet 5.6, the live gate passes](https://github.com/Miragon/analyzr/pull/90).
+  Next, in the owner's order: **„Antworten wirken auf Prüfungen“** (M6 S5b, built on the branch
+  `dominikhorn93/answers-rejudged`, M6 §8 "S5b as delivered"), **„Abhängigkeiten prüfen“** (the open
+  Dependabot pull requests and the esbuild advisory: checked and proposed, never merged without a
+  further OK), **„Offene Fragen für Agenten“** (M6 S7, with live runs whose cost needs an OK first).
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
   [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
   (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
@@ -216,7 +225,7 @@ and code are in English.
   other clients; a chain drafted in Claude Desktop and rated, the holdout import
   check. The owner can now choose auto-accept thresholds from the what-if (§7
   "Auto-accept rules"). The process network map (M5, owner decision 22) is on `main` with S1 to S6;
-  S7 (MCP) is done on a branch of its own, small open points are left (§7); asked whether
+  S7 (MCP) followed on 2026-12-29 (`76a46d3`), small open points are left (§7); asked whether
   the holdout's map is readable (M5 §6.6), the owner answered on 2026-12-28 „prozessnetz passt
   erstmal so“; OKF (the R1 export and **S6**) is deferred (decision 22).
 - **In progress (2026-10-15):** **M6 "Landscape integration and gap analysis"**
@@ -2166,6 +2175,27 @@ and code are in English.
     („Prozessnetz für Agenten“): M5 S7 with `impact_of` and `trace_landscape_path`, and with it
     the two outdated texts for agents on where a value chain is created. Offered and not chosen:
     M6 S5b (notes that queue what they affect) and M6 S7 (open questions for agents).
+60. **Answers act on judgements, then dependencies, then open questions for agents** (2026-12-29;
+    an interview): (1) both pull requests of decision 59 merged („Beide mergen“): #90 as `0f336b4`,
+    #91 as `76a46d3`. (2) **M6 S5b** („Antworten wirken auf Prüfungen“): a human note on an open
+    question has exactly the affected pairs or processes judged again; no new live runs. This
+    answers M6 §10.5 with yes and widens the basis of a relation judgement (CONCEPT §3), so it
+    amends decision 17's records in "Taken during M3" and "Taken during M4 S5" below. From S7 on,
+    subject notes and outside marks join the same way (§4.6), as §10.5 recommended. (3) **The open
+    Dependabot pull requests and the esbuild advisory** („Abhängigkeiten prüfen“): checked, with a
+    proposal what can be merged; each merge needs its own OK. (4) **M6 S7** („Offene Fragen für
+    Agenten“): new versions of both procedures and one round of live runs, whose cost the owner
+    confirms before they start.
+
+**Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
+"S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
+judged again, so a note never makes accepting easier; notes on settled pairs, on pairs no agent
+judged, and on held, accepted or rejected placements queue nothing; a noted relation stays proposed
+until its pair is judged with the note, even when its proposal is outdated; the origin model of a
+noted pair reads „Wartet auf Agent“ again, also while it still has proposals to review; the answer
+routes do not report what was queued; the one-time step after the update covers relations only,
+since a process a note made due is offered by the chain's next task anyway; the MCP descriptions and
+the procedure texts stay as they are until S7 releases both.
 
 **Taken during decision 20 by the implementing agent (the owner may overrule; details in
 DEVELOPMENT.md "Demo deployment (Fly.io)"):** the seed is made **while the image is built** and
@@ -2220,7 +2250,8 @@ declared model** (3 runs each), against the previous version's live runs on that
 the simulation agent; every MCP tool declares `anthropic/maxResultSizeChars` so Claude Code
 passes large claim inputs inline; the plugin carries no MCP server. For decision 17: an agent
 judgement (pipeline proposal or stored no-link) carries a basis (both models' `facts_hash` at the
-claim plus the procedure) and is current while it holds; the claim assigns each unjudged `rule`,
+claim plus the procedure; since decision 60 also the pair's last human note) and is current while it
+holds; the claim assigns each unjudged `rule`,
 `key` or `lexical` candidate pair and each open relation (whatever its basis) to exactly one task
 and lists current judgements (`judged`) and partner-assigned pairs (`skip`) instead of repeating
 them as candidates (that kept the input below 100 KB); other `compatible` candidates stay the
@@ -2236,7 +2267,8 @@ twice) holds for placements as **judge each process once**: a process is judged 
 its input hash changes (its model's facts, the chain's structure and step generations, its
 neighbours through accepted relations with their accepted steps, the last human or rule-tier
 assertion on it; never agent activity); at most one placement task per chain is open (no parallel
-placement agents per project), follow-ups are queued only at submit; unsure and skipped processes
+placement agents per project), follow-ups are queued only at submit (since decision 60 a human note
+on an open proposal queues, too); unsure and skipped processes
 are remembered until their input changes; ad-hoc agent proposals count as the agent's verdict
 (`judged`); a submission withdraws stale pipeline proposals of anyone and the caller's own
 unrepeated ones, other agents' current proposals stay. `facts_hash` keeps its name and chain tasks
@@ -3199,9 +3231,9 @@ recall 78.6 %, which with the rule tier is every expected relation) and on the h
 view: recall 90–95 %, with the rule tier 95–100 %), and for `analyzr-placements@0.1.0` on
 `nordwind-handel` (32 of 32) and on the holdout (status and runs only: too few processes for a
 range). "Judged twice" and `uncovered` are 0 on the dev landscape. The freeze that waited for these
-runs can end: M6 S5b and S7 and facts v2 may start (M6 §6); M5 S7 is done ("Process network map, M5"
-below). The procedures must not be tuned on the holdout's result (§9). Open: Claude Desktop and
-Codex as clients, a threshold for auto-accept rules (§7, S5).
+runs can end: M6 S5b is built (decision 60), S7 and facts v2 may start (M6 §6); M5 S7 is done
+("Process network map, M5" below). The procedures must not be tuned on the holdout's result (§9).
+Open: Claude Desktop and Codex as clients, a threshold for auto-accept rules (§7, S5).
 
 The code, procedure (`analyzr-relations@0.2.1` on decision 40's branch, judge each pair once, with
 the claim's bounds; `0.2.0` before), plugin, reference setups and tooling are done
@@ -4695,8 +4727,9 @@ link): „Übersicht“ with `?q=2019`, the inbox with `?stage=analyzed` and a d
 `?step=2019`. The map, the model view and the review screen drop what they cannot read
 (`onlyParsed` in `apps/web/src/lib/read-search.ts`), which should do there too.
 
-**The process network for agents** (S7, decision 59 (3)) is done on the branch
-`dominikhorn93/mcp-network` (M5 §9 "S7 as delivered"): the MCP tools `impact_of` and
+**The process network for agents** (S7, decision 59 (3)), merged as `76a46d3`,
+[#91 feat(server): the MCP tools impact_of and trace_landscape_path (M5 S7)](https://github.com/Miragon/analyzr/pull/91)
+(M5 §9 "S7 as delivered"): the MCP tools `impact_of` and
 `trace_landscape_path` answer what REST answers, and the description of `get_value_chain` and the
 prompt `draft_value_chain` no longer send a human to a tab that a project without a chain does not
 have. With it M5's slices are done; S8 is not built (decision 50 (2)). Left for the next plugin
@@ -4769,7 +4802,7 @@ Git/bpmiq.yml import, MCP App widget.
 | M6: sample exports | Sandbox instances or anonymized exports of ARIS, Signavio, ADONIS, Bizagi, Visio? | M6 §10.4 |
 | M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 steps 3 and 4 go to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22), PR [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)), and the check comes after their merge together with step 5 and its plugin version (the next free one, decision 34): each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it; if a sample moves `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with it (M6 §8 "S6 step 4 as delivered", OQ1). What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" and "S6 step 4 as delivered" |
 | M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4: the skill interview-facts or its Desktop start prompt, plugin 0.1.7), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy", M6 §8 "S6 step 4 as delivered" |
-| M6: answers re-queue | May S5b widen the relations judgement basis by human notes and queue tasks (after the live runs), and from S7 on also by subject notes and outside marks? | M6 §10.5 |
+| M6: answers re-queue | **Decided 2026-12-29 (decision 60 (2)): yes**, with S5b; from S7 on also subject notes and outside marks. | M6 §10.5 |
 | M6: erasure | One database per customer engagement for now, a purge use case with server mode? | M6 §10.6 |
 | M6: Modeler saves of the amendment fixtures | S5c-2's golden fixtures are hand-written in the Camunda Modeler's layout, and the expected files are `applyAmendments`' own output (regression snapshots plus a check of the BPMN XSD's child order, M6 §8 "S5c-2 as delivered"). Could you open `packages/bpmn-facts/test/fixtures/amend/c7-modeler.bpmn` and `c8-modeler.bpmn` once in Camunda Modeler 5.x, make the changes of `test/amend.test.ts`'s two snapshot tests (call targets, names, documentation, the message reference) and save them, so the child order is compared with what the Modeler writes? | M6 §4.8 c, S5c-2 |
 | M6: `If-Match` on withdrawals | S5c-2 makes `If-Match` optional on both withdrawal routes (the web always sends the head its dry run showed; `analyzr amendments withdraw --rev <n>`), so a script withdrawing by id keeps working; amendment writes require it. Keep it optional, or require it as on saves (428 without)? | M6 §4.8 c "Concurrency", S5c-2 as delivered |

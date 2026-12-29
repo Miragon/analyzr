@@ -30,7 +30,8 @@ import { autoAcceptRelations } from '../auto-accept/apply.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints, type HeadFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
-import { modelOf } from '../judgements.ts';
+import { modelOf, settles } from '../judgements.ts';
+import { requeueNotedRelations } from '../rejudge.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type { AssertionRecord, RelationRecord, StoredAssertion, Tx } from '../ports.ts';
 import {
@@ -93,7 +94,8 @@ export interface DecisionFields {
  * agent's question, a remark), in the caller's transaction: it never changes
  * the relation's status, tier or version, and the next claim of either
  * model shows it. Used by `addRelationNote` and by the answers to open
- * questions on a relation (M6 S5a).
+ * questions on a relation (M6 S5a); both queue what the note has judged
+ * again (`requeueNotedRelations`, once per write).
  */
 export async function recordRelationNote(
   tx: Tx,
@@ -352,6 +354,10 @@ export function reviewUseCases(deps: UseCaseDeps) {
             fps,
             decisionFields(body),
           );
+          // A note on a settled pair queued nothing; held again, agents judge the pair with it.
+          if (settles(relation) && stored.status === 'held') {
+            await requeueNotedRelations(tx, actor, project.id, [stored], deps.expectedProcedure());
+          }
           return { relation: await view(tx, project.id, stored), corrected: null };
         }
 
@@ -443,16 +449,31 @@ export function reviewUseCases(deps: UseCaseDeps) {
           confidence: null,
         };
         const decided: RelationRecord[] = [];
+        const heldAgain: RelationRecord[] = [];
         for (const r of relations) {
-          decided.push(
-            await recordDecision(tx, project.id, actor, r, histories.get(r.id) ?? [], fps, fields),
+          const stored = await recordDecision(
+            tx,
+            project.id,
+            actor,
+            r,
+            histories.get(r.id) ?? [],
+            fps,
+            fields,
           );
+          decided.push(stored);
+          if (settles(r) && stored.status === 'held') heldAgain.push(stored);
         }
+        // As for a single decision.
+        await requeueNotedRelations(tx, actor, project.id, heldAgain, deps.expectedProcedure());
         return { items: await relationViews(tx, project.id, decided, deps.expectedProcedure()) };
       });
     },
 
-    /** A human note, e.g. the answer to a held question; it never changes the status. */
+    /**
+     * A human note, e.g. the answer to a held question; it never changes the
+     * status. An agent judgement on the pair that did not know it is judged
+     * again: its origin model is queued with the note (M6 S5b).
+     */
     async addRelationNote(
       actor: Actor,
       projectRef: string,
@@ -465,6 +486,7 @@ export function reviewUseCases(deps: UseCaseDeps) {
         const relation = await tx.relations.findInProject(project.id, relationId);
         if (!relation) throw new DomainError('not-found', 'relation not found');
         const note = await recordRelationNote(tx, project.id, actor, relation, body.text);
+        await requeueNotedRelations(tx, actor, project.id, [relation], deps.expectedProcedure());
         const stored = (await tx.assertions.listForRelations(project.id, [relation.id])).find(
           (a) => a.id === note.id,
         );

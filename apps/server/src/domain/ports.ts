@@ -1083,10 +1083,21 @@ export interface SubmissionRepo {
     taskIds: readonly AnalysisTaskId[],
   ): Promise<StoredSubmission[]>;
   /**
-   * The analysed model (key) of every stored submission of a `relations`
-   * task: the origin of its proposals.
+   * Where the judgements of every stored submission of a `relations` task
+   * come from ({@link SubmissionOrigin}).
    */
-  originModels(projectId: ProjectId): Promise<Map<SubmissionId, string>>;
+  origins(projectId: ProjectId): Promise<Map<SubmissionId, SubmissionOrigin>>;
+}
+
+/**
+ * The origin of a relations submission's judgements: the analysed model,
+ * and the claim it answers (`analysis_task.claimed_seq`; a submitted task is
+ * never claimed again, so it stays that claim's). The claim's input shows
+ * every human note up to that seq (M6 S5b).
+ */
+export interface SubmissionOrigin {
+  modelKey: string;
+  claimedSeq: number | null;
 }
 
 /** The agent's last verdict on a process of a chain (`placement_input`, M4 §3.2). */
@@ -1528,6 +1539,16 @@ export interface EventRepo {
 }
 
 /** Repositories bound to one transaction. */
+/** A one-time step a migration left to the server (`pending_start_step`). */
+export type StartStep = 'requeue-noted-pairs';
+
+export interface StartStepRepo {
+  /** The projects the step still has to run on, by id. */
+  pending(step: StartStep): Promise<ProjectId[]>;
+  /** Takes the project off the step's list; `false` when it was off already. */
+  finish(projectId: ProjectId, step: StartStep): Promise<boolean>;
+}
+
 export interface Tx {
   projects: ProjectRepo;
   principals: PrincipalRepo;
@@ -1554,6 +1575,7 @@ export interface Tx {
   identities: ModelIdentityRepo;
   findings: FindingRepo;
   events: EventRepo;
+  startSteps: StartStepRepo;
 }
 
 export interface Store {

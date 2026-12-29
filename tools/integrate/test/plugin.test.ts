@@ -240,6 +240,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // network's three reads (getProcessNetwork, getNetworkImpact, traceNetworkPaths, their schemas
   // and the network bounds) and names FindingKind once; no command, skill or other script changed.
   '0.1.14': '3016522bca05f766e62a9dc280110de1c77df22d16844bc9ad391a18dbfa07d5',
+  // M6 S5b: a note has agents judge again. analyzr.mjs: the effect `questions answer` prints; the
+  // route descriptions are bundled with the contracts. No command, skill or other script changed.
+  '0.1.15': '11ce5a72b098c5cf3840d20925e6411aa01a8bc03d12815826f519824503da12',
 };
 
 async function pluginFiles(): Promise<string[]> {

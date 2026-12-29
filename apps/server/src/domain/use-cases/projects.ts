@@ -13,7 +13,7 @@ import {
 import type { Actor } from '../actor.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
-import { heldPairs, modelOf, pairsToJudge } from '../judgements.ts';
+import { heldAssignment, heldPairs, modelOf, pairsToJudge } from '../judgements.ts';
 import {
   buildOpenQuestions,
   filterOpenQuestions,
@@ -111,7 +111,12 @@ async function countPairsToJudge(
     }
     if (later.size > 0) at.set(t.id, await tx.revisions.hashesAt(projectId, [...later], since));
   }
-  const held = heldPairs(live, next, (t, modelKey) => {
+  // A pair noted since a live claim is held by nobody: another claim judges it with the note.
+  const holding = live.map((t) => ({
+    ...t,
+    assignment: heldAssignment(t.assignment, t.claimedSeq, input.notes),
+  }));
+  const held = heldPairs(holding, next, (t, modelKey) => {
     const head = input.models.get(modelKey);
     if (t.claimedSeq === null || head === undefined) return false;
     return head.seq <= t.claimedSeq || at.get(t.id)?.get(modelKey) === head.factsHash;
@@ -120,7 +125,7 @@ async function countPairsToJudge(
     models: next,
     namedOf: input.named,
     relations: input.relations,
-    judged: held.size === 0 ? input.judged : new Set([...input.judged, ...held]),
+    judged: held.size === 0 ? input.current : new Set([...input.current, ...held]),
   });
   return { pairs: pairs.size, validUntil };
 }

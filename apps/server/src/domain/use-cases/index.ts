@@ -17,6 +17,7 @@ import { openQuestionUseCases } from './open-questions.ts';
 import { placementUseCases } from './placements.ts';
 import { projectUseCases } from './projects.ts';
 import { reviewUseCases } from './review.ts';
+import { startStepUseCases } from './start-steps.ts';
 import { trustReviewUseCases } from './trust-review.ts';
 import { valueChainUseCases } from './value-chains.ts';
 
@@ -53,6 +54,7 @@ export function createUseCases(deps: UseCaseDeps) {
     ...openQuestionUseCases(deps),
     ...amendmentUseCases(chainDeps),
     ...trustReviewUseCases(chainDeps),
+    ...startStepUseCases(chainDeps),
   };
 }
 

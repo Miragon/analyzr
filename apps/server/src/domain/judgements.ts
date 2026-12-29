@@ -6,9 +6,11 @@
  *
  * An agent judgement is a live pipeline proposal stance (a proposal from a
  * submission) or a live no-link. Its basis is the `facts_hash` of both
- * endpoint models as the judging agent saw them plus the declared procedure;
- * it is current while both hashes equal the heads and the procedure is the
- * one claims name now.
+ * endpoint models as the judging agent saw them plus the declared procedure,
+ * and the pair's human notes its claim showed (M6 S5b, owner decision 17):
+ * it is current while both hashes equal the heads, the procedure is the one
+ * claims name now, and the claim whose submission made it showed the last
+ * human note on the pair's relation ({@link sawNotes}).
  */
 import {
   parseRef,
@@ -22,15 +24,25 @@ import {
   type TypedPair,
 } from '@analyzr/contracts';
 
-import type { AssertionRecord, RelationRecord, StoredAssertion, StoredNoLink } from './ports.ts';
+import type {
+  AssertionRecord,
+  RelationRecord,
+  StoredAssertion,
+  StoredNoLink,
+  SubmissionOrigin,
+} from './ports.ts';
 import { naturalKey } from './relation-state.ts';
-import { currentStances, sameProcedure } from './status.ts';
+import { currentStances, recomputeStatus, sameProcedure } from './status.ts';
 
 export type LinkType = TypedPair['type'];
 
 /** `type\0from\0to` of a typed pair (the natural key of its relation). */
 export const pairKey = (p: { type: string; from: string; to: string }): string =>
   naturalKey(p.type as LinkType, p.from, p.to);
+
+/** {@link pairKey} of a relation. */
+const relationKey = (r: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>): string =>
+  naturalKey(r.type, r.fromRef, r.toRef);
 
 /** Deterministic, never `localeCompare`. */
 const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -54,6 +66,9 @@ export interface Judgement {
   fromHash: string | null;
   toHash: string | null;
   procedure: DeclaredProcedure | null;
+  /** The claim behind it did not show the pair's last human note ({@link sawNotes}). */
+  unseenNote: boolean;
+  /** Current on the facts and the procedure ({@link isCurrent}), without an unseen note. */
   current: boolean;
 }
 
@@ -61,8 +76,11 @@ export interface Judgement {
 export const modelOf = (ref: string): string => parseRef(ref).modelKey;
 
 /**
- * Current: both basis hashes equal the head `facts_hash` of their model (a
- * deleted model has no head) and the procedure is the one claims name.
+ * Current on the facts and the procedure: both basis hashes equal the head
+ * `facts_hash` of their model (a deleted model has no head) and the
+ * procedure is the one claims name. The human notes are the other half of
+ * the basis ({@link sawNotes}), kept apart: a no-link a note outdated stays
+ * listed as an objection until the pair is judged again.
  */
 export function isCurrent(
   j: { from: string; to: string; fromHash: string | null; toHash: string | null },
@@ -77,6 +95,89 @@ export function isCurrent(
     heads.get(modelOf(j.to)) === j.toHash &&
     sameProcedure(declared, procedure)
   );
+}
+
+/** The last human note on a pair, as {@link lastHumanNotes} finds it. */
+export interface HumanNote {
+  seq: number;
+  /**
+   * Since then the relation was obsolete in these seq ranges (from
+   * inclusive, to exclusive): a claim lists no obsolete relation, so one in
+   * between did not show the note.
+   */
+  hidden: readonly (readonly [from: number, to: number])[];
+}
+
+/** The last note of a relation's history up to `upTo`, `null` without one. */
+function lastNote(history: readonly AssertionRecord[], upTo: number): HumanNote | null {
+  if (!history.some((a) => a.kind === 'note')) return null;
+  const known = history.filter((a) => a.seq <= upTo).sort((a, b) => a.seq - b.seq);
+  const note = known.findLast((a) => a.kind === 'note');
+  if (!note) return null;
+  const hidden: [number, number][] = [];
+  let since: number | null = null;
+  for (const [i, a] of known.entries()) {
+    if (a.seq < note.seq) continue;
+    const obsolete = recomputeStatus(known.slice(0, i + 1)).status === 'obsolete';
+    if (obsolete) since ??= a.seq;
+    else if (since !== null) {
+      hidden.push([since, a.seq]);
+      since = null;
+    }
+  }
+  if (since !== null) hidden.push([since, Number.POSITIVE_INFINITY]);
+  return { seq: note.seq, hidden };
+}
+
+/**
+ * The last human note per pair (M6 S5b): the human input a judgement's claim
+ * must have shown ({@link sawNotes}). Notes only: a decision settles the
+ * pair or holds it, agents write no notes, and an auto-acceptance or its
+ * revocation is none. Not on an obsolete relation, whose notes no claim
+ * shows, nor on a `manual` one, which agents never judge (precedent:
+ * `lastNonAgentSeqs` for placements).
+ */
+export function lastHumanNotes(
+  relations: Iterable<Pick<RelationRecord, 'id' | 'type' | 'fromRef' | 'toRef' | 'status'>>,
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
+): Map<string, HumanNote> {
+  const out = new Map<string, HumanNote>();
+  for (const r of relations) {
+    if (r.type === 'manual' || r.status === 'obsolete') continue;
+    const note = lastNote(histories.get(r.id) ?? [], Number.POSITIVE_INFINITY);
+    if (note) out.set(relationKey(r), note);
+  }
+  return out;
+}
+
+/**
+ * The {@link lastHumanNotes} a claim with this `claimed_seq` showed, on what
+ * was known then.
+ */
+export function shownHumanNotes(
+  relations: Iterable<Pick<RelationRecord, 'id' | 'type' | 'fromRef' | 'toRef'>>,
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
+  claimedSeq: number | null,
+): Map<string, HumanNote> {
+  const out = new Map<string, HumanNote>();
+  for (const r of relations) {
+    if (r.type === 'manual') continue;
+    const note = lastNote(histories.get(r.id) ?? [], claimedSeq ?? 0);
+    if (note && sawNotes(claimedSeq, note)) out.set(relationKey(r), note);
+  }
+  return out;
+}
+
+/**
+ * Whether a claim (`analysis_task.claimed_seq`) showed the last human note
+ * on a pair (none: nothing to see): it is not older than the note, and the
+ * relation was not obsolete at the time. A task without a recorded claim
+ * showed none.
+ */
+export function sawNotes(claimedSeq: number | null, note: HumanNote | undefined): boolean {
+  if (note === undefined) return true;
+  const seq = claimedSeq ?? 0;
+  return seq >= note.seq && !note.hidden.some(([from, to]) => from <= seq && seq < to);
 }
 
 /**
@@ -108,49 +209,125 @@ export function livePipelineProposals<T extends AssertionRecord>(history: readon
   return currentStances(history).filter((a) => a.kind === 'proposal' && a.submissionId !== null);
 }
 
+/** A live pipeline proposal on a typed relation with its origin and currency. */
+interface LinkBasis<T extends AssertionRecord> {
+  relation: RelationRecord & { type: LinkType };
+  stance: T;
+  origin: SubmissionOrigin | undefined;
+  unseenNote: boolean;
+  current: boolean;
+}
+
+const isTyped = (r: RelationRecord): r is RelationRecord & { type: LinkType } =>
+  r.type !== 'manual';
+
+function linkBases<T extends AssertionRecord>(
+  relations: readonly RelationRecord[],
+  histories: ReadonlyMap<string, readonly T[]>,
+  origins: ReadonlyMap<string, SubmissionOrigin>,
+  heads: ReadonlyMap<string, string>,
+  procedure: DeclaredProcedure,
+): LinkBasis<T>[] {
+  const notes = lastHumanNotes(relations, histories);
+  return relations.filter(isTyped).flatMap((relation) =>
+    livePipelineProposals(histories.get(relation.id) ?? []).map((stance) => {
+      const origin = stance.submissionId === null ? undefined : origins.get(stance.submissionId);
+      const unseenNote = !sawNotes(origin?.claimedSeq ?? null, notes.get(relationKey(relation)));
+      const current =
+        !unseenNote &&
+        isCurrent(
+          {
+            from: relation.fromRef,
+            to: relation.toRef,
+            fromHash: stance.fromHash,
+            toHash: stance.toHash,
+          },
+          stance.declared?.procedure ?? null,
+          heads,
+          procedure,
+        );
+      return { relation, stance, origin, unseenNote, current };
+    }),
+  );
+}
+
 /**
  * The link judgements on `relations`: their live pipeline proposals, with
  * the origin (the analysed model of the submission) and currency.
+ *
+ * @param origins the origin of every stored submission (`submissions.origins`)
  */
 export function linkJudgements(
   relations: readonly RelationRecord[],
   histories: ReadonlyMap<string, readonly StoredAssertion[]>,
-  origins: ReadonlyMap<string, string>,
+  origins: ReadonlyMap<string, SubmissionOrigin>,
   heads: ReadonlyMap<string, string>,
   procedure: DeclaredProcedure,
 ): Judgement[] {
-  const out: Judgement[] = [];
-  for (const r of relations) {
-    if (r.type === 'manual') continue;
-    for (const a of livePipelineProposals(histories.get(r.id) ?? [])) {
-      const declared = a.declared?.procedure ?? null;
-      out.push({
-        kind: 'link',
-        id: a.id,
-        relationId: r.id,
-        type: r.type,
-        from: r.fromRef,
-        to: r.toRef,
-        origin: (a.submissionId && origins.get(a.submissionId)) ?? '',
-        principalId: a.principalId,
-        handle: a.handle,
-        reason: null,
-        fromHash: a.fromHash,
-        toHash: a.toHash,
-        procedure: declared,
-        current: isCurrent(
-          { from: r.fromRef, to: r.toRef, fromHash: a.fromHash, toHash: a.toHash },
-          declared,
-          heads,
-          procedure,
-        ),
-      });
-    }
-  }
-  return out;
+  return linkBases(relations, histories, origins, heads, procedure).map(
+    ({ relation: r, stance: a, origin, unseenNote, current }) => ({
+      kind: 'link',
+      id: a.id,
+      relationId: r.id,
+      type: r.type,
+      from: r.fromRef,
+      to: r.toRef,
+      origin: origin?.modelKey ?? '',
+      principalId: a.principalId,
+      handle: a.handle,
+      reason: null,
+      fromHash: a.fromHash,
+      toHash: a.toHash,
+      procedure: a.declared?.procedure ?? null,
+      unseenNote,
+      current,
+    }),
+  );
 }
 
-export function noLinkJudgement(n: StoredNoLink): Judgement {
+/**
+ * The pair keys with a current agent judgement on `relations`, link or
+ * no-link, for a write that holds the histories without handles (a
+ * submission, over what it recorded). Arguments as {@link linkJudgements}.
+ *
+ * @param noLinks the live no-links on the pairs the caller asks about
+ */
+export function currentlyJudged(
+  relations: readonly RelationRecord[],
+  noLinks: readonly StoredNoLink[],
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
+  origins: ReadonlyMap<string, SubmissionOrigin>,
+  heads: ReadonlyMap<string, string>,
+  procedure: DeclaredProcedure,
+): Set<string> {
+  const notes = lastHumanNotes(relations, histories);
+  return new Set([
+    ...linkBases(relations, histories, origins, heads, procedure)
+      .filter((l) => l.current)
+      .map((l) => relationKey(l.relation)),
+    ...noLinks
+      .map((n) => noLinkJudgement(n, origins, notes))
+      .filter((j) => j.current)
+      .map(pairKey),
+  ]);
+}
+
+/**
+ * A live no-link as a judgement. `StoredNoLink.current` is the facts and the
+ * procedure; the notes come on top here.
+ *
+ * @param notes the last human note per pair ({@link lastHumanNotes})
+ */
+export function noLinkJudgement(
+  n: StoredNoLink,
+  origins: ReadonlyMap<string, SubmissionOrigin>,
+  notes: ReadonlyMap<string, HumanNote>,
+): Judgement {
+  const pair = { type: n.type, from: n.fromRef, to: n.toRef };
+  const unseenNote = !sawNotes(
+    origins.get(n.submissionId)?.claimedSeq ?? null,
+    notes.get(pairKey(pair)),
+  );
   return {
     kind: 'no-link',
     id: n.id,
@@ -165,7 +342,8 @@ export function noLinkJudgement(n: StoredNoLink): Judgement {
     fromHash: n.fromHash,
     toHash: n.toHash,
     procedure: n.declared.procedure,
-    current: n.current,
+    unseenNote,
+    current: n.current && !unseenNote,
   };
 }
 
@@ -218,6 +396,22 @@ export function relationPair(
 }
 
 /**
+ * The relations agents still judge ({@link isAssignedRelation}) whose last
+ * human note a claim did not show, by pair key: its submission missed it.
+ */
+export function notedSince(
+  relations: Iterable<RelationRecord>,
+  histories: ReadonlyMap<string, readonly AssertionRecord[]>,
+  claimedSeq: number | null,
+): Map<string, RelationRecord> {
+  const assigned = new Map(
+    [...relations].filter(isAssignedRelation).map((r) => [relationKey(r), r]),
+  );
+  const notes = lastHumanNotes(assigned.values(), histories);
+  return new Map([...assigned].filter(([key]) => !sawNotes(claimedSeq, notes.get(key))));
+}
+
+/**
  * The candidate bases a claim assigns: the systematic ones (`rule`, `key`,
  * `lexical`; decisions normally settle `rule` pairs). `compatible`
  * candidates are the search space of the partner search: never assigned
@@ -230,12 +424,26 @@ const ASSIGNED_BASES: ReadonlySet<CandidateBasis> = new Set(['rule', 'key', 'lex
 /** A candidate a claim assigns ({@link ASSIGNED_BASES}). */
 export const isAssigned = (c: Pick<Candidate, 'basis'>): boolean => ASSIGNED_BASES.has(c.basis);
 
+/**
+ * The pairs of a claim's assignment it will judge on what is known now
+ * (M6 S5b): without those a human noted since the claim, whose judgement
+ * will miss the note, so another claim takes them ({@link planClaim}'s rule
+ * 1, {@link heldPairs}).
+ */
+export function heldAssignment(
+  assignment: readonly TypedPair[] | null,
+  claimedSeq: number | null,
+  notes: ReadonlyMap<string, HumanNote>,
+): TypedPair[] {
+  return (assignment ?? []).filter((p) => sawNotes(claimedSeq, notes.get(pairKey(p))));
+}
+
 /** An open task of another model, as a claim sees it. */
 export interface PartnerTask {
   state: 'queued' | 'claimed';
   /** Claimed: the lease has not expired. */
   live: boolean;
-  /** Claimed: the pair keys its claim must judge. */
+  /** Claimed: the pair keys its claim must judge, on the notes known now ({@link heldAssignment}). */
   assignment: ReadonlySet<string>;
   /**
    * Claimed: its claim saw the claimant's model as it is now (the
@@ -342,7 +550,7 @@ export function planClaim(src: {
 /** What currency reads of a judgement: its pair and its basis. */
 export type JudgementBasis = Pick<
   Judgement,
-  'type' | 'from' | 'to' | 'fromHash' | 'toHash' | 'procedure'
+  'type' | 'from' | 'to' | 'fromHash' | 'toHash' | 'procedure' | 'unseenNote'
 >;
 
 /** The pair keys ({@link pairKey}) with a judgement that is current with `heads`. */
@@ -353,9 +561,23 @@ export function currentPairs(
 ): Set<string> {
   const out = new Set<string>();
   for (const j of judgements) {
-    if (isCurrent(j, j.procedure, heads, procedure)) out.add(pairKey(j));
+    if (!j.unseenNote && isCurrent(j, j.procedure, heads, procedure)) out.add(pairKey(j));
   }
   return out;
+}
+
+/**
+ * The judgements a human note outdated (M6 S5b): current on the facts and
+ * the procedure, but made by a claim that did not show the pair's last note.
+ * Their origin models judge the pair again; a judgement stale for another
+ * reason has its own trigger (a new head, a procedure's requeue).
+ */
+export function missingNote<T extends JudgementBasis>(
+  judgements: readonly T[],
+  heads: ReadonlyMap<string, string>,
+  procedure: DeclaredProcedure,
+): T[] {
+  return judgements.filter((j) => j.unseenNote && isCurrent(j, j.procedure, heads, procedure));
 }
 
 /**
@@ -436,7 +658,7 @@ export function pairsToJudge(src: {
 /** A claimed `relations` task as {@link heldPairs} reads it. */
 export interface HeldClaim {
   modelKey: string;
-  /** The pairs its claim was assigned (`null` before the claim rendered). */
+  /** The pairs its claim holds ({@link heldAssignment}; `null` before the claim rendered). */
   assignment: readonly TypedPair[] | null;
 }
 

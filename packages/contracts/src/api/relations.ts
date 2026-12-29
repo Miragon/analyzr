@@ -56,7 +56,8 @@ export type RelationProvenance = z.infer<typeof RelationProvenance>;
  * A live, current no-link of an agent on a relation's typed pair (CONCEPT §3
  * "judge each pair once"): an objection the reviewer sees next to the
  * proposals. Current: judged on the head versions of both models under the
- * procedure claims name now.
+ * procedure claims name now. One a human note outdated (M6 S5b) stays until
+ * the pair is judged again: a note must not make accepting easier.
  */
 export const RelationNoLink = z
   .object({

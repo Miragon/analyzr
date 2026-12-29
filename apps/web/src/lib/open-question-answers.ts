@@ -76,13 +76,18 @@ export function answerTargetOf(
 export const ANSWER_TARGET_LABELS: Readonly<Record<OpenQuestionAnswerTarget, string>> =
   OPEN_QUESTION_ANSWER_TARGET_LABELS;
 
-/** The sentence about agents, where it applies (a note on a relation, M6 §4.5). */
+/**
+ * The sentence about agents, where it applies (a note on a relation, M6
+ * §4.5): with S5b the note queues the pair, but only where an agent judged
+ * it in an analysis (not with a proposal of its own), which the page does not
+ * know. Agents „beurteilen“, people „prüfen“, and someone starts the agent.
+ */
 export const AGENTS_SENTENCE =
-  'Die Agenten berücksichtigen die Notiz, sobald sie diese Relation neu bewerten.';
+  'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Notiz neu, sobald du den Agenten startest.';
 
 /** {@link AGENTS_SENTENCE} for a hold's answer (UX2b review: „Antwort“ throughout). */
 export const AGENTS_SENTENCE_ANSWER =
-  'Die Agenten berücksichtigen die Antwort, sobald sie diese Relation neu bewerten.';
+  'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Antwort neu, sobald du den Agenten startest.';
 
 /** Notes are append-only (M6 §7: no erasure path): the save button says so (UX4). */
 export const NOTE_SAVE_LABEL = 'Notiz speichern (nicht änderbar)';
@@ -115,6 +120,13 @@ export const NOTE_KEEPS_OPEN = 'Die Frage bleibt offen; erledigt wird sie durch 
 export const NOTE_UNTIL_IMPORT =
   'Die Frage bleibt offen, bis das Modell mit der Ergänzung neu importiert ist.';
 
+/**
+ * An agent's question is the question of one judgement: the note has the
+ * agent judge again (M6 S5b), and what it then asks is a new question.
+ */
+export const NOTE_UNTIL_JUDGED =
+  'Die Frage bleibt offen, bis du entscheidest oder der Agent neu beurteilt hat; fragt er weiter, kann sie als neue Frage ohne die Notiz erscheinen.';
+
 /** Whether an item has an action besides the note that can end it (items without `actions` count as having one). */
 export function endsByAction(question: {
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
@@ -122,10 +134,15 @@ export function endsByAction(question: {
   return question.actions === undefined || question.actions.some((a) => a.type !== 'note');
 }
 
-/** What a note leaves: the item open until its action, or for a note-only item the next import, ends it. */
+/**
+ * What a note leaves: the item open until its action, for an agent's question
+ * also its next judgement, or for a note-only item the next import, ends it.
+ */
 export function noteKeepsOpen(question: {
+  kind?: OpenQuestion['kind'];
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
 }): string {
+  if (question.kind === 'agent-question') return NOTE_UNTIL_JUDGED;
   return endsByAction(question) ? NOTE_KEEPS_OPEN : NOTE_UNTIL_IMPORT;
 }
 
@@ -150,14 +167,15 @@ function amendEntryLabel(actions: readonly NoteAction[] | undefined): string | n
 
 /**
  * What the dialog says about where the note goes and what it does (M6 §4.5,
- * §4.8 b, UX4), by the item's subject and kind: a relation's note reaches
- * the agents with the pair's next judgement (a held relation stays held); on
- * a placement an agent asked about, the note makes the process due (nothing
- * is queued); a held placement keeps homing its process, so no agent gets it
+ * §4.8 b, UX4), by the item's subject and kind: a relation's note has the
+ * pair judged again where an agent judged it (a held relation stays held); on
+ * a placement an agent asked about, the note has the process judged again
+ * while no step holds it; a held placement keeps homing its process, so no agent gets it
  * until the reviewer decides the hold; every other note stays with the
  * question and goes into the export, and where the item can be amended, the
  * dialog names the entry that writes the missing value into the model. A
- * note never ends the item: its action does, or, for an item whose only
+ * note itself never ends the item: its action does, an agent's question also
+ * its next judgement, or, for an item whose only
  * action is the note, the model's next import.
  */
 export function noteEffectText(
@@ -178,8 +196,9 @@ export function noteEffectText(
       return held
         ? 'Die Antwort wird an der Platzierung gespeichert. Die Platzierung bleibt vorgemerkt, ' +
             'bis du sie entscheidest; solange bekommt kein Agent den Prozess.'
-        : 'Die Notiz wird an der Platzierung gespeichert. Der Prozess wird damit fällig: ' +
-            'Der Platzierungsagent sieht die Notiz mit seiner nächsten Aufgabe zur Kette; eingeplant wird dadurch noch keine. ' +
+        : 'Die Notiz wird an der Platzierung gespeichert. Ist der Prozess noch nirgends angenommen ' +
+            '(auch nicht „Außerhalb der Kette“) oder vorgemerkt, beurteilt ihn der ' +
+            'Platzierungsagent mit der Notiz neu, sobald du den Agenten startest. ' +
             keepsOpen;
     case 'step':
     case 'value-chain':

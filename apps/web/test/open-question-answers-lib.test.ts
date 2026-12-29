@@ -16,6 +16,7 @@ import {
   HOLD_STAYS,
   NOTE_KEEPS_OPEN,
   NOTE_UNTIL_IMPORT,
+  NOTE_UNTIL_JUDGED,
   SHEET_KIND_LABELS,
   answerTargetOf,
   answersSummaryText,
@@ -78,7 +79,7 @@ describe('where an answer lands', () => {
     }
     // „mögliche Relation“, never „Paar“ (glossary): the relation the note is on.
     expect(AGENTS_SENTENCE).toBe(
-      'Die Agenten berücksichtigen die Notiz, sobald sie diese Relation neu bewerten.',
+      'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Notiz neu, sobald du den Agenten startest.',
     );
   });
 
@@ -127,15 +128,26 @@ describe('where an answer lands', () => {
     expect(noteKeepsOpen({ actions: [{ type: 'outside' }, { type: 'note' }] })).toBe(
       NOTE_KEEPS_OPEN,
     );
+    // An agent's question: the note has the agent judge again, which ends or replaces it (S5b).
+    const asked = { kind: 'agent-question', actions: [{ type: 'decide' }] } as const;
+    expect(noteKeepsOpen(asked)).toBe(NOTE_UNTIL_JUDGED);
+    expect(noteEffectText({ ...asked, subject: { type: 'relation' } })).toContain(
+      `${AGENTS_SENTENCE} ${NOTE_UNTIL_JUDGED}`,
+    );
+    expect(NOTE_UNTIL_JUDGED).toBe(
+      'Die Frage bleibt offen, bis du entscheidest oder der Agent neu beurteilt hat; fragt er weiter, kann sie als neue Frage ohne die Notiz erscheinen.',
+    );
     expect(NOTE_UNTIL_IMPORT).toBe(
       'Die Frage bleibt offen, bis das Modell mit der Ergänzung neu importiert ist.',
     );
   });
 
-  it("makes the process due on an agent's placement question only; a held placement stays held", () => {
+  it("has the process judged again on an agent's placement question only; a held placement stays held", () => {
     const asked = noteEffectText({ kind: 'agent-question', subject: { type: 'placement' } });
-    expect(asked).toContain('Der Prozess wird damit fällig');
-    expect(asked).toContain('eingeplant wird dadurch noch keine');
+    expect(asked).toContain(
+      'beurteilt ihn der Platzierungsagent mit der Notiz neu, sobald du den Agenten startest. ' +
+        NOTE_UNTIL_JUDGED,
+    );
     // A held placement homes its process: it never becomes due, no agent gets it.
     const held = noteEffectText({ kind: 'held', subject: { type: 'placement' } });
     expect(held).not.toContain('fällig');
@@ -151,7 +163,7 @@ describe('where an answer lands', () => {
       `Die Antwort wird an der Relation gespeichert. ${AGENTS_SENTENCE_ANSWER} ${HOLD_STAYS}`,
     );
     expect(AGENTS_SENTENCE_ANSWER).toBe(
-      'Die Agenten berücksichtigen die Antwort, sobald sie diese Relation neu bewerten.',
+      'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Antwort neu, sobald du den Agenten startest.',
     );
     expect(HOLD_STAYS).toBe('Die Vormerkung bleibt, bis du sie entscheidest.');
     for (const text of [held, heldRelation]) {

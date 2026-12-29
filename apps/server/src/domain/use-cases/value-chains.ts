@@ -26,7 +26,7 @@ import {
   type ValueChainStepDetail,
 } from '@analyzr/contracts';
 
-import { RULES_SUBJECT, type Actor } from '../actor.ts';
+import { systemActor, type Actor } from '../actor.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { policy } from '../policy.ts';
@@ -244,19 +244,6 @@ async function heldPlacementTask(
       leaseUntil: task.leaseUntil.toISOString(),
     },
     processes: new Set(task.placementClaim.processes.map((p) => p.process)),
-  };
-}
-
-/** The rule tier's system principal as the actor of a server step (no caller). */
-function systemActor(principalId: PrincipalId): Actor {
-  return {
-    principalId,
-    kind: 'service',
-    handle: RULES_SUBJECT,
-    clientId: null,
-    interactive: false,
-    scopes: [],
-    binding: null,
   };
 }
 

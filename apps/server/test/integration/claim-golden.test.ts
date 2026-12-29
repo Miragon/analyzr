@@ -14,18 +14,39 @@
  * the actions route where the item offers it and through the sheet's
  * „Liegt außerhalb der Landschaft“ elsewhere: its claims must equal the
  * first project's.
+ *
+ * A third project pins the claims of a project agents have judged (M6 S5b
+ * widens a judgement's basis by the pair's last human note): an agent
+ * judges every assigned pair, links and no-links in turn, then every model
+ * is queued and claimed again. Without a human note those second claims,
+ * which list every pair as `judged`, stay byte-identical too
+ * (`__snapshots__/claims-nordwind-handel-judged.json`); S5b's own tests are
+ * in `answers-rejudged.test.ts`.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-import type { ClaimedAnalysis, OpenQuestionPage } from '@analyzr/contracts';
+import type {
+  ClaimedAnalysis,
+  ClaimedRelationsAnalysis,
+  OpenQuestionPage,
+} from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
-import { claimKinds, post } from '../support/pipeline.ts';
+import {
+  asAgent,
+  claimKinds,
+  item,
+  post,
+  submission,
+  submit,
+  type Caller,
+} from '../support/pipeline.ts';
 import { NORDWIND_CHAIN, chainPath } from '../support/value-chain.ts';
 
 const LANDSCAPE = 'nordwind-handel';
@@ -90,6 +111,44 @@ async function claimDigests(project: string, keys: readonly string[]) {
   return out;
 }
 
+/** The assigned pairs of a claim, as the server stored them, in its order. */
+async function assignmentOf(taskId: string) {
+  const { rows } = await database.db.execute(
+    sql`SELECT assignment FROM analysis_task WHERE id = ${taskId}`,
+  );
+  return (rows[0] as { assignment: { type: string; from: string; to: string }[] }).assignment;
+}
+
+/** An agent claims every model in key order and judges its pairs, links and no-links in turn. */
+async function judgeAll(agent: Caller, project: string, keys: readonly string[]) {
+  let judged = 0;
+  for (const modelKey of keys) {
+    const [claimed] = (await claimKinds(agent, {
+      projectId: project,
+      modelKey,
+      kinds: ['relations'],
+    })) as ClaimedRelationsAnalysis[];
+    if (!claimed) throw new Error(`no task for ${modelKey}`);
+    const pairs = await assignmentOf(claimed.taskId);
+    const links = pairs.filter((_, i) => i % 2 === 0);
+    const noLinks = pairs.filter((_, i) => i % 2 === 1);
+    const result = await submit(
+      agent,
+      claimed.taskId,
+      submission(
+        claimed,
+        links.map((p) => item(p.type, p.from, p.to)),
+        { noLinks: noLinks.map((p) => ({ ...p, reason: 'no-evidence: nein' })) },
+      ),
+    );
+    expect(result.counts.applied, modelKey).toBe(links.length);
+    expect(result.noLinks?.counts.stored, modelKey).toBe(noLinks.length);
+    expect(result.uncovered?.count, modelKey).toBe(0);
+    judged += pairs.length;
+  }
+  return judged;
+}
+
 beforeAll(async () => {
   database = await createTestDatabase();
   t = startTestApp(database, { analysis: libraryAnalysis });
@@ -148,5 +207,27 @@ describe('claims of a seeded project without notes', () => {
     ).json()) as OpenQuestionPage;
     expect(after.total).toBe(subjects.length);
     expect(await claimDigests('answered', keys)).toEqual(golden);
+  }, 180_000);
+
+  it('stay byte-identical where agents judged every pair', async () => {
+    const all = await seed('judged');
+    const { secret } = await t.createToken('judged', ['analyzr:read', 'analyzr:propose']);
+    const agent = asAgent(t, secret);
+    expect(await judgeAll(agent, 'judged', all)).toBeGreaterThan(20);
+    const requeued = await post(owner, '/api/v1/projects/judged/analyses/requeue', {
+      modelKeys: all,
+    });
+    expect(requeued.status).toBe(200);
+    const digests = await claimDigests('judged', all);
+    // Nothing is left to judge: every pair is in `judged`.
+    const { rows } = await database.db.execute(
+      sql`SELECT coalesce(sum(jsonb_array_length(t.assignment)), 0)::int AS n
+          FROM analysis_task t JOIN project p ON p.id = t.project_id
+          WHERE p.key = 'judged' AND t.kind = 'relations' AND t.state = 'claimed'`,
+    );
+    expect(rows[0]).toEqual({ n: 0 });
+    await expect(`${JSON.stringify(digests, null, 2)}\n`).toMatchFileSnapshot(
+      '__snapshots__/claims-nordwind-handel-judged.json',
+    );
   }, 180_000);
 });

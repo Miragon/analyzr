@@ -5,13 +5,13 @@
  * S5c-1), the actions and the outside mark with its withdrawal (S5c-1;
  * permission `review`, humans only). A note on a relation or a placement is
  * a human note on it through the note use cases' own write
- * (`recordRelationNote`, `addPlacementNote`), so it reaches agents exactly
- * as a note does today; every other note and every outside mark is a row
+ * (`recordRelationNote`, `addPlacementNote`) and queues what it has agents
+ * judge again, as there (S5b); every other note and every outside mark is a row
  * of the append-only `open_question_answer`. The actions delegate to the
  * use cases that exist (`recordDecision`, `acceptManual`,
  * `acceptManualPlacement`), in one transaction under the project lock.
- * Nothing here changes an analysis rule: no judgement basis, no queueing,
- * no stage.
+ * Notes on other subjects and outside marks reach no agent before S7: they
+ * queue nothing.
  */
 import {
   MAX_ANSWER_CHARS,
@@ -40,6 +40,7 @@ import {
   type ProjectId,
   type Ref,
   type RelationId,
+  type SubmissionId,
   type TypedPair,
   type ValueChainId,
   type ValueChainRevisionId,
@@ -53,7 +54,14 @@ import { decodeCursor } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { visibleFindings } from '../findings.ts';
-import { linkJudgements, pairKey } from '../judgements.ts';
+import {
+  isCurrent,
+  lastHumanNotes,
+  linkJudgements,
+  noLinkJudgement,
+  pairKey,
+  type HumanNote,
+} from '../judgements.ts';
 import { actionRationale, copyTexts, linkPlan, linkSteps } from '../open-questions/actions.ts';
 import {
   exportFilename,
@@ -95,14 +103,16 @@ import type {
   RelationRecord,
   StoredAssertion,
   StoredSubmission,
+  SubmissionOrigin,
   Tx,
 } from '../ports.ts';
+import { requeueNotedRelations } from '../rejudge.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
 import { liveChain, loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { acceptManualPlacement, addPlacementNote } from '../value-chain/placements.ts';
-import { loadPipelineInputs } from '../value-chain/queue.ts';
+import { loadPipelineInputs, queueNotedPlacements } from '../value-chain/queue.ts';
 import { placementViews } from '../value-chain/views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
 import { headPass, withPasses, type PassLookup } from './head-passes.ts';
@@ -260,6 +270,15 @@ const BUSY_REFUSED = { busy: 'refuse' } as const;
  * clients see them, without `claim-bound`, which raises no question.
  */
 export interface LoadedOpenQuestionInput extends OpenQuestionInput {
+  /**
+   * Pair keys with a current agent judgement as a claim reads them: `judged`
+   * without the pairs a human noted since their judgement (M6 S5b).
+   */
+  current: ReadonlySet<string>;
+  /** The last human note per pair ({@link lastHumanNotes}). */
+  notes: ReadonlyMap<string, HumanNote>;
+  /** The origin of every stored submission. */
+  origins: ReadonlyMap<SubmissionId, SubmissionOrigin>;
   named: (modelKey: string) => readonly TypedPair[];
   pass: { ok: true; bounds: PassBounds } | { ok: false; reason: CandidatesUnavailable };
 }
@@ -305,12 +324,17 @@ export async function loadOpenQuestionInput(
   const histories = byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId));
   const hashes = new Map([...models].map(([k, m]) => [k, m.factsHash]));
   const noLinks = (await tx.noLinks.listLive(projectId, {}, procedure)).filter((n) => n.current);
-  const judged = new Set([
-    ...linkJudgements(relations, histories, new Map(), hashes, procedure)
-      .filter((j) => j.current)
-      .map(pairKey),
-    ...noLinks.map((n) => pairKey({ type: n.type, from: n.fromRef, to: n.toRef })),
-  ]);
+  // What agents judged on the facts as they are: a human note since (M6 S5b) has the pair judged
+  // again (`current` below), but takes no item off the list and puts none on it.
+  const origins = await tx.submissions.origins(projectId);
+  const notes = lastHumanNotes(relations, histories);
+  const judgements = [
+    ...linkJudgements(relations, histories, origins, hashes, procedure),
+    ...noLinks.map((n) => noLinkJudgement(n, origins, notes)),
+  ];
+  const judged = new Set(
+    judgements.filter((j) => isCurrent(j, j.procedure, hashes, procedure)).map(pairKey),
+  );
   const chain = await loadChain(tx, deps, projectId);
   const amendments = await readModelAmendments(tx, projectId);
   const pass = outcome.ok ? outcome.pass : null;
@@ -322,6 +346,9 @@ export async function loadOpenQuestionInput(
     relations,
     histories,
     judged,
+    current: new Set(judgements.filter((j) => j.current).map(pairKey)),
+    notes,
+    origins,
     noLinks,
     candidates: pass?.all() ?? [],
     ...(outcome.ok ? {} : { candidatesUnavailable: outcome.reason }),
@@ -429,6 +456,48 @@ export async function recordAnswers(
     if (!a) throw new Error('an answer vanished inside its transaction');
     return toOpenQuestionAnswer(a);
   });
+}
+
+/**
+ * {@link recordAnswers} for notes, then what they have agents judge again
+ * (M6 S5b), once for all of them: the origin models of the judgements on
+ * the noted relations ({@link requeueNotedRelations}) and the task of the
+ * chain whose open proposals were noted ({@link queueNotedPlacements}).
+ */
+async function recordNotes(
+  tx: Tx,
+  deps: UseCaseDeps,
+  projectId: ProjectId,
+  actor: Actor,
+  drafts: readonly AnswerDraft[],
+): Promise<OpenQuestionAnswer[]> {
+  const answers = await recordAnswers(tx, projectId, actor, drafts);
+  const noted = (type: 'relation' | 'placement'): Set<string> =>
+    new Set(
+      drafts
+        .filter((d) => d.kind !== 'outside-landscape' && d.question.subject.type === type)
+        .map((d) => d.question.subject.id),
+    );
+  const relations: RelationRecord[] = [];
+  for (const id of noted('relation')) {
+    const relation = await tx.relations.findInProject(projectId, id as RelationId);
+    if (relation) relations.push(relation);
+  }
+  await requeueNotedRelations(tx, actor, projectId, relations, deps.expectedProcedure());
+  const placements = new Map<ValueChainId, PlacementRecord[]>();
+  for (const id of noted('placement')) {
+    const placement = await tx.placements.findInProject(projectId, id as PlacementId);
+    if (!placement) continue;
+    const { valueChainId } = placement;
+    placements.set(valueChainId, [...(placements.get(valueChainId) ?? []), placement]);
+  }
+  for (const [chainId, of] of placements) {
+    const chain = await tx.valueChains.findInProject(projectId, chainId);
+    if (chain) {
+      await queueNotedPlacements(tx, actor, chain, of, deps.expectedPlacementProcedure());
+    }
+  }
+  return answers;
 }
 
 /**
@@ -746,7 +815,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       }
     }
     if (note !== null) {
-      [writes.answer = null] = await recordAnswers(tx, projectId, actor, [
+      [writes.answer = null] = await recordNotes(tx, deps, projectId, actor, [
         { question, kind: 'answer', text: note },
       ]);
     }
@@ -830,7 +899,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
      * as a note on its relation or placement, else with its text; when the
      * item's latest note is identical it is returned `unchanged` and nothing
      * is written. The text is normalized first (LF line breaks, NFC), as for
-     * a sheet. A note leaves the item's state as it is. The personal-data
+     * a sheet. A note leaves the item's state as it is; one on a relation or
+     * placement queues what agents judge again with it (S5b). The personal-data
      * check warns and never blocks.
      *
      * @throws {DomainError} `not-found` for an id that names no current item; policy errors
@@ -860,10 +930,10 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
           const warnings = personalDataWarnings(text);
           const same = sameAnswer(draft);
           if (same) return { result: 'unchanged', answer: same, question, warnings };
-          const [answer] = await recordAnswers(tx, project.id, actor, [draft]);
+          const [answer] = await recordNotes(tx, deps, project.id, actor, [draft]);
           if (!answer) throw new Error('the note was not recorded');
-          // A note changes neither the status nor the basis of its relation or placement,
-          // so the item keeps its id, its state and everything but its answers.
+          // A note changes neither the status nor what the item rests on, so it keeps its id,
+          // its state and everything but its answers until an agent judged with the note.
           return {
             result: 'recorded',
             answer,
@@ -897,8 +967,9 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
         const items = new Map((await itemsOf(tx, passes, project.id)).map((q) => [q.id, q]));
         const { counts, rows, record } = checkSheet(body.rows, items);
         if (!options.dryRun) {
-          const recorded = await recordAnswers(
+          const recorded = await recordNotes(
             tx,
+            deps,
             project.id,
             actor,
             record.map((r) => r.draft),

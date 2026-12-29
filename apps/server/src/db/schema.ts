@@ -1587,6 +1587,31 @@ export const event = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.seq] })],
 );
 
+/** One-time steps a migration leaves to the server ({@link pendingStartStep}). */
+export const START_STEPS = ['requeue-noted-pairs'] as const;
+
+/**
+ * Work a migration leaves to the next server start, one row per project and
+ * step: what needs the domain's code (the currency of judgements, the
+ * queueing) and must happen once. The migration that brings the step fills
+ * its rows; the server deletes a row in the transaction that did the work,
+ * so a crash repeats it and a restart does nothing. `requeue-noted-pairs`
+ * (M6 S5b): the projects with human notes on relations at that migration.
+ */
+export const pendingStartStep = pgTable(
+  'pending_start_step',
+  {
+    projectId: text()
+      .notNull()
+      .references(() => project.id),
+    step: text({ enum: START_STEPS }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.step] }),
+    check('pending_start_step_step_check', oneOf(t.step, START_STEPS)),
+  ],
+);
+
 /**
  * Deterministic findings of the project head, recomputed by every ingest and
  * delete (derived state, replaced as a whole; not part of the history).

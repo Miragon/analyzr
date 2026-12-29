@@ -57,7 +57,11 @@ import {
   type PlacementContext,
   type PlacementDecision,
 } from '../value-chain/placements.ts';
-import { loadPipelineInputs, queuePlacementTask } from '../value-chain/queue.ts';
+import {
+  loadPipelineInputs,
+  queueNotedPlacements,
+  queuePlacementTask,
+} from '../value-chain/queue.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import { lexicalMatcher } from '../value-chain/tiers.ts';
 import { placementViews, toPlacementAssertion } from '../value-chain/views.ts';
@@ -279,7 +283,19 @@ export function placementUseCases(deps: ValueChainDeps) {
       // Another agent's current `unsure` verdict stays instead (the process is judged either
       // way): it is a doubt the auto-accept safeguard `agent-unsure` keeps honouring, in
       // this write, in later writes, in the preview and in "apply" alike (owner decision 19).
+      // Nor does it settle a process that waits for a claim showing a human's note (M6 S5b):
+      // nothing showed this agent the note, and the task the note queued would find nothing due.
       if (sourceKind === 'agent') {
+        const noted = new Set<string>(
+          inputs.placements
+            .filter(
+              (p) =>
+                p.status === 'proposed' &&
+                state.live.get(p.elementId) === p.generation &&
+                (inputs.histories.get(p.id) ?? []).some((a) => a.kind === 'note'),
+            )
+            .map((p) => p.processRef),
+        );
         const judged = new Set<string>();
         for (const [index, item] of items.entries()) {
           if (item.placementId === null) continue;
@@ -291,7 +307,8 @@ export function placementUseCases(deps: ValueChainDeps) {
             row.outcome === 'unsure' &&
             row.principalId !== actor.principalId &&
             row.inputHash === inputs.hashOf(process);
-          if (!othersDoubt) judged.add(process);
+          const noteWaits = noted.has(process) && row?.inputHash !== inputs.hashOf(process);
+          if (!othersDoubt && !noteWaits) judged.add(process);
         }
         if (judged.size > 0) {
           const { lastSeq } = await tx.projects.lockForWrite(project.id);
@@ -640,7 +657,11 @@ export function placementUseCases(deps: ValueChainDeps) {
       });
     },
 
-    /** A human note, e.g. the answer to a held question; it never changes the status or the version. */
+    /**
+     * A human note, e.g. the answer to a held question; it never changes the
+     * status or the version. On an open proposal it makes the process due
+     * and queues the chain's placement task (M6 S5b).
+     */
     async addPlacementNote(
       actor: Actor,
       projectRef: string,
@@ -654,6 +675,13 @@ export function placementUseCases(deps: ValueChainDeps) {
         const chain = await liveChain(tx, project.id, key);
         const placement = await findPlacement(tx, project.id, chain, id);
         const note = await addPlacementNote(tx, project.id, actor, placement, body.text);
+        await queueNotedPlacements(
+          tx,
+          actor,
+          chain,
+          [placement],
+          deps.expectedPlacementProcedure(),
+        );
         const stored = (
           await tx.placementAssertions.listForPlacements(project.id, [placement.id])
         ).find((a) => a.id === note.id);

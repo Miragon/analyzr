@@ -5,8 +5,9 @@
  * A task is queued only when an open process is due (its input hash differs
  * from the agent's last verdict); a trigger that arrives while a task is
  * claimed sets `requeue_after`, so the submission queues the follow-up and a
- * save never cancels an agent's work. Human decisions and notes never queue:
- * they make processes due for the next task. Runs inside the caller's
+ * save never cancels an agent's work. Human decisions never queue: they make
+ * processes due for the next task; a note on an open proposal does both
+ * (M6 S5b, {@link queueNotedPlacements}). Runs inside the caller's
  * transaction, which holds the project lock.
  */
 import {
@@ -51,6 +52,8 @@ export type PlacementQueueReason =
   | 'value chain saved'
   | 'models changed'
   | 'judgement withdrawn'
+  /** A human noted an open proposal (M6 S5b, {@link queueNotedPlacements}). */
+  | 'human note'
   | 'follow-up'
   | 'requeue'
   | 'server start';
@@ -60,6 +63,7 @@ const DEFERRED: ReadonlySet<PlacementQueueReason> = new Set([
   'value chain saved',
   'models changed',
   'judgement withdrawn',
+  'human note',
 ]);
 
 /** What tells which open processes are due ({@link pipelineInputs}), pure. */
@@ -254,7 +258,8 @@ export type QueueOutcome =
  * Queues the chain's placement task when an open process is due. A queued
  * task is left alone (its claim renders the head); a claimed one gets
  * `requeue_after` for the triggers that arrive during a lease (a save, a
- * model change, a lost judgement), so its submission queues the follow-up.
+ * model change, a lost judgement, a note), so its submission queues the
+ * follow-up.
  */
 export async function queuePlacementTask(
   tx: Tx,
@@ -293,6 +298,37 @@ export async function queuePlacementTasks(
     if (chain.headRevisionId === null) continue;
     await queuePlacementTask(tx, actor, chain, reason, procedure);
   }
+}
+
+/**
+ * Queues the chain's placement task after human notes on `noted` (M6 S5b):
+ * a note on a proposed placement makes its process due (`lastNonAgentSeqs`),
+ * and since S5b it queues the task, too. Only for a proposal a claim shows
+ * (on the live step) of a process still open: a held or accepted placement
+ * homes its process, so nothing is due; and other due processes, which
+ * human decisions leave to a reviewer, must not start with it.
+ */
+export async function queueNotedPlacements(
+  tx: Tx,
+  actor: Actor,
+  chain: ValueChainRecord,
+  noted: readonly Pick<PlacementRecord, 'elementId' | 'generation' | 'processRef' | 'status'>[],
+  procedure: DeclaredProcedure,
+): Promise<void> {
+  const proposed = noted.filter((p) => p.status === 'proposed');
+  if (proposed.length === 0 || chain.deletedSeq !== null || chain.headRevisionId === null) return;
+  const state = await loadChainState(tx, chain);
+  const open = new Set(
+    openProcesses(
+      state.processFacts.map((f) => f.ref),
+      await tx.placements.forChain(chain.projectId, chain.id),
+      state.live,
+    ),
+  );
+  const waits = proposed.some(
+    (p) => state.live.get(p.elementId) === p.generation && open.has(p.processRef),
+  );
+  if (waits) await queuePlacementTask(tx, actor, chain, 'human note', procedure);
 }
 
 /** Cancels a chain's placement task and records `analysis.cancelled`. */

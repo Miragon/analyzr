@@ -156,7 +156,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, as a note on relation rel_1`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  agents take the note into account when the pair is judged again; the hold stays until a human decides it',
+        '  if an agent judged the pair in an analysis, it is queued to be judged again with the note; the hold stays until a human decides it',
         '  a note leaves the question open; its action „Entscheiden“: in the web UI',
         '',
       ].join('\n'),
@@ -180,7 +180,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], p.io)).toBe(0);
     expect(p.out()).toContain(`p: note on ${Q1} recorded, as a note on placement plc_1\n`);
     expect(p.out()).toContain(
-      '  the process is due again; nothing is queued (analyzr value-chain requeue queues the placement task)\n',
+      '  unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note\n',
     );
     // A held placement keeps homing its process: nothing becomes due.
     const h = owner(
@@ -313,6 +313,10 @@ describe('analyzr questions answer <id> (one answer)', () => {
     );
     // Answered (an outside mark), or only the note: nothing to add.
     expect(resolvedBy('p', { ...q, state: 'answered' })).toBeNull();
+    // An agent's question ends with its judgement, which the note has made again (M6 S5b).
+    expect(resolvedBy('p', { ...q, kind: 'agent-question' })).toMatch(
+      /^the question stays open until an agent judged again .+ or you decide; its action „/,
+    );
     expect(
       resolvedBy('p', question({ actions: [{ type: 'note', primary: true, label: 'Notiz' }] })),
     ).toBeNull();
