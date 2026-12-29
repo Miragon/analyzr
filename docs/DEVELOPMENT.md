@@ -6924,6 +6924,13 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   process waiting for a claim with a note), unit `judge-once.test.ts` ("the human notes in the
   basis") and `status.test.ts`; the texts in the web's `open-question-answers-lib.test.ts` and the
   CLI's `questions-answer.test.ts`.
+- M6 S7 step 1 "Answers keep their question": server `test/unit/subject-answers.test.ts` (10 tests:
+  the version of an element, a process and a black box, what must and must not change it, null for
+  every other subject and once the head no longer tells what it is, in step with the ids of the
+  questions that offer the outside mark), `test/integration/migration-answer-question.test.ts` (0026
+  on a database with answers: rows stay as they were, still append-only, half a question refused),
+  and what each way to answer keeps (`test/support/kept-questions.ts`) in
+  `open-question-answers.test.ts`, `open-question-actions.test.ts` and `placement-pipeline.test.ts`.
 - M6 S5c-1 "Actions": server `test/unit/open-question-actions.test.ts` (9 tests on a synthetic
   landscape from `test/support/open-questions-synthetic.ts`: every kind's actions with at most
   one primary and a note on every question; R1 for calls and pools, by the direction a link

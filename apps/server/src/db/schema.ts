@@ -1275,8 +1275,9 @@ export const autoAcceptRuleRevision = pgTable(
  * `placement_id` let one foreign key per note table pin the note to the
  * answered relation or placement. Since M6 S7 (0026) a row keeps what it
  * answered: the item's kind and question and its subject's version. Null
- * means recorded before that: nothing filled them in, and nothing can, since
- * the item's id is a one-way hash; such an answer reaches no agent.
+ * means recorded before that, when the dialog promised that a note stays with
+ * its question and the export: such an answer reaches no agent, so the
+ * columns stay empty even where the item's id would still tell its question.
  */
 export const openQuestionAnswer = pgTable(
   'open_question_answer',

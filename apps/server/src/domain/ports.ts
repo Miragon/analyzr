@@ -1435,8 +1435,8 @@ export interface OpenQuestionAnswerWithdrawalRecord {
  * text; `null` for an outside mark without a note), the handle, the time
  * and its withdrawal. An answer recorded before M6 S7 has no question
  * (`questionKind` and `questionText` are `null`, and so is its
- * `subjectVersion`): nobody can tell any more what it answered, so it stays
- * with its item and the export and reaches no agent.
+ * `subjectVersion`): the dialog promised then that it stays with its
+ * question and the export, so it reaches no agent.
  */
 export interface StoredOpenQuestionAnswer extends Omit<
   OpenQuestionAnswerRecord,

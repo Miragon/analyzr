@@ -8291,7 +8291,10 @@ note of an action). API, claims, MCP and recordings are unchanged; nothing reads
 - **Limits**: a question that only goes (its partner was imported, a link accepted) leaves the
   version as it is, so step 7 must still ask whether a mark's partner is there by now. „Welche Kopie
   gilt?“ is versioned by its first copy alone. A pool's new name changes nothing (facts v1 do not
-  know it, and its question stays too). The event `open_question.answered` names no question.
+  know it, and its question stays too). The event `open_question.answered` names no question. The
+  same answer given again to a question answered before 0026 still changes nothing (`unchanged`), so
+  the older row stays the one: agents get it only once it is reworded, or the mark withdrawn and set
+  again. Step 7 says so where a person can see it.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
