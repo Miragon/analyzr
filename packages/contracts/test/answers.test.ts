@@ -262,9 +262,18 @@ describe('the personal-data check', () => {
   });
 
   it('is zod-free, so the web can load it in a lazy chunk', () => {
-    for (const file of ['personal-data.ts', 'open-question-csv.ts', 'open-question-labels.ts']) {
+    const files = [
+      'personal-data.ts',
+      'open-question-csv.ts',
+      'open-question-labels.ts',
+      'quotes.ts',
+    ];
+    for (const file of files) {
       const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
-      expect(source, file).not.toMatch(/^import (?!type )/m);
+      // At most `quotes.ts` (M6 S7), which imports nothing itself.
+      const quotes =
+        file === 'open-question-labels.ts' ? `|{ innerQuotesDe } from './quotes.ts';$` : '';
+      expect(source, file).not.toMatch(new RegExp(`^import (?!type ${quotes})`, 'm'));
     }
   });
 });

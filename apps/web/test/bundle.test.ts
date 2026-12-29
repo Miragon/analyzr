@@ -30,7 +30,7 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    Of `@analyzr/contracts`, only the zod-free `paths.ts` (the upload's file
  *    rule, M6 S1), `impact-merge.ts` (the „Vorschau“'s merge of its batches,
  *    shared with the CLI, M6 S2b follow-up), `open-question-labels.ts` (M6
- *    S4), `open-question-csv.ts` and `personal-data.ts` (M6 S5a: the answer
+ *    S4) with `quotes.ts` (M6 S7), `open-question-csv.ts` and `personal-data.ts` (M6 S5a: the answer
  *    sheet's reader and the personal-data check) and `amendment-labels.ts`
  *    (M6 S5c-2), and, for a dropped bundle's manifest (UX8),
  *    `api/import-manifest.ts` with its schema (zod) and the modules it
@@ -479,6 +479,8 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
         contractsFile('open-question-labels.ts'),
         contractsFile('paths.ts'),
         contractsFile('personal-data.ts'),
+        // M6 S7: the quotation marks inside a suggested step (`open-question-labels.ts` imports it)
+        contractsFile('quotes.ts'),
         // UX8: a dropped bundle's manifest, checked with the contracts' own schema (with zod)
         contractsFile('api/import-manifest.ts'),
         contractsFile('api/common.ts'),
