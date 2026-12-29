@@ -478,6 +478,39 @@ describe('a note on a relation that could leave the list', () => {
     expect(await f.pairsToJudge()).toBe(0);
   });
 
+  it('withdraws a kept proposal once another agent judges the pair, whatever side it was stale on', async () => {
+    const f = await Fixture.create('kept-then-judged');
+    const [a, b] = [await f.agent(), await f.agent()];
+    await f.judged(a, [link(TRIGGER)], [MESSAGE]);
+    await f.note(TRIGGER, 'Doch, das gehört zusammen.');
+    await f.submit(a, await f.claim(a, SENDER), [link(TRIGGER)]);
+    // a's proposal knows the note; only the receiver's side becomes stale.
+    expect((await t.putModel(f.key, RECEIVER, RECEIVER_CHANGED)).status).toBe(200);
+    await json(await post(owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    expect(await f.submit(b, await f.claim(b, RECEIVER), [])).toMatchObject({ withdrawn: 0 });
+    const next = await f.claim(b, SENDER);
+    expect(notesOf(next.input, TRIGGER)).toEqual(['Doch, das gehört zusammen.']);
+    const result = await f.submit(b, next, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect(result).toMatchObject({ withdrawn: 1 });
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+  });
+
+  it('withdraws it, too, when the partner changed while the other agent judged', async () => {
+    const f = await Fixture.create('kept-partner-changed');
+    const [a, b] = [await f.agent(), await f.agent()];
+    await f.judged(a, [link(TRIGGER)], [MESSAGE]);
+    await f.note(TRIGGER, 'Doch, das gehört zusammen.');
+    await f.submit(a, await f.claim(a, SENDER), [link(TRIGGER)]);
+    const changed = SENDER_XML.replace('Versand', 'Warenausgang');
+    expect((await t.putModel(f.key, SENDER, changed)).status).toBe(200);
+    const running = await f.claim(b, SENDER);
+    expect((await t.putModel(f.key, RECEIVER, RECEIVER_CHANGED)).status).toBe(200);
+    // b's verdict is outdated on the receiver's side, but it replaces a's all the same.
+    const result = await f.submit(b, running, [link(MESSAGE), link(TRIGGER)]);
+    expect(result).toMatchObject({ withdrawn: 1 });
+    expect((await f.relation(TRIGGER))?.status).toBe('proposed');
+  });
+
   it('lets a relation go whose element is gone: no agent is assigned it any more', async () => {
     const f = await Fixture.create('element-gone');
     const agent = await f.agent();
@@ -532,6 +565,25 @@ describe('a note on a relation that could leave the list', () => {
     await f.submit(agent, await f.claim(agent, SENDER), [link(TRIGGER)]);
     await f.decide(TRIGGER, { verdict: 'accept' });
     await f.decide(TRIGGER, { verdict: 'hold', note: 'Moment.' });
+    expect(await f.open()).toEqual({});
+  });
+
+  it('queues no second judgement when an open pair is held while an agent has the note', async () => {
+    const f = await Fixture.create('held-while-claimed');
+    const agent = await f.agent();
+    await f.judged(agent, [link(TRIGGER), link(MESSAGE)]);
+    await f.note(TRIGGER, 'Laut Fachbereich nur in Ausnahmen.');
+    const running = await f.claim(agent, SENDER);
+    await f.decide(TRIGGER, { verdict: 'hold', note: 'Wann genau?' });
+    const items = [];
+    for (const pair of [TRIGGER, MESSAGE]) {
+      const r = await f.relation(pair);
+      items.push({ id: r?.id, version: r?.version });
+    }
+    const body = { verdict: 'hold', note: 'Alle später.', items, expectedCount: 2 };
+    await json(await post(owner, `${f.base}/decisions`, body));
+    expect(await f.open()).toEqual({ [SENDER]: 'claimed' });
+    await f.submit(agent, running, [link(TRIGGER)]);
     expect(await f.open()).toEqual({});
   });
 
