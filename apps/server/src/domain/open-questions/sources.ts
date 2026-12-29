@@ -2,7 +2,8 @@
  * The sources that exist today (M6 §4.1), mapped to open questions: relation
  * findings, value chain findings, holds, agents' questions, unsure placement
  * verdicts, coded no-links, submission summaries and uncovered pairs. Texts
- * from code are German questions; human and agent texts stay verbatim.
+ * from code are German questions; human and agent texts stay verbatim. What
+ * agents found missing is in `gap-questions.ts`.
  * Pure.
  */
 import {
@@ -520,8 +521,10 @@ export function unsureQuestions(ix: OpenQuestionIndex): Draft[] {
 
 /**
  * The no-link codes that carry gap information (relations procedure §11),
- * and their kinds. A `Map`: the code is agent text, so a lookup must never
- * reach an inherited property (`constructor:`).
+ * and their kinds; `missing-info` has questions of its own
+ * (`missingInfoQuestions`), since it asks about pairs. A `Map`: the code is
+ * agent text, so a lookup must never reach an inherited property
+ * (`constructor:`).
  */
 export const GAP_NO_LINK_CODES: ReadonlyMap<string, OpenQuestionKind> = new Map([
   ['call-target', 'call-target-unknown'],
@@ -607,7 +610,7 @@ const LISTED_PAIRS = 5;
  * verknüpfen …“, M6 S5c-1) answers the pair, although it settles only its
  * own pair key and judge-once still assigns the typed pair. Read model only.
  */
-function linkedPair(ix: OpenQuestionIndex, p: TypedPair): boolean {
+export function linkedPair(ix: OpenQuestionIndex, p: TypedPair): boolean {
   return (ix.relationsAt.get(p.from) ?? []).some(
     (r) =>
       r.status === 'accepted' &&

@@ -535,8 +535,8 @@ export const openQuestionsQuery = (project: string) =>
 /**
  * The open questions touching a model or a model below it as a folder (the
  * server's `modelKey` filter, `state=open`): „Zu klären“ as the model view's
- * cards (UX2b), the agents' questions for its one link to them (they sit on
- * their proposals) and the informational items for its closed „Zur
+ * cards (UX2b), the agents' questions (they sit on their proposals) and
+ * missing information for its links to them, and the informational items for its closed „Zur
  * Information“ (decision 24.8: summaries read-only in the model view too);
  * the model view keeps those of the model itself. Where a page says the
  * candidates are missing (no „Prozess ohne Verbindung“ then), so does the

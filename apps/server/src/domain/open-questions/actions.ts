@@ -4,10 +4,13 @@
  * (an item whose anchors a human, an owner's rule or the rule tier linked
  * by an accepted relation to another process, in the direction a link
  * takes, leaves the list) and R1b (a duplicated process id leaves it while
- * no call towards its copies waits for a decision), what a `link` writes or
- * accepts ({@link linkPlan}, {@link linkSteps}, the same rule as the
- * pickers' suggestions), and the German rationales from code. The use case (`use-cases/open-questions.ts`) runs
- * the actions through the use cases that exist.
+ * no call towards its copies waits for a decision), what a relation or a
+ * decision answers of a reported gap ({@link answeredGap},
+ * {@link decidedCopies}, S7), what a `link` writes or accepts
+ * ({@link linkPlan}, {@link linkSteps}, the same rule as the pickers'
+ * suggestions), and the German rationales from code. The use case
+ * (`use-cases/open-questions.ts`) runs the actions through the use cases that
+ * exist.
  *
  * Model amendments (S5c-2, §4.8 a): `amend` is the primary action of a call
  * without a target, a nameless message or signal endpoint, unnamed start or
@@ -33,6 +36,7 @@ import {
   parseRef,
   type AmendableElementKind,
   type Fact,
+  type GapKind,
   type ModelAmendmentId,
   type OpenQuestion,
   type OpenQuestionAction,
@@ -44,12 +48,16 @@ import {
   type OpenQuestionSubject,
   type OpenQuestionWithdrawCompare,
   type Ref,
+  type TypedPair,
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
+import { settles } from '../judgements.ts';
 import type { RelationRecord } from '../ports.ts';
+import { basisOf } from '../views.ts';
 import { incomingValue } from './amendment-questions.ts';
-import { openQuestionId, type AmendmentInfo, type OpenQuestionIndex } from './model.ts';
+import { missingInfoPairs } from './gap-questions.ts';
+import { openQuestionId, type AmendmentInfo, type Draft, type OpenQuestionIndex } from './model.ts';
 import { openUncoveredPairs, proposedPlacementsOf } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -87,26 +95,40 @@ export interface DirectedAnchor {
   outgoing: boolean;
 }
 
+/** What an item's link rules go by: its kind, for a reported gap what it lacks (S7). */
+type LinkKind = OpenQuestionKind | GapKind;
+
+function linkKind(
+  ix: OpenQuestionIndex,
+  item: Pick<OpenQuestion, 'kind' | 'source' | 'subject'>,
+): LinkKind {
+  return (item.source === 'gap' ? ix.gapAt.get(item.subject.id)?.kind : undefined) ?? item.kind;
+}
+
 /**
  * Kinds that ask about a message or signal partner: a `call` relation never
  * answers them (a call into a pool's process, or from a call activity with a
  * message flow, says nothing about the flow's partner).
  */
-const PARTNER_KINDS: ReadonlySet<OpenQuestionKind> = new Set([
+const PARTNER_KINDS: ReadonlySet<LinkKind> = new Set([
   'black-box-partner',
   'external-partner',
   'message-partner-missing',
   'message-without-name',
+  'missing-partner',
+  'external-party-unclear',
 ]);
 
 /**
  * Whether a relation answers the item at this anchor: it leaves an
  * outgoing anchor or arrives at an incoming one (the direction `link`
- * writes in), and it is no `call` for a partner question. R1, the
- * suggestions and `link` all go by it.
+ * writes in), and it is no `call` for a partner question, nothing but a
+ * `call` or a `manual` link for a gap's call target. R1, the end of a gap,
+ * the suggestions and `link` all go by it.
  */
-function answersAt(kind: OpenQuestionKind, anchor: DirectedAnchor, r: RelationRecord): boolean {
+function answersAt(kind: LinkKind, anchor: DirectedAnchor, r: RelationRecord): boolean {
   if (PARTNER_KINDS.has(kind) && r.type === 'call') return false;
+  if (kind === 'unknown-call-target' && r.type !== 'call' && r.type !== 'manual') return false;
   if (r.fromRef === r.toRef) return false;
   return anchor.outgoing ? r.fromRef === anchor.ref : r.toRef === anchor.ref;
 }
@@ -124,17 +146,22 @@ function incoming(ix: OpenQuestionIndex, ref: string): boolean {
   return !kinds.some((k) => THROWS.has(k)) && kinds.some((k) => CATCHES.has(k));
 }
 
+/** Whether a partner gap's link points towards its subject: {@link incoming}, or a start event. */
+const receives = (ix: OpenQuestionIndex, ref: string): boolean =>
+  incoming(ix, ref) || ix.factsAt(ref).some((f) => f.kind === 'evt_start');
+
 /**
  * The anchors a `link` on the item writes from, with their direction
  * (§4.8 a): one per anchor and direction of a pool's flows
  * (`black-box-partner`, directed like the flow; ends without an anchor left
  * out); the endpoint for `message-partner-missing`, `message-without-name`
- * and `external-partner` (towards it when it only catches, else from it);
- * the subject otherwise (the call, the process), outgoing.
+ * and `external-partner` (towards it when it only catches, else from it),
+ * likewise for a partner gap (S7), also towards a start event; the subject
+ * otherwise (the call, the process), outgoing.
  */
 export function directedAnchors(
   ix: OpenQuestionIndex,
-  kind: OpenQuestionKind,
+  kind: LinkKind,
   subject: OpenQuestionSubject,
 ): DirectedAnchor[] {
   switch (kind) {
@@ -153,6 +180,9 @@ export function directedAnchors(
     case 'message-without-name':
     case 'external-partner':
       return [{ ref: subject.id, outgoing: !incoming(ix, subject.id) }];
+    case 'missing-partner':
+    case 'external-party-unclear':
+      return [{ ref: subject.id, outgoing: !receives(ix, subject.id) }];
     default:
       return [{ ref: subject.id, outgoing: true }];
   }
@@ -179,6 +209,50 @@ export function linkAnchors(
   }
 }
 
+/** The gap kinds a relation answers (S7). */
+const LINKED_GAPS: ReadonlySet<GapKind> = new Set([
+  'missing-partner',
+  'external-party-unclear',
+  'unknown-call-target',
+]);
+
+/**
+ * Whether a partner or call gap is answered (S7): a relation joins its
+ * subject, or for a process any of its elements, to another process: for a
+ * partner any but a `call`, in either direction, for a call target a `call`
+ * or a `manual` link that leaves it ({@link answersAt}). An accepted one ends
+ * the gap; one proposed or held hides it, since the reviewer answers the same
+ * there and a rejection brings it back. The other gaps end only with the
+ * facts they were reported on.
+ */
+export function answeredGap(ix: OpenQuestionIndex, item: Pick<Draft, 'gap' | 'subject'>): boolean {
+  const { gap, subject } = item;
+  if (gap === undefined || !LINKED_GAPS.has(gap)) return false;
+  const directions = gap === 'unknown-call-target' ? [true] : [true, false];
+  const refs = ix.processes.get(subject.id)?.refs ?? [subject.id];
+  return [...refs].some((ref) =>
+    (ix.relationsAt.get(ref) ?? []).some(
+      (r) =>
+        (r.status === 'accepted' || r.status === 'proposed' || r.status === 'held') &&
+        directions.some((outgoing) => answersElsewhere(ix, gap, { ref, outgoing }, r)),
+    ),
+  );
+}
+
+/** Whether a relation with both ends live answers the item at this anchor with another process. */
+function answersElsewhere(
+  ix: OpenQuestionIndex,
+  kind: LinkKind,
+  anchor: DirectedAnchor,
+  r: RelationRecord,
+): boolean {
+  return (
+    r.endpointState !== 'missing' &&
+    answersAt(kind, anchor, r) &&
+    processKey(ix, otherEnd(anchor, r)) !== processKey(ix, anchor.ref)
+  );
+}
+
 /**
  * Whether a relation's other end matches a link target: the target itself,
  * or for a process picker any ref inside the target process (the picker is
@@ -200,7 +274,7 @@ function matchesTarget(
  */
 function liveAnswering(
   ix: OpenQuestionIndex,
-  kind: OpenQuestionKind,
+  kind: LinkKind,
   pick: OpenQuestionPick | undefined,
   anchor: DirectedAnchor,
   target: string,
@@ -228,7 +302,7 @@ function liveAnswering(
  */
 function suggestions(
   ix: OpenQuestionIndex,
-  kind: OpenQuestionKind,
+  kind: LinkKind,
   anchors: readonly DirectedAnchor[],
   pick: OpenQuestionPick,
 ): { suggested: Ref[]; proposals: OpenQuestionLinkProposal[] } {
@@ -270,8 +344,9 @@ function linkAction(
     pick: 'process' | 'endpoint';
   },
 ): OpenQuestionAction {
-  const anchors = directedAnchors(ix, item.kind, item.subject);
-  const { suggested, proposals } = suggestions(ix, item.kind, anchors, action.pick);
+  const kind = linkKind(ix, item);
+  const anchors = directedAnchors(ix, kind, item.subject);
+  const { suggested, proposals } = suggestions(ix, kind, anchors, action.pick);
   return {
     type: 'link',
     ...action,
@@ -302,11 +377,7 @@ export function resolvedByLink(
   if (anchors === null || anchors.length === 0) return false;
   return anchors.every((anchor) =>
     (ix.relationsAt.get(anchor.ref) ?? []).some(
-      (r) =>
-        r.status === 'accepted' &&
-        r.endpointState !== 'missing' &&
-        answersAt(item.kind, anchor, r) &&
-        processKey(ix, otherEnd(anchor, r)) !== processKey(ix, anchor.ref),
+      (r) => r.status === 'accepted' && answersElsewhere(ix, item.kind, anchor, r),
     ),
   );
 }
@@ -330,6 +401,19 @@ export function openCopyCalls(ix: OpenQuestionIndex, copies: readonly string[]):
  */
 export function resolvedCopies(ix: OpenQuestionIndex, copies: readonly string[]): boolean {
   return openCopyCalls(ix, copies).length === 0;
+}
+
+/**
+ * Whether a person settled which copy of a duplicated process id is valid
+ * (S7): a decision of theirs settles a call towards one of the copies
+ * (`choose-copy`, the review); an owner's rule or the rule tier decides none.
+ */
+export function decidedCopies(ix: OpenQuestionIndex, copies: readonly string[]): boolean {
+  return ix.input.relations.some((r) => {
+    if (r.type !== 'call' || !copies.includes(r.toRef) || !settles(r)) return false;
+    const basis = basisOf(ix.input.histories.get(r.id) ?? []);
+    return basis?.sourceKind === 'human' && (basis.autoAcceptRuleId ?? null) === null;
+  });
 }
 
 /** The decision item of a relation or placement of the input, if it is there. */
@@ -537,6 +621,25 @@ function callTargetActions(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuest
 }
 
 /**
+ * The message or signal endpoint a partner question asks about, its name, and
+ * whether that can be amended (never over an expression); `undefined` without one.
+ */
+function endpointAt(ix: OpenQuestionIndex, ref: string) {
+  const facts = ix.factsAt(ref);
+  const ep =
+    facts.find((f) => f.kind === 'msg_throw' || f.kind === 'msg_catch') ??
+    facts.find((f) => f.kind === 'sig_throw' || f.kind === 'sig_catch');
+  if (ep === undefined) return undefined;
+  const signal = ep.kind.startsWith('sig_');
+  const name = signal ? ep.attrs.signalName : ep.attrs.messageName;
+  return { ep, signal, name, amendable: ep.attrs.dynamic !== true && !isExpression(name ?? '') };
+}
+
+/** Whether a partner question at this endpoint offers to amend its name ({@link endpointActions}). */
+export const offersName = (ix: OpenQuestionIndex, ref: string): boolean =>
+  endpointAt(ix, ref)?.amendable === true;
+
+/**
  * The actions of a partner question at a message or signal endpoint
  * (§4.8 a): nameless, `amend` „Nachrichtennamen im Modell eintragen …“
  * first and `link` „Nur verknüpfen …“ second; named, `link` „Verknüpfen
@@ -544,21 +647,17 @@ function callTargetActions(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuest
  * `amend` over an expression.
  */
 function endpointActions(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction[] {
-  const facts = ix.factsAt(item.subject.id);
-  const ep =
-    facts.find((f) => f.kind === 'msg_throw' || f.kind === 'msg_catch') ??
-    facts.find((f) => f.kind === 'sig_throw' || f.kind === 'sig_catch');
-  const signal = ep !== undefined && ep.kind.startsWith('sig_');
-  const name = ep === undefined ? undefined : signal ? ep.attrs.signalName : ep.attrs.messageName;
-  const amendable = ep !== undefined && ep.attrs.dynamic !== true && !isExpression(name ?? '');
+  const at = endpointAt(ix, item.subject.id);
+  const { ep, name } = at ?? {};
+  const amendable = at?.amendable === true;
   const live = ix.liveAmendmentAt(item.subject.id, 'message-name');
   const amend = (primary: boolean, label: string) =>
-    amendable
+    amendable && ep
       ? amendAction(ix, ep.ref, { primary, label, ...replacing(live, name ?? null) }, [
           amendTarget(ix, ep, 'message-name', 'endpoint'),
         ])
       : [];
-  const label = signal ? LABEL.amendSignalName : LABEL.amendMessageName;
+  const label = at?.signal === true ? LABEL.amendSignalName : LABEL.amendMessageName;
   // „Nur verknüpfen …“ only as the second action beside a primary amendment.
   const link = (primary: boolean, beside: boolean) =>
     linkAction(ix, item, {
@@ -673,6 +772,41 @@ function conflictActions(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestio
   return [];
 }
 
+/** „Paar verknüpfen …“ over the pairs an item asks about; none without one. */
+function pairAction(primary: boolean, pairs: readonly TypedPair[]): OpenQuestionAction[] {
+  return pairs.length === 0
+    ? []
+    : [{ type: 'link', primary, label: LABEL.linkPair, pick: 'pair', pairs: [...pairs] }];
+}
+
+/**
+ * The actions of a `missing-info` item (S7): a no-link's pairs; a reported
+ * gap's by its kind („Liegt außerhalb der Landschaft“ only for a partner). A
+ * missing name or documentation has none of its own: while an item offers to
+ * enter it, the gap stands in that item (`mergeCodedNoLinks`).
+ */
+function missingInfoActions(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction[] {
+  const { id } = item.subject;
+  if (item.source === 'no-link') return pairAction(true, missingInfoPairs(ix, id));
+  // Only an element of a process, or a process, can carry a relation.
+  const link = (primary: boolean): OpenQuestionAction[] =>
+    ix.factsAt(id).length > 0 && ix.processOf(id) !== undefined
+      ? [linkAction(ix, item, { primary, label: LABEL.link, pick: 'process' })]
+      : [];
+  switch (ix.gapAt.get(id)?.kind) {
+    case 'missing-partner': {
+      const linked = link(true);
+      return [...linked, outside(linked.length === 0)];
+    }
+    case 'external-party-unclear':
+      return [outside(true), ...link(false)];
+    case 'unknown-call-target':
+      return link(true);
+    default:
+      return [];
+  }
+}
+
 /** The actions of a non-informational kind, without the note. */
 function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAction[] {
   const { subject } = item;
@@ -753,23 +887,13 @@ function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAct
         outside(true),
         linkAction(ix, item, { primary: false, label: LABEL.link, pick: 'process' }),
       ];
-    case 'unjudged': {
-      const pairs = openUncoveredPairs(ix, subject.id);
+    case 'missing-info':
+      return missingInfoActions(ix, item);
+    case 'unjudged':
       return [
         { type: 'requeue', primary: true, label: LABEL.requeue },
-        ...(pairs.length > 0
-          ? [
-              {
-                type: 'link' as const,
-                primary: false,
-                label: LABEL.linkPair,
-                pick: 'pair' as const,
-                pairs: [...pairs],
-              },
-            ]
-          : []),
+        ...pairAction(false, openUncoveredPairs(ix, subject.id)),
       ];
-    }
     case 'black-box-partner':
       return [
         outside(true),
@@ -852,7 +976,7 @@ export interface LinkPair {
  * offered action: per target and anchor ({@link directedAnchors}: from the
  * call or the process; towards an endpoint that only catches, else from
  * it; one per anchor of a pool's flows, directed like its flow), or the
- * picked pair (`unjudged`). Every target must be a ref of the head facts (a
+ * picked pair (`unjudged`, `missing-info` no-links). Every target must be a ref of the head facts (a
  * process where the action picks processes) in another process than the
  * anchor.
  */
@@ -881,7 +1005,7 @@ export function linkPlan(
   if (action.multiple !== true && body.targets.length > 1) {
     return refuse('too-many-targets', 'this item links one target');
   }
-  const anchors = directedAnchors(ix, item.kind, item.subject);
+  const anchors = directedAnchors(ix, linkKind(ix, item), item.subject);
   if (anchors.length === 0) return refuse('no-anchor', 'no flow of the pool can carry a relation');
   const out = new Map<string, LinkPair>();
   for (const target of body.targets as Ref[]) {
@@ -926,13 +1050,14 @@ export type LinkStep =
  */
 export function linkSteps(
   ix: OpenQuestionIndex,
-  item: Pick<OpenQuestion, 'kind'>,
+  item: Pick<OpenQuestion, 'kind' | 'source' | 'subject'>,
   action: Pick<OpenQuestionAction, 'pick'>,
   pairs: readonly LinkPair[],
 ): LinkStep[] {
+  const kind = linkKind(ix, item);
   const taken = new Set<string>();
   return pairs.map((pair): LinkStep => {
-    const live = liveAnswering(ix, item.kind, action.pick, pair.anchor, pair.target).filter(
+    const live = liveAnswering(ix, kind, action.pick, pair.anchor, pair.target).filter(
       (r) => !taken.has(r.id),
     );
     if (live.length > 0) {
@@ -942,7 +1067,7 @@ export function linkSteps(
     const linked = (ix.relationsAt.get(pair.anchor.ref) ?? []).some(
       (r) =>
         (r.status === 'accepted' || taken.has(r.id)) &&
-        answersAt(item.kind, pair.anchor, r) &&
+        answersAt(kind, pair.anchor, r) &&
         matchesTarget(ix, action.pick, pair.target, otherEnd(pair.anchor, r)),
     );
     return linked ? { kind: 'linked' } : { kind: 'manual', pair };

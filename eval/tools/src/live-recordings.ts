@@ -26,6 +26,7 @@ import {
   ValueChainRevisionPage,
   recordingPath,
   type RecordingLine,
+  type SubmissionGaps,
 } from '@analyzr/contracts';
 import type { z } from 'zod';
 
@@ -209,6 +210,23 @@ export interface LineOptions {
  */
 const StoredPlacementPayload = SubmitAnalysisBody.omit({ leaseToken: true });
 
+/** The gaps of a stored submission as the recorder writes them; nothing where none were sent. */
+function gapsOf(gaps: SubmitAnalysisBody['gaps']): Pick<RelationRecordingLine['submission'], 'gaps'> {
+  return gaps ? { gaps: gaps.map((g) => ({ subject: g.subject, kind: g.kind, text: g.text })) } : {};
+}
+
+/** Their outcomes, likewise. */
+function gapOutcomesOf(gaps: SubmissionGaps | undefined): { gaps?: SubmissionGaps } {
+  if (!gaps) return {};
+  const { stored, duplicate, invalid } = gaps.counts;
+  return {
+    gaps: {
+      items: gaps.items.map((i) => ({ index: i.index, result: i.result })),
+      counts: { stored, duplicate, invalid },
+    },
+  };
+}
+
 /** The first issue of a failed parse, as `path: message`. */
 function issueOf(error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> }): string {
   const issue = error.issues[0];
@@ -258,6 +276,7 @@ export function placementLineOf(stored: StoredPlacementAnalysis, options: LineOp
         ...(u.kind == null ? {} : { kind: u.kind }),
         ...(u.suggestedStep == null ? {} : { suggestedStep: u.suggestedStep }),
       })),
+      ...gapsOf(body.gaps),
       summary: body.summary,
       costUsd: body.costUsd,
     },
@@ -283,6 +302,7 @@ export function placementLineOf(stored: StoredPlacementAnalysis, options: LineOp
       },
       skipped: { count: result.skipped.count },
       followUp: result.followUp,
+      ...gapOutcomesOf(result.gaps),
     },
   };
   const valid = PlacementRecordingLine.safeParse(line);
@@ -337,6 +357,7 @@ export function recordingLineOf(stored: StoredAnalysis, options: LineOptions): R
         question: r.question,
       })),
       noLinks: body.noLinks.map((n) => ({ ...(n.type !== undefined ? { type: n.type } : {}), from: n.from, to: n.to, reason: n.reason })),
+      ...gapsOf(body.gaps),
       summary: body.summary,
       costUsd: body.costUsd,
     },
@@ -363,6 +384,7 @@ export function recordingLineOf(stored: StoredAnalysis, options: LineOptions): R
         : {}),
       ...(result.withdrawnNoLinks !== undefined ? { withdrawnNoLinks: result.withdrawnNoLinks } : {}),
       ...(uncovered ? { uncovered: { count: uncovered.count } } : {}),
+      ...gapOutcomesOf(result.gaps),
     },
   };
   const valid = RelationRecordingLine.safeParse(line);

@@ -18,6 +18,7 @@ import {
   type ExtractWarning,
   type Fact,
   type Finding,
+  type GapKind,
   type MessageFlowInfo,
   type ModelAmendmentId,
   type ModelId,
@@ -35,6 +36,7 @@ import {
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
+import type { ReportedGap } from '../gaps.ts';
 import { isAssigned, pairKey, settles } from '../judgements.ts';
 import type {
   PlacementRecord,
@@ -50,6 +52,7 @@ import type { ChainStructure } from '../value-chain/structure.ts';
 import type { UnsureWhy } from '../value-chain/unsure.ts';
 import {
   isLiveMark,
+  markable,
   toOpenQuestionAnswer,
   type AnswerPlace,
   type AskedQuestion,
@@ -172,6 +175,8 @@ export interface OpenQuestionInput {
   /** The live value chain with a head, if any. */
   chain: ChainInput | null;
   submissions: readonly SubmissionNote[];
+  /** What agents reported missing in the models as they are, one per subject (M6 S7, `reportedGaps`). */
+  gaps?: readonly ReportedGap[];
   /**
    * Every recorded answer of the project, oldest first, with withdrawals (M6
    * S5a, S5c-1); an item is `answered` while a live outside mark names its id.
@@ -244,12 +249,20 @@ export interface Draft {
    * step or below it): the item's group is `proposal` (UX2a).
    */
   proposed?: boolean;
+  /** Source `gap`: what the agent reported missing (S7). */
+  gap?: GapKind;
   /**
-   * The ids of the items merged into this one (`mergeCodedNoLinks`,
+   * The questions merged into this one (coded no-links and gaps by
+   * `mergeCodedNoLinks`, the process's own question by
    * `oneQuestionPerProcess`): their notes and withdrawn marks show among its
    * answers, and an answer sent to one of them is recorded on it.
    */
-  merged?: readonly string[];
+  merged?: readonly AskedQuestion[];
+  /**
+   * Notes that answer this very question, recorded on the item it had joined
+   * then: it shows them when it stands on its own again.
+   */
+  given?: readonly OpenQuestionAnswer[];
   /**
    * The process's own questions an unsure item stands in for while the
    * verdict is current (`oneQuestionPerProcess`), the documentation's first.
@@ -300,6 +313,8 @@ export class OpenQuestionIndex {
   readonly relationsAt = new Map<string, RelationRecord[]>();
   /** The process (ref) of each pool a process fact names (`attrs.participantId`), by the pool's ref. */
   readonly poolProcess = new Map<string, string>();
+  /** The reported gap at each subject, one at most (`reportedGaps`). */
+  readonly gapAt: ReadonlyMap<string, ReportedGap>;
   /** Live step generations each process is accepted on. */
   private readonly homes: ReadonlyMap<string, readonly string[]>;
   private readonly orgUnitNames = new Map<string, string>();
@@ -385,6 +400,7 @@ export class OpenQuestionIndex {
       }
     }
 
+    this.gapAt = new Map((input.gaps ?? []).map((gap) => [gap.subject, gap]));
     this.settled = new Set(input.relations.filter(settles).map((r) => pairKey(relationPair(r))));
     const open = (ref: string, key: string) => {
       const keys = this.openPairs.get(ref) ?? new Set<string>();
@@ -748,8 +764,9 @@ const byProposal = ({ proposed }: GroupFacts): OpenQuestionGroup => (proposed ? 
  * The group of each kind (UX2a, UX-SIMPLIFICATION §2.4): where the item is
  * worked. A `Record` over every kind, so a new kind does not compile without
  * a group (and the unit test fails on an unmapped one). The agents' questions
- * are answered on their proposals (`agent`), summaries and descriptive models
- * inform (`info`); the value chain's `process-without-step` and
+ * on their proposals and what they found missing (`missing-info`, S7) form the
+ * group `agent`, so they fill neither the badge nor the customer's sheet;
+ * summaries and descriptive models inform (`info`); the value chain's `process-without-step` and
  * `step-without-process` are decided on the chain while it has a proposal for
  * them (`proposal`), and asked otherwise; everything else needs a human or
  * the customer to say what the landscape lacks (`ask`), whatever its source.
@@ -766,6 +783,7 @@ export const OPEN_QUESTION_GROUP_RULES: Readonly<Record<OpenQuestionKind, GroupR
   'step-without-process': byProposal,
   'unresolved-link': 'ask',
   'external-partner': 'ask',
+  'missing-info': 'agent',
   'summary-note': 'info',
   unjudged: 'ask',
   'black-box-partner': 'ask',
@@ -810,10 +828,14 @@ export function finish(
   actionsOf: (item: OpenQuestion, index: OpenQuestionIndex) => OpenQuestion['actions'] = () => [],
 ): OpenQuestion {
   const id = openQuestionId(draft.kind, draft.subject, draft.version);
-  const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? []).map((q) => q.id)].flatMap(
-    (m) => index.answersOf(m).filter((a) => !isLiveMark(a)),
+  const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? [])].flatMap((q) =>
+    index.answersOf(q.id).filter((a) => !isLiveMark(a)),
   );
-  const answers = [...index.answersOf(id), ...merged].sort((a, b) => a.seq - b.seq);
+  const answers = [
+    ...new Map(
+      [...index.answersOf(id), ...merged, ...(draft.given ?? [])].map((a) => [a.id, a]),
+    ).values(),
+  ].sort((a, b) => a.seq - b.seq);
   const item: OpenQuestion = {
     id,
     kind: draft.kind,
@@ -840,15 +862,39 @@ export function finish(
 
 /**
  * Where an answer goes for every id that reaches the item: its own and those
- * of {@link Draft.merged} and {@link Draft.standsFor}.
+ * of {@link Draft.merged} and {@link Draft.standsFor}. A note for a merged
+ * question keeps that question, under the id the item's own note would have,
+ * so it stays on the item when the agent's part goes; on a relation or
+ * placement it becomes the note there and answers the item's question.
+ *
+ * @param givenTo the notes that answer a question, on whichever item they were recorded
  */
-export function answerPlaces(draft: Draft, question: OpenQuestion): AnswerPlace[] {
-  const { id } = question;
+export function answerPlaces(
+  draft: Draft,
+  question: OpenQuestion,
+  givenTo: (asked: AskedQuestion) => readonly OpenQuestionAnswer[],
+): AnswerPlace[] {
   const { merged = [], standsFor = [] } = draft;
+  const own = standsFor[0] ?? question;
+  const notes = question.answers.filter((a) => a.role === 'note');
   return [
-    { sentTo: id, question, noteUnder: standsFor[0] ?? question },
-    ...merged.map((sentTo) => ({ sentTo, question, noteUnder: question })),
-    ...standsFor.map((asked) => ({ sentTo: asked.id, question, noteUnder: asked })),
+    { sentTo: question.id, question, noteUnder: own, given: notes },
+    ...merged.map((asked): AnswerPlace => {
+      const at = { sentTo: asked.id, question };
+      return markable(question.subject)
+        ? { ...at, noteUnder: { ...asked, id: own.id }, given: givenTo(asked) }
+        : {
+            ...at,
+            noteUnder: own,
+            given: notes.filter((a) => a.questionId === asked.id || a.questionId === own.id),
+          };
+    }),
+    ...standsFor.map((asked) => ({
+      sentTo: asked.id,
+      question,
+      noteUnder: asked,
+      given: notes.filter((a) => a.questionId === asked.id),
+    })),
   ];
 }
 

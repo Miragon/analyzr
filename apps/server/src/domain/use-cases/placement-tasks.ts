@@ -23,6 +23,7 @@ import {
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { autoAcceptPlacements, type PlacementTrigger } from '../auto-accept/apply.ts';
 import { DomainError } from '../errors.ts';
+import { refuseGaps } from '../gaps.ts';
 import type {
   ChainTaskDetail,
   HeadFact,
@@ -225,6 +226,7 @@ export interface PlacementSubmitContext {
  * follow-up when the claim was truncated and the submission recorded a
  * verdict, or when the chain or the models changed or a human noted an open
  * proposal during the lease (`requeue_after`), and something is still due.
+ * Gaps are for relations tasks: each is refused, the rest applies.
  *
  * @throws {DomainError} `wrong-task-kind` for relations items, `task-cancelled` when the chain is gone
  */
@@ -522,6 +524,7 @@ export async function submitPlacementAnalysis(
       processes: skipped.slice(0, MAX_SKIPPED_PROCESSES) as Ref[],
     },
     followUp: followUpDue.length > 0,
+    ...(body.gaps ? { gaps: refuseGaps(body.gaps.length) } : {}),
   };
 
   // 6. Close.
@@ -546,6 +549,7 @@ export async function submitPlacementAnalysis(
       withdrawn,
       skipped: skipped.length,
       followUp: result.followUp,
+      ...(result.gaps ? { gaps: result.gaps.counts } : {}),
     },
   });
   await tx.placementInputs.upsertMany(verdictRows.map((r) => ({ ...r, seq })));

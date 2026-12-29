@@ -33,7 +33,11 @@ import {
   OPEN_QUESTION_ANSWER_KIND_LABELS,
   OPEN_QUESTION_GROUP_LABELS,
   agentTexts,
+  OPEN_QUESTION_KIND_LABELS,
+  OPEN_QUESTION_SOURCE_LABELS,
   answerKindFromCell,
+  isInformationalKind,
+  isVerbatimSource,
 } from '../src/open-question-labels.ts';
 import {
   PERSONAL_DATA_KINDS,
@@ -289,6 +293,9 @@ describe('the agents’ words in an item (M6 S7 step 4)', () => {
     expect(texts('no-link', 'call-target: A.\ncall-target: B.')).toEqual([
       'call-target: A.\ncall-target: B.',
     ]);
+    expect(texts('gap', 'Der Auslöser steht in keinem Modell.')).toEqual([
+      'Der Auslöser steht in keinem Modell.',
+    ]);
     expect(texts('unsure')).toEqual([]);
   });
 
@@ -303,7 +310,7 @@ describe('the agents’ words in an item (M6 S7 step 4)', () => {
 
   it('are none of a human’s and none of analyzr’s', () => {
     for (const source of OpenQuestionSource.options) {
-      if (['agent-question', 'summary', 'unsure', 'no-link'].includes(source)) continue;
+      if (['agent-question', 'summary', 'unsure', 'no-link', 'gap'].includes(source)) continue;
       expect(texts(source, 'Aus dem Code.'), source).toEqual([]);
       expect(texts(source), source).toEqual([]);
     }
@@ -421,6 +428,18 @@ describe('the groups, their filter and the export (UX2a)', () => {
     expect(exportGroups({ kind: 'agent-question' })).toBeUndefined();
     expect(exportGroups({ source: 'summary' })).toBeUndefined();
     expect(exportGroups({ kind: 'held', group: ['ask'] })).toEqual(['ask']);
+  });
+
+  it('labels what agents found missing, and attributes a gap to its agent (S7)', () => {
+    expect(OPEN_QUESTION_KIND_LABELS['missing-info']).toBe('Angabe fehlt');
+    expect(OPEN_QUESTION_SOURCE_LABELS.gap).toBe('Fehlende Angabe (Agent)');
+    expect(isVerbatimSource('gap')).toBe(true);
+    expect(isInformationalKind('missing-info')).toBe(false);
+    expect(OpenQuestionQuery.parse({ kind: 'missing-info', source: 'gap' })).toMatchObject({
+      kind: 'missing-info',
+      source: 'gap',
+    });
+    expect(exportGroups({ kind: 'missing-info' })).toBeUndefined();
   });
 
   it('labels every group, and counts every group on a page', () => {

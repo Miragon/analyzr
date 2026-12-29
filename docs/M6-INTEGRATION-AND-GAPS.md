@@ -1244,8 +1244,8 @@ Their own enum, not `FindingKind`: `FindingKind` is part of the claim input, the
 sources (`call-target-unknown`, `call-target-dynamic`, `duplicate-process-id`,
 `message-partner-missing`, `held`, `agent-question`, `placement-unsure`, `process-without-step`,
 `step-without-process`, `unresolved-link`, `external-partner`, `summary-note`, `unjudged`; since
-S5c-2 also `amendment-conflict`, source `amendment`, §4.8 c) and these new signals, computed from
-head facts:
+S5c-2 also `amendment-conflict`, source `amendment`, §4.8 c; since S7 `missing-info`, sources `gap`
+and `no-link`, §4.6) and these new signals, computed from head facts:
 
 | Signal | Rule | Question it asks |
 |---|---|---|
@@ -1479,6 +1479,11 @@ call of a CMMN case (`camunda:caseRef`, no `calledElement`) also arrives as „A
 | `step-without-process` „Schritt ohne Prozess“ | `place` „Prozess zuordnen …“ (process picker); `decide` „Vorschlag prüfen“ instead while a placement on the step is proposed | `outside`; `place` when `decide` is primary | `acceptManualPlacement` of the picked process on the step; `decidePlacement` | the finding goes; `answered` |
 | `unresolved-link` „Link nicht auflösbar“ | `fix-link` „Link korrigieren“: the chain page at the step (`?step=`) with its link editor | – | the chain save with its dry run and `If-Match` (existing, M4 S3) | the finding goes with the save |
 | `external-partner` „Externer Partner?“ (no-link coded `collaboration`) | `outside` „Liegt außerhalb der Landschaft“ | `link` „Verknüpfen mit …“ | an answer row; as for `link` above | `answered`; R1 |
+| `missing-info` „Angabe fehlt“ (S7, §4.6): no-links coded `missing-info` | `link` „Paar verknüpfen …“ (`pick: 'pair'`: one of the item's pairs) | – | as for `link` above | each pair accepted in either direction, rejected with unchanged ends, or held |
+| `missing-info`: a gap `missing-partner` | `link` „Verknüpfen mit …“ (process picker; towards a start event or an endpoint that only catches, else from the subject) | `outside` | as for `link` above; an answer row | an accepted relation to another process at the subject or, for a process, at any of its elements, of any type but `call`, in either direction (hidden while one is proposed or held); `answered` |
+| `missing-info`: a gap `external-party-unclear` | `outside` | `link` „Verknüpfen mit …“ | as for `missing-partner` | as for `missing-partner` |
+| `missing-info`: a gap `unknown-call-target` | `link` „Verknüpfen mit …“ | – | as for `link` above | an accepted `call` or `manual` relation that leaves the subject or, for a process, any of its elements (hidden while one is proposed or held) |
+| `missing-info`: any other gap | none: where a value can be entered, the gap has joined the card that offers it | – | – | with the model's next facts; `possible-duplicate` also once a person decided a call to one of the copies |
 | `summary-note`, `descriptive-model` (informational) | none | – | – | with their source (a newer submission, a new revision) |
 | `unjudged` „Paare ohne Urteil“ | `requeue` „Erneut einplanen“ | `link` „Paar verknüpfen …“ (`pick: 'pair'`: one of the listed pairs) | `requeueAnalyses` for the analysed model (existing, permission `write`); as for `link` above | when every listed pair has a current judgement or a settling decision (existing rule, `submissionQuestions`), or (S5c-1) an accepted relation of any type between its two refs, so a manual link from „Paar verknüpfen …“ answers its pair |
 | `black-box-partner` „Pool ohne Prozess“ | `outside`, next to „Im Modell zeigen“ (the model view at `?element=<box>`, where the canvas highlights and names the pool) | `link` „Verknüpfen mit …“ (process picker): one relation per anchor of the box's flows (below), directed like its flow, in one transaction; offered while at least one anchor exists | an answer row; as for `link` above, per anchor | `answered`; R1 |
@@ -8218,9 +8223,10 @@ gate and with the owner's own OK.
    kind, as decision 25 asks: „Paar verknüpfen …“ for a pair, „Verknüpfen mit …“ for a partner or a
    call target, „Liegt außerhalb der Landschaft“ only for a partner. A gap that asks what a card
    already asks joins that card. A gap ends with new facts, a new procedure, the revocation of its
-   agent's token, an accepted relation at its subject (partner and call gaps), an amendment that
-   supplies the value, and a later full run of the model that does not repeat it; a follow-up over a
-   few pairs only adds.
+   agent's token, an accepted relation at its subject or, for a process, at any of its elements
+   (partner and call gaps), an amendment that supplies the value, or a later analysis with another
+   gap on its subject. One that does not repeat it leaves it: nothing stored tells a full run from a
+   follow-up over a few pairs.
 3. **Reasons for „Einordnung unsicher“.** The optional `kind` (`no-fitting-step`, `process-unclear`,
    `several-steps`) and `suggestedStep` of an unsure verdict, stored, shown on the card, on the
    chain page and in the next claim. A wrong kind costs the kind, never the verdict.
@@ -8298,6 +8304,50 @@ note of an action). API, claims, MCP and recordings are unchanged; nothing reads
   the older row stays the one: agents get it only once it is reworded, or the mark withdrawn and set
   again. Step 7 says so where a person can see it.
 
+**S7 step 2 as delivered** (2026-12-29). `gaps` in `submit_analysis` over REST and MCP, optional in
+body, result, `analysis.done` (counts, no text) and recordings, all of which stay byte-identical
+without it. „Offene Fragen“ reads the gaps of the done submissions on a model's head facts and under
+the current procedure, and the no-links coded `missing-info`, as „Angabe fehlt“ in the group
+`agent`: under „Art“, linked from the model view, in the customer's export and the interview guide
+only on request. No new table, no migration. Choices made:
+- A `missing-info` no-link is asked at its `from` end, so each pair stands in one question. The pair
+  stays while a relation on it is only proposed (the reviewer lacks the same fact) and ends once it
+  is accepted in any type or direction, rejected with unchanged ends, or held (the hold asks).
+- A partner or call gap ends with an accepted relation to another process at its subject or, for a
+  process, at any of its elements, and hides while a proposed or held one exists; a rejection brings
+  it back. For a partner every type but a `call` counts, in either direction; for a call target a
+  `call` or a `manual` link that leaves it.
+- Actions per kind (§4.8 a): `missing-partner` „Verknüpfen mit …“ first and „Liegt außerhalb der
+  Landschaft“ second, `external-party-unclear` the other way round, `unknown-call-target`
+  „Verknüpfen mit …“, a coded no-link „Paar verknüpfen …“, the rest the note alone. A partner's link
+  points towards a start event or an endpoint that only catches, else away from the subject.
+- A pool is the same subject as its process: normalised once (`gapSubjects`), before the duplicate
+  check and before the newest gap per subject, so a process holds one gap at most and the newer text
+  wins, whichever of the two it names. A pool without a process stays a subject of its own; its
+  partner gap joins „Pool ohne Prozess“.
+- Beyond the plan a gap also joins „Prozess ohne Verbindung“ (`missing-partner` on a process), the
+  unnamed start or end event (`unknown-trigger`, `ambiguous-name`), „Partner der Nachricht fehlt“
+  where that offers to enter the name (`ambiguous-name`) and the card of a coded no-link. Where the
+  unsure card stands in for „Prozess ohne Dokumentation“ (step 3), a `missing-documentation` gap
+  joins that card. One with a live outside mark of its own stays an item.
+- **A note for a joined gap** (or no-link) is recorded under the card's id and keeps the gap's own
+  question, element and version. So the card shows it, also once the gap is gone; the gap shows it
+  when the card goes first; two gaps on one card answered alike are two answers; and step 7 can
+  tell what was answered. An outside mark stays with the card it was set on.
+- A joined gap ends with its card, unless what took the card off the list does not answer it: a
+  `possible-duplicate` asks on its own while no call to the copies is open (R1b also hides copies
+  nobody calls) until a person decided one, and an `unknown-call-target` after a link of another
+  type from the call (R1 takes any).
+- `duplicate` counts within one submission only. Revoking a token queues the models of its own gaps,
+  and the revoke dialog names them among what goes.
+
+Known limits: a partner or call gap on a process that has such a relation at one of its elements is
+stored but not asked, so an agent names the element that lacks the partner; a gap without a partner
+or call (`missing-documentation` on an element, `other` …) has only the note as its action and ends
+with the model's next facts, whatever changed in it; no claim shows an agent the gaps reported
+before, so a later one may word the same gap anew (the id and its notes stay); the simulation agent
+sends none before step 7, so no committed recording holds one.
+
 **S7 step 3 as delivered** (2026-12-29, reasons for „Einordnung unsicher“): an unsure item takes an
 optional `kind` (`UNSURE_KINDS`) and, beside `no-fitting-step`, `suggestedStep` (one line, at most
 200 characters, as a step's name; white space and one pair of quotation marks around the whole of it
@@ -8322,13 +8372,14 @@ and reports stay byte-identical, and no input hash covers them, so nothing becam
   single route and from a sheet, no longer refused as `not-found` or `unknown`: solved once for every
   merge (`places` of `buildOpenQuestions`), since the coded no-links (`mergeCodedNoLinks`) and
   „Prozess ohne Schritt“ beside a hold or an agent's question lost them alike. A row is stored under
-  one id: on a finding or a black box under that item's own, which outlasts the agent's no-link; on
-  a placement under that item's own too, as the placement's note, which agents read; on an unsure
-  item under the replaced question's, so it returns with that question once the verdict lapses. A
-  note on the unsure item itself is stored under the documentation question's id where that gave
-  way, else under that of „Prozess ohne Schritt“. An outside mark (an S5a sheet) stands on the item
-  that asks, on a placement as a note. A note for a replaced id is `unchanged` when any note for that
-  id says the same, so a sheet can be read in twice.
+  one id: on a finding or a black box under that item's own, which mostly outlasts the agent's part
+  (step 2 says what happens when it does not); on a placement under that item's own too, as the
+  placement's note, which agents read; on an unsure item under the replaced question's, so it
+  returns with that question once the verdict lapses. A note on the unsure item itself is stored
+  under the documentation question's id where that gave way, else under that of „Prozess ohne
+  Schritt“. An outside mark (an S5a sheet) stands on the item that asks, on a placement as a note. A
+  note for a replaced id is `unchanged` when any note for that id says the same, so a sheet can be
+  read in twice.
 - **Limits:** no released procedure asks for the kinds (step 7), and the simulation agent names
   none. The CLI's table shows the reason through the question's text, the suggested step only in
   `--format json` and the exports. A suggested step is not compared with the chain's steps: an
@@ -8345,8 +8396,8 @@ weitergibst.“ It is computed when the text is shown, so older texts are covere
 or stored value changes, and nothing blocks.
 
 - **Whose text it is** follows from the item's source (`agentTexts` in `open-question-labels.ts`):
-  an agent's question or summary, the reason of an unsure verdict or a coded no-link, and, where a
-  no-link joined a finding or a signal, only its lines „Laut Agent: …“. Texts from code (which quote
+  an agent's question or summary, the reason of an unsure verdict, a coded no-link or a gap, and,
+  where a no-link or a gap joined a finding or a signal, only its lines „Laut Agent: …“. Texts from code (which quote
   the models) and from humans get none. A new source does not compile until it is placed there.
 - **In the web** (`ContactHint`): on the open-question card itself, so also with „Warum?“ closed; at
   a closed summary in „Zur Information“ (summaries stand nowhere else); in the review details and on
@@ -8357,7 +8408,8 @@ or stored value changes, and nothing blocks.
 - **Before a text leaves:** the customer export's dialog counts the questions its current choice
   holds with such a text, and says so while it still checks or cannot. It names where the hints
   stand: on the cards in „Offene Fragen“, and with „Auch Fragen der Agenten“ also that the tab shows
-  those only under the „Art“ „Frage eines Agenten“. `analyzr questions --format md|csv` prints the
+  those only under their „Art“, of which it names the ones with a hint („Frage eines Agenten“,
+  „Angabe fehlt“). `analyzr questions --format md|csv` prints the
   count and the ids on stderr, never the data and never into the file.
 - **Calibration:** no hit in the eight recordings on `nordwind-handel`: 1,195 rationales,
   questions, reasons and summaries, and 636 evidence entries (4,748 strings with the refs, step ids

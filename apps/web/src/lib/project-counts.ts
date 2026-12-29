@@ -55,7 +55,10 @@ export interface ProjectWork {
    * ({@link askIncompleteText}; blind review 15).
    */
   askIncomplete: string | undefined;
-  /** The agents' open questions (`totals.agent`; no badge, the export's option); `undefined` while loading. */
+  /**
+   * The agents' open questions, on proposals and on what is missing (`totals.agent`; no badge,
+   * the export's option); `undefined` while loading.
+   */
   agent: number | undefined;
   /**
    * Every count has loaded (relations, chain, open questions). Until then

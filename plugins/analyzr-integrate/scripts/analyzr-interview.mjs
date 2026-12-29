@@ -7491,6 +7491,7 @@ const OPEN_QUESTION_KIND_LABELS = {
 	"step-without-process": "Schritt ohne Prozess",
 	"unresolved-link": "Link nicht auflösbar",
 	"external-partner": "Externer Partner?",
+	"missing-info": "Angabe fehlt",
 	"summary-note": "Zusammenfassung eines Agenten",
 	unjudged: "Paare ohne Urteil",
 	"black-box-partner": "Pool ohne Prozess",
@@ -7516,6 +7517,7 @@ const VERBATIM_OPEN_QUESTION_SOURCES = [
 	"agent-question",
 	"unsure",
 	"no-link",
+	"gap",
 	"summary"
 ];
 function isVerbatimSource(source) {
@@ -8653,7 +8655,7 @@ function readQuestionsJson(text) {
 	return finish("json", items, null, warnings);
 }
 function groupOfKind(kind, informational) {
-	if (kind === "agent-question") return "agent";
+	if (kind === "agent-question" || kind === "missing-info") return "agent";
 	return informational ? "info" : null;
 }
 const ROLE_LABELS = new Set([
@@ -9038,7 +9040,7 @@ const USAGE = `Usage:
 analyzr-workspace.json): the CLI's "analyzr questions list -p <project> --state open
 --group ask --group agent --format json -o <file>" (.json, preferred), else the web's
 Markdown export (.md) or its CSV (.csv). Only the questions to clarify (group ask) are
-asked; --include-agent adds the agents' questions on their proposals.
+asked; --include-agent adds the agents' questions on their proposals and what they found missing.
 
 groups  prints the file's contact groups (the step owners, else the lanes, else „Ohne
         Ansprechpartner“) with their slug and the count of questions a guide would ask,

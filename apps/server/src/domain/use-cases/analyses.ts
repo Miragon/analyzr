@@ -50,6 +50,7 @@ import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { visibleFindings } from '../findings.ts';
 import { headFingerprints } from '../fingerprints.ts';
+import { checkGaps, gapSubjects } from '../gaps.ts';
 import { cancelTask, queueTask, type RelationsQueueReason } from '../ingest.ts';
 import {
   currentlyJudged,
@@ -1119,6 +1120,15 @@ export function analysisUseCases(deps: UseCaseDeps) {
           noLinkItems.push({ index, result: 'stored' });
         }
         const freshKeys = new Set(fresh.map(noLinkKey));
+        // The gaps judge no pair (M6 §4.6): checked per item, they touch nothing below.
+        const gaps =
+          body.gaps === undefined
+            ? undefined
+            : checkGaps(
+                body.gaps,
+                task.modelKey,
+                gapSubjects(projectFacts.models.find((m) => m.modelKey === task.modelKey)),
+              );
 
         // 3. Supersession: live judgements on pairs touching the model that are stale on
         //    its side, any origin and principal; current ones stay. Replacement: the
@@ -1265,6 +1275,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
             count: unjudged.length,
             pairs: unjudged.slice(0, MAX_UNCOVERED_PAIRS),
           },
+          ...(gaps ? { gaps } : {}),
         };
 
         await tx.tasks.setState(project.id, task.id, 'done');
@@ -1290,6 +1301,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
             noLinks: result.noLinks?.counts,
             withdrawnNoLinks,
             uncovered: unjudged.length,
+            // Counts only: a gap's text stays in the submission.
+            ...(gaps ? { gaps: gaps.counts } : {}),
           },
         });
         for (const [list, reason] of [

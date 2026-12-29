@@ -70,7 +70,7 @@ export function askWhoGroup(askWho: OpenQuestionAskWho): string | null {
 
 /**
  * The reason behind the question as the customer reads it: from code as it
- * is, an agent's verbatim reason (an unsure verdict, a coded no-link)
+ * is, an agent's verbatim reason (an unsure verdict, a coded no-link, a gap)
  * attributed, „Laut Agent: …“, as the tab shows it; `null` without one.
  */
 export function detailText(q: Pick<OpenQuestion, 'detail' | 'source'>): string | null {

@@ -249,6 +249,23 @@ describe('analyzr questions (table and JSON)', () => {
     );
   });
 
+  it('lists what the agents found missing by kind, and counts it in their group (S7)', async () => {
+    const seen: URL[] = [];
+    const gap = question(7, {
+      kind: 'missing-info',
+      source: 'gap',
+      group: 'agent',
+      text: 'Was startet „Gutschrift“?',
+      detail: 'Der Auslöser steht nirgends.',
+    });
+    const t = owner(fakeApi({ [LIST]: pagedQuestions([gap], seen) }).fetch);
+    expect(await runCli(['questions', '-p', 'p', '--kind', 'missing-info'], t.io)).toBe(0);
+    expect(seen[0]?.searchParams.get('kind')).toBe('missing-info');
+    expect(t.out()).toContain('missing-info');
+    expect(t.out()).toContain('Was startet „Gutschrift“?');
+    expect(t.out()).toContain('groups: agent 1');
+  });
+
   it('filters by group, repeated or comma-separated, also in the export; refuses an unknown one', async () => {
     const seen: URL[] = [];
     const t = owner(fakeApi({ [LIST]: pagedQuestions(ALL, seen) }).fetch);

@@ -102,7 +102,7 @@ export function latestNote(
 }
 
 /** A question as an answer's row keeps it (M6 S7). */
-export type AskedQuestion = Pick<OpenQuestion, 'id' | 'kind' | 'text'>;
+export type AskedQuestion = Pick<OpenQuestion, 'id' | 'kind' | 'text' | 'subject'>;
 
 /**
  * Where an answer sent to an id goes (M6 S7; the read model's `places`): to
@@ -113,8 +113,14 @@ export interface AnswerPlace {
   sentTo: string;
   /** The item that asks now: it shows the answer, and carries an outside mark. */
   question: OpenQuestion;
-  /** The question a note is recorded under; an outside mark takes the item's own. */
+  /**
+   * What a note's row keeps: the question it answers, under the id that
+   * outlasts the merge (the item's own, for a question joined to it). An
+   * outside mark takes the item's own question.
+   */
   noteUnder: AskedQuestion;
+  /** The notes the question asked at `sentTo` has already, oldest first. */
+  given: readonly OpenQuestionAnswer[];
 }
 
 /**
@@ -127,7 +133,7 @@ export type AnswerDraft = Pick<AnswerPlace, 'question'> &
   Partial<AnswerPlace> &
   ({ kind: 'answer'; text: string } | { kind: 'outside-landscape'; text: string | null });
 
-/** The question the draft's row is recorded under. */
+/** The question the draft's row keeps, and the id it is recorded under. */
 export function recordedUnder(draft: AnswerDraft): AskedQuestion {
   return draft.kind === 'answer' ? (draft.noteUnder ?? draft.question) : draft.question;
 }
@@ -138,18 +144,13 @@ export function recordedUnder(draft: AnswerDraft): AskedQuestion {
  * earlier note records it again, so it becomes the latest); for an outside
  * mark, a live mark of the item, whatever the latest note says. A note sent
  * to a merged id comes from an earlier list or sheet, and one sheet may
- * answer several questions the item asks now, so any note already recorded
- * for that id with its text counts, not only the item's latest.
+ * answer several questions the item asks now, so any note that question has
+ * already with its text counts (`given`), not only the item's latest.
  */
 export function sameAnswer(draft: AnswerDraft): OpenQuestionAnswer | undefined {
   if (draft.kind === 'outside-landscape') return liveMark(draft.question);
-  const { question, text, sentTo = question.id } = draft;
-  if (sentTo !== question.id) {
-    const ids = [sentTo, recordedUnder(draft).id];
-    return question.answers.findLast(
-      (a) => a.role === 'note' && a.text === text && ids.includes(a.questionId),
-    );
-  }
+  const { question, text, sentTo = question.id, given = [] } = draft;
+  if (sentTo !== question.id) return given.findLast((a) => a.text === text);
   const latest = latestNote(question);
   return latest?.text === text ? latest : undefined;
 }

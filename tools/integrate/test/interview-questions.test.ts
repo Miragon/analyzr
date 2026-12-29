@@ -392,6 +392,31 @@ describe('groups, slugs and selection', () => {
     ]);
   });
 
+  it('takes what an agent found missing as the agents’, from every input (M6 S7)', async () => {
+    const server = (await import(pathToFileURL(SERVER_EXPORT).href)) as ServerExport;
+    const [first] = JSON.parse(await fixture('json')) as Record<string, unknown>[];
+    const gap = {
+      ...first,
+      kind: 'missing-info',
+      source: 'gap',
+      group: 'agent',
+      detail: 'Wer freigibt, steht nirgends.',
+    };
+    const header = { projectName: 'Demo', asOf: new Date('2026-10-27T15:00:00.000Z'), filter: {} };
+    for (const file of [
+      readQuestionsJson(JSON.stringify([gap])),
+      readQuestionsMarkdown(server.renderOpenQuestionsMarkdown([gap], header)),
+      readQuestionsCsv(server.renderOpenQuestionsCsv([gap])),
+    ]) {
+      const [item] = file.items;
+      expect(item).toMatchObject({ kind: 'missing-info', group: 'agent' });
+      if (item === undefined) continue;
+      expect(`${item.text} ${item.detail}`).toContain('Laut Agent: Wer freigibt, steht nirgends.');
+      expect(leftOutReason(item)).toBe('agent');
+      expect(leftOutReason(item, { includeAgent: true })).toBeNull();
+    }
+  });
+
   it('warns when a hand-edited JSON is out of analyzr’s order', async () => {
     const items = JSON.parse(await fixture('json')) as unknown[];
     [items[0], items[1]] = [items[1], items[0]];

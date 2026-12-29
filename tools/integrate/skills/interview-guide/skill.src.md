@@ -95,9 +95,9 @@ step owners and lanes joined into one contact).
   <cli> --url "<analyzrUrl>" questions list -p <project> --state open --group ask --group agent --format json -o "<workspace>/interviews/questions/<YYYY-MM-DD>.questions.json"
   ```
   It needs a credential the CLI finds (analyzr's owner key, or `ANALYZR_TOKEN`; a read token is
-  enough). It writes the questions to clarify and the agents' questions on their proposals. If it
-  says the file exists already (a list of today), run it again with `<YYYY-MM-DD>-2.questions.json`
-  (`-3` …), without comparing the two.
+  enough). It writes the questions to clarify and those of the agents (on their proposals, and on
+  what they found missing). If it says the file exists already (a list of today), run it again with
+  `<YYYY-MM-DD>-2.questions.json` (`-3` …), without comparing the two.
   With the sandbox on (`sandbox` in the workspace's `.claude/settings.json`), it reaches analyzr
   only outside it: with a checkout's CLI, the consultant types the command as `! <command>`; with
   `"plugin"`, ask first, unless they stand there: „Damit die CLI die offenen Fragen holen kann,
@@ -128,7 +128,8 @@ Ansprechpartner“, in the order of their first question, that one last), `leftO
 guide asks: `informational`, `answered` (outside the landscape), `technical` (work for the
 consultant in analyzr, kinds
 {{text:technical-kinds}}),
-`agent` (the agents' questions on their proposals, asked only with `--include-agent`),
+`agent` (the agents' questions on their proposals and on what they found missing, asked only with
+`--include-agent`),
 `proposal` (decided on the value chain)), `scanNotes` (step 4) and `warnings`. With `questions` 0
 say „In den offenen Fragen steht nichts, was ein Gespräch klären kann.“ and stop. Else ask in one
 message, with the labels in „…“, for example: „Für wen ist der Leitfaden? In den offenen Fragen
@@ -141,9 +142,8 @@ apply:
 - a group above 20 questions, or more than 20 in all: „Für ein Gespräch von einer Stunde reichen
   meist 10 bis 15 Fragen: Kommen mehr als 20 zusammen, nehme ich die ersten 15 (die mit der
   größten Wirkung), außer du schreibst „alle“.“
-- `leftOut.agent` above 0: „Dazu kommt 1 Frage eines Agenten zu seinem Vorschlag; soll ich sie
-  mitnehmen?“ („kommen 3 Fragen der Agenten zu ihren Vorschlägen“ for more); a yes adds
-  `--include-agent` to step 4.
+- `leftOut.agent` above 0: „Dazu kommt 1 Frage eines Agenten; soll ich sie mitnehmen?“ („kommen 3
+  Fragen der Agenten“ for more); a yes adds `--include-agent` to step 4.
 - `leftOut.technical` above 0: „3 Fragen sind Arbeit für dich in analyzr, nichts fürs Gespräch
   (die Arten
   {{text:technical-kinds}});

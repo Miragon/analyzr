@@ -194,6 +194,14 @@ export function catchesOnly(facts: Iterable<ModelFacts>, ref: string): boolean {
   return !kinds.some((k) => THROWS.has(k)) && kinds.some((k) => CATCHES.has(k));
 }
 
+/** Whether a link on a missing partner here points towards it: as above, or a start event (S7). */
+export function receives(facts: readonly ModelFacts[], ref: string): boolean {
+  return (
+    catchesOnly(facts, ref) ||
+    facts.some((m) => m.facts.some((f) => f.ref === ref && f.kind === 'evt_start'))
+  );
+}
+
 /**
  * The targets of a link from a message or signal endpoint (M6 §4.8 a): the
  * complementary endpoints of other processes (a thrown message's catches, a
@@ -264,7 +272,7 @@ export function endpointSection(c: EndpointChoice): string {
   return c.kind === 'process' ? 'Ganzer Prozess' : `${c.processName} (${c.modelKey})`;
 }
 
-/** A pair of an `unjudged` item, as the pair picker lists it: „A“ → „B“ (type). */
+/** A pair of an `unjudged` or `missing-info` item, as the pair picker lists it: „A“ → „B“ (type). */
 export function pairLabel(pair: TypedPair, resolve: RefResolver): string {
   return `${quote(refName(resolve, pair.from))} → ${quote(refName(resolve, pair.to))} (${RELATION_TYPES[pair.type].label})`;
 }

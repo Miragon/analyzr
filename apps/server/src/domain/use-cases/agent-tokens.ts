@@ -34,9 +34,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * verdicts on processes are forgotten (the processes of its withdrawn
  * pipeline proposals and every `placement_input` row it wrote), its claimed
  * placement task is queued again, and the placement task is queued when a
- * process is due (M4b). The relations' withdrawals come in natural key
- * order, as the placements' do (owner decision 38), each side planned pure
- * and written in multi-row statements (`withdrawRelationProposalsOf`,
+ * process is due (M4b). „Offene Fragen“ no longer asks its gaps
+ * (`reportedGaps`), so the models it reported them on are judged again, too
+ * (M6 S7). The relations' withdrawals come in natural key order, as the
+ * placements' do (owner decision 38), each side planned pure and written in
+ * multi-row statements (`withdrawRelationProposalsOf`,
  * `withdrawPlacementProposalsOf`).
  *
  * @param seq the `agent_token.revoked` event (stamps the no-link withdrawals)
@@ -79,6 +81,9 @@ async function retractToken(
     relations,
   );
   for (const n of noLinks) lost.add(n.fromModel).add(n.toModel);
+  for (const s of await tx.submissions.currentGaps(project.id, procedure)) {
+    if (s.principalId === token.principalId) lost.add(s.modelKey);
+  }
 
   let released = 0;
   const claimed = await tx.tasks.list(

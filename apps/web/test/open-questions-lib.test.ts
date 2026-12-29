@@ -141,6 +141,17 @@ const marked = openQuestion({
   actions: [{ ...OUTSIDE, primary: true }, NOTE],
 });
 const items = [finding, held, pool, step, asked, proposed, summary, marked];
+/** What an agent found missing (S7): its own kind in the agents' group. */
+const missing = openQuestion({
+  id: 'q-0000000000000009',
+  kind: 'missing-info',
+  source: 'gap',
+  group: 'agent',
+  subject: { type: 'ref', id: 'finanzen/mahnwesen#Task_Pruefen' },
+  modelKeys: ['finanzen/mahnwesen'],
+  askWho: { lanes: ['Buchhaltung'], stepOwners: [], folder: 'finanzen' },
+  actions: [{ ...NOTE, primary: true }],
+});
 
 describe('open questions: the view (UX2b)', () => {
   it('shows „Zu klären“ as cards, informational and answered items apart, never the chain’s proposals', () => {
@@ -164,6 +175,23 @@ describe('open questions: the view (UX2b)', () => {
     expect(view.cards.map((q) => q.id.slice(-1))).toEqual(['5']);
     expect(view.info).toEqual([]);
     expect(countText(view)).toBe('1 Fragen der Agenten');
+  });
+
+  it('lists what the agents found missing under „Angabe fehlt“, beside „Frage eines Agenten“', () => {
+    const all = [...items, missing];
+    expect(questionView(all, {})).toEqual(questionView(items, {}));
+    const view = questionView(all, { kind: 'missing-info' });
+    expect(view.group).toBe('agent');
+    expect(view.cards.map((q) => q.id.slice(-1))).toEqual(['9']);
+    expect(countText(view)).toBe('1 fehlende Angaben');
+    expect(countText(questionView(all, { kind: 'agent-question' }))).toBe('1 Fragen der Agenten');
+    const last = openQuestionFacets(all, {}).kinds.slice(-2);
+    expect(last.map((o) => [o.label, o.count])).toEqual([
+      ['Frage eines Agenten', 1],
+      ['Angabe fehlt', 1],
+    ]);
+    expect(exportGroups({ kind: 'missing-info' }, false)).toEqual(['agent']);
+    expect(agentQuestionCount(all, {})).toBe(2);
   });
 
   it('keeps the valid filters of a URL search and counts the set ones', () => {

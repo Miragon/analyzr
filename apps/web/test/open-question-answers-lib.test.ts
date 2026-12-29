@@ -128,6 +128,8 @@ describe('where an answer lands', () => {
     expect(noteKeepsOpen({ actions: [{ type: 'outside' }, { type: 'note' }] })).toBe(
       NOTE_KEEPS_OPEN,
     );
+    // What an agent found missing (S7): the same, by what the item offers.
+    expect(noteKeepsOpen({ kind: 'missing-info', actions: noteOnly })).toBe(NOTE_UNTIL_IMPORT);
     // An agent's question: the note has the agent judge again, which ends or replaces it (S5b).
     const asked = { kind: 'agent-question', actions: [{ type: 'decide' }] } as const;
     expect(noteKeepsOpen(asked)).toBe(NOTE_UNTIL_JUDGED);

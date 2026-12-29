@@ -16,8 +16,8 @@
  *   manual relation is written (the server decides). A target is a ref, a
  *   model key whose model has one process, or a unique process name; one
  *   that names no process or several is listed with the candidates, and
- *   nothing is sent. An item that links one of its listed pairs (`unjudged`)
- *   takes `--pair <from> <to>` instead.
+ *   nothing is sent. An item that links one of its listed pairs (`unjudged`,
+ *   a no-link's `missing-info`) takes `--pair <from> <to>` instead.
  * - **place:** `analyzr questions place <id> -p <project> --step <element
  *   id>|@outside [--note]` places the item's process on the step (accepted
  *   at once); a step item (`step-without-process`) takes the process to
@@ -92,7 +92,7 @@ export interface OutsideOptions extends ActOptions {
 export interface LinkOptions extends ActOptions {
   /** Targets: refs, model keys whose model has one process, or unique process names. */
   to?: string[];
-  /** The two refs of a listed pair (`unjudged`). */
+  /** The two refs of a listed pair (`unjudged`, `missing-info`). */
   pair?: string[];
 }
 

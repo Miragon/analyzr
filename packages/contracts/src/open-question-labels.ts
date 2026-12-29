@@ -35,6 +35,7 @@ export const OPEN_QUESTION_KIND_LABELS: Readonly<Record<OpenQuestionKind, string
   'step-without-process': 'Schritt ohne Prozess',
   'unresolved-link': 'Link nicht auflösbar',
   'external-partner': 'Externer Partner?',
+  'missing-info': 'Angabe fehlt',
   'summary-note': 'Zusammenfassung eines Agenten',
   unjudged: 'Paare ohne Urteil',
   'black-box-partner': 'Pool ohne Prozess',
@@ -55,6 +56,7 @@ export const OPEN_QUESTION_SOURCE_LABELS: Readonly<Record<OpenQuestionSource, st
   'agent-question': 'Frage eines Agenten',
   unsure: 'Agent unsicher',
   'no-link': 'Kein Zusammenhang (Agent)',
+  gap: 'Fehlende Angabe (Agent)',
   summary: 'Zusammenfassung eines Agenten',
   unjudged: 'Nicht bewertete Paare',
   signal: 'Lückensignal',
@@ -120,7 +122,7 @@ export function answerRoleLabel(kind: OpenQuestionKind, role: OpenQuestionAnswer
 /**
  * Sources whose texts are a human's or an agent's, verbatim (plain text,
  * never from code). Where such an item has a `detail` (an unsure verdict, a
- * coded no-link), it is the agent's reason: the tab and the export attribute
+ * coded no-link, a gap), it is the agent's reason: the tab and the export attribute
  * it ({@link AGENT_WORDS}), so it never reads as analyzr's own statement.
  */
 export const VERBATIM_OPEN_QUESTION_SOURCES: readonly OpenQuestionSource[] = [
@@ -128,6 +130,7 @@ export const VERBATIM_OPEN_QUESTION_SOURCES: readonly OpenQuestionSource[] = [
   'agent-question',
   'unsure',
   'no-link',
+  'gap',
   'summary',
 ];
 
@@ -149,10 +152,10 @@ export function suggestedStepText(step: string): string {
 
 /**
  * An item's texts in an agent's own words, never analyzr's or a human's: an
- * agent's question or summary (`text`), its reason for an unsure verdict or a
- * coded no-link (`detail`), and the attributed lines („Laut Agent: …“) a
- * no-link adds to the reason of the finding or signal it joins (the server's
- * `mergeCodedNoLinks`). The contact-data hint reads them (M6 S7 step 4), so a
+ * agent's question or summary (`text`), its reason for an unsure verdict, a
+ * coded no-link or a gap (`detail`), and the attributed lines („Laut Agent: …“)
+ * a no-link or a gap adds to the reason of the finding or signal it joins (the
+ * server's `mergeCodedNoLinks`). The contact-data hint reads them (M6 S7 step 4), so a
  * new source has to say here where its words are.
  */
 export function agentTexts(q: Pick<OpenQuestion, 'source' | 'text' | 'detail'>): string[] {
@@ -162,6 +165,7 @@ export function agentTexts(q: Pick<OpenQuestion, 'source' | 'text' | 'detail'>):
       return [q.text];
     case 'unsure':
     case 'no-link':
+    case 'gap':
       return q.detail === null ? [] : [q.detail];
     case 'hold':
       return [];
@@ -189,7 +193,7 @@ export const OPEN_QUESTION_ACTION_LABELS = {
   link: 'Verknüpfen mit …',
   /** `link` on `call-target-dynamic`: several possible targets. */
   linkTargets: 'Mögliche Ziele verknüpfen …',
-  /** `link` on `unjudged`: one of the listed pairs. */
+  /** `link` on `unjudged` and on `missing-info` no-links: one of the listed pairs. */
   linkPair: 'Paar verknüpfen …',
   /** `place`: a step picker for the item's process. */
   place: 'Schritt wählen …',

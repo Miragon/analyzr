@@ -149,6 +149,21 @@ const items: OpenQuestion[] = [
   }),
 ];
 
+/** What an agent found missing (S7). */
+const gap = openQuestion({
+  id: 'q-00000000000000a7',
+  kind: 'missing-info',
+  source: 'gap',
+  group: 'agent',
+  subject: { type: 'ref', id: 'a/order#Task_Check' },
+  subjectLabel: '„Bestellung prüfen“',
+  text: 'Was ist mit „Bestellung prüfen“ gemeint?',
+  detail: HOSTILE,
+  refs: ['a/order#Task_Check'],
+  raisedBy: { sourceKind: 'agent', handle: 'agent:sim', seq: 10 },
+  actions: [{ ...NOTE, primary: true }],
+});
+
 const models: Model[] = [
   model({ key: 'a/order' }),
   model({ key: 'b/billing' }),
@@ -780,6 +795,28 @@ describe('tab „Offene Fragen“', () => {
     expect(again.textContent.endsWith(card)).toBe(true);
   });
 
+  it('lists what the agents found missing under „Angabe fehlt“ only, their words behind „Warum?“', async () => {
+    const { user } = setup('/projects/demo/open-questions', { list: [...items, gap] });
+    expect(await ids()).toEqual(['a1', 'a3', 'a4', 'a5']);
+    expect(screen.getByTestId('open-questions-count').textContent).toBe('4 zu klären');
+    await user.click(screen.getByRole('button', { name: 'Für den Kunden exportieren …' }));
+    const box = await screen.findByTestId('customer-export-dialog');
+    expect(within(box).getByLabelText('Auch Fragen der Agenten (2)')).toBeDefined();
+    await user.click(within(box).getByRole('button', { name: 'Abbrechen' }));
+
+    await user.selectOptions(screen.getByLabelText('Art'), 'missing-info');
+    expect(await ids()).toEqual(['a7']);
+    expect(screen.getByTestId('open-questions-count').textContent).toBe('1 fehlende Angaben');
+    const [item] = await rows();
+    expect(item!.textContent).toContain('Angabe fehlt');
+    expect(within(item!).getByTestId('question-detail').textContent).toBe(`Laut Agent: ${HOSTILE}`);
+    expect(item!.querySelector('img')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Für den Kunden exportieren …' }));
+    expect((await screen.findByTestId('customer-export-dialog')).textContent).toContain(
+      'Die fehlenden Angaben laut Agenten.',
+    );
+  });
+
   it('reports a failed export', async () => {
     const { user } = setup('/projects/demo/open-questions', {
       routes: {
@@ -830,7 +867,7 @@ describe('model view section „Fragen“', () => {
       modelKeys: ['a/order/sub'],
       subject: { type: 'ref', id: 'a/order/sub#Call_9' },
     });
-    const { calls } = setup('/projects/demo/models/a/order', { list: [...items, child] });
+    const { calls } = setup('/projects/demo/models/a/order', { list: [...items, child, gap] });
     const section = await screen.findByTestId('model-open-questions');
     // the agent's question sits on its relation, the summary in the tab's „Zur Information“
     await waitFor(() =>
@@ -858,6 +895,12 @@ describe('model view section „Fragen“', () => {
         .getByRole('link', { name: 'Fragen der Agenten zu Vorschlägen (1)' })
         .getAttribute('href'),
     ).toBe('/projects/demo/open-questions?model=a%2Forder&kind=agent-question');
+    // what they found missing in the model has its own link (S7)
+    expect(
+      within(section)
+        .getByRole('link', { name: 'Fehlende Angaben laut Agenten (1)' })
+        .getAttribute('href'),
+    ).toBe('/projects/demo/open-questions?model=a%2Forder&kind=missing-info');
     const info = within(section).getByTestId('model-questions-info');
     expect(info.hasAttribute('open')).toBe(false);
     expect(info.querySelector('summary')?.textContent).toBe('Zur Information (1)');

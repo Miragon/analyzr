@@ -60,6 +60,7 @@ import {
   placePreview,
   processChoices,
   processSection,
+  receives,
   refName,
   refusalText,
   subjectHints,
@@ -580,10 +581,13 @@ export function LinkPanel(props: PanelProps) {
 
   const targets = multiple ? many : picked !== null && action.pick !== 'pair' ? [picked] : [];
   const incoming =
-    (q.kind === 'message-partner-missing' ||
-      q.kind === 'message-without-name' ||
-      q.kind === 'external-partner') &&
-    catchesOnly(facts, q.subject.id);
+    q.kind === 'missing-info'
+      ? // A missing partner; a missing call target (no „außerhalb“) is linked from its subject.
+        q.actions.some((a) => a.type === 'outside') && receives(facts, q.subject.id)
+      : (q.kind === 'message-partner-missing' ||
+          q.kind === 'message-without-name' ||
+          q.kind === 'external-partner') &&
+        catchesOnly(facts, q.subject.id);
   const preview =
     action.pick === 'pair'
       ? pair
@@ -612,7 +616,7 @@ export function LinkPanel(props: PanelProps) {
         onSearch={setSearch}
         searchLabel="Paar suchen"
         placeholder="Bezeichnung oder Modell"
-        label="Paare ohne Urteil"
+        label={q.kind === 'unjudged' ? 'Paare ohne Urteil' : 'Paare'}
         emptyText="Kein Paar mehr offen."
         testId="action-option"
         valueAttribute="pair"

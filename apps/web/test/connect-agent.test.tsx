@@ -190,14 +190,16 @@ describe('ConnectAgent', () => {
 
     const dialog = await screen.findByRole('alertdialog');
     expect(within(dialog).getByText('Token „Claude Desktop“ widerrufen?')).toBeTruthy();
-    // Two sentences: what stops at once, that decisions stay (UX7); the 0.2.0 consequences
-    // (judged models queued again, expire instead) under „Was passiert genau?“.
+    // Two sentences: what stops at once, what goes and that decisions stay (UX7); the 0.2.0
+    // consequences (judged models queued again, expire instead) under „Was passiert genau?“.
     expect(within(dialog).getByText(/Einwände/).textContent).toBe(
-      'Clients mit diesem Token verlieren sofort den Zugriff, und seine offenen Vorschläge und Einwände werden zurückgezogen. Entscheidungen bleiben.',
+      'Clients mit diesem Token verlieren sofort den Zugriff. Seine offenen Vorschläge, Einwände und gemeldeten fehlenden Angaben werden zurückgezogen, Entscheidungen bleiben.',
     );
     const details = within(dialog).getByTestId('revoke-details');
     expect(details.hasAttribute('open')).toBe(false);
-    expect(details.textContent).toContain('alle Modelle, deren Paare er beurteilt hat');
+    expect(details.textContent).toContain(
+      'alle Modelle, deren Paare er beurteilt oder zu denen er fehlende Angaben gemeldet hat',
+    );
     expect(details.textContent).toContain('lass den Token stattdessen ablaufen');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
     await user.click(within(dialog).getByRole('button', { name: 'Widerrufen' }));

@@ -13,6 +13,7 @@ import {
   CLAIM_INPUT_FORMAT,
   CLAIM_PLACEMENT_FORMAT,
   ClaimInput,
+  GapItem,
   NoLinkItem,
   PipelinePlacementOutcome,
   PlacementClaimInput,
@@ -61,6 +62,8 @@ export type ClaimInputSummary = z.infer<typeof ClaimInputSummary>;
 export const RecordedSubmission = z.object({
   relations: z.array(ProposalItem),
   noLinks: z.array(NoLinkItem),
+  /** Only when the submission sent gaps (M6 S7), so earlier recordings stay as they are. */
+  gaps: z.array(GapItem).optional(),
   summary: z.string().nullable(),
   costUsd: z.number().nullable(),
 });
@@ -69,7 +72,8 @@ export type RecordedSubmission = z.infer<typeof RecordedSubmission>;
 /**
  * The server's answer, per item in the order of `submission.relations`; the
  * no-link outcomes, withdrawn no-links and the number of uncovered pairs
- * where the server answered them (results since no-links are validated).
+ * where the server answered them (results since no-links are validated), and
+ * the gap outcomes where the submission sent gaps.
  * `uncovered` keeps the count only: the pairs would bloat the recordings.
  */
 export const RecordedResult = z.object({
@@ -88,6 +92,7 @@ export const RecordedResult = z.object({
   noLinks: SubmissionResult.shape.noLinks,
   withdrawnNoLinks: SubmissionResult.shape.withdrawnNoLinks,
   uncovered: z.object({ count: z.number().int().min(0) }).optional(),
+  gaps: SubmissionResult.shape.gaps,
 });
 export type RecordedResult = z.infer<typeof RecordedResult>;
 
@@ -149,6 +154,8 @@ export type PlacementClaimInputSummary = z.infer<typeof PlacementClaimInputSumma
 export const RecordedPlacementSubmission = z.object({
   placements: z.array(PlacementItem),
   unsure: z.array(UnsureItem),
+  /** Only when the submission sent gaps, which a placement task refuses. */
+  gaps: z.array(GapItem).optional(),
   summary: z.string().nullable(),
   costUsd: z.number().nullable(),
 });
@@ -171,6 +178,7 @@ export const RecordedPlacementResult = z.object({
   unsure: PlacementSubmissionResult.shape.unsure,
   skipped: z.object({ count: z.number().int().min(0) }),
   followUp: z.boolean(),
+  gaps: PlacementSubmissionResult.shape.gaps,
 });
 export type RecordedPlacementResult = z.infer<typeof RecordedPlacementResult>;
 

@@ -317,6 +317,11 @@ describe('analyzr questions answer <id> (one answer)', () => {
     expect(resolvedBy('p', { ...q, kind: 'agent-question' })).toMatch(
       /^the question stays open until an agent judged again .+ or you decide; its action „/,
     );
+    // What an agent found missing (S7) is no judgement of a pair: its link ends it.
+    const pair = { type: 'link', primary: true, label: 'Paar verknüpfen …', pick: 'pair' } as const;
+    expect(resolvedBy('p', { ...q, kind: 'missing-info', actions: [pair] })).toBe(
+      `a note leaves the question open; its action „Paar verknüpfen …“: analyzr questions link ${Q1} -p p --pair <from> <to>`,
+    );
     expect(
       resolvedBy('p', question({ actions: [{ type: 'note', primary: true, label: 'Notiz' }] })),
     ).toBeNull();

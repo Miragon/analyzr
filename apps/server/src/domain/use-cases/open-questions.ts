@@ -54,6 +54,7 @@ import { decodeCursor } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { visibleFindings } from '../findings.ts';
+import { reportedGaps } from '../gaps.ts';
 import {
   isCurrent,
   lastHumanNotes,
@@ -361,6 +362,7 @@ export async function loadOpenQuestionInput(
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
+    gaps: reportedGaps(await tx.submissions.currentGaps(projectId, procedure), projectFacts.models),
     answers: await tx.openQuestionAnswers.list(projectId),
     ...(amendments.size > 0 ? { amendments } : {}),
   };
@@ -393,8 +395,8 @@ async function requireAnswering(tx: Tx, actor: Actor, projectRef: string): Promi
  * write plus a row naming the note, any other note as a row with the text,
  * an outside mark as a row of kind `outside-landscape` with its optional
  * note (never on a relation or placement). Each row keeps the question it
- * answers ({@link recordedUnder}: a note on an item that stands in for others
- * answers theirs) and its subject's version (M6 S7), which no later read
+ * answers ({@link recordedUnder}: a note sent to a question another item took
+ * over answers that one) and its subject's version (M6 S7), which no later read
  * could tell.
  *
  * @param index the index the drafts' questions were computed over
@@ -412,8 +414,8 @@ export async function recordAnswers(
   }
   const ids: string[] = [];
   for (const draft of drafts) {
-    const { subject } = draft.question;
     const asked = recordedUnder(draft);
+    const { subject } = asked;
     let noteAssertionId: OpenQuestionAnswerRecord['noteAssertionId'] = null;
     if (draft.kind === 'outside-landscape') {
       if (!markable(subject)) throw new Error('an outside mark on a relation or placement');

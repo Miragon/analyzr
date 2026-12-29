@@ -5136,6 +5136,7 @@
           "step-without-process",
           "unresolved-link",
           "external-partner",
+          "missing-info",
           "summary-note",
           "unjudged",
           "black-box-partner",
@@ -5158,6 +5159,7 @@
           "agent-question",
           "unsure",
           "no-link",
+          "gap",
           "summary",
           "unjudged",
           "signal",
@@ -10482,6 +10484,9 @@
           },
           "followUp": {
             "type": "boolean"
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/SubmissionGaps"
           }
         },
         "required": [
@@ -10544,6 +10549,73 @@
           "suggested-step-control-characters"
         ],
         "description": "What a stored unsure item lost: the verdict stands without it."
+      },
+      "SubmissionGaps": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "result": {
+                  "$ref": "#/components/schemas/GapOutcome"
+                }
+              },
+              "required": [
+                "index",
+                "result"
+              ]
+            }
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "stored": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "duplicate": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "invalid": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "stored",
+              "duplicate",
+              "invalid"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "description": "Outcome of the gaps of a submission."
+      },
+      "GapOutcome": {
+        "type": "string",
+        "enum": [
+          "stored",
+          "duplicate",
+          "invalid:wrong-task-kind",
+          "invalid:kind-not-allowed",
+          "invalid:malformed-ref",
+          "invalid:outside-task-model",
+          "invalid:unknown-ref",
+          "invalid:text-required",
+          "invalid:text-too-long",
+          "invalid:control-characters"
+        ],
+        "description": "Outcome of one gap."
       },
       "SubmissionResult": {
         "type": "object",
@@ -10608,6 +10680,9 @@
           },
           "uncovered": {
             "$ref": "#/components/schemas/UncoveredPairs"
+          },
+          "gaps": {
+            "$ref": "#/components/schemas/SubmissionGaps"
           }
         },
         "required": [
@@ -10789,6 +10864,13 @@
             "maxItems": 500,
             "default": []
           },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GapItem"
+            },
+            "maxItems": 20
+          },
           "placements": {
             "type": "array",
             "items": {
@@ -10903,6 +10985,29 @@
           "to"
         ],
         "description": "A pair judged unrelated."
+      },
+      "GapItem": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000,
+            "default": ""
+          }
+        },
+        "required": [
+          "subject",
+          "kind"
+        ],
+        "description": "A fact the analysed model lacks."
       },
       "UnsureItem": {
         "type": "object",
@@ -17096,7 +17201,7 @@
           "open-questions"
         ],
         "summary": "Open questions: the gaps that block links and placements, from every source and the gap signals",
-        "description": "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target` or `collaboration`, the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item, and an undocumented process an agent found unclear (`process-unclear`) no `undocumented-process` item: the unsure item offers the amendment. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
+        "description": "Computed on read, never stored (M6 §4.2): relation and value chain findings, holds (note, question, label), agents' questions on proposals waiting for review, current unsure placement verdicts, no-links coded `call-target`, `collaboration` or `missing-info`, the gaps agents reported (`missing-info`, M6 §4.6), the summaries of current submissions and the pairs they left unjudged, and the gap signals over the head facts. Questions first, then the value chain findings (`process-without-step`, `step-without-process`, `unresolved-link`), then informational items (`summary-note`, `descriptive-model`), each group ordered by `unlocks` (descending), then subject, kind and id. `modelKey` matches a model or a folder (`finanzen` matches `finanzen/mahnwesen`); `askWho` matches a lane, one of the step owners or the folder exactly. Each item carries its `actions` (M6 §4.8 a: at most one primary, German labels from code) and its `answers` (notes and outside marks); it is `answered` while a live outside mark names its id (M6 S5c-1), and `state` filters by it. An item whose call, coded end or pool flows a human, an owner's rule or the rule tier linked by an accepted relation to another process leaves the list (R1), and so does a duplicated process id while no call towards its copies waits for a decision (R1b); `listFindings` keeps listing their findings. Since UX2a each item carries its `group` (`ask` „Zu klären“, `agent` „Fragen der Agenten“, `proposal` decided on the value chain, `info` „Zur Information“; a label and a filter, never a sort key) and its question first (`text`) with the reason apart (`detail`); `group` filters (repeat it for several), `totals` counts the items per group under every filter but `group`, and `askByModel` the distinct subjects of the `ask` items per model that are neither a relation nor a placement. One question per process: a process with a held placement, an agent's question on one of its placements or an unsure verdict has no `process-without-step` item, and an undocumented process an agent found unclear (`process-unclear`) no `undocumented-process` item: the unsure item offers the amendment. While the head's candidate pass is unavailable, `candidatesUnavailable` says why and no `isolated-process` item is listed (without candidates every process would look isolated, owner decision 36, blind review 14); with `server-busy` the answer carries `Cache-Control: no-store`.",
         "parameters": [
           {
             "schema": {
@@ -17253,7 +17358,7 @@
           "open-questions"
         ],
         "summary": "The open questions as a Markdown or CSV download, with the filters of the list",
-        "description": "Every open question matching the filters, in list order, as an attachment. Without `group`, only the `ask` items („Zu klären“, UX2a: the customer is asked what needs clarifying, not the agents' questions on proposals), unless `kind` or `source` names what to export (then every group); the file name stays `offene-fragen-<project key>` for that default. `markdown` (default): for the customer, in plain German: the date of the project's latest event („Stand 17.10.2026“) with the count of open and settled items, grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never the folder), per item its question and reason (an agent's verbatim reason after „Laut Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id only as an HTML comment after the heading (`<!-- q-… -->`, invisible when rendered, the way back to `analyzr questions answer`); no refs, seqs, sources or handles. `csv`: the questions without the informational items (`summary-note`, `descriptive-model`, which ask nothing), UTF-8 with a byte order mark, `;`-separated (what German spreadsheet programs open directly), CRLF, every field quoted, the columns `id`, `Art`, `Frage`, `Ansprechpartner`, `Antwort`; `Frage` holds the question, its reason as the second sentence and „Betrifft: …“; `Antwort` is empty for the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is `unchanged`); a sheet exported before UX2a names the contact column `Ansprechpartner-Hinweis` and reads all the same. A cell starting with `=`, `+`, `-`, `@`, a tab, a carriage return or their full-width forms (also after a run of `'`) gets a leading `'`, so spreadsheets never run it as a formula. The file name carries the filters (`offene-fragen-<project key>-<filters>.csv`; `state=open` adds nothing, the name says „offene“ already). While the head's candidate pass is unavailable, the header `Analyzr-Candidates-Unavailable` names why, the Markdown says so below its date, and no `isolated-process` item is exported (blind review 14).",
+        "description": "Every open question matching the filters, in list order, as an attachment. Without `group`, only the `ask` items („Zu klären“, UX2a: the customer is asked what needs clarifying, not the agents' questions), unless `kind` or `source` names what to export (then every group); the file name stays `offene-fragen-<project key>` for that default. `markdown` (default): for the customer, in plain German: the date of the project's latest event („Stand 17.10.2026“) with the count of open and settled items, grouped by the contact hint (step owners, else lanes, else „Ohne Ansprechpartner“; never the folder), per item its question and reason (an agent's verbatim reason after „Laut Agent:“), „Betrifft“ with the element and the model by name, the contact hint (lanes and step owners), notes (a hold's as „Antwort“) and outside marks with their dates; the id only as an HTML comment after the heading (`<!-- q-… -->`, invisible when rendered, the way back to `analyzr questions answer`); no refs, seqs, sources or handles. `csv`: the questions without the informational items (`summary-note`, `descriptive-model`, which ask nothing), UTF-8 with a byte order mark, `;`-separated (what German spreadsheet programs open directly), CRLF, every field quoted, the columns `id`, `Art`, `Frage`, `Ansprechpartner`, `Antwort`; `Frage` holds the question, its reason as the second sentence and „Betrifft: …“; `Antwort` is empty for the customer to fill in, or holds the item's latest note (M6 S5c-1; read back, it is `unchanged`); a sheet exported before UX2a names the contact column `Ansprechpartner-Hinweis` and reads all the same. A cell starting with `=`, `+`, `-`, `@`, a tab, a carriage return or their full-width forms (also after a run of `'`) gets a leading `'`, so spreadsheets never run it as a formula. The file name carries the filters (`offene-fragen-<project key>-<filters>.csv`; `state=open` adds nothing, the name says „offene“ already). While the head's candidate pass is unavailable, the header `Analyzr-Candidates-Unavailable` names why, the Markdown says so below its date, and no `isolated-process` item is exported (blind review 14).",
         "parameters": [
           {
             "schema": {
@@ -17426,7 +17531,7 @@
           "open-questions"
         ],
         "summary": "Add a note to an open question (humans only)",
-        "description": "Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only `open_question_answer`; a note informs and leaves the item `open` (only an outside mark makes it `answered`, `actOnOpenQuestion`). The body is `{text}` only: S5a's `kind` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by `addRelationNote`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by `addPlacementNote` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 `unchanged` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most 2000 characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`. Where another question took over the one the id names (an unsure verdict, a hold or an agent's question on a placement the process's own, a finding an agent's no-link), the note is recorded on that one, the `question` of the answer (`unchanged` when a note for that id says the same already). An id that names no current open question (its source changed, which changes the id) is 404 `not-found`. While the server is too busy for the head's candidate pass, the answer is 503 `server-busy` and nothing is written (the open questions rest on the candidates: without them, every process would look isolated); try again later. A landscape whose pass is too complex is answered as usual, without `isolated-process` items.",
+        "description": "Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only `open_question_answer`; a note informs and leaves the item `open` (only an outside mark makes it `answered`, `actOnOpenQuestion`). The body is `{text}` only: S5a's `kind` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by `addRelationNote`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by `addPlacementNote` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported, it reaches no agent before M6 S7). A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 `unchanged` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most 2000 characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`. Where another question took over the one the id names (an unsure verdict, a hold or an agent's question on a placement the process's own, any item what an agent's no-link or reported gap asks as well), the note is recorded on that one, the `question` of the answer (`unchanged` when a note for that id says the same already). An id that names no current open question (its source changed, which changes the id) is 404 `not-found`. While the server is too busy for the head's candidate pass, the answer is 503 `server-busy` and nothing is written (the open questions rest on the candidates: without them, every process would look isolated); try again later. A landscape whose pass is too complex is answered as usual, without `isolated-process` items.",
         "parameters": [
           {
             "schema": {
@@ -20791,7 +20896,7 @@
           "analyses"
         ],
         "summary": "Submit the result of a claimed task (idempotent by submissionId)",
-        "description": "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, and the assigned pairs left unjudged (`uncovered`). Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
+        "description": "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, the assigned pairs left unjudged (`uncovered`), and per gap, when the submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind; `gaps` on a placement task are refused per item instead); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
         "parameters": [
           {
             "schema": {
