@@ -36,6 +36,7 @@ import {
   FactScope,
   FindingKind,
   OpenQuestionAnswerKind,
+  type OpenQuestionKind,
   OpenQuestionSubjectType,
   RelationStatus,
   RelationType,
@@ -151,6 +152,8 @@ export const OPEN_QUESTION_SUBJECT_TYPES = values(OpenQuestionSubjectType.option
 export const OPEN_QUESTION_ANSWER_KINDS = values(OpenQuestionAnswerKind.options);
 /** Subjects whose answers are recorded as a human note on them (M6 §4.5 "Where the text lands"). */
 export const NOTE_SUBJECT_TYPES = ['relation', 'placement'] as const;
+/** Subjects with a version of their own, from the head facts (`subjectVersion`, M6 S7). */
+export const VERSIONED_SUBJECT_TYPES = ['ref', 'process'] as const;
 /** Operations of a model amendment (M6 §4.8 c). */
 export const AMENDMENT_OPS = values(AmendmentOp.options);
 /** How a model amendment ends: withdrawn by a human, or superseded by a later one (M6 §4.8 c). */
@@ -1270,7 +1273,10 @@ export const autoAcceptRuleRevision = pgTable(
  * is a human note on it (`note_assertion_id`, through the note use cases),
  * every other answer keeps its `text`. The generated `relation_id` and
  * `placement_id` let one foreign key per note table pin the note to the
- * answered relation or placement.
+ * answered relation or placement. Since M6 S7 (0026) a row keeps what it
+ * answered: the item's kind and question and its subject's version. Null
+ * means recorded before that: nothing filled them in, and nothing can, since
+ * the item's id is a one-way hash; such an answer reaches no agent.
  */
 export const openQuestionAnswer = pgTable(
   'open_question_answer',
@@ -1284,6 +1290,15 @@ export const openQuestionAnswer = pgTable(
     subjectType: text({ enum: OPEN_QUESTION_SUBJECT_TYPES }).notNull(),
     /** A ref, process ref, model key, relation id, placement id, step element id or chain key. */
     subjectId: text().notNull(),
+    /** The answered item's kind; null for an answer recorded before 0026. */
+    questionKind: text().$type<OpenQuestionKind>(),
+    /** The answered item's question as it was shown, cut to 2,000 characters; null as above. */
+    questionText: text(),
+    /**
+     * `subjectVersion` (SHA-256) of a ref or process when it was answered; null as above, and
+     * where the subject has none.
+     */
+    subjectVersion: text(),
     kind: text({ enum: OPEN_QUESTION_ANSWER_KINDS }).notNull(),
     /** The answer, for subjects other than a relation or a placement. */
     text: text(),
@@ -1343,6 +1358,16 @@ export const openQuestionAnswer = pgTable(
       sql`${t.text} is null or char_length(${t.text}) between 1 and 2000`,
     ),
     check('open_question_answer_question_id_check', sql`${t.questionId} ~ '^q-[0-9a-f]{16}$'`),
+    // A question is a kind and a text, or an answer from before 0026 without both. The kind's
+    // form only: kinds come and go with the read model, a stored row keeps the one it had.
+    check(
+      'open_question_answer_question_check',
+      sql`(${t.questionKind} is null) = (${t.questionText} is null) and (${t.questionKind} is null or ${t.questionKind} ~ '^[a-z]+(-[a-z]+)*$') and (${t.questionText} is null or char_length(${t.questionText}) between 1 and 2000)`,
+    ),
+    check(
+      'open_question_answer_subject_version_check',
+      sql`${t.subjectVersion} is null or (${t.questionKind} is not null and ${oneOf(t.subjectType, VERSIONED_SUBJECT_TYPES)} and ${t.subjectVersion} ~ '^[0-9a-f]{64}$')`,
+    ),
     check('open_question_answer_kind_check', oneOf(t.kind, OPEN_QUESTION_ANSWER_KINDS)),
     check(
       'open_question_answer_subject_type_check',
