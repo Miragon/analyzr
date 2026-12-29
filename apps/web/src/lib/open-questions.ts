@@ -757,7 +757,10 @@ export function cardActionLabel(
  * is the decision, so „Jetzt entscheiden“ leads and „Antwort ergänzen“ sits
  * beside it; every other item shows the API's
  * primary action, an amendment conflict also „Meine Ergänzung behalten“
- * beside „Wert aus dem Quellsystem übernehmen“; the rest goes in the menu.
+ * beside „Wert aus dem Quellsystem übernehmen“, and a process the agent found
+ * unclear „Dokumentation ergänzen …“ beside „Schritt wählen …“ (M6 S7: this
+ * card also asks what „Prozess ohne Dokumentation“ would); the rest goes in
+ * the menu.
  * A link and the amendment of the same gap are one entry, „Ziel wählen …“
  * or „Partner wählen …“ (UX4), primary when either was. An outside mark
  * that counts leaves nothing to do but take it back (the done card), so the
@@ -800,9 +803,11 @@ export function cardActions(q: Pick<OpenQuestion, 'kind' | 'actions' | 'answers'
   } else {
     primary = q.actions.find((a) => a.primary);
     const replaced = primary?.type === 'withdraw-amendment' ? primary.withdraw : undefined;
-    secondary = replaced?.compare
-      ? q.actions.find((a) => a.type === 'amend' && a.amend?.replaces === replaced.amendment)
-      : undefined;
+    if (replaced?.compare)
+      secondary = q.actions.find(
+        (a) => a.type === 'amend' && a.amend?.replaces === replaced.amendment,
+      );
+    else if (q.kind === 'placement-unsure') secondary = q.actions.find((a) => a.type === 'amend');
   }
   return {
     primary: primary ? card(primary) : undefined,

@@ -13,6 +13,7 @@ import type {
   StepKind,
   Tier,
   UnplacedState,
+  UnsureKind,
   ValueChainFindingKind,
   ValueChainViolationReason,
   Verdict,
@@ -496,6 +497,13 @@ export const UNPLACED_STATES: Record<UnplacedState, Presentation> = {
 /** The pseudo-step `@outside` and the call roll-up (M4 §2). */
 export const OUTSIDE_LABEL = 'Außerhalb der Kette';
 export const REACHED_BY_CALL_LABEL = 'Über Aufrufe erreicht';
+
+/** Why the placement agent was unsure (M6 S7), as „Agent unsicher (…)“ names it. */
+export const UNSURE_KIND_LABELS: Record<UnsureKind, string> = {
+  'no-fitting-step': 'kein Schritt passt',
+  'process-unclear': 'Prozess unklar',
+  'several-steps': 'mehrere Schritte passen',
+};
 
 /**
  * Why the server refused a value chain (422 `value-chain-invalid`), in German

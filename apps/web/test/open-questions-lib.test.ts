@@ -476,6 +476,53 @@ describe('open questions: cards (UX2b)', () => {
     expect(cardActions(marked)).toEqual({ primary: undefined, secondary: undefined, menu: [] });
   });
 
+  it('shows the documentation beside the step where the agent found the process unclear (M6 S7)', () => {
+    const place: Action = {
+      type: 'place',
+      primary: true,
+      label: 'Schritt wählen …',
+      pick: 'step',
+    };
+    const outside: Action = {
+      type: 'place',
+      primary: false,
+      label: 'Gehört zu keinem Schritt',
+      step: '@outside',
+    };
+    const amend: Action = {
+      type: 'amend',
+      primary: false,
+      label: 'Dokumentation ergänzen …',
+      amend: {
+        modelId: 'mdl_01X',
+        modelKey: 'a/order',
+        targets: [{ elementId: 'P', op: 'process-documentation', label: 'Prozess „Auftrag“' }],
+      },
+    };
+    const labels = (actions: Action[]) => {
+      const c = cardActions(
+        openQuestion({
+          id: 'q-000000000000000d',
+          kind: 'placement-unsure',
+          source: 'unsure',
+          actions,
+        }),
+      );
+      return [c.primary?.label, c.secondary?.label, c.menu.map((m) => m.label)];
+    };
+    expect(labels([place, amend, outside, NOTE])).toEqual([
+      'Schritt wählen …',
+      'Dokumentation ergänzen …',
+      ['Gehört zu keinem Schritt', 'Notiz hinzufügen'],
+    ]);
+    // Every other unsure verdict: the card as before.
+    expect(labels([place, outside, NOTE])).toEqual([
+      'Schritt wählen …',
+      undefined,
+      ['Gehört zu keinem Schritt', 'Notiz hinzufügen'],
+    ]);
+  });
+
   it('joins a link and the amendment of the same gap into one entry that chooses (UX4, Q5)', () => {
     const amend = (op: 'call-target' | 'message-name', primary: boolean): Action => ({
       type: 'amend',

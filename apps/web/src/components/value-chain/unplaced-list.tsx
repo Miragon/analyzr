@@ -6,7 +6,7 @@ import { ContactHint } from '@/components/contact-hint';
 import { PlainText } from '@/components/review/plain-text';
 import { TechnicalDetails } from '@/components/technical-details';
 import { Button } from '@/components/ui/button';
-import { formatDateTime, handleName } from '@/lib/labels';
+import { UNSURE_KIND_LABELS, formatDateTime, handleName } from '@/lib/labels';
 import { splitRef } from '@/lib/refs';
 import type { StepOption, UnplacedItem } from '@/lib/value-chain';
 
@@ -26,8 +26,10 @@ export interface UnplacedListProps {
  * „Ohne Schritt“ (M4 §4; UX6, UX-SIMPLIFICATION.md §3.8 item 2): processes
  * with no accepted, held or proposed placement, and those the placement
  * agent could not place, in one list: the name, the agent's reason as one
- * muted line („Agent unsicher: …“; plain text, an agent wrote it) with the
- * hint on likely contact data ({@link ContactHint}), up to
+ * muted line („Agent unsicher (kein Schritt passt): …“, the kind only where
+ * the agent named one, M6 S7; plain text, an agent wrote it), below it the
+ * step it suggests, as its suggestion, not as a step of the chain, then the
+ * hint on likely contact data in either ({@link ContactHint}), up to
  * three `baseline-prefix/1` hints (a click selects the step), „Platzieren“
  * (a manual placement) and „Im Modell zeigen“; ref, agent and time behind
  * „Technische Angaben“. A doubted process whose input changed since is
@@ -78,11 +80,21 @@ export function UnplacedList({
               </div>
               {u.unsure ? (
                 <p className="text-xs text-muted-foreground" data-testid="unsure-reason">
-                  Agent unsicher: <PlainText as="span" text={u.unsure.reason} />
+                  Agent unsicher
+                  {u.unsure.kind ? ` (${UNSURE_KIND_LABELS[u.unsure.kind]})` : ''}:{' '}
+                  <PlainText as="span" text={u.unsure.reason} />
                   {u.unsure.current ? null : ' (Eingaben geändert, der Agent prüft erneut)'}
                 </p>
               ) : null}
-              <ContactHint text={u.unsure?.reason} />
+              {u.unsure?.suggestedStep ? (
+                <p className="text-xs text-muted-foreground" data-testid="unsure-suggested-step">
+                  Vorschlag des Agenten für einen neuen Schritt: „
+                  <PlainText as="span" text={u.unsure.suggestedStep} />“
+                </p>
+              ) : null}
+              <ContactHint
+                text={[u.unsure?.reason, u.unsure?.suggestedStep].filter(Boolean).join('\n')}
+              />
               {u.hints.length > 0 ? (
                 <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                   <span>Passt vielleicht zu:</span>
