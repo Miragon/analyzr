@@ -403,7 +403,8 @@ texts"); its live runs are open. What an agent does differently from `0.2.1`:
 1. **It reports gaps** (§11): `{subject, kind, text}` for a fact this model lacks that kept it from
    judging a pair or finding a partner, at most 20, one per subject with the best-fitting kind.
    Where it could judge without the fact it reports nothing: analyzr itself already asks about
-   every undocumented process and every message without a name. Two ends it links under different
+   every undocumented process. A start without a name is one unless something calls its process:
+   it is no endpoint, so nobody can link what starts the process. Two ends it links under different
    message names are no gap. A model without gaps is a normal result. The summary no longer lists modelling
    gaps and dead ends.
 2. **`missing-info`** (§9, §11) is the no-link of a plausible pair for which no band fits because

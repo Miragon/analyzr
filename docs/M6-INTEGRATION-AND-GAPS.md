@@ -8659,10 +8659,11 @@ the plan left open, the texts settle so:
 - **A suspected modelling gap** is reported, never asked: the question on a valid pair that 0.2.1
   allowed for it is gone, so no agent reads the rule with two meanings. What is a gap stands in §11
   alone, and it is one rule: the lack kept the agent from judging a pair or finding a partner.
-  Undocumented processes and messages without a name that held nothing up are left out, since
-  analyzr's own questions already name every one of them; an agent repeating them would cost tokens
-  and add nothing. `nordwind-gaps` counts its plants by the same rule (step 6). Two ends linked
-  under different message names are none.
+  Undocumented processes that held nothing up are left out, since analyzr's own questions already
+  name every one of them; an agent repeating them would cost tokens and add nothing. `nordwind-gaps`
+  counts its plants by the same rule (step 6). A start without a name is a gap unless something
+  calls its process: it is no endpoint, so no pair and no search meets it. Two ends linked under
+  different message names are none.
 - **An end nothing says the partner of** is `external-party-unclear` too, as the contract and the
   server's question have it, not only a pool.
 - **A lack in a model that is not executed** (no engine, no executable process) is reported only
