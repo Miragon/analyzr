@@ -8,12 +8,13 @@ import { after, before, test } from 'node:test';
 
 import type { RelationRecordingLine } from '@analyzr/contracts';
 import { inferredRoles, poolTalks } from '@analyzr/relations';
+import { parse as parseYaml } from 'yaml';
 
 import { neutralId, renameInText } from '../lib/descriptive.mjs';
 import { CORPUS_DIR } from '../src/corpus.ts';
 import { landscapeVariants } from '../src/descriptive.ts';
 import { variantFacts } from '../src/descriptive-score.ts';
-import { runLandscape, type LandscapeRun } from '../src/landscape.ts';
+import { Expected, runLandscape, type LandscapeRun } from '../src/landscape.ts';
 import type { RecordingFile } from '../src/recordings.ts';
 import { LIVE_VARIANTS, boxLines, scoreBoxes, variantLandscape } from '../src/variant-landscape.ts';
 
@@ -72,6 +73,18 @@ test('no model names an element as the corpus does, and nothing else changes', a
   // Every pair of expected.yaml has its ends in the models.
   const refs = new Set(run.facts.models.flatMap((m) => m.facts.map((f) => f.ref)));
   assert.deepEqual(run.expected.relations.flatMap((r) => [r.from, r.to]).filter((r) => !refs.has(r)), []);
+});
+
+test('a part leaves out every third model and the pairs that end there, and no name with them', async () => {
+  const part = await variantLandscape(NORDWIND, 'own-words', { part: true });
+  assert.equal(part.name, 'nordwind-handel-own-words-part');
+  const models = [...part.files.keys()].filter((f) => f.endsWith('.bpmn'));
+  assert.equal(models.length, 21);
+  assert.deepEqual(models.filter((file) => part.files.get(file) !== files.get(file)), []);
+  const { relations } = Expected.parse(parseYaml(part.files.get('expected.yaml') ?? ''));
+  const left = new Set(models.map((f) => f.slice('models/'.length, -'.bpmn'.length)));
+  assert.ok(relations.length > 0 && relations.length < run.expected.relations.length);
+  assert.ok(relations.every((r) => [r.from, r.to].every((ref) => left.has(ref.slice(0, ref.indexOf('#'))))));
 });
 
 test('no variant names the call targets, and no holdout leaves the corpus', async () => {

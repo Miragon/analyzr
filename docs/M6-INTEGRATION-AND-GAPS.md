@@ -1317,6 +1317,33 @@ from a call target or message name the variants strip:
 - For the boxes that stand for nothing, step 4 reports how often one is linked, not precision alone:
   here 7 of 38 subprocesses stand for a process, in the MIWG exports one of 110.
 
+**Step 4 as delivered** (2026-12-31), with `analyzr-relations@0.4.0` and the plugin `analyzr` 0.5.0
+([M3](M3-RELATIONS-PROCEDURE.md#procedure-040-ends-the-models-only-hint-at)):
+
+- **The boxes are facts now.** A subprocess without content is one of its own (`subprocess`), the
+  name of a pool without a process stands on every message flow at it (`sourcePool`, `targetPool`).
+  Only a model that has such boxes gets another `facts_hash`; every other fact keeps its
+  fingerprint, so relations, judgements, answers and the ids of the open questions stay.
+- **Ends the model only hints at** (`inferredRoles`): such a subprocess may call a process, a task
+  that talks to such a pool may send or receive. They stand beside the stated ends, never among
+  them: no rule and no finding reads them, and a stated end's candidates are the ones of before.
+  Each gets its rule and key pairs, the 5 best `lexical` and up to 5 `compatible` partners.
+- **An agent asks, a person decides** (owner decision 66 (2)). A proposal from such an end, or from
+  a call without a target, needs a question and has at most 0.7; the server answers anything else
+  with `invalid:question-required`. An auto-accept rule never takes a proposal with a question.
+- **What agents see beside it:** the pools' names in the facts (`fromPool`, `toPool`) and at the
+  partners (`pools`), and in `find_unlinked_events` the tasks that talk to a pool.
+- **What changes for people:** the picker „Verknüpfen“ and a correction offer these ends too. The
+  link of `same-name-process` starts at the subprocess itself, no longer at its process. Where an
+  agent has proposed a process of that name, the question waits for that decision; where it reports
+  the target as missing, that joins the question. „Steht für keinen gleichnamigen Prozess“ reaches
+  agents from now on, as a note; one given before does not.
+- **Stored models** are read once more when the server starts (migration 0030), as in step 1. Then
+  everything undecided is offered to agents once, as with S7's release: their judgements were made
+  under another procedure version.
+- **A task's kind stays `task`.** Nothing in a drawing says for certain that a task sends, so no
+  fact claims it.
+
 ## 4. Part B: Gap analysis
 
 ### 4.1 Sources that exist today

@@ -1,8 +1,8 @@
 // Descriptive landscapes for live runs (M6 §3.12), and how an agent dealt
 // with what they only hint at.
 //
-//   node src/variant-landscape.ts write <landscape> <variant> <dir>
-//   node src/variant-landscape.ts boxes <dir>/<landscape>-<variant> <recordings dir>
+//   node src/variant-landscape.ts write <landscape> <variant> <dir> [--part]
+//   node src/variant-landscape.ts boxes <dir>/<landscape>-<variant>[-part] <recordings dir>
 //
 // `write` puts a variant of eval:descriptive (lib/descriptive.mjs) into
 // <dir>/<landscape>-<variant> as a landscape of its own: `analyzr seed` loads
@@ -15,6 +15,11 @@
 // the same id, and expected.yaml names the new ones. Nothing of it is
 // committed: it is generated from the corpus, which must never hold a holdout
 // here (a run on one is never a reason to change a procedure).
+//
+// `--part` leaves out every third model (by key) and the pairs that end in one,
+// as <landscape>-<variant>-part: what stood for a process there now stands for
+// one nobody uploaded, named as before. A whole landscape is kind to whoever
+// links by name, since nearly every name in it has its process.
 //
 // `boxes` reads the recordings of runs on it and counts what became of the
 // ends the models only hint at (`inferredRoles`: a subprocess without content,
@@ -38,30 +43,39 @@ import { loadLandscapeMeta, runLandscape, type LandscapeRun } from './landscape.
 import { loadRecordings, type RecordingFile } from './recordings.ts';
 import { invalidProposal } from './replay-score.ts';
 
-export const USAGE = `usage: node src/variant-landscape.ts write <landscape> <variant> <dir>
-       node src/variant-landscape.ts boxes <dir>/<landscape>-<variant> <recordings dir>
+export const USAGE = `usage: node src/variant-landscape.ts write <landscape> <variant> <dir> [--part]
+       node src/variant-landscape.ts boxes <dir>/<landscape>-<variant>[-part] <recordings dir>
 `;
 
 /** The variants an agent can work: engine-stripped still names the call targets by their ids. */
 export const LIVE_VARIANTS = VARIANTS.filter((v): v is Exclude<Variant, 'engine-stripped'> => v !== 'engine-stripped');
 
-/** A landscape's variant with neutral ids, as the files of a landscape directory (by path below it). */
-export async function variantLandscape(landscapeDir: string, variant: Variant): Promise<{ name: string; files: Map<string, string> }> {
+/**
+ * A landscape's variant with neutral ids, as the files of a landscape
+ * directory (by path below it); with `part` without every third model.
+ */
+export async function variantLandscape(
+  landscapeDir: string,
+  variant: Variant,
+  { part = false }: { part?: boolean } = {},
+): Promise<{ name: string; files: Map<string, string> }> {
   const meta = await loadLandscapeMeta(landscapeDir);
   if (meta.split === 'holdout') throw new Error(`${meta.name} is a holdout landscape`);
-  const name = `${meta.name}-${variant}`;
+  const name = `${meta.name}-${variant}${part ? '-part' : ''}`;
   const { loaded, variants } = await landscapeVariants(landscapeDir);
   const files = new Map<string, string>();
-  const models = await Promise.all(
+  const whole = await Promise.all(
     (variants.get(variant) ?? []).map(async (m) => ({ ...m, ids: await neutralIds(m.xml) })),
   );
   // The longest first, so an id that starts another never cuts it short.
-  const all = new Map(models.flatMap((m) => [...m.ids]).sort(([a], [b]) => b.length - a.length || (a < b ? -1 : 1)));
+  const all = new Map(whole.flatMap((m) => [...m.ids]).sort(([a], [b]) => b.length - a.length || (a < b ? -1 : 1)));
   const taken = new Map<string, string>();
   for (const [id, to] of all) {
     if (taken.has(to)) throw new Error(`${id} and ${taken.get(to)} get the same new id ${to}`);
     taken.set(to, id);
   }
+  // The models come sorted by key.
+  const models = whole.filter((_, i) => !part || i % 3 !== 2);
   for (const m of models) files.set(`models/${m.key}.bpmn`, await renameIds(m.xml, m.ids, all));
 
   const idsOf = new Map(models.map((m) => [m.key, m.ids]));
@@ -72,7 +86,10 @@ export async function variantLandscape(landscapeDir: string, variant: Variant): 
     return `${key}#${to}`;
   };
   files.set('landscape.yaml', stringifyYaml({ ...meta, name, variant }));
-  const relations = loaded.expected.relations.map((r) => ({ ...r, from: renamed(r.from), to: renamed(r.to) }));
+  const isKept = (ref: string): boolean => idsOf.has(ref.split('#')[0] ?? '');
+  const relations = loaded.expected.relations
+    .filter((r) => isKept(r.from) && isKept(r.to))
+    .map((r) => ({ ...r, from: renamed(r.from), to: renamed(r.to) }));
   // The findings come from call targets and message names, which the variant has lost.
   files.set('expected.yaml', stringifyYaml({ relations, expected_findings: [] }));
   return { name, files };
@@ -165,7 +182,7 @@ export function boxLines(counts: Record<BoxKind, BoxCounts>): string[] {
 }
 
 async function main(args: string[]): Promise<number> {
-  const { positionals } = parseArgs({ args, allowPositionals: true });
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: { part: { type: 'boolean', default: false } } });
   const [command, ...rest] = positionals;
   if (command === 'write' && rest.length === 3) {
     const [landscape = '', variant = '', dir = ''] = rest;
@@ -174,7 +191,7 @@ async function main(args: string[]): Promise<number> {
       process.stderr.write(`unknown variant ${variant}; one of ${LIVE_VARIANTS.join(', ')}\n`);
       return 2;
     }
-    const { name, files } = await variantLandscape(path.join(CORPUS_DIR, landscape), known);
+    const { name, files } = await variantLandscape(path.join(CORPUS_DIR, landscape), known, { part: values.part });
     const out = path.join(path.resolve(dir), name);
     await rm(path.join(out, 'models'), { recursive: true, force: true });
     for (const [file, text] of files) {
