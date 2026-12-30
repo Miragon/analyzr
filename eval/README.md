@@ -617,8 +617,10 @@ confirms them (`confirmed` in `GAP_THRESHOLDS`) every gap gate is **open**. An
 open gate shows its numbers and what would miss a limit, never counts as passed
 and fails nothing. Once they are confirmed, a missed limit is **fail**
 (eval:live then exits 1), fewer runs **incomplete**, everything else **pass**.
-Beside the first measure stand the plants that do not count, reported of
-6 × runs: they have no limit. Not every plant that counts is equally hard to
+Beside the first measure stand two numbers without a limit: the counting plants
+an agent did not report but whose pair it proposed all the same, from what the
+models still tell ("more linked"), and the plants that do not count, reported of
+6 × runs. Not every plant that counts is equally hard to
 infer from what is left
 ([its README](gaps/nordwind-gaps/README.md#what-the-landscape-still-tells)).
 

@@ -134,8 +134,8 @@ test('eval:live records a run on nordwind-gaps and shows its gap score and the o
     const [line] = parseRecording(rel, await readFile(path.join(dir, 'rec', rel), 'utf8')).lines;
     assert.equal(line?.landscape, 'nordwind-gaps');
     assert.match(first.out, /^live gate .* \/ nordwind-gaps \/ claude-model-a \(dev\): INCOMPLETE; 1 run/m);
-    assert.match(first.out, /^gaps .*nordwind-gaps\.jsonl: planted reported 1\/8, also 0\/6 not counted; 2 gaps, 0 false \(0 asked by code already\)/m);
-    assert.match(first.out, /^gap gate .* \/ nordwind-gaps and nordwind-handel \/ claude-model-a: thresholds open; 1 and 0 runs; planted reported 1\/8 \(12\.5 %\), also 0\/6 not counted, /m);
+    assert.match(first.out, /^gaps .*nordwind-gaps\.jsonl: planted reported 1\/8, 0 more linked, also 0\/6 not counted; 2 gaps, 0 false \(0 asked by code already\)/m);
+    assert.match(first.out, /^gap gate .* \/ nordwind-gaps and nordwind-handel \/ claude-model-a: thresholds open; 1 and 0 runs; planted reported 1\/8 \(12\.5 %\), 0 more linked, also 0\/6 not counted, /m);
     assert.match(first.out, /^ {2}- 0 of 3 runs on nordwind-handel$/m);
     // No plant or subject on the console: another run may read it.
     assert.doesNotMatch(first.out, /#|call-ship-order/);

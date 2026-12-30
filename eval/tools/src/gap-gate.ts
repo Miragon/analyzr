@@ -75,6 +75,8 @@ export interface GapGate {
   /** Live runs on each landscape. */
   runs: { gaps: number; base: number };
   plantsReported: GapMeasure;
+  /** Counting plants not reported whose pair was proposed all the same, over the runs: no measure either. */
+  plantsLinked: number;
   /** The plants that do not count, over the runs: no measure, so no limit. */
   notCounted: GapScore['notCounted'];
   falseGaps: GapMeasure;
@@ -100,6 +102,9 @@ export const formatMeasure = (m: GapMeasure): string => `${m.count}/${m.of} (${m
 /** `also 2/6 not counted`: the plants that do not count, reported of listed; without a ratio, since it is no measure. */
 export const formatNotCounted = (n: GapScore['notCounted']): string => `also ${n.reported}/${n.listed} not counted`;
 
+/** `2 more linked`: the plants not reported whose pair was proposed all the same; no measure. */
+export const formatLinked = (n: number): string => `${n} more linked`;
+
 /** `3.2 points`, negative when the gap landscape's recall is higher; `–` without runs on both. */
 export const formatDrop = (drop: number | null): string => (drop === null ? '–' : `${(drop * 100).toFixed(1)} points`);
 
@@ -120,6 +125,7 @@ export function gapGates(scores: readonly GapScore[], thresholds: GapThresholds 
       listed: sum(onGaps, (s) => s.notCounted.listed),
       reported: sum(onGaps, (s) => s.notCounted.reported),
     };
+    const plantsLinked = sum(onGaps, (s) => s.plantsLinked);
     const falseGaps = measure(sum(onBase, (s) => s.false.length), sum(onBase, (s) => s.gaps));
     const missingInfo = measure(sum(onBase, (s) => s.missingInfo.pairs), sum(onBase, (s) => s.missingInfo.noLinks));
 
@@ -151,6 +157,7 @@ export function gapGates(scores: readonly GapScore[], thresholds: GapThresholds 
       status: !t.confirmed ? 'open' : missed.length > 0 ? 'fail' : incomplete.length > 0 ? 'incomplete' : 'pass',
       runs: { gaps: onGaps.length, base: onBase.length },
       plantsReported,
+      plantsLinked,
       notCounted,
       falseGaps,
       missingInfo,
@@ -181,7 +188,7 @@ const STATUS: Record<GapGateStatus, string> = {
 export function formatGapGate(g: GapGate): string {
   const head =
     `gap gate ${gapGateLabel(g)}: ${STATUS[g.status]}; ${g.runs.gaps} and ${g.runs.base} runs; ` +
-    `planted reported ${formatMeasure(g.plantsReported)}, ${formatNotCounted(g.notCounted)}, ` +
+    `planted reported ${formatMeasure(g.plantsReported)}, ${formatLinked(g.plantsLinked)}, ${formatNotCounted(g.notCounted)}, ` +
     `false ${formatMeasure(g.falseGaps)}, missing-info ${formatMeasure(g.missingInfo)}, ` +
     `recall over the shared pairs ${formatMeasure(g.recall.gaps)} against ${formatMeasure(g.recall.base)}, ${formatDrop(g.recall.drop)} lower`;
   return [head, ...g.missed, ...g.incomplete].map((line, i) => (i === 0 ? line : `  - ${line}`)).join('\n');

@@ -76,6 +76,23 @@ test('a plant is reported by a gap of a fitting kind on its subject, the pool co
   assert.deepEqual(pool.false.map((g) => g.subject), [`${SHIPPING}#Process_Shipping`]);
 });
 
+test('a plant whose pair the agent proposed all the same is shown apart, in the score and the gate, and is still not reported', () => {
+  const [lost] = landscape.truth.plants.find((p) => p.id === 'message-ruecksendung')?.lost_pairs ?? [];
+  assert.ok(lost);
+  const pair = ['message', lost.from, lost.to] as const;
+  const s = onGaps([[REKLAMATION, { relations: [pair] }]]);
+  assert.deepEqual([s.plantsReported, s.plantsLinked, s.plantsCounted], [0, 1, 8]);
+  assert.match(gapScoreLine(s), /: planted reported 0\/8, 1 more linked, also 0\/6 not counted; /);
+  const [gate] = gapGates([s, onBase([[ORDER, {}]])]);
+  assert.deepEqual([gate?.plantsReported.count, gate?.plantsLinked], [0, 1]);
+  const md = renderGapSections({ scores: [s], gate: gate ? [gate] : [] }).join('\n');
+  assert.match(md, /- message-ruecksendung \(message-name\) .*: not reported, its pair proposed all the same\n/);
+
+  // Reported as well, it is a hit and nothing else.
+  const both = onGaps([[REKLAMATION, { relations: [pair], gaps: [['missing-partner', lost.from]] }]]);
+  assert.deepEqual([both.plantsReported, both.plantsLinked], [1, 0]);
+});
+
 test('a plant that does not count is no hit when reported, and no false gap either', () => {
   const s = onGaps([
     [BRIEF, { gaps: [['missing-documentation', `${BRIEF}#Process_Briefversand`]] }],
@@ -90,7 +107,7 @@ test('a plant that does not count is no hit when reported, and no false gap eith
     'call-ship-order gap',
   ]);
   assert.deepEqual([s.plantsReported, s.plantsCounted, s.notCounted, s.false], [1, 8, { listed: 6, reported: 3 }, []]);
-  assert.match(gapScoreLine(s), /: planted reported 1\/8, also 3\/6 not counted; 3 gaps, 0 false /);
+  assert.match(gapScoreLine(s), /: planted reported 1\/8, 0 more linked, also 3\/6 not counted; 3 gaps, 0 false /);
 
   const [gate] = gapGates([s, onGaps([[ORDER, {}]]), onBase([[ORDER, {}]])]);
   assert.deepEqual([gate?.plantsReported.count, gate?.plantsReported.of], [1, 16]);
@@ -371,10 +388,12 @@ function score(side: 'gaps' | 'base', agent: string, over: Partial<GapScore> = {
       subject: `a#P${i}`,
       counts: i < counted,
       by: null,
+      linked: false,
       otherKind: null,
     })),
     plantsCounted: counted,
     plantsReported: counted === 0 ? 0 : 7,
+    plantsLinked: counted === 0 ? 0 : 1,
     notCounted: { listed: notCounted, reported: notCounted === 0 ? 0 : 2 },
     natural: { listed: 15, reported: 0 },
     neutral: 0,
@@ -506,17 +525,17 @@ test('eval:replay scores a recording of nordwind-gaps, with the gap sections and
   const md = renderReplayMarkdown(report);
   assert.equal(renderReplayMarkdown(await replay(dir)), md);
   assert.match(md, /\n## Gaps\n/);
-  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ cc-1 \/ claude-model-a \/ nordwind-gaps \| 1\/8 \(12\.5 %\) \| 1\/6 \| 3 \| 0 \| 0\/15 \| 0 \| 1\/3 \(33\.3 %\) \| 0 \| 0\/0 \(–\) \| 0\/31 \(0\.0 %\) \|/);
+  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ cc-1 \/ claude-model-a \/ nordwind-gaps \| 1\/8 \(12\.5 %\) \| 0 \| 1\/6 \| 3 \| 0 \| 0\/15 \| 0 \| 1\/3 \(33\.3 %\) \| 0 \| 0\/0 \(–\) \| 0\/31 \(0\.0 %\) \|/);
   assert.match(md, /\n## Gap gate\n\n.*\*\*open\*\*: the thresholds are proposed and wait for the owner, so no gate passes or fails\.\n/);
-  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ nordwind-gaps and nordwind-handel \/ claude-model-a \| thresholds open \| 3 \+ 3 \| 3\/24 \(12\.5 %\) \| 3\/18 \|/);
+  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ nordwind-gaps and nordwind-handel \/ claude-model-a \| thresholds open \| 3 \+ 3 \| 3\/24 \(12\.5 %\) \| 0 \| 3\/18 \|/);
   assert.match(md, /- call-ship-order \(call-target\) vertrieb\/order-handling#Call_ShipOrder: reported\n/);
   assert.match(md, /- message-ruecksendung \(message-name\) service\/reklamation#Task_RuecksendungVeranlassen: missed\n/);
 
   const out: string[] = [];
   const io = { stdout: (t: string) => void out.push(t), stderr: (t: string) => void out.push(t), cwd: tmp };
   assert.equal(await runReplay(['--recordings', 'rec', '--out', 'out'], io), 0, out.join(''));
-  assert.match(out.join(''), /^gaps analyzr-relations@9\.0\.0\/cc-1\/claude-model-a\/nordwind-gaps\.jsonl: planted reported 1\/8, also 1\/6 not counted; 3 gaps, 1 false/m);
-  assert.match(out.join(''), /^gap gate .*: thresholds open; 3 and 3 runs; planted reported 3\/24 \(12\.5 %\), also 3\/18 not counted, false 3\/6 \(50\.0 %\)/m);
+  assert.match(out.join(''), /^gaps analyzr-relations@9\.0\.0\/cc-1\/claude-model-a\/nordwind-gaps\.jsonl: planted reported 1\/8, 0 more linked, also 1\/6 not counted; 3 gaps, 1 false/m);
+  assert.match(out.join(''), /^gap gate .*: thresholds open; 3 and 3 runs; planted reported 3\/24 \(12\.5 %\), 0 more linked, also 3\/18 not counted, false 3\/6 \(50\.0 %\)/m);
   const json = JSON.parse(await readFile(path.join(tmp, 'out/replay.json'), 'utf8')) as { gaps?: { gate: { status: string }[] } };
   assert.deepEqual(json.gaps?.gate.map((g) => g.status), ['open']);
 });

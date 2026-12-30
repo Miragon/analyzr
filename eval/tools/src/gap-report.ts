@@ -13,6 +13,7 @@ import { listGapDirs, loadGapTruth } from './gap-truth.ts';
 import {
   GAP_THRESHOLDS,
   formatDrop,
+  formatLinked,
   formatMeasure,
   formatNotCounted,
   gapGateLabel,
@@ -68,7 +69,9 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 /** One console line per scored recording (eval:replay, eval:live): counts, no subjects. */
 export function gapScoreLine(s: GapScore): string {
   const plants =
-    s.side === 'gaps' ? `planted reported ${s.plantsReported}/${s.plantsCounted}, ${formatNotCounted(s.notCounted)}; ` : '';
+    s.side === 'gaps'
+      ? `planted reported ${s.plantsReported}/${s.plantsCounted}, ${formatLinked(s.plantsLinked)}, ${formatNotCounted(s.notCounted)}; `
+      : '';
   const repeated = s.false.filter((g) => g.repeats).length;
   return (
     `gaps ${s.file}: ${plants}${count(s.gaps, 'gap', 'gaps')}, ${s.false.length} false ` +
@@ -103,7 +106,7 @@ function thresholdText(t: GapThresholds): string {
 function plantLines(s: GapScore): string {
   return s.plants
     .map((p) => {
-      const silent = p.counts ? 'missed' : 'not reported';
+      const silent = p.linked ? 'not reported, its pair proposed all the same' : p.counts ? 'missed' : 'not reported';
       const how = p.by === 'gap' ? 'reported' : p.by === 'no-link' ? 'reported by a missing-info no-link' : silent;
       const uncounted = p.counts ? '' : ', does not count';
       const unfit = p.otherKind ? `; a gap of kind ${p.otherKind} does not fit` : '';
@@ -124,7 +127,8 @@ export function renderGapSections(report: GapReport): string[] {
     'What agents say is missing (M6 §4.7), against `expected-gaps.yaml` in `eval/gaps`: the facts removed from a ' +
       'landscape (plants) and the gaps that landscape has by itself (natural). A plant is reported by a gap of a fitting ' +
       'kind on its subject, or by a no-link coded `missing-info` with an end there (inside the process, where the ' +
-      'subject is one). Plants where a careful agent rightly says nothing do not count: "also reported" shows them ' +
+      'subject is one). "more linked" are those not reported whose pair the agent proposed all the same, from what the ' +
+      'models still tell. Plants where a careful agent rightly says nothing do not count: "also reported" shows them ' +
       'apart, and reporting them is not false. A gap is false when it is neither planted nor natural; "asked by code" ' +
       'are the false ones that repeat a question analyzr asks without any agent; "neutral" ones miss the partner at the ' +
       'other end of a pair that lost its evidence. Shared pairs are the required ones that keep it, counted without the ' +
@@ -135,6 +139,7 @@ export function renderGapSections(report: GapReport): string[] {
       [
         'Recording',
         'planted reported',
+        'more linked',
         'also reported',
         'gaps',
         'refused',
@@ -148,6 +153,7 @@ export function renderGapSections(report: GapReport): string[] {
       report.scores.map((s) => [
         title(s),
         s.side === 'gaps' ? share(s.plantsReported, s.plantsCounted) : '–',
+        s.side === 'gaps' ? s.plantsLinked : '–',
         s.side === 'gaps' ? `${s.notCounted.reported}/${s.notCounted.listed}` : '–',
         s.gaps,
         s.refused,
@@ -180,6 +186,7 @@ export function renderGapSections(report: GapReport): string[] {
           'status',
           'runs',
           'planted reported',
+          'more linked',
           'also reported',
           'false',
           'missing-info',
@@ -192,6 +199,7 @@ export function renderGapSections(report: GapReport): string[] {
           g.status === 'open' ? 'thresholds open' : g.status,
           `${g.runs.gaps} + ${g.runs.base}`,
           formatMeasure(g.plantsReported),
+          g.plantsLinked,
           `${g.notCounted.reported}/${g.notCounted.listed}`,
           formatMeasure(g.falseGaps),
           formatMeasure(g.missingInfo),

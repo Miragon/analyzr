@@ -675,8 +675,8 @@ Then go on with [step 3a](#3a-claude-code-recommended-first), [step 4](#4-watch-
 `eval:live` adds two lines for runs on `nordwind-gaps` and `nordwind-handel`, counts only:
 
 ```text
-gaps <recording>: planted reported …/8, also …/6 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
-gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
+gaps <recording>: planted reported …/8, … more linked, also …/6 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
+gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, … more linked, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
 ```
 
 The gap gate needs three runs on each of the two landscapes with one model. What it measures, and
