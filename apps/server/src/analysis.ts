@@ -43,6 +43,7 @@ function toExtracted(result: ExtractResult): Extracted {
     processes: result.processes,
     facts: result.facts,
     messageFlows: result.messageFlows,
+    emptyBoxes: result.emptyBoxes,
     warnings: result.warnings,
   };
 }

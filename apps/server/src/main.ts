@@ -107,6 +107,34 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
 });
 
 let stopping = false;
+
+if (!config.demo) {
+  // Models stored before migration 0029 are read once more, for the names of their empty pools and
+  // subprocesses (M6 §3.12). Beside the requests: a large project takes seconds, and until then its
+  // questions only lack those names.
+  useCases.readEmptyBoxes().then(
+    ({ revisions, projects, failed }) => {
+      if (revisions > 0) {
+        console.log(
+          `read ${revisions} stored model(s) in ${projects} project(s) for their empty boxes`,
+        );
+      }
+      if (stopping) return; // the next start reads what this one no longer could
+      for (const { projectId, modelKey, error } of failed) {
+        console.error(
+          `analyzr: could not read the empty boxes of ${modelKey ?? 'the models'} in ${projectId}, the next start tries again: ${error}`,
+        );
+      }
+    },
+    (err: unknown) => {
+      if (stopping) return;
+      console.error(
+        `analyzr: could not read the stored models for their empty boxes: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    },
+  );
+}
+
 function shutdown(signal: string): void {
   if (stopping) return;
   stopping = true;

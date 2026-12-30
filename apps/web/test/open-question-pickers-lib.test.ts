@@ -262,7 +262,7 @@ describe('what an action writes', () => {
       subject: { type: 'ref' as const, id: 'a/shop#Pool' },
     };
     expect(linkPreview(box, {}, ['b/pay#P_Refund'], resolve, false)).toEqual([
-      'Legt für jeden Nachrichtenfluss des Pools eine angenommene Relation mit „Erstattung“ an, in Richtung des Flusses.',
+      'Legt für jeden dieser Nachrichtenflüsse eine angenommene Relation mit „Erstattung“ an, in Richtung des Flusses.',
     ]);
     expect(
       linkPreview(
@@ -278,7 +278,7 @@ describe('what an action writes', () => {
         false,
       ),
     ).toEqual([
-      'Verknüpft jeden Nachrichtenfluss des Pools mit „Erstattung“: nimmt die Vorschläge „Fertig“ → „Fertig?“ und „Bezahlt“ → „Fertig?“ an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.',
+      'Verknüpft jeden dieser Nachrichtenflüsse mit „Erstattung“: nimmt die Vorschläge „Fertig“ → „Fertig?“ und „Bezahlt“ → „Fertig?“ an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.',
     ]);
     expect(chooseCopyNote(resolve, 'b/pay#P_Refund')).toBe(
       'Gültig ist „Erstattung“ in b/pay; die anderen Kopien sind veraltet oder Varianten.',

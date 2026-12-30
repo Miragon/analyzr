@@ -100,17 +100,18 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` is `0daa090`, the squash
-  merge of
-  [#105 perf(server): an answer reads the project once, and a revoked token queues its models in a fixed number of statements](https://github.com/Miragon/analyzr/pull/105),
-  after `e145e94`,
-  [#103 fix(deps): the open dependency updates and two new advisories](https://github.com/Miragon/analyzr/pull/103),
-  and `0a08c35`,
-  [#102 feat: people's answers reach the agents, and agents report what a model lacks (M6 S7, the release)](https://github.com/Miragon/analyzr/pull/102):
-  all three things the owner ordered in decision 60 are done, and the dependencies with them. Of the
-  three ordered next (decision 65), **„Tempo bei großen Projekten“** is done with #105 and **„Update
-  auf hono 5“** with the pull request that wrote this line; **„Fachliche Modelle“** (facts v2) is
-  planned and goes on in four steps (decision 66).
+- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` is `fa1757c`, the squash
+  merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
+  `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
+  models in a fixed number of statements](https://github.com/Miragon/analyzr/pull/105), `e145e94`,
+  [#103 fix(deps): the open dependency updates and two new
+  advisories](https://github.com/Miragon/analyzr/pull/103), and `0a08c35`, [#102 feat: people's
+  answers reach the agents, and agents report what a model lacks (M6 S7, the
+  release)](https://github.com/Miragon/analyzr/pull/102): all three things the owner ordered in
+  decision 60 are done, and the dependencies with them. Of the three ordered next (decision 65),
+  **„Tempo bei großen Projekten“** is done with #105 and **„Update auf hono 5“** with #106;
+  **„Fachliche Modelle“** (facts v2) goes on in four steps (decision 66, M6 §3.12); step 1, the
+  names of empty pools and subprocesses, is the pull request that wrote this line.
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),

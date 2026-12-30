@@ -313,6 +313,8 @@ export type {
   DerivedKind,
   DerivedRelation,
   ElementId,
+  EmptyBox,
+  EmptyBoxKind,
   EndpointState,
   Engine,
   EventDef,

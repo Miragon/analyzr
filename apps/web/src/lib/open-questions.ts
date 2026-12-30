@@ -124,7 +124,7 @@ const KIND_STYLES: Record<OpenQuestionKind, Style> = {
   },
   'black-box-partner': {
     tone: 'info',
-    hint: 'Ein Nachrichtenfluss endet an einem Pool ohne Prozess: ein externer Partner oder ein fehlendes Modell?',
+    hint: 'Ein Nachrichtenfluss endet an einem Pool ohne Prozess oder einem Teilprozess ohne Inhalt: ein externer Partner oder ein fehlendes Modell?',
   },
   'unlabelled-boundary': {
     tone: 'info',

@@ -177,6 +177,40 @@ export const MessageFlowInfo = z
   .meta({ id: 'MessageFlowInfo', description: 'A message flow within one collaboration file.' });
 export type MessageFlowInfo = z.infer<typeof MessageFlowInfo>;
 
+/** What an {@link EmptyBox} is in its file. */
+export const EmptyBoxKind = z.enum(['pool', 'subprocess']).meta({
+  id: 'EmptyBoxKind',
+  description: 'A pool without a process, or a subprocess without content.',
+});
+export type EmptyBoxKind = z.infer<typeof EmptyBoxKind>;
+
+/**
+ * A box its model names but leaves empty (facts v2, M6 §3.12): a pool whose
+ * process is not in the file, or a subprocess without a flow node, which
+ * tools export for a step detailed in another diagram, or in none. Whose
+ * process it is, or which diagram it means, the file does not say.
+ *
+ * It stands beside the facts and is none of them: `facts_hash`, the rules,
+ * the candidates and the agents' claims do not read it. So a stored model can
+ * be read again for its boxes without outdating a judgement.
+ */
+export const EmptyBox = z
+  .object({
+    kind: EmptyBoxKind,
+    ref: Ref,
+    elementId: ElementId,
+    /** Its name, sanitized like a label; a box without one is not listed. */
+    name: z.string().min(1).max(200),
+    /** `subprocess`: id of the process it lies in; `null` for a pool. */
+    processId: orNull(ElementId),
+    /** `subprocess`: its scope there; `null` for a pool. */
+    scope: orNull(FactScope),
+    /** Its `bpmn:documentation`, sanitized and cut like a fact's; `null` without one. */
+    documentation: z.string().max(2000).nullable(),
+  })
+  .meta({ id: 'EmptyBox', description: 'A pool or subprocess a model names but leaves empty.' });
+export type EmptyBox = z.infer<typeof EmptyBox>;
+
 /** All facts of one model (head revision), as consumed by `@analyzr/relations`. */
 export const ModelFacts = z
   .object({
@@ -186,6 +220,8 @@ export const ModelFacts = z
     processes: z.array(ProcessInfo),
     facts: z.array(Fact),
     messageFlows: z.array(MessageFlowInfo),
+    /** By kind, then element id; `null` or absent where the revision was never read for them. */
+    emptyBoxes: z.array(EmptyBox).nullable().optional(),
   })
   .meta({ id: 'ModelFacts', description: 'Facts of one model revision.' });
 export type ModelFacts = z.infer<typeof ModelFacts>;

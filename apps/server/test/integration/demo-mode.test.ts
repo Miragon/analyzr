@@ -123,8 +123,8 @@ async function fingerprint(): Promise<string> {
   return JSON.stringify(rows[0]);
 }
 
-/** Starts `main.ts` until it listens and stops it again; returns what it wrote. */
-async function startOnce(env: Record<string, string>): Promise<string> {
+/** Starts `main.ts` until it listens, or wrote `until`, and stops it again; returns what it wrote. */
+async function startOnce(env: Record<string, string>, until = 'listening on'): Promise<string> {
   const inherited = Object.entries(process.env).filter(
     ([k]) => !k.startsWith('ANALYZR_') && k !== 'DATABASE_URL',
   );
@@ -137,7 +137,7 @@ async function startOnce(env: Record<string, string>): Promise<string> {
   const listening = new Promise<void>((resolve) => {
     const read = (chunk: Buffer) => {
       output += chunk.toString('utf8');
-      if (output.includes('listening on')) resolve();
+      if (output.includes(until)) resolve();
     };
     child.stdout.on('data', read);
     child.stderr.on('data', read);
@@ -464,7 +464,7 @@ describe('local mode next to it', () => {
   });
 });
 
-describe('the server start with a one-time step left by a migration', () => {
+describe('the server start with work left by an update', () => {
   it('leaves it alone in the demo, and offers the release where the server writes', async () => {
     const { rows } = await database.pool.query<{ id: string }>(
       `INSERT INTO pending_start_step (project_id, step)
@@ -499,6 +499,41 @@ describe('the server start with a one-time step left by a migration', () => {
       expect(offered).not.toBe(before);
       expect(await start()).not.toMatch(/queue/);
       expect(await fingerprint()).toBe(offered);
+    } finally {
+      await rm(keys, { recursive: true, force: true });
+    }
+  });
+
+  it('reads stored models for their empty boxes, not in the demo', async () => {
+    const unread = async () =>
+      (
+        await database.pool.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM model_revision WHERE empty_boxes IS NULL',
+        )
+      ).rows[0]?.n;
+    const models = (await corpusFiles(PROJECT)).length;
+    await database.pool.query('UPDATE model_revision SET empty_boxes = NULL');
+    const { connectionString } = demoDatabase.pool.options as { connectionString: string };
+    const demoStart = await startOnce({
+      DATABASE_URL: connectionString,
+      ANALYZR_DEMO: 'readonly',
+      ANALYZR_PUBLIC_ORIGIN: ORIGIN,
+    });
+    expect(demoStart).not.toMatch(/empty boxes/);
+    expect(await unread()).toBe(models);
+
+    const keys = await mkdtemp(join(tmpdir(), 'analyzr-start-'));
+    try {
+      const env = {
+        DATABASE_URL: database.url,
+        ANALYZR_OWNER_KEY_FILE: join(keys, 'owner-key'),
+      };
+      const said = `read ${models} stored model(s) in 1 project(s) for their empty boxes`;
+      const start = await startOnce(env, said);
+      expect(start).toContain(said);
+      expect(start).not.toMatch(/could not read/);
+      expect(await unread()).toBe(0);
+      expect(await startOnce(env)).not.toMatch(/empty boxes/);
     } finally {
       await rm(keys, { recursive: true, force: true });
     }

@@ -129,6 +129,7 @@ const FACTS: RevisionFacts[] = [
       }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'b/billing',
@@ -162,6 +163,7 @@ const FACTS: RevisionFacts[] = [
       }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'c/payment',
@@ -172,6 +174,7 @@ const FACTS: RevisionFacts[] = [
       fact({ modelKey: 'c/payment', elementId: 'Process_Pay', kind: 'process', processId: null }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'd/dup',
@@ -182,6 +185,7 @@ const FACTS: RevisionFacts[] = [
       fact({ modelKey: 'd/dup', elementId: 'Process_Dup', kind: 'process', processId: null }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'e/dup',
@@ -192,6 +196,7 @@ const FACTS: RevisionFacts[] = [
       fact({ modelKey: 'e/dup', elementId: 'Process_Dup', kind: 'process', processId: null }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
 ];
 

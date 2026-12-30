@@ -200,6 +200,15 @@
             "items": {
               "$ref": "#/components/schemas/MessageFlowInfo"
             }
+          },
+          "emptyBoxes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EmptyBox"
+            }
           }
         },
         "required": [
@@ -492,6 +501,70 @@
           "messageName"
         ],
         "description": "A message flow within one collaboration file."
+      },
+      "EmptyBox": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/EmptyBoxKind"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "elementId": {
+            "$ref": "#/components/schemas/ElementId"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "processId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FactScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "documentation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "kind",
+          "ref",
+          "elementId",
+          "name",
+          "processId",
+          "scope",
+          "documentation"
+        ],
+        "description": "A pool or subprocess a model names but leaves empty."
+      },
+      "EmptyBoxKind": {
+        "type": "string",
+        "enum": [
+          "pool",
+          "subprocess"
+        ],
+        "description": "A pool without a process, or a subprocess without content."
       },
       "ValueChainViolation": {
         "type": "object",
@@ -2647,6 +2720,15 @@
             "items": {
               "$ref": "#/components/schemas/MessageFlowInfo"
             }
+          },
+          "emptyBoxes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EmptyBox"
+            }
           }
         },
         "required": [
@@ -2655,7 +2737,8 @@
           "factsVersion",
           "processes",
           "facts",
-          "messageFlows"
+          "messageFlows",
+          "emptyBoxes"
         ],
         "description": "Facts extracted from one revision."
       },

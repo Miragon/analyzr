@@ -483,7 +483,7 @@ Appendix A.
    model so the tab, the export and `analyzr questions` agree (P5); no „Bezug“. The pool's diagram
    name needs facts v2 (participant names are not in facts v1, frozen for the live runs); resolving
    it in the web would leave the export and the CLI on the raw id and fetch up to 5 MB of XML per
-   model. (G15, O13)
+   model. (G15, O13) Since 2026-12-30 it is there: „Pool „Kunde“ in „…““ (M6 §3.12).
 8. **Informational items**: two or more `descriptive-model` items with the same text → one notice
    above the list („6 von 6 Modellen sind beschreibend (ohne Engine): Aufrufziele,
    Nachrichtennamen und Dokumentation helfen den Agenten, mögliche Relationen zu finden.“);
@@ -1364,7 +1364,8 @@ unchanged. Where the plan left room:
   reason.
 - The pool label is „Pool in „<the pool or process it talks to>““ (facts v1 name the partner's
   pool, not the box), the model's name when it talks to several, and „(Nachrichten mit „…“)“
-  when one model has several such pools.
+  when one model has several such pools. Since M6 §3.12 the pool's own name comes first, and the
+  messages only where two would read alike.
 - „Stand“ is the date of the project's latest event in German time, so the same state exports
   the same file; notes and marks carry their own dates. „Betrifft“ follows every CSV question,
   since the questions no longer name the process. The contact hint lists step owners, then lanes;

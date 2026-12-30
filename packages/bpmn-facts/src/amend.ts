@@ -937,7 +937,7 @@ function countCodes(warnings: ExtractResult['warnings']): Map<string, number> {
 /**
  * The amended text passes `assertSafeXml` and the limits again, and its facts
  * are the base facts with exactly the expected changes: the same facts,
- * processes, engine and message flows otherwise, and no new warning.
+ * processes, engine, message flows and empty boxes otherwise, and no new warning.
  */
 async function verify(
   text: string,
@@ -990,6 +990,9 @@ async function verify(
       return unattributed(`the message flow ${flow.elementId} would change`);
     blame.add(change.owner);
     message ||= `the message flow ${flow.elementId} would not read exactly the intended change`;
+  }
+  if (canonicalJson(next.emptyBoxes) !== canonicalJson(base.emptyBoxes)) {
+    return unattributed('the empty pools or subprocesses would change');
   }
   const before = countCodes(base.warnings);
   for (const [code, count] of countCodes(next.warnings)) {

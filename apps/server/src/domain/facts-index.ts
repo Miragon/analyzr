@@ -6,6 +6,7 @@
  */
 import {
   parseRef,
+  type EmptyBox,
   type Fact,
   type MessageFlowInfo,
   type ProcessInfo,
@@ -68,6 +69,8 @@ export class FactsIndex {
   protected readonly lanesOfProcess = new Map<string, Set<string>>();
   /** The process (ref) of each pool a process fact names (`attrs.participantId`), by the pool's ref. */
   readonly poolProcess = new Map<string, string>();
+  /** The pools without a process and subprocesses without content whose names are known, by ref. */
+  private readonly emptyBoxes = new Map<string, EmptyBox>();
   /** The message flows at each of their ends, in the order of their file. */
   private readonly flowsByEnd = new Map<string, MessageFlowInfo[]>();
 
@@ -93,6 +96,7 @@ export class FactsIndex {
           else this.flowsByEnd.set(end, [flow]);
         }
       }
+      for (const box of model.emptyBoxes ?? []) this.emptyBoxes.set(box.ref, box);
       const at = (id: string) => `${model.modelKey}#${id}`;
       // Flow nodes facts v1 only name: placed after the facts, which win.
       const named: [string, string][] = [];
@@ -174,6 +178,17 @@ export class FactsIndex {
     return (
       this.factsAt(end).length === 0 && !this.processOfRef.has(end) && !this.poolProcess.has(end)
     );
+  }
+
+  /**
+   * What the file calls a black box ({@link isBlackBox}): the pool, or the
+   * subprocess without content, with its name; `undefined` where it has none
+   * or its revision was not read for it. For a card's label and detail only:
+   * what a question asks about, its text, id and version stay as they are
+   * without it, and so do claims.
+   */
+  emptyBoxAt(ref: string): EmptyBox | undefined {
+    return this.emptyBoxes.get(ref);
   }
 
   /** The message flows of a ref's file with an end at it. */

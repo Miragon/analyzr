@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { CandidatesUnavailable } from '../candidates.ts';
-import { MessageFlowInfo, Fact, ProcessInfo } from '../facts.ts';
+import { EmptyBox, Fact, MessageFlowInfo, ProcessInfo } from '../facts.ts';
 import { Finding } from '../findings.ts';
 import { AutoAcceptRuleId, ModelId, ProjectId, RevisionId } from '../ids.ts';
 import { MAX_IMPACT_ITEMS, TRUST_REASON_ORDER } from '../impact-merge.ts';
@@ -297,6 +297,12 @@ export const RevisionFacts = z
     processes: z.array(ProcessInfo),
     facts: z.array(Fact),
     messageFlows: z.array(MessageFlowInfo),
+    /**
+     * Pools without a process and subprocesses without content; `null` for a
+     * revision stored before the server read them and not read again since
+     * (heads and the uploads behind amended heads are, when the server starts).
+     */
+    emptyBoxes: z.array(EmptyBox).nullable(),
   })
   .meta({ id: 'RevisionFacts', description: 'Facts extracted from one revision.' });
 export type RevisionFacts = z.infer<typeof RevisionFacts>;

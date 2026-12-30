@@ -188,9 +188,11 @@ describe('nordwind-handel as imported', () => {
         '(einkauf/archiv/bestellfreigabe-2019, einkauf/bestellfreigabe); Aufrufe darauf sind ' +
         'mehrdeutig.',
     });
-    // A pool without a process: named by the pool it talks to, never by its id.
+    // A pool without a process: by its name and the pool it talks to, never by its id.
     const pool = items.find((q) => q.subject.id === 'logistik/shipping#Participant_Carrier');
-    expect(pool?.subjectLabel).toBe('Pool in „Nordwind Logistics – Parcel shipping“');
+    expect(pool?.subjectLabel).toBe(
+      'Pool „Parcel carrier“ in „Nordwind Logistics – Parcel shipping“',
+    );
     expect(pool?.text).toBe(
       'Externer Partner oder fehlendes Modell? Nachrichten: „Pickup scan“, „Proof of delivery“, ' +
         '„Shipping order“.',
@@ -204,7 +206,7 @@ describe('nordwind-handel as imported', () => {
     // Every item of a project as imported asks something (no agent, no chain yet).
     expect(new Set(items.map((q) => q.group))).toEqual(new Set(['ask']));
     for (const q of items.filter((x) => x.kind === 'black-box-partner')) {
-      expect(q.subjectLabel).toMatch(/^Pool in „[^_]+“$/);
+      expect(q.subjectLabel).toMatch(/^Pool „[^_]+“ in „[^_]+“$/);
     }
   }, 15_000);
 
@@ -489,7 +491,7 @@ describe('every source of §4.1 on a synthetic landscape', () => {
     // The signals.
     expect(one('black-box-partner', 'signal')).toMatchObject({
       // The pool it talks to is „Ablage“ (Notizen's participant).
-      subjectLabel: 'Pool in „Ablage“',
+      subjectLabel: 'Pool „Bank“ in „Ablage“',
       text: 'Externer Partner oder fehlendes Modell? Nachrichten: „Überweisung“.',
       // The agent's coded no-link about the end that talks to it joins it (UX2b review).
       detail:
@@ -1495,10 +1497,119 @@ describe('groups and totals (UX2a)', () => {
     expect(md.replace(/<!-- q-[0-9a-f]{16} -->/g, '')).not.toMatch(ID_IN_TEXT);
     const csv = parseOpenQuestionsCsv(renderOpenQuestionsCsv(items, concerns));
     expect(csv.rows.map((r) => r.slice(1).join('\n')).join('\n')).not.toMatch(ID_IN_TEXT);
-    // Its pool is named by the pool it talks to.
     expect(items.filter((q) => q.kind === 'black-box-partner').map((q) => q.subjectLabel)).toEqual([
-      'Pool in „Vertrieb“',
+      'Pool „Kunde“ in „Vertrieb“',
     ]);
+  });
+});
+
+// ------------------------------------------------- names of empty boxes (M6 §3.12)
+
+describe('the names of empty pools and subprocesses', () => {
+  const flow = (id: string, from: string, to: string) =>
+    `<bpmn:messageFlow id="${id}" sourceRef="${from}" targetRef="${to}"/>`;
+  /** A process that talks to these pools and to a subprocess of another process, all empty. */
+  const talks = (
+    pools: Record<string, string>,
+    lane = false,
+  ) => `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS}>
+  <bpmn:collaboration id="Collab">
+    <bpmn:participant id="Pool_Vertrieb" name="Vertrieb" processRef="P"/>
+    <bpmn:participant id="Pool_Lager" name="Lager" processRef="Q"/>
+    ${Object.entries(pools)
+      .map(([id, name]) => `<bpmn:participant id="${id}"${name && ` name="${name}"`}/>`)
+      .join('')}
+    ${Object.keys(pools)
+      .map((id, i) => flow(`F${i}`, `T${i}`, id))
+      .join('')}
+    ${flow('F_Sub', 'T0', 'Sub')}
+  </bpmn:collaboration>
+  <bpmn:process id="P" name="Verkauf">
+    ${Object.keys(pools)
+      .map((_, i) => `<bpmn:task id="T${i}" name="Schritt ${i}"/>`)
+      .join('')}
+  </bpmn:process>
+  <bpmn:process id="Q" name="Versand">
+    ${lane && '<bpmn:laneSet id="Lanes"><bpmn:lane id="Lane"><bpmn:flowNodeRef>Sub</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>'}
+    <bpmn:subProcess id="Sub" name="Packen"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+  const withoutBoxes = (input: OpenQuestionInput): OpenQuestionInput => ({
+    ...input,
+    projectFacts: {
+      models: input.projectFacts.models.map((m) => ({ ...m, emptyBoxes: null })),
+    },
+  });
+  const labels = (input: OpenQuestionInput) =>
+    new Map(
+      openQuestions(input)
+        .filter((q) => q.kind === 'black-box-partner')
+        .map((q) => [q.subject.id, q] as const),
+    );
+  const read = async (pools: Record<string, string>) => {
+    const input = await libraryInput([{ key: 'v/verkauf', bytes: talks(pools) }]);
+    return { named: labels(input), unread: labels(withoutBoxes(input)) };
+  };
+
+  it('tells boxes of one name, or without one, apart by who they talk to', async () => {
+    const { named } = await read({ A: 'Kunde', B: 'Bank', C: 'Kunde', D: '', E: '' });
+    expect(Object.fromEntries([...named].map(([id, q]) => [id, q.subjectLabel]))).toEqual({
+      'v/verkauf#A': 'Pool „Kunde“ in „Vertrieb“ (Nachrichten mit „Schritt 0“)',
+      'v/verkauf#B': 'Pool „Bank“ in „Vertrieb“',
+      'v/verkauf#C': 'Pool „Kunde“ in „Vertrieb“ (Nachrichten mit „Schritt 2“)',
+      'v/verkauf#D': 'Pool in „Vertrieb“ (Nachrichten mit „Schritt 3“)',
+      'v/verkauf#E': 'Pool in „Vertrieb“ (Nachrichten mit „Schritt 4“)',
+      // Not where it talks to, but where it lies.
+      'v/verkauf#Sub': 'Teilprozess „Packen“ in „Lager“',
+    });
+    expect(named.get('v/verkauf#Sub')?.detail).toMatch(
+      /^Der Teilprozess hat im Modell keinen Inhalt: /,
+    );
+  });
+
+  it('changes nothing but those names: the same questions, ids and texts without them', async () => {
+    const { named, unread } = await read({ A: 'Kunde', B: 'Bank' });
+    expect(unread.get('v/verkauf#A')?.subjectLabel).toBe(
+      'Pool in „Vertrieb“ (Nachrichten mit „Schritt 0“)',
+    );
+    const but = (all: Map<string, OpenQuestion>) =>
+      [...all.values()].map((q) => ({ ...q, subjectLabel: '', detail: '' }));
+    expect(but(named)).toEqual(but(unread));
+    expect(named.get('v/verkauf#A')?.detail).toBe(unread.get('v/verkauf#A')?.detail);
+  });
+
+  it('names what an agent reported on its card alone, by where it lies', async () => {
+    // In a lane the facts know the subprocess, so it is asked about as an element, not as a pool.
+    for (const [lane, text, before, after] of [
+      [
+        false,
+        'Was ist mit dem Pool in „Verkauf“ gemeint?',
+        'Pool in „Verkauf“',
+        'Teilprozess „Packen“ in „Lager“',
+      ],
+      [true, 'Was ist mit „Sub“ gemeint?', '„Sub“', '„Packen“'],
+    ] as const) {
+      const input: OpenQuestionInput = {
+        ...(await libraryInput([{ key: 'v/verkauf', bytes: talks({ A: 'Kunde' }, lane) }])),
+        gaps: [
+          {
+            modelKey: 'v/verkauf',
+            subject: 'v/verkauf#Sub',
+            kind: 'ambiguous-name',
+            text: 'Der Name passt nicht.',
+            handle: 'agent:claude',
+            seq: 300,
+            view: { claimedSeq: 299, shownAnswers: null },
+          },
+        ],
+      };
+      const [named, unread] = [input, withoutBoxes(input)].map((i) =>
+        openQuestions(i).find((q) => q.kind === 'missing-info'),
+      );
+      expect(named).toMatchObject({ text, subjectLabel: after });
+      expect(unread).toEqual({ ...named, subjectLabel: before });
+    }
   });
 });
 

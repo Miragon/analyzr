@@ -192,10 +192,10 @@ export function agentsEffect(
       return `${start} beurteilt er mit ihr neu, auf welchen Schritt der Prozess gehört.`;
     case 'black-box-partner':
       return (
-        `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses ` +
-        'Pools neu, die er schon beurteilt hat' +
+        `${start} beurteilt er mit ihr die offenen möglichen Relationen an diesen Nachrichten ` +
+        'neu, die er schon beurteilt hat' +
         place(
-          'der Prozesse, mit denen der Pool Nachrichten austauscht, solange sie noch nirgends ' +
+          'der Prozesse, die sie senden oder empfangen, solange die noch nirgends ' +
             'angenommen oder vorgemerkt sind',
         )
       );

@@ -112,6 +112,7 @@ const FACTS: RevisionFacts[] = [
       }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'b/billing',
@@ -129,6 +130,7 @@ const FACTS: RevisionFacts[] = [
       }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'c/payment',
@@ -137,6 +139,7 @@ const FACTS: RevisionFacts[] = [
     processes: [proc('c/payment', 'Process_Pay', 'Zahlungsdienst')],
     facts: [],
     messageFlows: [],
+    emptyBoxes: [],
   },
 ];
 

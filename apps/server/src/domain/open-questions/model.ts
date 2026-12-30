@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 
 import {
   OpenQuestionKind,
+  formatRef,
   isInformationalKind,
   parseRef,
   type AmendmentOp,
@@ -356,11 +357,38 @@ export class OpenQuestionIndex extends FactsIndex {
     return entry.info.name ?? entry.info.participantName ?? entry.info.processId;
   }
 
-  /** Display name of an element: a process's name, else the first non-empty label, else its id. */
-  elementName(ref: string): string {
+  /** The name an element has in the facts: a process's name, else the first non-empty label. */
+  private factName(ref: string): string | undefined {
     if (this.processes.has(ref)) return this.processName(ref);
-    const labelled = this.factsAt(ref).find((f) => f.label !== '');
-    return labelled?.label ?? parseRef(ref).elementId;
+    return this.factsAt(ref).find((f) => f.label !== '')?.label;
+  }
+
+  /** Display name of an element: its name in the facts, else that of the box it is ({@link emptyBoxAt}), else its id. */
+  elementName(ref: string): string {
+    return this.factName(ref) ?? this.emptyBoxAt(ref)?.name ?? parseRef(ref).elementId;
+  }
+
+  /**
+   * The name of an element for a question's `text`, which an answer keeps and
+   * a claim shows with it: its name in the facts, else its id, never a box's
+   * (M6 §3.12).
+   */
+  nameInText(ref: string): string {
+    return this.factName(ref) ?? parseRef(ref).elementId;
+  }
+
+  /** A black box by its kind and name: „Pool „Kunde““, or „Pool“ alone where its name is not known. */
+  boxName(ref: string): string {
+    const box = this.emptyBoxAt(ref);
+    if (box === undefined) return 'Pool';
+    return `${box.kind === 'pool' ? 'Pool' : 'Teilprozess'} ${quoteDe(box.name)}`;
+  }
+
+  /** The title of the process an empty subprocess lies in; `null` for a pool and what is no known box. */
+  boxPlace(ref: string): string | null {
+    const box = this.emptyBoxAt(ref);
+    if (!box?.processId) return null;
+    return this.poolTitle(formatRef(parseRef(ref).modelKey, box.processId));
   }
 
   /** `„Element“ in „Prozess“`, or just the element when it is a process or has none. */

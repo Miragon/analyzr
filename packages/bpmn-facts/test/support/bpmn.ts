@@ -1,7 +1,7 @@
 // Builders for hand-written BPMN test documents.
 import { expect } from 'vitest';
 
-import { Fact, MessageFlowInfo, ProcessInfo } from '@analyzr/contracts';
+import { EmptyBox, Fact, MessageFlowInfo, ProcessInfo } from '@analyzr/contracts';
 import type { FactKind } from '@analyzr/contracts';
 
 import { extractFacts } from '../../src/index.ts';
@@ -65,6 +65,7 @@ export function expectValid(result: ExtractResult): void {
   for (const f of result.facts) expect(() => Fact.parse(f), `${f.kind} ${f.ref}`).not.toThrow();
   for (const p of result.processes) expect(() => ProcessInfo.parse(p)).not.toThrow();
   for (const m of result.messageFlows) expect(() => MessageFlowInfo.parse(m)).not.toThrow();
+  for (const b of result.emptyBoxes) expect(() => EmptyBox.parse(b)).not.toThrow();
   const identities = result.facts.map((f) => `${f.kind}#${f.elementId}`);
   expect(new Set(identities).size).toBe(identities.length);
 }

@@ -268,6 +268,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // (`questions answer`, `outside`, `import-answers`), with the contracts' texts and fields it
   // bundles. No command, skill or other script changed.
   '0.1.21': 'ec2882831141f697cef46b1ebaacd911879cfd416cbf2b7537d91780225d01d9',
+  // Facts v2 step 1: the contracts analyzr.mjs bundles know the empty boxes of a revision (EmptyBox).
+  // No command, skill or other script changed.
+  '0.1.22': '1c759e130fb4d1b4392a74b6fe0a108eef229d759bc59697aa7623b39f2a6b2a',
 };
 
 async function pluginFiles(): Promise<string[]> {

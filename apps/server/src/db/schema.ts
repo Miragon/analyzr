@@ -46,6 +46,7 @@ import {
   TrustClass,
   UNSURE_KINDS,
   type DeclaredProcedure,
+  type EmptyBox,
   type ExtractWarning,
   type FactAttrs,
   type MessageFlowInfo,
@@ -322,6 +323,13 @@ export const modelRevision = pgTable(
     /** `ExtractResult.processes` and `.messageFlows` of `@analyzr/bpmn-facts`. */
     processes: jsonb().$type<ProcessInfo[]>().notNull(),
     messageFlows: jsonb().$type<MessageFlowInfo[]>().notNull(),
+    /**
+     * `ExtractResult.emptyBoxes` (M6 §3.12): pools without a process and
+     * subprocesses without content, beside the facts and never hashed; `[]`
+     * for none, null for revisions stored before (migration 0029), of which
+     * the server reads those it works with again when it starts.
+     */
+    emptyBoxes: jsonb().$type<EmptyBox[]>(),
     source: jsonb().$type<RevisionSource>().notNull(),
     /**
      * The extractor's warnings for these bytes, written at insert (M6 S2a;
