@@ -7,7 +7,7 @@
  * hashes (over `facts.head`) and a dry run's (over the would-be facts,
  * `headFactOrder`) rest on this one comparator. Pure.
  */
-import type { Fact } from '@analyzr/contracts';
+import type { Fact, ProjectFacts } from '@analyzr/contracts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -21,4 +21,14 @@ export function compareStoredFacts(
     byCodePoint(a.kind, b.kind) ||
     byCodePoint(a.elementId, b.elementId)
   );
+}
+
+/**
+ * Every fact of a head in the order `facts.head` lists it
+ * ({@link compareStoredFacts}). An extracted model lists its kinds in the
+ * enum's order instead, and a process's first start and end labels
+ * (`processOwnFields`) follow the order.
+ */
+export function headFactOrder(projectFacts: Pick<ProjectFacts, 'models'>): Fact[] {
+  return projectFacts.models.flatMap((m) => m.facts).sort(compareStoredFacts);
 }

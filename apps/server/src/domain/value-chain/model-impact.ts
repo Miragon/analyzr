@@ -49,7 +49,7 @@ import {
   type ValueChainId,
 } from '@analyzr/contracts';
 
-import { compareStoredFacts } from '../fact-order.ts';
+import { headFactOrder } from '../fact-order.ts';
 import type {
   ChainTaskRecord,
   PlacementRecord,
@@ -117,17 +117,6 @@ export interface PlacementImpactInput extends ChainRead {
   headChange: boolean;
   /** Whether the write queues the placement task (a created or revised file with other facts). */
   triggered: boolean;
-}
-
-/**
- * Every fact of a head in the order `facts.head` lists it
- * (`compareStoredFacts`: by model key, then kind and element id in code
- * point order). An extracted model lists its kinds in the enum's order
- * instead, and a process's first start and end labels (`processOwnFields`)
- * follow the order.
- */
-export function headFactOrder(projectFacts: Pick<ProjectFacts, 'models'>): Fact[] {
-  return projectFacts.models.flatMap((m) => m.facts).sort(compareStoredFacts);
 }
 
 /** A placement as the pipeline reads it. */

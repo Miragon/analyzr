@@ -45,7 +45,7 @@ import { parse } from 'yaml';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
 import { createStore } from '../../src/db/store.ts';
-import { headFactOrder } from '../../src/domain/value-chain/model-impact.ts';
+import { headFactOrder } from '../../src/domain/fact-order.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import {
   corpusFiles,

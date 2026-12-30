@@ -32,11 +32,12 @@ async function asked(before: RelationRecord[], after: RelationRecord[]): Promise
   const tx = {
     relations: { all: () => Promise.resolve(after) },
     revisions: { headHashes: () => Promise.resolve(new Map()) },
-    models: {
-      findByKey: (_: string, key: string) => {
-        out.push(key);
-        return Promise.resolve(undefined);
+    tasks: {
+      offers: (_: string, keys: Iterable<string>) => {
+        out.push(...keys);
+        return Promise.resolve([]);
       },
+      setRequeueAfter: () => Promise.resolve(),
     },
   } as unknown as Tx;
   await requeueUnsettled(

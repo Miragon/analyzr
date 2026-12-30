@@ -75,6 +75,7 @@ import type {
   HeadFact,
   HeadFactFilter,
   HeadTrustRow,
+  ModelOffer,
   ModelRecord,
   ModelTaskRecord,
   ModelView,
@@ -1922,8 +1923,59 @@ function repos(db: Conn): Tx {
           .limit(1);
         return rows[0] ? toChainTaskRecord(rows[0]) : null;
       },
+      async offers(projectId, modelKeys) {
+        const out: ModelOffer[] = [];
+        for (const keys of chunks([...new Set(modelKeys)].sort(), INSERT_CHUNK)) {
+          const rows = await db
+            .select({
+              id: s.model.id,
+              key: s.model.key,
+              revisionId: s.modelRevision.id,
+              factsHash: s.modelRevision.factsHash,
+              taskId: s.analysisTask.id,
+              state: s.analysisTask.state,
+            })
+            .from(s.model)
+            .innerJoin(s.modelRevision, liveHead)
+            .leftJoin(
+              s.analysisTask,
+              and(
+                eq(s.analysisTask.projectId, s.model.projectId),
+                eq(s.analysisTask.modelId, s.model.id),
+                eq(s.analysisTask.kind, 'relations'),
+                inArray(s.analysisTask.state, ['queued', 'claimed']),
+              ),
+            )
+            .where(
+              and(
+                eq(s.model.projectId, projectId),
+                inArray(s.model.key, keys),
+                isNull(s.model.deletedSeq),
+              ),
+            );
+          const byKey = new Map(rows.map((r) => [r.key, r]));
+          for (const key of keys) {
+            const r = byKey.get(key);
+            if (!r) continue;
+            out.push({
+              model: { id: r.id as ModelId, key },
+              head: { id: r.revisionId as RevisionId, factsHash: r.factsHash },
+              open:
+                r.taskId === null || r.state === null
+                  ? null
+                  : { id: r.taskId as AnalysisTaskId, state: r.state },
+            });
+          }
+        }
+        return out;
+      },
       async insert(t) {
         await db.insert(s.analysisTask).values(taskRow(t));
+      },
+      async insertMany(rows) {
+        for (const chunk of chunks(rows.map(taskRow), INSERT_CHUNK)) {
+          await db.insert(s.analysisTask).values(chunk);
+        }
       },
       async setState(projectId, id, state, lastError) {
         await db
@@ -2154,11 +2206,13 @@ function repos(db: Conn): Tx {
           .set({ shownAnswers: answers.length === 0 ? null : [...answers] })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
-      async setRequeueAfter(projectId, id) {
-        await db
-          .update(s.analysisTask)
-          .set({ requeueAfter: true })
-          .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
+      async setRequeueAfter(projectId, ...ids) {
+        for (const chunk of chunks(ids, INSERT_CHUNK)) {
+          await db
+            .update(s.analysisTask)
+            .set({ requeueAfter: true })
+            .where(and(eq(s.analysisTask.projectId, projectId), inArray(s.analysisTask.id, chunk)));
+        }
       },
       async release(projectId, id, reason) {
         await db

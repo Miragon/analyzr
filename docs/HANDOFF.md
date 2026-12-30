@@ -100,12 +100,14 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-30 (M6 S7 released, owner decisions 63 and 64):** `main` is `0a08c35`, the squash
+- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 65):** `main` is `e145e94`, the squash
   merge of
-  [#102 feat: people's answers reach the agents, and agents report what a model lacks (M6 S7, the release)](https://github.com/Miragon/analyzr/pull/102),
-  and with it all three things the owner ordered in decision 60 are done. The pull request that
-  wrote this line brings the open dependency updates (decision 64 (2)). Nothing else is ordered;
-  what S7 left open is in §7 ("Open after S7's release").
+  [#103 fix(deps): the open dependency updates and two new advisories](https://github.com/Miragon/analyzr/pull/103),
+  after `0a08c35`,
+  [#102 feat: people's answers reach the agents, and agents report what a model lacks (M6 S7, the release)](https://github.com/Miragon/analyzr/pull/102):
+  all three things the owner ordered in decision 60 are done, and the dependencies with them. Next
+  (decision 65): **„Fachliche Modelle“** (facts v2, with a plan for the owner first), **„Tempo bei
+  großen Projekten“** (the pull request that wrote this line) and **„Update auf hono 5“**.
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),
@@ -2242,8 +2244,15 @@ and code are in English.
     [#94 fix(deps): bump the npm-minor-patch group across 1 directory with 3 updates](https://github.com/Miragon/analyzr/pull/94)
     (@hono/node-server 2.2.0, @hono/zod-openapi 1.7.0, @testcontainers/postgresql 12.2.4; its own CI
     fails only on the stale notices, and the override pinned the first one, so it tested 2.1.13) and
-    the two new advisories (minimatch, @grpc/grpc-js; DEVELOPMENT.md "Dependencies"). The merge
-    needs its own OK.
+    the two new advisories (minimatch, @grpc/grpc-js; DEVELOPMENT.md "Dependencies"). Merged as
+    `e145e94` („Ja, mergen“).
+65. **What comes after S7 and the dependencies** (2026-12-30), all three of the choices offered:
+    (1) **„Fachliche Modelle“**, facts v2 (M6 §3.11, §6): models without execution data analysed
+    better, such as collapsed subprocesses and external pools; it starts with a plan for the owner.
+    (2) **„Tempo bei großen Projekten“**: an answer to an open question read the project three to
+    four times; one small pull request. (3) **„Update auf hono 5“**: the major version of the
+    server's web framework in a pull request of its own, with all routes checked (#86 alone does
+    not do it: the override pins hono 4). Every merge needs the owner's OK again.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -4333,13 +4342,13 @@ released procedures, claim inputs or the MCP surface before the owner's live run
 landscapes a human imports (since S2c-1 a derived landscape's unique calls reach agents' claims as
 unsettled rule proposals, M6 §8 "S7").
 
-**Open after S7's release**, none of it urgent: one answer reads the project three to four times
-(`value-chain/queue.ts`, `rejudge.ts`), and `requeueAfterLoss` in `ingest.ts` asks six queries per
-model that lost judgements, which a project of hundreds of models feels; when the last mark is
-taken back in a project without other questions, the keyboard focus falls to the page; and, as
-before S7, an agent that holds the tasks of both models of a pair while one of them is uploaded
-again replaces its own newer judgement when it submits the older task last: the pair then rests on
-the version before until one of the two models has its next task.
+**Open after S7's release**, none of it urgent: when the last mark is taken back in a project
+without other questions, the keyboard focus falls to the page; and, as before S7, an agent that
+holds the tasks of both models of a pair while one of them is uploaded again replaces its own newer
+judgement when it submits the older task last: the pair then rests on the version before until one
+of the two models has its next task. The third point, that one answer read the project three to
+four times and a revoked token cost six queries per model, is done (decision 65 (2);
+DEVELOPMENT.md "What an answer reads").
 
 ### Bounds on parsing BPMN (decision 34)
 

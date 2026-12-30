@@ -36,6 +36,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  type AnalysisTaskId,
   newId,
   type AmendmentCounts,
   type BpmnRefusalStep,
@@ -94,6 +95,7 @@ import {
   type ExtractFailure,
   type ExtractOutcome,
   type Extracted,
+  type ModelOffer,
   type ModelRecord,
   type ModelTaskDetail,
   type ModelTaskRecord,
@@ -753,7 +755,9 @@ export async function queueAnalysis(
  * needs, too, is marked with it as well: what was lost may be a gap, which
  * leaves no pair to judge, and the task must not go with a mark that is taken
  * back (`takeBackQueued`). A release needs no such mark: until the task is
- * done, the model has no analysis under the new procedure.
+ * done, the model has no analysis under the new procedure. A release and a
+ * token's revocation may bring every model of the project: a fixed number of
+ * statements reads and writes them all.
  */
 export async function requeueAfterLoss(
   tx: Tx,
@@ -762,17 +766,17 @@ export async function requeueAfterLoss(
   modelKeys: Iterable<string>,
   reason: RelationsQueueReason = 'judgement withdrawn',
 ): Promise<void> {
-  for (const key of [...new Set(modelKeys)].sort()) {
-    const model = await tx.models.findByKey(projectId, key);
-    if (!model?.headRevisionId || model.deletedSeq !== null) continue;
-    const open = await tx.tasks.latest(projectId, model.id, ['queued', 'claimed']);
-    if (open?.state === 'claimed' || (open && reason === 'judgement withdrawn')) {
-      await tx.tasks.setRequeueAfter(projectId, open.id);
-    }
-    if (open) continue;
-    const head = await tx.revisions.findInProject(projectId, model.id, model.headRevisionId);
-    if (head) await queueTask(tx, actor, projectId, model, head, reason);
+  const keys = new Set(modelKeys);
+  if (keys.size === 0) return;
+  const later: AnalysisTaskId[] = [];
+  const due: ModelOffer[] = [];
+  for (const offer of await tx.tasks.offers(projectId, keys)) {
+    const { open } = offer;
+    if (open === null) due.push(offer);
+    else if (open.state === 'claimed' || reason === 'judgement withdrawn') later.push(open.id);
   }
+  await tx.tasks.setRequeueAfter(projectId, ...later);
+  await queueTasks(tx, actor, projectId, due, reason);
 }
 
 /** Why a relations task is queued (the `reason` of `analysis.queued`). */
@@ -796,35 +800,52 @@ export async function queueTask(
   revision: Pick<RevisionRecord, 'id' | 'factsHash'>,
   reason: RelationsQueueReason,
 ): Promise<ModelTaskRecord> {
-  const id = newId('analysisTask');
-  const seq = await tx.events.append(projectId, {
-    type: 'analysis.queued',
-    principalId: actor.principalId,
-    clientId: actor.clientId,
-    subjectRef: model.key,
-    payload: {
-      taskId: id,
-      kind: 'relations',
-      modelId: model.id,
-      modelKey: model.key,
-      revisionId: revision.id,
-      factsHash: revision.factsHash,
-      reason,
-    },
-  });
-  const task: ModelTaskRecord = {
-    id,
+  const [task] = await queueTasks(tx, actor, projectId, [{ model, head: revision }], reason);
+  if (!task) throw new Error(`no task was queued for ${model.key}`);
+  return task;
+}
+
+/** {@link queueTask} for several models in order, in multi-row statements. */
+async function queueTasks(
+  tx: Tx,
+  actor: Actor,
+  projectId: ProjectId,
+  of: readonly Pick<ModelOffer, 'model' | 'head'>[],
+  reason: RelationsQueueReason,
+): Promise<ModelTaskRecord[]> {
+  if (of.length === 0) return [];
+  const ids = of.map(() => newId('analysisTask'));
+  const seqs = await tx.events.appendMany(
+    projectId,
+    of.map(({ model, head }, i) => ({
+      type: 'analysis.queued',
+      principalId: actor.principalId,
+      clientId: actor.clientId,
+      subjectRef: model.key,
+      payload: {
+        taskId: ids[i],
+        kind: 'relations',
+        modelId: model.id,
+        modelKey: model.key,
+        revisionId: head.id,
+        factsHash: head.factsHash,
+        reason,
+      },
+    })),
+  );
+  const tasks = of.map(({ model, head }, i): ModelTaskRecord => ({
+    id: ids[i] as AnalysisTaskId,
     projectId,
     subjectKind: 'model',
     modelId: model.id,
-    revisionId: revision.id,
+    revisionId: head.id,
     kind: 'relations',
-    factsHash: revision.factsHash,
+    factsHash: head.factsHash,
     state: 'queued',
-    seq,
-  };
-  await tx.tasks.insert(task);
-  return task;
+    seq: seqs[i] as number,
+  }));
+  await tx.tasks.insertMany(tasks);
+  return tasks;
 }
 
 /** Cancels an open task and records `analysis.cancelled`. */
