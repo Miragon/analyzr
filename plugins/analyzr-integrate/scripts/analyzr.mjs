@@ -10874,6 +10874,7 @@ const OpenQuestionKind = _enum([
 	"summary-note",
 	"unjudged",
 	"black-box-partner",
+	"same-name-process",
 	"unlabelled-boundary",
 	"message-without-name",
 	"undocumented-process",
@@ -11095,6 +11096,8 @@ const OpenQuestionAction = object({
 	pick: OpenQuestionPick.optional(),
 	multiple: boolean().optional(),
 	suggested: array(Ref).optional(),
+	sameName: array(Ref).optional(),
+	target: Ref.optional(),
 	proposals: array(OpenQuestionLinkProposal).optional(),
 	exclude: array(Ref).optional(),
 	choices: array(Ref).optional(),
@@ -15476,8 +15479,12 @@ function primaryAction(q) {
 function withSuggestions(q) {
 	return q.actions.filter((a) => (a.suggested?.length ?? 0) > 0);
 }
+function sameNamed(q) {
+	const link = q.actions.find((a) => a.type === "link");
+	return (link?.sameName ?? []).filter((ref) => !link?.suggested?.includes(ref));
+}
 function hasSuggestions(items) {
-	return items.some((q) => withSuggestions(q).length > 0);
+	return items.some((q) => withSuggestions(q).length > 0 || sameNamed(q).length > 0);
 }
 const PREFILL_SHOWN = 60;
 function amendLines(q) {
@@ -15510,7 +15517,11 @@ function formatQuestions(items, names = new Map()) {
 		model: modelColumn(q),
 		action: primaryAction(q),
 		question: `${oneLine(q.subjectLabel)}: ${oneLine(q.text)}${q.state === "answered" ? ANSWERED : ""}`,
-		suggestions: [...withSuggestions(q).flatMap((a) => [`      suggested for ${a.type}: ${a.suggested.map((ref) => targetLabel(ref, names)).join(", ")}`, ...(a.proposals ?? []).map((p) => `        ${p.target}: accepts the ${p.type} proposal ${p.from} → ${p.to} (${p.relation})`)]), ...amendLines(q)]
+		suggestions: [
+			...withSuggestions(q).flatMap((a) => [`      suggested for ${a.type}: ${a.suggested.map((ref) => targetLabel(ref, names)).join(", ")}`, ...(a.proposals ?? []).map((p) => `        ${p.target}: accepts the ${p.type} proposal ${p.from} → ${p.to} (${p.relation})`)]),
+			...sameNamed(q).length > 0 ? [`      same name, for link: ${sameNamed(q).map((ref) => targetLabel(ref, names)).join(", ")}`] : [],
+			...amendLines(q)
+		]
 	}))];
 	const width = (k) => Math.max(...rows.map((r) => r[k].length));
 	const [id, unlocks, kind, model, action] = [

@@ -8,16 +8,26 @@
  * extractor warnings and was checked on synthetic fixtures, since no corpus
  * model draws a warning. Pure.
  */
-import type { ExtractWarning, Fact, MessageFlowInfo, OpenQuestionKind } from '@analyzr/contracts';
+import { normalizeKey } from '@analyzr/bpmn-facts';
+import {
+  formatRef,
+  type ExtractWarning,
+  type Fact,
+  type MessageFlowInfo,
+  type OpenQuestionKind,
+} from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
 import { isUnnamedBoundary } from '../facts-index.ts';
 import { isAssigned } from '../judgements.ts';
+import { processKey } from '../partner-links.ts';
 import type { Draft, OpenQuestionIndex } from './model.ts';
+import { processesNamedLike, sameNameText } from './same-name.ts';
 
 /** The gap signals of S4, in the order the read model lists them. */
 export const GAP_SIGNALS = [
   'black-box-partner',
+  'same-name-process',
   'unlabelled-boundary',
   'message-without-name',
   'undocumented-process',
@@ -142,8 +152,13 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
           (ix.emptyBoxAt(box)?.kind === 'subprocess'
             ? 'Der Teilprozess hat im Modell keinen Inhalt'
             : 'Der Pool hat im Modell keinen Prozess') +
-          ': ein externer Partner, oder ein Prozess, dessen Modell fehlt. ' +
-          `Nachrichtenflüsse: ${listed.join('; ')}.`,
+          [
+            ': ein externer Partner, oder ein Prozess, dessen Modell fehlt.',
+            sameNameText(ix, processesNamedLike(ix, 'black-box-partner', box)),
+            `Nachrichtenflüsse: ${listed.join('; ')}.`,
+          ]
+            .filter((part) => part !== '')
+            .join(' '),
         refs: [box, ...inside],
         raisedBy: rule(ix, model.modelKey),
         anchors: { refs: inside },
@@ -251,6 +266,49 @@ function messagesWithoutName(ix: OpenQuestionIndex): Draft[] {
         refs: [f.ref],
         raisedBy: rule(ix, model.modelKey),
         anchors: { refs: [f.ref] },
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * `same-name-process` (M6 §3.12): a subprocess without content that is named
+ * exactly like a process, as exports draw a link to another diagram. A
+ * question, never a relation: the name alone decides nothing. None where
+ * its process has an accepted relation to one of them already, nor where a
+ * message flow ends at it (its `black-box-partner` item offers the same).
+ */
+function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
+  const out: Draft[] = [];
+  for (const model of ix.input.projectFacts.models) {
+    for (const box of model.emptyBoxes ?? []) {
+      if (box.kind !== 'subprocess' || ix.messageFlowsAt(box.ref).length > 0) continue;
+      const named = processesNamedLike(ix, 'same-name-process', box.ref);
+      const [first] = named;
+      const place = ix.boxPlace(box.ref);
+      if (first === undefined || place === null) continue;
+      const own = processKey(ix, formatRef(model.modelKey, box.processId ?? ''));
+      const targets = new Set(named.map((p) => p.ref));
+      if (ix.linkedTo(own, targets)) continue;
+      out.push({
+        kind: 'same-name-process',
+        source: 'signal',
+        subject: { type: 'ref', id: box.ref },
+        subjectLabel: `${ix.boxName(box.ref)} in ${quoteDe(place)}`,
+        // Asked again when another process takes the name, or the subprocess gets another one.
+        version: [normalizeKey(box.name), ...targets].join('|'),
+        modelKeys: sorted([model.modelKey, ...named.map((p) => ix.modelOf(p.ref))]),
+        text:
+          named.length === 1
+            ? `Steht der Teilprozess für den Prozess ${quoteDe(first.name)}?`
+            : 'Steht der Teilprozess für einen der gleichnamigen Prozesse?',
+        detail:
+          'Der Teilprozess hat im Modell keinen Inhalt; oft steht so einer für ein anderes ' +
+          `Diagramm. ${sameNameText(ix, named)}`,
+        refs: [box.ref, ...targets],
+        raisedBy: rule(ix, model.modelKey),
+        anchors: { refs: [box.ref] },
       });
     }
   }
@@ -548,6 +606,7 @@ const SIGNALS: Readonly<Record<GapSignal, (ix: OpenQuestionIndex) => Draft[]>> =
   'message-without-name': messagesWithoutName,
   'undocumented-process': undocumentedProcesses,
   'isolated-process': isolatedProcesses,
+  'same-name-process': sameNameProcesses,
   'descriptive-model': descriptiveModels,
   'extractor-loss': extractorLosses,
 };

@@ -31,6 +31,7 @@ import { placementBasisOf } from '../value-chain/placement-state.ts';
 import { descendantsOf, linkTarget } from '../value-chain/structure.ts';
 import { basisOf } from '../views.ts';
 import type { Draft, OpenQuestionIndex } from './model.ts';
+import { processesNamedLike, sameNameText } from './same-name.ts';
 
 export { noLinkCode };
 
@@ -119,9 +120,14 @@ export function findingQuestions(ix: OpenQuestionIndex): Draft[] {
             f.kind === 'dynamic-call'
               ? `Das Ziel ist der Ausdruck ${quoteDe(target)}; welcher Prozess gemeint ist, ` +
                 'wird erst beim Ausführen bestimmt.'
-              : target.trim() === ''
-                ? 'Im Modell ist kein Ziel eingetragen.'
-                : `Das eingetragene Ziel ${quoteDe(target)} gibt es in keinem Modell.`,
+              : [
+                  target.trim() === ''
+                    ? 'Im Modell ist kein Ziel eingetragen.'
+                    : `Das eingetragene Ziel ${quoteDe(target)} gibt es in keinem Modell.`,
+                  sameNameText(ix, processesNamedLike(ix, 'call-target-unknown', first)),
+                ]
+                  .filter((part) => part !== '')
+                  .join(' '),
           anchors: { refs: [first] },
         };
       }

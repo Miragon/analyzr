@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 
+import { normalizeKey } from '@analyzr/bpmn-facts';
 import {
   OpenQuestionKind,
   formatRef,
@@ -264,9 +265,20 @@ export interface Draft {
   standsFor?: readonly AskedQuestion[];
 }
 
+/** A process and the name of its that something else has too. */
+export interface NamedProcess {
+  ref: string;
+  name: string;
+}
+
+/** Most processes of one name {@link OpenQuestionIndex.processesNamed} tells of. */
+export const SAME_NAME_LIMIT = 3;
+
 /** Lookups over the input, built once per read: the head facts', and what stands at them. */
 export class OpenQuestionIndex extends FactsIndex {
   readonly input: OpenQuestionInput;
+  /** The processes by each of their normalized names, on first use. */
+  private named: ReadonlyMap<string, NamedProcess[]> | undefined;
   /** Open decisions (pair keys) at each ref. */
   private readonly openPairs = new Map<string, Set<string>>();
   readonly openProcesses: ReadonlySet<string>;
@@ -382,6 +394,57 @@ export class OpenQuestionIndex extends FactsIndex {
     const box = this.emptyBoxAt(ref);
     if (box === undefined) return 'Pool';
     return `${box.kind === 'pool' ? 'Pool' : 'Teilprozess'} ${quoteDe(box.name)}`;
+  }
+
+  /**
+   * The processes named exactly like `name`, but for case, punctuation and
+   * umlauts (`normalizeKey`), without those of `besides`: by their own name,
+   * their pool's or, where it is the only one of its file, the model's. By
+   * ref; none where there are more than {@link SAME_NAME_LIMIT}, since a name
+   * many share says nothing.
+   */
+  processesNamed(name: string, besides: Iterable<string>): NamedProcess[] {
+    const skip = new Set(besides);
+    const found = (this.byName().get(normalizeKey(name)) ?? []).filter((p) => !skip.has(p.ref));
+    return found.length > SAME_NAME_LIMIT ? [] : found;
+  }
+
+  /** Whether an accepted relation leads from a process to one of these, from and to whichever elements. */
+  linkedTo(process: string, targets: ReadonlySet<string>): boolean {
+    return [...(this.processes.get(process)?.refs ?? [])].some((ref) =>
+      (this.relationsAt.get(ref) ?? []).some(
+        (r) =>
+          r.fromRef === ref &&
+          r.status === 'accepted' &&
+          r.endpointState !== 'missing' &&
+          targets.has(this.processOf(r.toRef) ?? r.toRef),
+      ),
+    );
+  }
+
+  private byName(): ReadonlyMap<string, NamedProcess[]> {
+    if (this.named !== undefined) return this.named;
+    const perModel = new Map<string, number>();
+    for (const p of this.processes.values()) {
+      perModel.set(p.modelKey, (perModel.get(p.modelKey) ?? 0) + 1);
+    }
+    const named = new Map<string, NamedProcess[]>();
+    for (const p of [...this.processes.values()].sort((a, b) => byCodePoint(a.ref, b.ref))) {
+      const model = this.input.models.get(p.modelKey)?.name;
+      const seen = new Set<string>();
+      for (const name of [
+        p.info.name,
+        p.info.participantName,
+        perModel.get(p.modelKey) === 1 ? model : null,
+      ]) {
+        const key = normalizeKey(name ?? '');
+        if (!name || key === '' || seen.has(key)) continue;
+        seen.add(key);
+        named.set(key, [...(named.get(key) ?? []), { ref: p.ref, name }]);
+      }
+    }
+    this.named = named;
+    return named;
   }
 
   /** The title of the process an empty subprocess lies in; `null` for a pool and what is no known box. */
@@ -620,6 +683,7 @@ export const OPEN_QUESTION_GROUP_RULES: Readonly<Record<OpenQuestionKind, GroupR
   'summary-note': 'info',
   unjudged: 'ask',
   'black-box-partner': 'ask',
+  'same-name-process': 'ask',
   'unlabelled-boundary': 'ask',
   'message-without-name': 'ask',
   'undocumented-process': 'ask',

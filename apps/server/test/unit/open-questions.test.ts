@@ -283,14 +283,16 @@ describe('the gap signals', () => {
       nameless[name] = tally;
     }
     const none = Object.fromEntries(GAP_SIGNALS.map((s) => [s, 0]));
+    const named = { ...none, 'same-name-process': 10 };
     expect(counts).toEqual({
       baseline: { ...none, 'black-box-partner': 6 },
       'engine-stripped': { ...none, 'black-box-partner': 6 },
-      descriptive: { ...none, 'black-box-partner': 6, 'descriptive-model': 31 },
-      pools: { ...none, 'black-box-partner': 50, 'descriptive-model': 31 },
-      tasks: { ...none, 'black-box-partner': 50, 'isolated-process': 2, 'descriptive-model': 31 },
+      // The calls drawn as subprocesses without content keep the name of what they call.
+      descriptive: { ...named, 'black-box-partner': 6, 'descriptive-model': 31 },
+      pools: { ...named, 'black-box-partner': 50, 'descriptive-model': 31 },
+      tasks: { ...named, 'black-box-partner': 50, 'isolated-process': 2, 'descriptive-model': 31 },
       'no-docs': {
-        ...none,
+        ...named,
         'black-box-partner': 50,
         'undocumented-process': 32,
         'isolated-process': 2,

@@ -1,5 +1,5 @@
 import type { OpenQuestion } from '@analyzr/client';
-import { answerRoleLabel } from '@analyzr/contracts/open-question-labels';
+import { NO_PROCESS_LABEL, answerRoleLabel } from '@analyzr/contracts/open-question-labels';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -308,7 +308,10 @@ export function QuestionItem({
   // The process an element lies in, where the subject is an element of a process; for a
   // relation (a hold) the processes of both ends, whose element names are often the same.
   const inProcess =
-    !compact && q.subject.type === 'ref' && q.kind !== 'black-box-partner'
+    !compact &&
+    q.subject.type === 'ref' &&
+    q.kind !== 'black-box-partner' &&
+    q.kind !== 'same-name-process'
       ? resolve(q.subject.id).processName
       : null;
   const relationIn = compact ? null : relationProcessesText(q, resolve);
@@ -466,7 +469,7 @@ function DoneItem({
     >
       <EarthIcon className="size-4 shrink-0 text-success" aria-hidden />
       <span className="text-muted-foreground" data-testid="question-state">
-        {OPEN_QUESTION_STATES.answered}
+        {q.kind === 'same-name-process' ? NO_PROCESS_LABEL : OPEN_QUESTION_STATES.answered}
       </span>
       <span aria-hidden className="text-muted-foreground">
         ·

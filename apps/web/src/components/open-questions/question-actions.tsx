@@ -1,6 +1,7 @@
 import type {
   OpenQuestion,
   OpenQuestionAction,
+  OpenQuestionActionBody,
   OpenQuestionWithdrawCompare,
 } from '@analyzr/client';
 import { Link, useRouterState } from '@tanstack/react-router';
@@ -83,6 +84,7 @@ const ICONS: Record<OpenQuestionAction['type'], LucideIcon> = {
 function hasPanel(action: OpenQuestionAction): boolean {
   switch (action.type) {
     case 'link':
+      return action.target === undefined;
     case 'choose-copy':
     case 'amend':
       return true;
@@ -281,11 +283,11 @@ const isGone = (error: unknown) =>
   error instanceof ApiError && error.status === 404 && error.problem.code === 'not-found';
 
 /**
- * A stable key of an action within its item (types repeat: `place` on a step
- * and on `@outside`, `withdraw-amendment` of one amendment and of all).
+ * A stable key of an action within its item (types repeat: `link` to the
+ * process of the same name and by a picker, `place` on a step and on `@outside`, `withdraw-amendment` of one amendment and of all).
  */
 const keyOf = (a: OpenQuestionAction) =>
-  `${a.type}:${a.pick ?? ''}:${a.step ?? ''}:${a.withdraw?.amendment ?? ''}:${a.amend?.targets[0]?.op ?? ''}`;
+  `${a.type}:${a.pick ?? ''}:${a.target ?? ''}:${a.step ?? ''}:${a.withdraw?.amendment ?? ''}:${a.amend?.targets[0]?.op ?? ''}`;
 
 /** „Kennung kopieren“: the id for `analyzr questions …`, never shown on the card (P2). */
 async function copyId(id: string): Promise<void> {
@@ -390,10 +392,12 @@ export function QuestionActions({
       }
       return;
     }
-    const body =
+    const body: OpenQuestionActionBody =
       action.type === 'outside'
-        ? ({ type: 'outside' } as const)
-        : ({ type: 'place', step: action.step ?? '' } as const);
+        ? { type: 'outside' }
+        : action.type === 'link'
+          ? { type: 'link', targets: [action.target ?? ''] }
+          : { type: 'place', step: action.step ?? '' };
     try {
       const result = await act.mutateAsync({ questionId: q.id, body });
       feedback.done(q, action.type, result);

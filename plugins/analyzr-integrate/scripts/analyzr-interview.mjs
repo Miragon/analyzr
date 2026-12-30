@@ -7495,6 +7495,7 @@ const OPEN_QUESTION_KIND_LABELS = {
 	"summary-note": "Zusammenfassung eines Agenten",
 	unjudged: "Paare ohne Urteil",
 	"black-box-partner": "Pool ohne Prozess",
+	"same-name-process": "Teilprozess heißt wie ein Prozess",
 	"unlabelled-boundary": "Start oder Ende ohne Namen",
 	"message-without-name": "Nachricht ohne Namen",
 	"undocumented-process": "Prozess ohne Dokumentation",

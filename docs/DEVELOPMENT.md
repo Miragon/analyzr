@@ -2607,7 +2607,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.22, M6 §3.12) and moves with every
+version lives in its own `.claude-plugin/plugin.json` (0.1.23, M6 §3.12) and moves with every
 change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a sha256 over
 the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned
 (no `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
@@ -3631,9 +3631,10 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   one question per model listing the elements skipped on import: duplicate, illegal or missing ids
   and unparsable content, not a dropped diagram element or a vendor's element; revisions stored
   before S2a carry none).
-- **Signals** over the head facts: `black-box-partner`, `unlabelled-boundary`,
-  `undocumented-process`, `isolated-process` and `descriptive-model` (informational);
-  `message-without-name` is off (it duplicates `message-partner-missing`), its kind reserved.
+- **Signals** over the head facts: `black-box-partner`, `same-name-process` (M6 §3.12, over the
+  empty boxes beside the facts), `unlabelled-boundary`, `undocumented-process`, `isolated-process`
+  and `descriptive-model` (informational); `message-without-name` is off (it duplicates
+  `message-partner-missing`), its kind reserved.
 - **Item:** `id` (`q-` + 16 hex of `sha256(kind|subject|source version)`, new when the source
   changes), `kind`, `source`, `group` (UX2a: `ask` „Zu klären“, `agent` „Fragen der Agenten“, on
   their proposals and, since M6 S7, on what the models lack, `proposal` decided on the value chain,
@@ -5959,10 +5960,13 @@ meantime is not left out. A file the server has no room for is tried again after
 what it could not read is logged and tried at the next start. With one parse worker (one or two
 CPUs) a request may wait for one such file. Where no box was found no event is written, so the
 project's „Zuletzt geändert“ stays. `FactsIndex.emptyBoxAt` gives a ref's box to the open questions,
-for `subjectLabel` and `detail`; nothing else on the server reads them. So whoever reads the open
-questions sees the names, agents over `list_open_questions` too. A claim, and a question's `text`,
-which an answer keeps for one (`nameInText`), must not have them before the release that tells
-agents about them.
+for `subjectLabel`, `detail`, the processes of the same name (`same-name.ts`: `sameName` and
+`target` of a `link`) and the signal `same-name-process`; nothing else on the server reads them. So
+whoever reads the open questions sees the names, agents over `list_open_questions` too. A claim, and
+a question's `text`, which an answer keeps for one (`nameInText`), must not have them before the
+release that tells agents about them. The text of `same-name-process` has one, since no answer to it
+reaches a claim: the subprocess has no fact, so `subjectVersion` is null (`agentsNever`). Hence the
+signal leaves out a subprocess at the end of a message flow, which has a version.
 
 **Model amendments** (`packages/bpmn-facts/src/amend.ts`, M6 S5c-2, decision 25). BPMN is written
 only by byte-preserving splices, never through a bpmn-moddle round trip (bpmn-moddle drops what it
@@ -7321,6 +7325,13 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `list_open_questions`; stored models read once with every other row as it was; amended heads,
   deleted models and older revisions; a withdrawal meanwhile; no room, a file refused now, a project
   that fails).
+- Facts v2 step 2 "The same name": server unit `same-name.test.ts` (what is asked and offered for a
+  subprocess, a pool and a call, by which names, what ends or renews the question, where the link
+  starts, and on `nordwind-handel` drawn without calls and messages that every named process is the
+  right one), integration `empty-boxes.test.ts` (a yes, a no and its withdrawal, nothing of either
+  in a claim), web `open-question-actions.test.tsx`, `open-question-pickers-lib.test.ts` and
+  `open-questions-lib.test.ts` (one click with „Rückgängig“, the picker's „Heißt genauso“, the no
+  beside the yes), CLI `questions.test.ts`.
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when

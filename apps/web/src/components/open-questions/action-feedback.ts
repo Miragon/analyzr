@@ -150,7 +150,7 @@ export function useActionFeedback(project: string, resolve: RefResolver) {
     () => ({
       /** The toast after an action that ran. */
       done(q: OpenQuestion, type: OpenQuestionAction['type'], result: OpenQuestionActionResult) {
-        const told = actionToast(type, result, resolve);
+        const told = actionToast(type, result, resolve, q.kind);
         const warning = storedNoteWarning(result.warnings);
         const text =
           warning === null ? told : { ...told, description: `${told.description} ${warning}` };
@@ -163,7 +163,10 @@ export function useActionFeedback(project: string, resolve: RefResolver) {
             ...text,
             action: {
               label: 'Rückgängig',
-              altText: 'Markierung „außerhalb der Landschaft“ zurücknehmen',
+              altText:
+                q.kind === 'same-name-process'
+                  ? 'Die Antwort „Nein“ zurücknehmen'
+                  : 'Markierung „außerhalb der Landschaft“ zurücknehmen',
               onAction: () => void withdrawMark(queryClient, project, q.id, answerId),
             },
           });

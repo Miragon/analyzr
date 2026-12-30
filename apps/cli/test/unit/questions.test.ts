@@ -433,6 +433,19 @@ describe('analyzr questions (actions in the table)', () => {
     expect(formatQuestions(ACTIONS.slice(0, 1))[2]).toBe(
       `      suggested for link: ${BRIEF}, ${DRUCK}`,
     );
+    // The processes of the item's name, once each (M6 §3.12).
+    const [call] = ACTIONS;
+    if (!call) throw new Error('no item');
+    const sameName: OpenQuestion = {
+      ...call,
+      actions: call.actions.map((a) =>
+        a.type === 'link' ? { ...a, sameName: [BRIEF, 'x/y#P_Neu'] } : a,
+      ),
+    };
+    expect(formatQuestions([sameName], new Map([['x/y#P_Neu', 'Neu']])).slice(2, 4)).toEqual([
+      `      suggested for link: ${BRIEF}, ${DRUCK}`,
+      '      same name, for link: „Neu“ (x/y#P_Neu)',
+    ]);
     // The proposals a link to a suggested target accepts, under it.
     const [first] = ACTIONS;
     if (!first) throw new Error('no item');

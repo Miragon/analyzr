@@ -39,6 +39,7 @@ import {
   type OpenQuestionAction,
   type OpenQuestionAmendTarget,
   type OpenQuestionDecisionItem,
+  type OpenQuestionKind,
   type OpenQuestionLinkProposal,
   type OpenQuestionPick,
   type OpenQuestionSubject,
@@ -62,6 +63,7 @@ import { basisOf } from '../views.ts';
 import { incomingValue } from './amendment-questions.ts';
 import { missingInfoPairs } from './gap-questions.ts';
 import { openQuestionId, type AmendmentInfo, type OpenQuestionIndex } from './model.ts';
+import { processesNamedLike } from './same-name.ts';
 import { openUncoveredPairs, proposedPlacementsOf } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -171,9 +173,40 @@ function suggestions(
   return { suggested, proposals };
 }
 
+/** The kinds whose subject may be named like the process it stands for (M6 §3.12). */
+const NAMED_KINDS: ReadonlySet<OpenQuestionKind> = new Set([
+  'black-box-partner',
+  'same-name-process',
+  'call-target-unknown',
+]);
+
 /**
- * A `link` action with its picker's suggestions and the processes it
- * leaves out (the processes of the item's anchors).
+ * The links of a pool or an empty subprocess: where one process alone has
+ * its name and no live proposal names another, first the `link` to it that
+ * needs no picker (`target`), then the picker; else the picker alone,
+ * primary where several have the name.
+ */
+function boxLinks(
+  ix: OpenQuestionIndex,
+  item: OpenQuestion,
+  labels: { one: string; other: string },
+): OpenQuestionAction[] {
+  const picker = linkAction(ix, item, { primary: false, label: LABEL.link, pick: 'process' });
+  const [target, ...more] = picker.sameName ?? [];
+  if (target === undefined) return [picker];
+  if (more.length > 0 || (picker.suggested ?? []).some((ref) => ref !== target)) {
+    return [{ ...picker, primary: true }];
+  }
+  return [
+    { ...picker, primary: true, label: labels.one, target },
+    { ...picker, label: labels.other },
+  ];
+}
+
+/**
+ * A `link` action with its picker's suggestions, the processes of the
+ * subject's name and those it leaves out (the processes of the item's
+ * anchors).
  */
 function linkAction(
   ix: OpenQuestionIndex,
@@ -185,10 +218,15 @@ function linkAction(
   const kind = linkKind(ix, item);
   const anchors = directedAnchors(ix, kind, item.subject);
   const { suggested, proposals } = suggestions(ix, kind, anchors, action.pick);
+  const sameName =
+    action.pick === 'process' && NAMED_KINDS.has(item.kind)
+      ? processesNamedLike(ix, kind, item.subject.id).map((p) => p.ref as Ref)
+      : [];
   return {
     type: 'link',
     ...action,
     suggested,
+    ...(sameName.length > 0 ? { sameName } : {}),
     ...(proposals.length > 0 ? { proposals } : {}),
     ...(action.pick === 'process'
       ? { exclude: sorted(anchors.map((a) => processKey(ix, a.ref))) as Ref[] }
@@ -708,12 +746,18 @@ function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAct
         { type: 'requeue', primary: true, label: LABEL.requeue },
         ...pairAction(false, openUncoveredPairs(ix, subject.id)),
       ];
-    case 'black-box-partner':
+    case 'black-box-partner': {
+      const links =
+        directedAnchors(ix, item.kind, subject).length > 0
+          ? boxLinks(ix, item, { one: LABEL.linkSameName, other: LABEL.linkOther })
+          : [];
+      const named = links.some((a) => a.primary);
+      return named ? [...links, outside(false)] : [outside(true), ...links];
+    }
+    case 'same-name-process':
       return [
-        outside(true),
-        ...(directedAnchors(ix, item.kind, subject).length > 0
-          ? [linkAction(ix, item, { primary: false, label: LABEL.link, pick: 'process' })]
-          : []),
+        ...boxLinks(ix, item, { one: LABEL.linkYes, other: LABEL.linkOther }),
+        { ...outside(false), label: LABEL.noProcess },
       ];
     case 'isolated-process':
       return [

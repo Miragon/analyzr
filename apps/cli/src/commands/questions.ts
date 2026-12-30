@@ -284,9 +284,15 @@ function withSuggestions(q: OpenQuestion): (OpenQuestionAction & { suggested: st
   );
 }
 
-/** Whether any item names suggested targets (then the table wants the process names). */
+/** The processes named exactly like the item's pool, subprocess or call (M6 §3.12), none a proposal names already. */
+function sameNamed(q: OpenQuestion): string[] {
+  const link = q.actions.find((a) => a.type === 'link');
+  return (link?.sameName ?? []).filter((ref) => !link?.suggested?.includes(ref));
+}
+
+/** Whether any item names suggested or same-named targets (then the table wants the process names). */
 export function hasSuggestions(items: readonly OpenQuestion[]): boolean {
-  return items.some((q) => withSuggestions(q).length > 0);
+  return items.some((q) => withSuggestions(q).length > 0 || sameNamed(q).length > 0);
 }
 
 /** The longest prefilled value a line shows. */
@@ -325,8 +331,8 @@ const ANSWERED = '  [answered: outside the landscape]';
  * (`[answered: outside the landscape]` after a marked one); columns aligned.
  * Under a question, one line per action with suggested targets, each as
  * `„Name“ (ref)` where `names` knows the process, else its ref, and below
- * it the proposals a link to each target accepts; then the targets of an
- * `amend` action with several, or the value it sets again.
+ * it the proposals a link to each target accepts, and one with the
+ * processes of the same name; then the targets of an `amend` action with several, or the value it sets again.
  */
 export function formatQuestions(
   items: readonly OpenQuestion[],
@@ -358,6 +364,13 @@ export function formatQuestions(
               `        ${p.target}: accepts the ${p.type} proposal ${p.from} → ${p.to} (${p.relation})`,
           ),
         ]),
+        ...(sameNamed(q).length > 0
+          ? [
+              `      same name, for link: ${sameNamed(q)
+                .map((ref) => targetLabel(ref, names))
+                .join(', ')}`,
+            ]
+          : []),
         ...amendLines(q),
       ],
     })),

@@ -126,6 +126,10 @@ const KIND_STYLES: Record<OpenQuestionKind, Style> = {
     tone: 'info',
     hint: 'Ein Nachrichtenfluss endet an einem Pool ohne Prozess oder einem Teilprozess ohne Inhalt: ein externer Partner oder ein fehlendes Modell?',
   },
+  'same-name-process': {
+    tone: 'info',
+    hint: 'Ein Teilprozess ohne Inhalt heißt genau wie ein Prozess: Oft steht er für dessen Diagramm.',
+  },
   'unlabelled-boundary': {
     tone: 'info',
     hint: 'Ein Start- oder Endereignis ohne Namen: Was startet oder beendet den Prozess?',
@@ -186,6 +190,7 @@ export const OPEN_QUESTION_KIND_ORDER: readonly OpenQuestionKind[] = [
   'step-without-process',
   'unresolved-link',
   'black-box-partner',
+  'same-name-process',
   'unlabelled-boundary',
   'message-without-name',
   'undocumented-process',
@@ -804,8 +809,9 @@ export function cardActionLabel(
  * primary action, an amendment conflict also „Meine Ergänzung behalten“
  * beside „Wert aus dem Quellsystem übernehmen“, and a process the agent found
  * unclear „Dokumentation ergänzen …“ beside „Schritt wählen …“ (M6 S7: this
- * card also asks what „Prozess ohne Dokumentation“ would); the rest goes in
- * the menu.
+ * card also asks what „Prozess ohne Dokumentation“ would), and a subprocess
+ * named like a process its „Nein“ beside its „Ja“ (M6 §3.12); the rest goes
+ * in the menu.
  * A link and the amendment of the same gap are one entry, „Ziel wählen …“
  * or „Partner wählen …“ (UX4), primary when either was. An outside mark
  * that counts leaves nothing to do but take it back (the done card), so the
@@ -853,6 +859,8 @@ export function cardActions(q: Pick<OpenQuestion, 'kind' | 'actions' | 'answers'
         (a) => a.type === 'amend' && a.amend?.replaces === replaced.amendment,
       );
     else if (q.kind === 'placement-unsure') secondary = q.actions.find((a) => a.type === 'amend');
+    else if (q.kind === 'same-name-process')
+      secondary = q.actions.find((a) => a.type === 'outside');
   }
   return {
     primary: primary ? card(primary) : undefined,

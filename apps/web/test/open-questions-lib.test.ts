@@ -525,6 +525,28 @@ describe('open questions: cards (UX2b)', () => {
     expect(cardActions(marked)).toEqual({ primary: undefined, secondary: undefined, menu: [] });
   });
 
+  it('shows the no beside the yes for a subprocess named like a process (M6 §3.12)', () => {
+    const sameName = ['b/billing#P'];
+    const arranged = cardActions(
+      openQuestion({
+        id: 'q-000000000000000e',
+        kind: 'same-name-process',
+        actions: [
+          { type: 'link', primary: true, label: 'Ja, verknüpfen', target: 'b/billing#P', sameName },
+          { type: 'link', primary: false, label: 'Mit anderem Prozess verknüpfen …', sameName },
+          { ...OUTSIDE, label: 'Nein, steht für keinen Prozess' },
+          NOTE,
+        ],
+      }),
+    );
+    expect(arranged.primary?.label).toBe('Ja, verknüpfen');
+    expect(arranged.secondary?.label).toBe('Nein, steht für keinen Prozess');
+    expect(arranged.menu.map((c) => c.label)).toEqual([
+      'Mit anderem Prozess verknüpfen …',
+      'Notiz hinzufügen',
+    ]);
+  });
+
   it('shows the documentation beside the step where the agent found the process unclear (M6 S7)', () => {
     const place: Action = {
       type: 'place',

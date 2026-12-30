@@ -308,7 +308,7 @@ source and state cases, and a unit test fails on an unmapped kind:
 
 | `group` | German heading | Kinds |
 |---|---|---|
-| `ask` | „Zu klären“ | findings (`call-target-unknown`, `call-target-dynamic`, `duplicate-process-id`, `message-partner-missing`), gap signals (`black-box-partner`, `unlabelled-boundary`, `undocumented-process`, `isolated-process`, the reserved `message-without-name`), `held`, `placement-unsure`, `external-partner`, `unjudged`, `amendment-conflict`, `extractor-loss`, `unresolved-link`, and `process-without-step` / `step-without-process` with nothing proposed |
+| `ask` | „Zu klären“ | findings (`call-target-unknown`, `call-target-dynamic`, `duplicate-process-id`, `message-partner-missing`), gap signals (`black-box-partner`, since M6 §3.12 `same-name-process`, `unlabelled-boundary`, `undocumented-process`, `isolated-process`, the reserved `message-without-name`), `held`, `placement-unsure`, `external-partner`, `unjudged`, `amendment-conflict`, `extractor-loss`, `unresolved-link`, and `process-without-step` / `step-without-process` with nothing proposed |
 | `agent` | „Fragen der Agenten“ | `agent-question`, since M6 S7 also `missing-info` „Angabe fehlt“ (what agents found missing in the models) |
 | `proposal` | not shown in the tab | `process-without-step` with a proposed placement; `step-without-process` while a placement on the step **or below it** is proposed (the 8 top-level steps of `nordwind-handel` whose sub-steps carry proposals); their action „Auf der Kette prüfen“ opens the chain at `?step=` (today their frozen finding state `none` gives „Prozess zuordnen …“) |
 | `info` | „Zur Information“ | `summary-note`, `descriptive-model` |
@@ -522,7 +522,8 @@ Appendix A.
    link „Nur verknüpfen …“, amend „Ziel im Modell eintragen …“ / „Nachrichtennamen im Modell
    eintragen …“), which the CLI prints; the combined button text lives in the web. The model
    view's „Ergänzen“ offers the same entry (Q5).
-2. **Ranked candidates** (G10): „Vorgeschlagen“ stays first (M6 §4.8 a); then „Passt vermutlich“,
+2. **Ranked candidates** (G10): „Vorgeschlagen“ stays first (M6 §4.8 a); then, since M6 §3.12, the
+   processes of exactly the item's name, „Heißt genauso“; then „Passt vermutlich“,
    the top 3 by name similarity to the unresolved value or the subject (`lib/generic-names.ts`
    `nameWords`): „Process_Inkasso“ → „Inkasso“, „RuecklastschriftEingegangen“ → „Rücklastschrift“,
    „Gutschrift erstellen“ → „Gutschrift“; then the rest, alphabetical by name, not by model key.
