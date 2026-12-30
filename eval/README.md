@@ -243,10 +243,11 @@ pairs). Two writers produce them:
 - the LLM-free simulation agent (`apps/agent-sim`,
   `pnpm agent-sim --record eval/recordings …`, see `docs/DEVELOPMENT.md`)
   records as it works, claim input included; the committed ones of the current
-  versions (`analyzr-relations@0.3.0` and `analyzr-placements@0.2.0`, folder
+  versions (`analyzr-relations@0.4.0` and `analyzr-placements@0.2.0`, folder
   `agent-sim/sim-policy-1/`) are reproduced byte for byte by the server test
   `apps/server/test/integration/agent-sim.test.ts`, whose `-u` writes them;
-  those of `analyzr-relations@0.2.1` stay as the baseline of its live gates;
+  those of `analyzr-relations@0.2.1` stay as the baseline of its live gates,
+  those of `0.3.0` as that of its gate on `nordwind-gaps`;
 - `pnpm eval:live` (below) builds them afterwards from the submissions a live
   project stored. The server keeps no claim inputs, so these lines have no
   `input`; the same server test checks that eval:live rebuilds the simulation
@@ -372,11 +373,10 @@ recordings' summary (never tune on them); afterwards the rule's preview in the t
 own empirical precision.
 
 The simulation agent under `analyzr-relations@0.2.1` (as under `0.2.0`, identical apart from the
-version, and on `nordwind-handel` the same proposals under `0.3.0`): `nordwind-handel` 48 pairs,
-precision 73.3 %, recall 78.6 %, F1 75.9 %, must_not_link 12 (3 at ≥ 0.8), no pair
-judged twice and none uncovered; `stadtwerke-auental` (holdout) precision 60–65 %,
-recall 80–85 %, F1 70–75 %. These are the scores of `0.1.0`, under which it judged
-154 pairs on `nordwind-handel` twice.
+version, and on `nordwind-handel` the same proposals under `0.3.0` and `0.4.0`): `nordwind-handel`
+48 pairs, precision 73.3 %, recall 78.6 %, F1 75.9 %, must_not_link 12 (3 at ≥ 0.8), no pair judged
+twice and none uncovered; `stadtwerke-auental` (holdout) precision 60–65 %, recall 80–85 %, F1 70–75
+%. These are the scores of `0.1.0`, under which it judged 154 pairs on `nordwind-handel` twice.
 
 ## Holdout headline view
 

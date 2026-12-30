@@ -274,6 +274,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // Facts v2 step 2: the kind `same-name-process` with its texts in both bundles, and analyzr.mjs
   // prints the processes of the same name under a question. No command, skill or other script changed.
   '0.1.23': '877ef3c99caf3621c0c7286ee1069435fc2d45760f7ff38b4593f0e11ab1c1d6',
+  // Facts v2 step 4: the contracts analyzr.mjs bundles know the fact kind `subprocess`, the pools of a
+  // message flow and `question-required`. No command, skill or other script changed.
+  '0.1.24': '9b6189f1e0d4783da4c31c7137e6324a2d328c1e16b70d328e9fa5684e70cd24',
 };
 
 async function pluginFiles(): Promise<string[]> {

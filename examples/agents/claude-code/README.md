@@ -71,7 +71,7 @@ claude plugin marketplace add /path/to/analyzr   # your checkout; or from GitHub
 claude plugin install analyzr@analyzr
 ```
 
-The plugin has its own version since it ships two skills (0.4.0: `analyzr-relations@0.3.0` and
+The plugin has its own version since it ships two skills (0.5.0: `analyzr-relations@0.4.0` and
 `analyzr-placements@0.2.0`; 0.3.1 had `0.2.1` and `0.1.0`); a test in `@analyzr/procedures` pins every skill's sha256 per plugin
 release, and another keeps a released procedure version's skill from changing. Only an install from the GitHub
 marketplace is a cached copy pinned to that version: it stays until a new plugin version is

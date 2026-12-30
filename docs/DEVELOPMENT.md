@@ -7,69 +7,67 @@ in: the backend of items 1–6, the review web UI of item 7, the simulation agen
 see [M2 end to end](#m2-end-to-end-2026-10-08), and again after the
 [M2 review fixes](#m2-review-fixes-2026-10-08)), and current
 [M3-RELATIONS-PROCEDURE.md](M3-RELATIONS-PROCEDURE.md) (code complete, live runs pending: the
-released procedure `analyzr-relations@0.3.0`, which judges each pair once
+released procedure `analyzr-relations@0.4.0`, which judges each pair once
 ([below](#judge-each-pair-once)), since 0.2.1 names the claim's bounds
-([Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)) and since 0.3.0 reports
-gaps, the Claude Code plugin, the agent reference setups in
-`examples/agents`, `eval:live` and the live gate; the owner's guide to live runs is
-[M3-LIVE-RUNS.md](M3-LIVE-RUNS.md)). Of [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md), slices S0
-to S4 are in, which completes M4a: the `@miragon/value-chain-*` packages (0.3.0 then; renderer 0.13.0 and schema-model 0.9.0 since 2026-12-22) are dependencies and the golden
-value chains are validated with the npm schema-model ([M4 S0](#m4-s0-2026-10-08)); the value
-chain tables, the placement lifecycle and `recomputeStatus` generalised over the subject
-([M4 S1](#m4-s1-2026-10-09)); the value chain and placements over REST, MCP and
-`analyzr value-chain push|pull`, the rule tier's key proposals, placements that follow model
-changes, findings and `baseline-prefix/1` ([below](#value-chain-and-placements-m4),
-[M4 S2](#m4-s2-2026-10-09)); and the value chain page in the web UI: viewer and modeler,
-placement review, save with dry run, conflict and drafts, link editing, drill-down
-([below](#value-chain-in-the-web-ui-m4), [M4 S3](#m4-s3-2026-10-09)); and the LLM-free placement
-eval `eval:placements`, `analyzr seed --value-chains` and German texts for the rule tier
-([below](#value-chain-and-placements-m4), [M4 S4](#m4-s4-2026-10-09)). Of
-[M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md), S1 (import hygiene in the CLI and the
-web upload), S3a (`eval:descriptive` and the `get_landscape` size), S3b (the second plugin
+([Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)), since 0.3.0 reports
+gaps and since 0.4.0 asks about links the models only hint at, the Claude Code plugin, the agent
+reference setups in `examples/agents`, `eval:live` and the live gate; the owner's guide to live runs
+is [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md)). Of [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md), slices S0 to S4
+are in, which completes M4a: the `@miragon/value-chain-*` packages (0.3.0 then; renderer 0.13.0 and
+schema-model 0.9.0 since 2026-12-22) are dependencies and the golden value chains are validated with
+the npm schema-model ([M4 S0](#m4-s0-2026-10-08)); the value chain tables, the placement lifecycle
+and `recomputeStatus` generalised over the subject ([M4 S1](#m4-s1-2026-10-09)); the value chain and
+placements over REST, MCP and `analyzr value-chain push|pull`, the rule tier's key proposals,
+placements that follow model changes, findings and `baseline-prefix/1`
+([below](#value-chain-and-placements-m4), [M4 S2](#m4-s2-2026-10-09)); and the value chain page in
+the web UI: viewer and modeler, placement review, save with dry run, conflict and drafts, link
+editing, drill-down ([below](#value-chain-in-the-web-ui-m4), [M4 S3](#m4-s3-2026-10-09)); and the
+LLM-free placement eval `eval:placements`, `analyzr seed --value-chains` and German texts for the
+rule tier ([below](#value-chain-and-placements-m4), [M4 S4](#m4-s4-2026-10-09)). Of
+[M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md), S1 (import hygiene in the CLI and the web
+upload), S3a (`eval:descriptive` and the `get_landscape` size), S3b (the second plugin
 `analyzr-integrate` with `tools/integrate`,
-[below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)) and S4 (the open questions over REST,
-in the web and in `analyzr questions`, [below](#open-questions-m6-s4), [M6 S4](#m6-s4-2026-10-16))
-and S5a (answers to them in the web, over REST and with `analyzr questions answer`,
-[M6 S5a](#m6-s5a-2026-10-17)), S5c-1 (answering them by action: links, placements, decisions,
-the outside mark, notes without kinds, [M6 S5c-1](#m6-s5c-1-2026-10-17)), S5c-2 (model
-amendments, [M6 S5c-2](#m6-s5c-2-2026-10-17)), S2a and S2b (provenance, the import manifest and
-the dry runs, [below](#provenance-and-the-import-manifest-m6-s2a)), S2c-1 (the trust class and
-the rule tier, [below](#the-trust-rule-m6-s2c-1)), S2c-2 (the fast path for derived calls,
-[M6 S2c-2](#m6-s2c-2-2026-10-20)), S2c-3 (owners' rules for derived calls,
-[M6 S2c-3](#m6-s2c-3-2026-10-20)), S2c-4 („Vor der Vertrauensregel angenommen“,
-[M6 S2c-4](#m6-s2c-4-2026-10-20)) and steps 1 to 5 of S2b's follow-up (the agent work in the dry
-runs, relations side, placements, the surfaces that show it, the size of the agents' next run,
-the integrate plugin 0.1.3 with its read-only preview and the key-map rebuild, and the identity
-rows of owner decision 29 (1),
-[M6 S2b follow-up step 1](#m6-s2b-follow-up-step-1-2026-10-20),
-[step 2](#m6-s2b-follow-up-step-2-2026-10-20), [step 3](#m6-s2b-follow-up-step-3-2026-10-20),
-[step 3b](#m6-s2b-follow-up-step-3b-2026-10-20),
-[step 4](#m6-s2b-follow-up-step-4-2026-10-20) and
-[step 5](#m6-s2b-follow-up-step-5-2026-10-20)) and S3c (`analyzr-spec/1` and its deterministic
-renderer, the converter runner `analyzr-convert`, the CLI core both `analyzr` CLIs share, with the
-parse guard, and the integrate plugin 0.1.4 that bundles them with the converter and picture paths,
-[M6 S3c step 1](#m6-s3c-step-1-2026-10-21), [step 2](#m6-s3c-step-2-2026-10-21),
-[step 3](#m6-s3c-step-3-2026-10-21) and [step 4](#m6-s3c-step-4-2026-10-21)) and the safeguard of
-owner decision 30 (2) with the integrate plugin 0.1.5 (no owner's rule on reconstructed or as-told
-models, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28)) and S6 steps 1–2
-(the skill text generator and the interview guide `/analyzr-integrate:interview-guide` with the
-integrate plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)), S6 step 3 (the
-transcript pre-processor and its privacy and security review,
-[M6 S6 step 3](#m6-s6-step-3-2026-12-07)) and S6 step 4 (the fact sheet and the as-told drafts
-`/analyzr-integrate:interview-facts` with `transcript-prep.mjs` bundled and the integrate plugin
-0.1.7, [M6 S6 step 4](#m6-s6-step-4-2026-12-06)), the bound on pairs by a shared name (owner
-decision 35 with the integrate plugin 0.1.9, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08))
-and the bounded candidate scoring (owner decision 36 with the integrate plugin 0.1.10,
-[Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in; the
-request limits (owner decision 39 with the integrate plugin 0.1.11,
-[Request limits](#request-limits-owner-decision-39-2026-12-09)) are in (PR
-[#46 fix(server,contracts,web,cli): limit parse-heavy requests per caller, share parses, and parse outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46)),
-and the texts for
-agents (owner decision 40: `analyzr-relations@0.2.1`, the plugin `analyzr` 0.3.1 and the integrate
-plugin 0.1.12, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)) are on their
-branch. The public
-read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev after the first deploy
-([Demo deployment (Fly.io)](#demo-deployment-flyio)).
+[below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)) and S4 (the open questions over REST, in
+the web and in `analyzr questions`, [below](#open-questions-m6-s4), [M6 S4](#m6-s4-2026-10-16)) and
+S5a (answers to them in the web, over REST and with `analyzr questions answer`, [M6
+S5a](#m6-s5a-2026-10-17)), S5c-1 (answering them by action: links, placements, decisions, the
+outside mark, notes without kinds, [M6 S5c-1](#m6-s5c-1-2026-10-17)), S5c-2 (model amendments, [M6
+S5c-2](#m6-s5c-2-2026-10-17)), S2a and S2b (provenance, the import manifest and the dry runs,
+[below](#provenance-and-the-import-manifest-m6-s2a)), S2c-1 (the trust class and the rule tier,
+[below](#the-trust-rule-m6-s2c-1)), S2c-2 (the fast path for derived calls, [M6
+S2c-2](#m6-s2c-2-2026-10-20)), S2c-3 (owners' rules for derived calls, [M6
+S2c-3](#m6-s2c-3-2026-10-20)), S2c-4 („Vor der Vertrauensregel angenommen“, [M6
+S2c-4](#m6-s2c-4-2026-10-20)) and steps 1 to 5 of S2b's follow-up (the agent work in the dry runs,
+relations side, placements, the surfaces that show it, the size of the agents' next run, the
+integrate plugin 0.1.3 with its read-only preview and the key-map rebuild, and the identity rows of
+owner decision 29 (1), [M6 S2b follow-up step 1](#m6-s2b-follow-up-step-1-2026-10-20), [step
+2](#m6-s2b-follow-up-step-2-2026-10-20), [step 3](#m6-s2b-follow-up-step-3-2026-10-20), [step
+3b](#m6-s2b-follow-up-step-3b-2026-10-20), [step 4](#m6-s2b-follow-up-step-4-2026-10-20) and [step
+5](#m6-s2b-follow-up-step-5-2026-10-20)) and S3c (`analyzr-spec/1` and its deterministic renderer,
+the converter runner `analyzr-convert`, the CLI core both `analyzr` CLIs share, with the parse
+guard, and the integrate plugin 0.1.4 that bundles them with the converter and picture paths, [M6
+S3c step 1](#m6-s3c-step-1-2026-10-21), [step 2](#m6-s3c-step-2-2026-10-21), [step
+3](#m6-s3c-step-3-2026-10-21) and [step 4](#m6-s3c-step-4-2026-10-21)) and the safeguard of owner
+decision 30 (2) with the integrate plugin 0.1.5 (no owner's rule on reconstructed or as-told models,
+[M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28)) and S6 steps 1–2 (the skill
+text generator and the interview guide `/analyzr-integrate:interview-guide` with the integrate
+plugin 0.1.6, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28)), S6 step 3 (the transcript
+pre-processor and its privacy and security review, [M6 S6 step 3](#m6-s6-step-3-2026-12-07)) and S6
+step 4 (the fact sheet and the as-told drafts `/analyzr-integrate:interview-facts` with
+`transcript-prep.mjs` bundled and the integrate plugin 0.1.7, [M6 S6 step
+4](#m6-s6-step-4-2026-12-06)), the bound on pairs by a shared name (owner decision 35 with the
+integrate plugin 0.1.9, [Bound on pairs by a shared
+name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08)) and the bounded candidate
+scoring (owner decision 36 with the integrate plugin 0.1.10, [Bounded candidate
+scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)) are in; the request limits (owner
+decision 39 with the integrate plugin 0.1.11, [Request
+limits](#request-limits-owner-decision-39-2026-12-09)) are in (PR [#46
+fix(server,contracts,web,cli): limit parse-heavy requests per caller, share parses, and parse
+outside transactions (owner decision 39)](https://github.com/Miragon/analyzr/pull/46)), and the
+texts for agents (owner decision 40: `analyzr-relations@0.2.1`, the plugin `analyzr` 0.3.1 and the
+integrate plugin 0.1.12, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)) are on
+their branch. The public read-only demo of owner decision 20 runs at https://analyzr-demo.fly.dev
+after the first deploy ([Demo deployment (Fly.io)](#demo-deployment-flyio)).
 
 The [Quickstart](#quickstart-docker) and [Troubleshooting](#troubleshooting) were run end to end on
 2026-10-07 (macOS, Docker Desktop with Compose v5.5, Node 24.15, pnpm 11.1.3, Claude Code
@@ -89,9 +87,9 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `packages/bpmn-facts`: `extractFacts` (C7 and C8, CONCEPT §2), `assertSafeXml` (DOCTYPE/ENTITY, UTF-8, 5 MB), 50k-element limit, `factFingerprint`, `factsHash`, `normalizeKey`; since M6 S5c-2 `applyAmendments` and `readAmendable` (byte-preserving splices of model amendments, checked by extracting again, [Conventions](#conventions)) | working; tested per construct, against hostile XML and on every eval/corpus model (the amendments on every Modeler-written dev corpus model, holdout excluded) |
 | `packages/relations`: `runRules` (rule tier + findings, German details since M4 S4; since owner decision 35 at most `KEY_PAIRS_PER_NAME` = 100 pairs per shared name and `KEY_PAIRS_TOTAL` = 10,000 in all, `capNames`: a name above the first, or one of the names with the most pairs past the second, gives the finding `name-fan-out` instead), `generateCandidates` (key, lexical, compatible; both directions; since M6 S2b's follow-up step 1 an optional prepared `indexCandidates` for many focus models over one landscape, the same candidates; since step 3b `projectCandidates`, the whole-project candidates and from the same pass each focus model's own of a basis other than `compatible`, for the summary's pairs to judge; since owner decision 36 `candidatePass`, which adds every focus model's candidates and what the partner bound left out), `labelBaseline` (`baseline-label/1`, plain label matching), endpoint semantics, DE/EN text similarity; for M4 `derivePlacementRules` (the rule tier's key placements, bounded per name the same way since owner decision 35), `baselinePrefix` (`baseline-prefix/1`), `sharesNameStem`, `quoteDe` | working; unit-tested, gated by `eval:candidates` and `eval:placements` |
 | `apps/server`: full CONCEPT §2 schema, domain use cases with `policy.require`, ingest/import/delete as one transaction (facts, rule tier, assertions, endpoint state, analysis tasks, events) with the real `@analyzr/bpmn-facts` and `@analyzr/relations`, every REST route of the contracts, local mode (Host/Origin guard, owner session cookie, owner key for the CLI, agent tokens), MCP `/mcp` ([below](#mcp)), the built web UI at `/` | working; importing `nordwind-handel` and `stadtwerke-auental` reproduces the rule relations and findings of `eval:candidates` exactly (integration test); MCP contract test with the SDK client |
-| `packages/procedures`: the procedures `analyzr-relations@0.3.0` (`relations.md`, status `released`, M3; judge each pair once; since 0.2.1 the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a derived caller's proposed call; since 0.3.0 gaps, `missing-info`, people's answers and models that are not executed) and `analyzr-placements@0.2.0` (`placements.md`, `released`, `kind: placement`, M4 S5; since 0.2.0 the unsure kinds and people's answers), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations, no-links and gaps), gap kinds, tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
-| `plugins/analyzr`: Claude Code plugin `analyzr` (0.4.0 with `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0`, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0, the installed Claude Code for 0.3.1); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
-| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.23; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09); 0.1.12 for F2 and F3 of the dry run of 2026-12-07: interview-facts' hand-over says `unset ANALYZR_TOKEN`, a process's source names its model in the converter skeleton and every spec example, texts only, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12); 0.1.13 for owner decisions 42 (8) and 55: newer versions of the packages the scripts bundle and of the rolldown that writes them ("Dependencies" under [Conventions](#conventions)), and what the live session of 2026-12-27 found: the guard setup and the read lock working together in Claude Code's sandbox, only the scripts that must leave it exempted and those bounded, `guard` creating the locked folders, the lost XML comments counted, shorter ways through the skills, drawings that show no flow that does not exist (`analyzr-spec` 0.1.1) ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "The live session and plugin 0.1.13"); 0.1.14 for M5 S3 to S5: the bundled `analyzr.mjs` with the contracts of the process network's three reads, nothing else, [Process network over REST](#process-network-over-rest-m5-s3)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 1,091 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 10 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines; since 0.1.13 the settings the skills write, the side of the sandbox each of their commands runs on, and where an exempted script may write), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; the three skills of 0.1.12, and twice those of 0.1.13 before its last texts, run in Claude Code 2.1.358 on Linux with `--plugin-dir` on 2026-12-27, by the implementing agent on the owner's delegation (decision 55); not tried: macOS, an installed plugin, Codex, and the start prompts in Claude Desktop (check 17 of [HANDOFF.md](HANDOFF.md) §8, open) |
+| `packages/procedures`: the procedures `analyzr-relations@0.4.0` (`relations.md`, status `released`, M3; judge each pair once; since 0.2.1 the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a derived caller's proposed call; since 0.3.0 gaps, `missing-info`, people's answers and models that are not executed; since 0.4.0 ends the models only hint at) and `analyzr-placements@0.2.0` (`placements.md`, `released`, `kind: placement`, M4 S5; since 0.2.0 the unsure kinds and people's answers), the loader for MCP `get_procedure`, the wrappers for the MCP prompts `work_pipeline` and `place_processes` and the Claude Code skills (`renderPipelineWrapper`, `renderAdHocWrapper`, `renderSkill`, `pnpm --filter @analyzr/procedures generate`), the `draft_value_chain` prompt text (`prompts/`) ([below](#the-relations-procedure-m3), [placements](#the-placement-pipeline-and-analyzr-placements-m4-s5)) | working; unit tests (frontmatter, wrappers, the guard against skill expansion), the drift test of the generated skill and plugin version, a sha256 guard that keeps a released version's skill from changing, and a server test that keeps the procedure's limits, invalid reasons (relations, no-links and gaps), gap kinds, tool names and tool arguments in line with the contracts and the MCP tools; three LLM dev runs of `0.1.0` on `nordwind-handel` (Sonnet 5.5: precision 100 %, recall 78.6 %, 0 must_not_link; [M3](#m3-2026-10-08)) |
+| `plugins/analyzr`: Claude Code plugin `analyzr` (0.5.0 with `analyzr-relations@0.4.0` and `analyzr-placements@0.2.0`, its own version since S5) with the generated skills `/analyzr:relations [project] [max-tasks]` and `/analyzr:placements [project] [max-tasks]` and no MCP server; `.claude-plugin/marketplace.json`: the repository as marketplace `analyzr` (`claude plugin install analyzr@analyzr`) | working; `claude plugin validate --strict` passes for both manifests (Claude Code 2.1.295 for 0.3.0, the installed Claude Code for 0.3.1); drift tests and the per-release sha256 table in `@analyzr/procedures`; not yet run with a model |
+| `plugins/analyzr-integrate` and `tools/integrate` (M6 S3b, [below](#the-integrate-plugin-and-toolsintegrate-m6-s3b)): the second Claude Code plugin (0.1.24; 0.1.1 and 0.1.2 changed only texts: the skill in M6 S2a, the skill and the Signavio note in S2c-2; 0.1.3 in S2b's follow-up step 4: the read-only `analyzr-read.mjs`, pre-approved next to `inspect.mjs`, with which the skill previews an import itself, `plan --from-analyzr` rebuilding a lost key map, the report's „Vorschau“ with the agent work, `exporterVersion` declared tidied; 0.1.4 in M6 S3c step 4: the bundled `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs`, the skill's converter path with confirmation 4 per converter version and its picture path, the bundled CLI without a checkout, the report counted per path with the identity line and the web's labels, [M6 S3c step 4](#m6-s3c-step-4-2026-10-21); 0.1.5 in the decision-30 (2) safeguard step: the bundled `analyzr.mjs` with the new block reason and the narrowed rule suggestion, the report without „Bis analyzr das ausschließt, …“, [M6 decision-30 (2) safeguard](#m6-decision-30-2-safeguard-2026-10-28); 0.1.6 in M6 S6 step 2: the skill `/analyzr-integrate:interview-guide` with the bundled `analyzr-interview.mjs` and `reference/interviews.md`, the skill texts and the German Claude Desktop start prompts generated from one source per skill in `tools/integrate/skills/` (S6 step 1), both skills keeping the agent out of the workspace's `transcripts/`, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); 0.1.7 in M6 S6 step 4: the skill `/analyzr-integrate:interview-facts` with the bundled `transcript-prep.mjs` (the read lock, the prepared transcripts and the name scan of step 3), the facts check `analyzr-interview.mjs facts` and the as-told drafts of `analyzr-spec.mjs bundle`, the marketplace description, [M6 S6 step 4](#m6-s6-step-4-2026-12-06); 0.1.8 for owner decision 34: the bundled `analyzr.mjs` with the amendment routes' 422 `bpmn-invalid`, nothing else ("Facts" under [Conventions](#conventions)); 0.1.9 for owner decision 35: the bundled `analyzr.mjs` with the contracts' finding kind `name-fan-out` and a finding's `refCount`, nothing else, [Bound on pairs by a shared name](#bound-on-pairs-by-a-shared-name-owner-decision-35-2026-12-08); 0.1.10 for owner decision 36: the bundled `analyzr.mjs` with the contracts of bounded candidate scoring (the summary's `candidates`, a dry run's and an amendment cost's `candidatesUnavailable`, a claim's `bounds` with `pairsOmitted`, `ClaimResult.deferred`) and the finding kind `claim-bound`, nothing else, [Bounded candidate scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08); 0.1.11 for owner decision 39: the bundled `analyzr.mjs` with the contracts of the request limits (the problem `too-many-requests`, `Retry-After` on 429 and 503) and, with `analyzr-read.mjs`, a German sentence for a 429 or 503 naming its `Retry-After`, nothing else, [Request limits](#request-limits-owner-decision-39-2026-12-09); 0.1.12 for F2 and F3 of the dry run of 2026-12-07: interview-facts' hand-over says `unset ANALYZR_TOKEN`, a process's source names its model in the converter skeleton and every spec example, texts only, [Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12); 0.1.13 for owner decisions 42 (8) and 55: newer versions of the packages the scripts bundle and of the rolldown that writes them ("Dependencies" under [Conventions](#conventions)), and what the live session of 2026-12-27 found: the guard setup and the read lock working together in Claude Code's sandbox, only the scripts that must leave it exempted and those bounded, `guard` creating the locked folders, the lost XML comments counted, shorter ways through the skills, drawings that show no flow that does not exist (`analyzr-spec` 0.1.1) ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "The live session and plugin 0.1.13"); 0.1.14 for M5 S3 to S5: the bundled `analyzr.mjs` with the contracts of the process network's three reads, nothing else, [Process network over REST](#process-network-over-rest-m5-s3)) with `/analyzr-integrate:integrate-landscape` for BPMN 2.0 exports and, since 0.1.4, Visio, ARIS AML and other machine-readable formats through an ad-hoc converter and pictures and PDFs read by the agent, and since 0.1.6 `/analyzr-integrate:interview-guide` (a German interview guide per contact group from analyzr's open questions, every question with its id) and since 0.1.7 `/analyzr-integrate:interview-facts` (after the interview: the transcript prepared with roles instead of names, the agent's facts checked against it, the interviewee's „Zusammenfassung zum Gegenlesen“, the answers as analyzr's answer sheet and optional drafts as told), the reference notes per tool (since 0.1.4 also `images.md`, `analyzr-spec.md` and `converters.md`, since 0.1.6 `interviews.md`) and the bundled scripts `inspect.mjs`, `normalize-bpmn.mjs`, `analyzr-read.mjs` and, since 0.1.4, `analyzr-spec.mjs`, `analyzr-convert.mjs` and `analyzr.mjs` (analyzr's CLI without `seed` and `mcp`, bundled from `apps/cli`) and, since 0.1.6, `analyzr-interview.mjs` and, since 0.1.7, `transcript-prep.mjs`; their sources and tests in `@analyzr/integrate`; since M6 S3c step 1 also the sources of `analyzr-spec` (`analyzr-spec/1`, its validator and the deterministic renderer, [M6 S3c step 1](#m6-s3c-step-1-2026-10-21)) and since step 2 of the converter runner `analyzr-convert` (an agent's converter, approved by its sha256, run twice in a sandboxed child Node into specs and a run record, [M6 S3c step 2](#m6-s3c-step-2-2026-10-21)), bundled since 0.1.4; since M6 S6 step 1 the skill text generator (`scripts/texts.ts`, the sources in `tools/integrate/skills/` with shared fragments) and since step 2 the interview guide's sources (`src/interview/`, the entry `src/cli/analyzr-interview.ts`) and the shared strict YAML reader `src/yaml.ts`, bundled since 0.1.6; since step 3 (PR #22) the transcript pre-processor (`src/transcript/`, the entry `src/cli/transcript-prep.ts`) and since step 4 the facts check (`src/interview/{facts,sources,leaks,sheet,answers-csv}.ts`), the as-told checks (`src/spec/as-told.ts`) and the pinned walk `src/pinned.ts`, bundled since 0.1.7 | working; 1,091 tests (normalized outputs extracted with `@analyzr/bpmn-facts`, keys and the rebuild from analyzr, bundle, inventory, the scripts as the plugin runs them, `analyzr-read` against a fake analyzr with its refusals, the drift test, the release table; since M6 S3c step 1 the spec validator, the renderer on 10 golden specs and 200 seeded random ones with their facts extracted, bpmn-js's tree walker with the importer's refusals and the layout checks; since step 2 the converter runner's escapes, limits, zip guards and run record on synthetic Visio and AML exports with example converters; since step 4 every bundle run from a copy away from `node_modules`, the skill's command lines and texts against the web's, and the reference notes' examples; since M6 S6 step 1 the generated skill texts and start prompts against their sources, the drift message naming the source; since step 2 the interview guide's three readers on synthetic JSON, Markdown and CSV fixtures checked against the server's renderer and rules, the four golden guides from source and bundle, the notes check, every refusal and warning, and the strict YAML reader's errors; since step 4 the facts check's goldens and every refusal, the answers CSV against the server's renderer, the as-told bundle's checks, `transcript-prep.mjs` from a copy writing step 3's goldens, and the skill interview-facts' read lock, questions and command lines; since 0.1.13 the settings the skills write, the side of the sandbox each of their commands runs on, and where an exempted script may write), the Playwright harness `e2e/spec-render-import.spec.ts` (renders in bpmn-js, no server, not in CI), the CLI and web tests on the golden bundle, the CLI e2e running the bundled `analyzr-read.mjs` against a real server ([M6 S2b follow-up step 4](#m6-s2b-follow-up-step-4-2026-10-20)) and since M6 S3c step 4 the bundled `analyzr-convert.mjs`, `analyzr-spec.mjs` and `analyzr.mjs` too, since M6 S6 step 2 the bundled `analyzr-interview.mjs` on a freshly seeded project's open questions as JSON, Markdown and CSV, since step 4 the interview-facts path (`transcript-prep.mjs`, the facts, the answers CSV's dry run with the bundled `analyzr.mjs`, the as-told drafts planned, bundled, previewed and imported, a second interview updating its draft), `claude plugin validate --strict` (Claude Code 2.1.300; for 0.1.2 and 0.1.3 Claude Code 2.1.303, [M6 S2c-2](#m6-s2c-2-2026-10-20); for 0.1.4 Claude Code 2.1.306; not run for 0.1.5; for 0.1.6 Claude Code 2.1.312, also for the marketplace, [M6 S6 steps 1–2](#m6-s6-steps-12-2026-10-28); for 0.1.7 Claude Code 2.1.337, also for the marketplace); followed by hand by the implementing agent and imported into a scratch stack with the checkout CLI and „Hochladen“; the three skills of 0.1.12, and twice those of 0.1.13 before its last texts, run in Claude Code 2.1.358 on Linux with `--plugin-dir` on 2026-12-27, by the implementing agent on the owner's delegation (decision 55); not tried: macOS, an installed plugin, Codex, and the start prompts in Claude Desktop (check 17 of [HANDOFF.md](HANDOFF.md) §8, open) |
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
@@ -192,7 +190,7 @@ It claims and submits until nothing is left (31 tasks in `nordwind-handel`, 26 i
 `stadtwerke-auental`). Afterwards `nordwind-handel` has 48 proposed relations (33 of them in the
 key tier), 28 models "waiting for review" and 3 "incorporated"; `stadtwerke-auental` has 52
 proposed, 20 and 6. Every proposal names the token's principal (`agent:agent-sim`), its client
-id, the declared procedure `analyzr-relations@0.3.0` (the one the claim names; the simulation agent
+id, the declared procedure `analyzr-relations@0.4.0` (the one the claim names; the simulation agent
 follows its own policy, not the procedure's rules) and the model `sim-policy-1`; borderline pairs
 carry a question. Each pair is judged in one task only (a proposal or a no-link,
 [judge each pair once](#judge-each-pair-once)). Review them at
@@ -972,10 +970,10 @@ against the tool schemas.
 | `get_model_xml` | `projectId`, `modelKey`, `revisionId?`, `offset?`, `maxChars?` (≤ 100,000) | the verbatim BPMN of the head (or a revision) in pages |
 | `get_relations` | `projectId`, `modelKey?`, `type?`, `status?`, `tier?`, `cursor?`, `limit?` | relations with status, tier, confidence and endpoint state |
 | `which_processes_use` | `projectId`, `kind` (`message`, `signal`, `call`, `data_store`), `name` | who throws/catches a message or signal (names match like the key tier: case, umlauts, punctuation and word separators ignored), calls/defines a process id (exact), uses a data store (normalized name) |
-| `find_unlinked_events` | `projectId`, `modelKey?`, `kinds?` | message/signal events and labelled none start/end events that no live relation touches |
+| `find_unlinked_events` | `projectId`, `modelKey?`, `kinds?` | message/signal events, tasks with a message flow to (`msg_throw`) or from (`msg_catch`) a pool without a process (since facts v2's step 4) and labelled none start/end events that no live relation touches |
 | `impact_of` (M5 S7) | `projectId`, `process`, `direction?` (`dependents`, the default, or `dependencies`), `depth?` (1–10, default 3), `include?` (`open`, the default, or `accepted`) | what a change of the process can affect, or what it depends on: the body of `GET …/network/impact` ([below](#process-network-over-rest-m5-s3)) |
 | `trace_landscape_path` (M5 S7) | `projectId`, `from`, `to`, `maxHops?` (1–10, default 6), `include?` | the shortest end-to-end paths, at most 10, or a hint why there is none: the body of `GET …/network/paths` |
-| `get_procedure` | `id` (default `analyzr-relations`; the file names `relations` and `placements` work too) | `id`, `version`, `title`, `status` and the text of the procedure: `analyzr-relations@0.3.0` or `analyzr-placements@0.2.0`, both `released` ([below](#the-relations-procedure-m3)) |
+| `get_procedure` | `id` (default `analyzr-relations`; the file names `relations` and `placements` work too) | `id`, `version`, `title`, `status` and the text of the procedure: `analyzr-relations@0.4.0` or `analyzr-placements@0.2.0`, both `released` ([below](#the-relations-procedure-m3)) |
 | `get_landscape` | `projectId` | models with stage and processes, live relations with provenance, open findings |
 | `list_open_questions` (M6 S7) | `projectId`, `modelKey?` (a model or a folder), `kind?`, `source?`, `askWho?`, `state?`, `group?` (a list), `cursor?`, `limit?` (≤ 200, default 50) | the pages of `GET …/open-questions` ([below](#open-questions-m6-s4)) with every question's notes and marks, without its `actions` and without the page's `askByModel` |
 | `claim_analysis` | `projectId?`, `modelKey?` (relations tasks only), `max` (1–5, default 1), `kinds?` (default `["relations"]`, M4 S5) | claimed tasks with `kind`: lease token, `leaseUntil`, expected procedure, claim input (`relations`: with `judged` and `skip`; `placement`: `analyzr-claim-placement/1`) (analyzr:propose) |
@@ -1112,7 +1110,9 @@ four, so older inputs still parse and the format stays `analyzr-claim/1`:
 
 - `message_flow` facts carry `from` and `to`: the refs of the element or pool (participant) at
   each end inside the file (`attrs.sourceRef`/`targetRef`). Such a pair is never a relation
-  (`invalid:message-flow`); it shows which endpoints a collaboration already connects.
+  (`invalid:message-flow`); it shows which endpoints a collaboration already connects. At a pool
+  without a process they also carry its name, `fromPool` or `toPool`, and a partner endpoint
+  carries such pools of its own flows in `pools` (facts v2, M6 §3.12).
 - Partner endpoints carry `doc`, their documentation cut to 300 characters.
 - `partnerProcesses`: for every process a partner endpoint belongs to, keyed by process ref, its
   `name` (the process name, else the pool name) and `doc` (cut likewise), sorted by ref; left
@@ -1455,21 +1455,24 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
 
 ### The relations procedure (M3)
 
-`packages/procedures/relations.md` is `analyzr-relations@0.3.0`, status `released`; `0.1.0` replaced
+`packages/procedures/relations.md` is `analyzr-relations@0.4.0`, status `released`; `0.1.0` replaced
 the M2 placeholder `0.0.1`, `0.2.0` replaced `0.1.0` before any live run to judge each pair
 once, `0.2.1` replaced `0.2.0` before any live run to name what owner decisions 35 and 36 changed
-in a claim ([Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)), and `0.3.0`
+in a claim ([Texts for agents](#texts-for-agents-owner-decision-40-2026-12-12)), `0.3.0`
 replaced `0.2.1` in M6 S7 to report gaps and read people's answers
-([M3](M3-RELATIONS-PROCEDURE.md#procedure-030-what-the-models-lack-and-what-people-answered)).
+([M3](M3-RELATIONS-PROCEDURE.md#procedure-030-what-the-models-lack-and-what-people-answered)), and
+`0.4.0` replaced `0.3.0` with facts v2 to ask about links the models only hint at
+([M3](M3-RELATIONS-PROCEDURE.md#procedure-040-ends-the-models-only-hint-at)).
 Every claim names it (`app.ts` reads id and version from `@analyzr/procedures`). The text is
 self-contained, so a client that only calls `get_procedure` (Claude Desktop, Codex) can follow it:
 ground rules, failure modes to avoid, the loop (one task per claim, lease and call budget,
 release, reload after a summary, submission errors), the claim input with `judged` and `skip`, the
 read tools, valid endpoints, a fixed work order per task, judgement rules (identical specific and
 generic names, collaborations, near-misses, translation and transliteration, other words, twins
-and modelling gaps, triggers, calls, models that are not executed), confidence bands and questions,
-human decisions and supersession, the submission format with typed, coded no-links and gaps, and a
-self-check. Its examples are invented, so the eval landscapes stay unseen.
+and modelling gaps, triggers, calls, models that are not executed, ends the model only hints at),
+confidence bands and questions, human decisions and supersession, the submission format with typed,
+coded no-links and gaps, and a self-check. Its examples are invented, so the eval landscapes stay
+unseen.
 
 **Language.** Agents write `rationale`, `question`, the sentence of a no-link `reason`
 (`<code>: <sentence>`, codes such as `near-miss`, `generic-name`, `no-evidence`), a gap's `text`,
@@ -1565,10 +1568,11 @@ tasks of both its models; since 0.2.0 the server leaves the pairs in `judged` an
 candidates, so only one task judges it, without a policy change. Confidence is the score rounded to
 two decimals; the rationale names basis, score and both endpoints (label, kind, process, model);
 evidence is both refs. The thresholds were set on the dev landscape only; the holdout was not looked
-at.
+at. A pair with an end the model only hints at (`isHinted`, since `analyzr-relations@0.4.0`) is
+never proposed without a question or above 0.7, whatever its score, as the server requires.
 
 **What it says is missing** (M6 S7, `src/gap-policy.ts`, again a function of the claim input and of
-the run's own verdicts). It follows `analyzr-relations@0.3.0` §9 and §11 as far as a claim alone can
+the run's own verdicts). It follows `analyzr-relations@0.4.0` §9 and §11 as far as a claim alone can
 tell and stays quiet where it cannot. It changes no verdict: the proposals, confidences and
 no-linked pairs are the ones of before, which is why the policy keeps the id `sim-policy-1`.
 
@@ -1608,28 +1612,31 @@ where the submission sent them (`eval:live` alike); no-links keep their `type`. 
 optional in the format: the server does not store claim inputs (it renders them at claim time),
 so only the agent that claimed can record one, and lines that `eval:live` builds from stored
 submissions have none. A run starts each file it writes afresh. The committed recordings
-`eval/recordings/analyzr-relations@0.3.0/agent-sim/sim-policy-1/{nordwind-handel,nordwind-gaps,stadtwerke-auental}.jsonl`
-(`nordwind-gaps`, the gap landscape of `eval/gaps`, since M6 S7, relations only) are written with `--record-input summary --no-record-ids`, so a re-run
-against a fresh seed writes identical files: the server test `agent-sim.test.ts` requires exactly
-that and every recorded input below 100 KB, and a run against a separately started server with
-`analyzr seed` produced the same bytes (under `0.0.1`). The agent declares the procedure the claim
-names, so the recordings moved from `analyzr-relations@0.0.1` to `0.1.0` with the release, identical
-apart from the version (the M3 claim input changed only the recorded `input.bytes`), and to
-`0.2.0` with judge each pair once, with the same scores but each pair judged in one task: on
-`nordwind-handel` 48 proposals instead of 96 (48 of them `duplicate` before) and 150 no-links
-instead of 256, nothing withdrawn, `uncovered` 0 (under `0.1.0` the simulation agent judged 154
-pairs on `nordwind-handel` twice). The `0.1.0` folder is
-removed; no live run of `0.1.0` exists. Under `0.3.0` the proposals and no-links of
-`nordwind-handel` are those of `0.2.1`, with the gaps beside them. The test reads the version from `@analyzr/procedures`. After
-an intended change to the policy, the candidates, the claim input, the procedure version or the
-corpus, regenerate them with `pnpm --filter @analyzr/server exec vitest run
-test/integration/agent-sim.test.ts -u`, then run `pnpm eval:replay`. `-u` writes the files at the
-current path but never deletes old ones: after a procedure version bump, remove the previous
-version's `eval/recordings/analyzr-relations@<old>/agent-sim/` directory by hand, or `eval:replay`
-keeps scoring it. The exception is a version whose live runs have no earlier ones to compare with:
-its simulated recordings are their gate's baseline
-([below](#live-runs-evallive-and-the-live-gate-m3)), so `analyzr-relations@0.2.1/agent-sim/` stays.
-The placement gate compares with the lexical baseline, so there the old directory always goes.
+`eval/recordings/analyzr-relations@0.4.0/agent-sim/sim-policy-1/{nordwind-handel,nordwind-gaps,stadtwerke-auental}.jsonl`
+(`nordwind-gaps`, the gap landscape of `eval/gaps`, since M6 S7, relations only) are written with
+`--record-input summary --no-record-ids`, so a re-run against a fresh seed writes identical files:
+the server test `agent-sim.test.ts` requires exactly that and every recorded input below 100 KB, and
+a run against a separately started server with `analyzr seed` produced the same bytes (under
+`0.0.1`). The agent declares the procedure the claim names, so the recordings moved from
+`analyzr-relations@0.0.1` to `0.1.0` with the release, identical apart from the version (the M3
+claim input changed only the recorded `input.bytes`), and to `0.2.0` with judge each pair once, with
+the same scores but each pair judged in one task: on `nordwind-handel` 48 proposals instead of 96
+(48 of them `duplicate` before) and 150 no-links instead of 256, nothing withdrawn, `uncovered` 0
+(under `0.1.0` the simulation agent judged 154 pairs on `nordwind-handel` twice). The `0.1.0` folder
+is removed; no live run of `0.1.0` exists. Under `0.3.0` the proposals and no-links of
+`nordwind-handel` are those of `0.2.1`, with the gaps beside them, and under `0.4.0` those of
+`0.3.0`: none of its models has a subprocess without content or a task that talks to a pool. The
+test reads the version from `@analyzr/procedures`. After an intended change to the policy, the
+candidates, the claim input, the procedure version or the corpus, regenerate them with `pnpm
+--filter @analyzr/server exec vitest run test/integration/agent-sim.test.ts -u`, then run `pnpm
+eval:replay`. `-u` writes the files at the current path but never deletes old ones: after a
+procedure version bump, remove the previous version's
+`eval/recordings/analyzr-relations@<old>/agent-sim/` directory by hand, or `eval:replay` keeps
+scoring it. The exception is a version whose live runs have no earlier ones to compare with: its
+simulated recordings are their gate's baseline ([below](#live-runs-evallive-and-the-live-gate-m3)),
+so `analyzr-relations@0.2.1/agent-sim/` stays, and `analyzr-relations@0.3.0/agent-sim/` for
+`nordwind-gaps`. The placement gate compares with the lexical baseline, so there the old directory
+always goes.
 
 **`eval:replay`** (`eval/tools/src/replay.ts`, `recordings.ts`, `replay-score.ts`,
 `replay-report.ts`) reads every recording below `eval/recordings`, finds the landscape in
@@ -2080,7 +2087,7 @@ German-output rule, no `x.y.z`).
 pipeline procedure: `/analyzr:relations` and `/analyzr:placements [project] [max-tasks]`
 (`plugins/analyzr/skills/placements/SKILL.md`, `disable-model-invocation: true`), and the plugin
 version `PLUGIN_VERSION` (`src/plugin.ts`, 0.3.0 then, 0.3.1 since owner decision 40, 0.4.0 since
-M6 S7; it no longer equals a procedure version).
+M6 S7, 0.5.0 since facts v2's step 4; it no longer equals a procedure version).
 `test/plugin.test.ts` pins `RELEASED` per procedure id (`analyzr-relations` since 0.2.0,
 `analyzr-placements` since 0.1.0) and `PLUGIN_RELEASES`, the sha256 of every skill per plugin
 release (since 0.3.0): a changed skill needs a new procedure version and a new plugin version with
@@ -2607,7 +2614,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 `plugins/analyzr-integrate` is a second Claude Code plugin, next to the pipeline plugin
 `plugins/analyzr`, for interactive, non-pipeline skills
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.7, "S3b as delivered" in §8). Its
-version lives in its own `.claude-plugin/plugin.json` (0.1.23, M6 §3.12) and moves with every
+version lives in its own `.claude-plugin/plugin.json` (0.1.24, M6 §3.12) and moves with every
 change of any plugin file: `RELEASES` in `tools/integrate/test/plugin.test.ts` pins a sha256 over
 the plugin's files per version, and the failing test prints the new hash. Its skills are unversioned
 (no `RELEASED` or `PLUGIN_RELEASES` row); the marketplace entry is pinned in
@@ -3707,18 +3714,19 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   text cut to 2,000 characters (`askedText`) and `subjectVersion` of its subject, which a later read
   computes again from the head facts and which changes exactly when a question about it that offers
   the outside mark gets a new id; null for a subject without facts of its own and on rows recorded
-  before migration 0026. With the release of S7 an answer on an element, process or pool enters
-  the claims ([Judge each pair once](#judge-each-pair-once)). `agentsNever` on an item says where it
-  cannot (its subject has no facts), `beforeAgents` on an answer that it is from before 0026: given
-  again it is `unchanged` and still enters none, reworded it does, and both clients say so. Since
-  M6 S7 step 3 an answer to the id of an item merged into another one is recorded on that one
-  (`places` of `buildOpenQuestions`, for `mergeCodedNoLinks` and `oneQuestionPerProcess` alike). The
-  row keeps the question it answers (`recordedUnder`: kind, text and subject) under the id that
-  outlasts the merge: the item's own, on an unsure item the replaced question's, so it returns with
-  it. A gap or no-link that asks on its own again shows the notes given to it on the item it had
-  joined (`notesByQuestion`). The CSV export holds an answered item's latest answer and kind;
-  `readAnswerSheet` (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's
-  spreadsheet number, and both clients send only the filled rows (UTF-8 only).
+  before migration 0026. With the release of S7 an answer on an element, process or pool, and since
+  facts v2's step 4 on a subprocess without content, enters the claims ([Judge each pair
+  once](#judge-each-pair-once)). `agentsNever` on an item says where it cannot (its subject has no
+  facts), `beforeAgents` on an answer that it is from before 0026: given again it is `unchanged` and
+  still enters none, reworded it does, and both clients say so. Since M6 S7 step 3 an answer to the
+  id of an item merged into another one is recorded on that one (`places` of `buildOpenQuestions`,
+  for `mergeCodedNoLinks` and `oneQuestionPerProcess` alike). The row keeps the question it answers
+  (`recordedUnder`: kind, text and subject) under the id that outlasts the merge: the item's own, on
+  an unsure item the replaced question's, so it returns with it. A gap or no-link that asks on its
+  own again shows the notes given to it on the item it had joined (`notesByQuestion`). The CSV
+  export holds an answered item's latest answer and kind; `readAnswerSheet`
+  (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's spreadsheet
+  number, and both clients send only the filled rows (UTF-8 only).
 - **Answering by action (S5c-1):** every item carries `actions` (`{type, primary, label}` plus
   the picker, `suggested` targets with the `proposals` a link to each accepts, `exclude`d
   processes, the pairs, the copies, the fixed step or what `decide` decides; at most one primary;
@@ -5666,7 +5674,9 @@ hand), which `offerRelease` in `main.ts` runs as 0025's step is run ([A release 
 once](#the-placement-pipeline-and-analyzr-placements-m4-s5)); `migration-release.test.ts` runs it on
 a database migrated to 0027. Facts v2's step 1 adds the nullable `model_revision.empty_boxes`
 (`0029_empty_boxes.sql`, generated), null until the server reads a revision for them (below,
-"Facts").
+"Facts"). Its step 4 allows the fact kind `subprocess`, sets `empty_boxes` to null again where a
+head has some, so the next start adds their facts, and offers the release once
+(`0030_agents_see_boxes.sql`, generated, the rows added by hand).
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -5948,27 +5958,32 @@ new `FACTS_VERSION`; the corpus snapshots (`test/__snapshots__/*.facts.txt`) mak
 visible.
 
 **Empty boxes** (M6 §3.12). Beside the facts `extractFacts` returns `emptyBoxes`: pools that name no
-process of the file and subprocesses without a flow node, each with its name. No fact, `facts_hash`
-or warning changes with them, so reading them needed no new `FACTS_VERSION`, and `applyAmendments`
-refuses a splice that would change one. A revision stores them in `empty_boxes`. For revisions of an
-older version `readEmptyBoxes` (`use-cases/start-steps.ts`) runs after each start of a server that
-writes, beside the requests: it parses the heads and the uploaded revisions behind amended heads
-that have none, one after the other in the parse pool, and stores them per project in one
-transaction with one event (`project.empty_boxes_read`, by `analyzr-rules`). `setEmptyBoxes` fills
-every revision of the model with the same bytes, so a head that a withdrawal made of them in the
-meantime is not left out. A file the server has no room for is tried again after 1, 2, 4 and 8 s;
-what it could not read is logged and tried at the next start. With one parse worker (one or two
-CPUs) a request may wait for one such file. Where no box was found no event is written, so the
-project's „Zuletzt geändert“ stays. `FactsIndex.emptyBoxAt` gives a ref's box to the open questions,
-for `subjectLabel`, `detail`, the processes of the same name (`same-name.ts`: `sameName` and
-`target` of a `link`) and the signal `same-name-process`; nothing else on the server reads them. So
-whoever reads the open questions sees the names, agents over `list_open_questions` too. A claim, and
-a question's `text`, which an answer keeps for one (`nameInText`), must not have them before the
-release that tells agents about them. The text of `same-name-process` has one, since no answer to it
-reaches a claim: `answerVersion` stores every one without a version, and only one with a version
-counts (`agentsNever`). A relation a person links reaches claims with its rationale, so
-`actionRationale` tells nothing of a box: of a pool only the question, of a subprocess only that the
-model refers to the process.
+process of the file and subprocesses without a flow node, each with its name. `withEmptyBoxes`
+(`packages/bpmn-facts/src/boxes.ts`) turns them into facts: a `subprocess` fact per subprocess, and
+the pool's name on every message flow at one (`sourcePool`, `targetPool`). Every other fact keeps its fingerprint, so `FACTS_VERSION` stays, and a
+model without boxes its `facts_hash`. `applyAmendments` refuses a splice that would change a box. A
+revision stores them in `empty_boxes`. For revisions of an older version `readEmptyBoxes`
+(`use-cases/start-steps.ts`) runs after each start of a server that writes, beside the requests: it
+parses the heads and the uploaded revisions behind amended heads that have none, one after the other
+in the parse pool, and stores them per project in one transaction with one event
+(`project.empty_boxes_read`, by `analyzr-rules`). `setEmptyBoxes` fills every revision of the model
+with the same bytes, so a head that a withdrawal made of them in the meantime is not left out, and
+`setBoxFacts` adds what they say to those that had the same facts. A head whose `facts_hash` changes
+by it goes through `afterHeadChange` like an upload: its task is queued again, its answers and
+judgements stay. A file the server has no room for is tried again after 1, 2, 4 and 8 s; what it
+could not read is logged and tried at the next start. With one parse worker (one or two CPUs) a
+request may wait for one such file. Where no box was found no event is written, so the project's
+„Zuletzt geändert“ stays.
+
+`FactsIndex.emptyBoxAt` gives a ref's box to the open questions, for `subjectLabel`, `detail`, the
+processes of the same name (`same-name.ts`: `sameName` and `target` of a `link`) and the signal
+`same-name-process`. The fact of a subprocess stands apart there (`subprocessAt`), since a message
+flow's end at one is asked about as a black box: what `factsAt` answers, and with it that question's
+id and version, stays. `isElement` says whether a relation can end at a ref, such a subprocess
+included. An answer about a subprocess without a message flow has its fact's version, so agents read
+it; the no of `same-name-process` reaches them as a note, „Steht für keinen gleichnamigen Prozess.“,
+not as an outside mark, since its partner may be in the landscape under another name. One given
+before step 4 has no version and reaches no agent.
 
 **Model amendments** (`packages/bpmn-facts/src/amend.ts`, M6 S5c-2, decision 25). BPMN is written
 only by byte-preserving splices, never through a bpmn-moddle round trip (bpmn-moddle drops what it
@@ -6033,65 +6048,69 @@ terminate ends never; `trigger` = labelled none end → labelled none start). `g
 offers per endpoint the rule/key pairs, the top 5 lexical matches (score
 `0.6 · concept Jaccard + 0.4 · relative Levenshtein`; camelCase split, DE/EN stopwords, a short
 generic DE/EN synonym list with inflection, `ge…` participle and compound-head handling) and up
-to 30 further compatible endpoints; calls only while their target is open. With a focus model it
-returns that model's perspectives (a subset of the unfocused run). **Bounded scoring** (owner
-decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its first 12 content words
-(`MAX_SCORED_WORDS`, normalised by `contentWords`: camelCase split, `normalizeKey`, stopwords out)
-joined by spaces and cut after 64 UTF-16 code units (`MAX_SCORED_LENGTH`); that string
-is the Levenshtein input and its words give the concepts (a word the cut divides counts with its
-first part). `levenshtein` is Myers' bit-parallel algorithm in Hyyrö's block form, exact for every
-length in ⌈m/32⌉ · n word steps (m the shorter string). The assessor of a proposed pair
-(`createPairAssessor`) rates it on the endpoints' whole texts (`wholeTextForm`), not the bounded
-forms, so beyond the bounds the two can differ either way: a word shared only after the twelfth
-content word or the 64th code unit makes a pair `lexical` there but no `lexical` candidate, and
-texts alike only in a long first word a `lexical` candidate but `semantic` there ("Bounded candidate
-scoring", second review, item 6). **The partner bound** of a landscape is `partnerBound(weight)` =
-min(100, ⌊`CANDIDATE_PASS_BUDGET` / weight⌋) (`DEFAULT_PARTNERS_PER_ENDPOINT` 100, the budget
-300,000); its weight (`CandidateIndex.weight`) is, per relation type, the texts of the endpoints it
-ranks on each side times the most texts an endpoint of the other side has, an endpoint without a
-text counted as one, added up: what one partner more per endpoint costs a pass in comparisons of two
-texts, and at least the endpoints with a partner, so the candidates a pass emits besides the rule
-tier's stay below the budget too. Every corpus landscape keeps 100 (`nordwind-handel` weighs 589); a
-file at the element limit (`tasks-24990`, 49,982 endpoints of one text each) gets 6; five such
-files, the most one import holds, 1; a heavier landscape (several imports) gets 0, its endpoints
-above the bound then ranked against their rule-tier partners only. An endpoint with at most the
-bound of compatible partners is ranked against all of them, as before; one with more against its
-rule-tier partners and the bound of partners it meets through an inverted index per type and side,
-chosen **by exact similarity**: it reads first the partners with a text of the same words (they
-score 1), then its concept buckets from the rarest, each bucket's entries ordered by ref, at most
-`INDEX_ENTRIES_PER_PARTNER` (8) entries per partner the bound admits (entries of its own process, of
-its rule-tier partners and repeats count), computes for every linked partner met its exact
-similarity and keeps the best by the ranking's own total order (score, then Jaccard, descending,
-then ref); once the bound of partners is kept, a partner whose upper bound (`bestSimilarityBound`:
-the exact Jaccard, and for the Levenshtein signal the shorter string's length over the longer's) is
-below the score of the last one kept gets no Levenshtein, since it cannot rank before it. A
-concept's bucket (`conceptBucket`) is `=` plus the concept below 5 code units and `~` plus its first
-four from 5 on, so two concepts that `conceptsMatch` always share one and every partner with a
-Jaccard signal above zero shares a bucket (a few without one do too). The compatible count comes
-from per-process counts less the message flows inside a file (precomputed once per type), so no
-endpoint scans the other side, and `textsOf` finds a process endpoint's process through a map by
-ref. **What a pass costs** (any landscape): linear work in its endpoints and texts (the index, the
-text forms of at most 12 words and 64 code units, the buckets), the rule tier's pairs (which
-decision 35 bounds per name and per landscape on its branch), and at most 8 · bound · weight ≤
-2,400,000 comparisons of two texts (bound · weight ≤ 300,000 below the bound), each at most 2 · 64
-word steps of Levenshtein and 12 × 12 concept checks that read at most 12 · 64 code units together.
-`candidatePass` gives from one pass the whole-project candidates, each focus model's candidates of
-every basis (`around`, the claim's) and of an assigned basis (`byFocus`, the summary's), and what
-the bound left out (`bounds`: the bound, the endpoints ranked, per model the endpoints above the
-bound and the compatible partners they were not ranked against). Output is the unbounded
-generation's wherever the bounds do not bind (every endpoint at most the bound of compatible
-partners, every text at most 12 content words and 64 code units joined), which every corpus
-landscape satisfies; `candidate-golden.test.ts` pins it. Beyond them it changes: a text's later
-words are not scored, and an endpoint above the bound is ranked only against the best partners among
-those it meets; a partner it does not meet shares no rare concept bucket with it (one sharing none
-ranks after every sharing one by Jaccard 0, except a `lexical` match by spelling alone) or lies
-beyond the visits in its buckets (common words, many partners of the same score). `labelBaseline`
-(`baseline-label/1`) is plain label matching: a search label (lowercase, non-ASCII-alphanumerics →
-space, words sorted and joined), Levenshtein ≤ 4 between every end/intermediate throw and every
-start/intermediate catch (whatever the event definition, scope or process), call activities by label
-to process-model name (file stem, or process/pool name in collaborations). Facts lack
-timer/conditional/link and error/escalation events, so the eval passes them in as `extraEvents` from
-a full parse.
+to 30 further compatible endpoints; calls only while their target is open. A subprocess without
+content and a task that talks to a pool without a process are ends as well, but only inferred ones
+(`inferredRoles`, `Endpoint.inferred`, facts v2, [M6](M6-INTEGRATION-AND-GAPS.md) §3.12): they come
+after the stated ones, each with the top 5 lexical matches and up to 5 further compatible endpoints
+(`compatiblePerInferred`), take nothing from a stated end's list, and no rule and no finding reads
+them. With a focus model it returns that model's perspectives (a subset of the unfocused run).
+**Bounded scoring** (owner decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its
+first 12 content words (`MAX_SCORED_WORDS`, normalised by `contentWords`: camelCase split,
+`normalizeKey`, stopwords out) joined by spaces and cut after 64 UTF-16 code units
+(`MAX_SCORED_LENGTH`); that string is the Levenshtein input and its words give the concepts (a word
+the cut divides counts with its first part). `levenshtein` is Myers' bit-parallel algorithm in
+Hyyrö's block form, exact for every length in ⌈m/32⌉ · n word steps (m the shorter string). The
+assessor of a proposed pair (`createPairAssessor`) rates it on the endpoints' whole texts
+(`wholeTextForm`), not the bounded forms, so beyond the bounds the two can differ either way: a word
+shared only after the twelfth content word or the 64th code unit makes a pair `lexical` there but no
+`lexical` candidate, and texts alike only in a long first word a `lexical` candidate but `semantic`
+there ("Bounded candidate scoring", second review, item 6). **The partner bound** of a landscape is
+`partnerBound(weight)` = min(100, ⌊`CANDIDATE_PASS_BUDGET` / weight⌋)
+(`DEFAULT_PARTNERS_PER_ENDPOINT` 100, the budget 300,000); its weight (`CandidateIndex.weight`) is,
+per relation type, the texts of the endpoints it ranks on each side times the most texts an endpoint
+of the other side has, an endpoint without a text counted as one, added up: what one partner more
+per endpoint costs a pass in comparisons of two texts, and at least the endpoints with a partner, so
+the candidates a pass emits besides the rule tier's stay below the budget too. Every corpus
+landscape keeps 100 (`nordwind-handel` weighs 589); a file at the element limit (`tasks-24990`,
+49,982 endpoints of one text each) gets 6; five such files, the most one import holds, 1; a heavier
+landscape (several imports) gets 0, its endpoints above the bound then ranked against their
+rule-tier partners only. An endpoint with at most the bound of compatible partners is ranked against
+all of them, as before; one with more against its rule-tier partners and the bound of partners it
+meets through an inverted index per type and side, chosen **by exact similarity**: it reads first
+the partners with a text of the same words (they score 1), then its concept buckets from the rarest,
+each bucket's entries ordered by ref, at most `INDEX_ENTRIES_PER_PARTNER` (8) entries per partner
+the bound admits (entries of its own process, of its rule-tier partners and repeats count), computes
+for every linked partner met its exact similarity and keeps the best by the ranking's own total
+order (score, then Jaccard, descending, then ref); once the bound of partners is kept, a partner
+whose upper bound (`bestSimilarityBound`: the exact Jaccard, and for the Levenshtein signal the
+shorter string's length over the longer's) is below the score of the last one kept gets no
+Levenshtein, since it cannot rank before it. A concept's bucket (`conceptBucket`) is `=` plus the
+concept below 5 code units and `~` plus its first four from 5 on, so two concepts that
+`conceptsMatch` always share one and every partner with a Jaccard signal above zero shares a bucket
+(a few without one do too). The compatible count comes from per-process counts less the message
+flows inside a file (precomputed once per type), so no endpoint scans the other side, and `textsOf`
+finds a process endpoint's process through a map by ref. **What a pass costs** (any landscape):
+linear work in its endpoints and texts (the index, the text forms of at most 12 words and 64 code
+units, the buckets), the rule tier's pairs (which decision 35 bounds per name and per landscape on
+its branch), and at most 8 · bound · weight ≤ 2,400,000 comparisons of two texts (bound · weight ≤
+300,000 below the bound), each at most 2 · 64 word steps of Levenshtein and 12 × 12 concept checks
+that read at most 12 · 64 code units together. `candidatePass` gives from one pass the whole-project
+candidates, each focus model's candidates of every basis (`around`, the claim's) and of an assigned
+basis (`byFocus`, the summary's), and what the bound left out (`bounds`: the bound, the endpoints
+ranked, per model the endpoints above the bound and the compatible partners they were not ranked
+against). Output is the unbounded generation's wherever the bounds do not bind (every endpoint at
+most the bound of compatible partners, every text at most 12 content words and 64 code units
+joined), which every corpus landscape satisfies; `candidate-golden.test.ts` pins it. Beyond them it
+changes: a text's later words are not scored, and an endpoint above the bound is ranked only against
+the best partners among those it meets; a partner it does not meet shares no rare concept bucket
+with it (one sharing none ranks after every sharing one by Jaccard 0, except a `lexical` match by
+spelling alone) or lies beyond the visits in its buckets (common words, many partners of the same
+score). `labelBaseline` (`baseline-label/1`) is plain label matching: a search label (lowercase,
+non-ASCII-alphanumerics → space, words sorted and joined), Levenshtein ≤ 4 between every
+end/intermediate throw and every start/intermediate catch (whatever the event definition, scope or
+process), call activities by label to process-model name (file stem, or process/pool name in
+collaborations). Facts lack timer/conditional/link and error/escalation events, so the eval passes
+them in as `extraEvents` from a full parse.
 
 **Process network** (M5 S1; `packages/relations/src/network/`, pure, no `node:` import;
 docs/M5-PROCESS-MAP.md §2, §3 and §9 "S1 as delivered").
