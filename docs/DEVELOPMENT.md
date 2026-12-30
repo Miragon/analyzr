@@ -1396,8 +1396,9 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   tool) stays judged and queues nothing, except a no-link that lost its ground (`reopenedPairs`):
   one coded `missing-info` when an answer it missed touches the pair, and one whose claim showed an
   outside mark there that was withdrawn since. The model whose agent wrote it is assigned the pair,
-  at most as many as fit beside the pairs its claim names (`CLAIM_PAIRS`), and the claim lists it
-  among its `candidates` whatever bound left it out, with score 0 where it is none. The other
+  at most as many as fit beside the pairs its claim names (`CLAIM_PAIRS`), and the claim lists it as
+  `again` with the no-link's reason, and among its `candidates` whatever bound left it out, with
+  score 0 where it is none. The other
   model's claim is never assigned it and skips it while that task is open. Claims, whom an answer
   queues, what a withdrawn mark cancels, the counts of pairs to judge and the dry runs all read this
   one function.
@@ -1535,7 +1536,7 @@ reviewer (borderline: near-miss labels, a call target defined in two models); `k
 it since 0.2.0), and so does every judged pair with an end a person marked as outside the landscape
 (`answers`, M6 S7), coded `other-context`; `compatible` ones below 0.5 are not judged (semantic
 judgement is what an LLM agent adds), which never counts as `uncovered`, since no claim assigns
-them. The verdict depends on the score, never on the basis, so a pair would be judged alike in the
+them, but for the pairs in `again`, which get a no-link. The verdict depends on the score, never on the basis, so a pair would be judged alike in the
 tasks of both its models; since 0.2.0 the server leaves the pairs in `judged` and `skip` out of the
 candidates, so only one task judges it, without a policy change. Confidence is the score rounded to
 two decimals; the rationale names basis, score and both endpoints (label, kind, process, model);

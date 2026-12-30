@@ -558,12 +558,13 @@ describe('planClaim: who judges a candidate pair', () => {
   describe('a pair of the search space whose no-link lost its ground', () => {
     const C = candidate('b/y#E', 'c/z#C2', 'message', 'compatible');
     const view = (shown: string[] = []) => ({ claimedSeq: 1, shownAnswers: shown });
+    const LACKS = 'missing-info: Wer den Zoll beauftragt, fehlt.';
     const lacks = (j: Partial<Judgement> = {}): Judgement =>
       judgement({
         from: C.from,
         to: C.to,
         origin: 'b/y',
-        reason: 'missing-info: Wer den Zoll beauftragt, fehlt.',
+        reason: LACKS,
         view: view(),
         current: false,
         unseenAnswer: true,
@@ -585,7 +586,7 @@ describe('planClaim: who judges a candidate pair', () => {
         procedure: V1,
         answers: extra.answers ?? said,
       });
-    const AGAIN = [{ pair: typed(C), origin: 'b/y' }];
+    const AGAIN = [{ pair: typed(C), origin: 'b/y', reason: LACKS }];
 
     it('is asked again where a fact was missing and somebody answered', () => {
       expect(reopened([lacks()])).toEqual(AGAIN);
@@ -601,7 +602,7 @@ describe('planClaim: who judges a candidate pair', () => {
     it('is asked again where the outside mark it was judged with is withdrawn', () => {
       const outside = { reason: 'other-context: Der Partner liegt außerhalb.' };
       const marked = lacks({ ...outside, view: view(['oqa_1']) });
-      expect(reopened([marked], { answers: takenBack })).toEqual(AGAIN);
+      expect(reopened([marked], { answers: takenBack })).toEqual([{ ...AGAIN[0], ...outside }]);
       // Nobody judged with it: nothing to take back, also not where a fact is missing.
       expect(reopened([lacks(outside), lacks()], { answers: takenBack })).toEqual([]);
     });
@@ -631,7 +632,11 @@ describe('planClaim: who judges a candidate pair', () => {
           settled: new Set(extra.settled ?? []),
           partners: new Map(partners),
           partnerCandidates: () => new Set(),
-          reopened: (extra.origins ?? ['b/y']).map((origin) => ({ pair: typed(C), origin })),
+          reopened: (extra.origins ?? ['b/y']).map((origin) => ({
+            pair: typed(C),
+            origin,
+            reason: LACKS,
+          })),
         });
       const mine = { judged: [], skip: [], assignment: [typed(C)] };
       const nothing = { judged: [], skip: [], assignment: [] };

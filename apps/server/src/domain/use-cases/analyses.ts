@@ -497,20 +497,23 @@ async function renderClaims(
       // The search space this claim judges again is in it whatever the bounds leave out, also a
       // pair an agent found with a tool, which is no candidate.
       const assigned = new Set(plan.assignment.map(pairKey));
-      const again = new Map<string, Candidate>();
-      for (const { pair, origin } of reopened) {
-        const key = pairKey(pair);
-        if (origin !== task.modelKey || !assigned.has(key)) continue;
-        again.set(key, { ...pair, basis: 'compatible', score: 0, signals: {} });
-      }
+      const again = reopened.filter(
+        (r) => r.origin === task.modelKey && assigned.has(pairKey(r.pair)),
+      );
+      const unranked = new Map<string, Candidate>(
+        again.map(({ pair }) => [
+          pairKey(pair),
+          { ...pair, basis: 'compatible', score: 0, signals: {} },
+        ]),
+      );
       const unlisted = candidates.filter((c) => !listed.has(pairKey(c)));
       const bounded = boundCompatible(
-        unlisted.filter((c) => !again.has(pairKey(c))),
+        unlisted.filter((c) => !unranked.has(pairKey(c))),
         task.modelKey,
       );
       const kept = new Set(bounded.candidates);
-      const inOrder = unlisted.filter((c) => kept.has(c) || again.has(pairKey(c)));
-      for (const c of inOrder) again.delete(pairKey(c));
+      const inOrder = unlisted.filter((c) => kept.has(c) || unranked.has(pairKey(c)));
+      for (const c of inOrder) unranked.delete(pairKey(c));
       const passState = modelPassState(pass, task.modelKey);
       const beyond = new Set([...pairs.beyond(task.modelKey)].filter((key) => !assigned.has(key)));
       const pairsOmitted = beyond.size;
@@ -519,7 +522,7 @@ async function renderClaims(
         model,
         projectFacts,
         landscape: pairs.landscape(),
-        candidates: [...inOrder, ...again.values()],
+        candidates: [...inOrder, ...unranked.values()],
         bounds: {
           ...(passState.state === 'complete' ? {} : { candidates: passState }),
           ...(bounded.omitted > 0 ? { compatibleOmitted: bounded.omitted } : {}),
@@ -542,6 +545,7 @@ async function renderClaims(
         findings: bound === null ? findings : [...findings, bound],
         judged: plan.judged,
         skip: plan.skip,
+        again: again.map(({ pair, reason }) => ({ ...pair, reason })),
         claimant: actor.principalId,
       });
       // The model's `claim-bound` with at most MAX_FINDING_REFS refs, counting them all (blind

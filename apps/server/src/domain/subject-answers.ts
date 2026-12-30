@@ -137,7 +137,7 @@ interface HeldRow {
   places: ReadonlySet<string>;
   /** The other ends of its subject's message flows, where one of the two is a pool without a process. */
   across: readonly string[];
-  /** The gaps elsewhere that join the card it was given on ({@link boundaryGaps}). */
+  /** The gaps elsewhere that join the card it was given on ({@link boundaryGaps}, {@link PARTNER_GAPS}). */
   joined: readonly GapAt[];
 }
 
@@ -406,6 +406,13 @@ function boundaryGaps(ix: FactsIndex, process: ProcessEntry): GapAt[] {
   return events.flatMap((f) => kinds.map((kind) => ({ subject: f.ref, kind })));
 }
 
+/**
+ * The gaps that join the card of a pool without a process where one of its
+ * message flows ends (`askedAlready`): also at a process whose pool the flow
+ * joins, which none of the flow's ends names.
+ */
+const PARTNER_GAPS = ['missing-partner', 'external-party-unclear'] as const satisfies GapKind[];
+
 const modelOf = (ref: string): string => parseRef(ref).modelKey;
 
 function addTo<T>(map: Map<string, T[]>, key: string, value: T): void {
@@ -479,8 +486,10 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
       .messageFlowsAt(row.subjectId)
       .flatMap((f) => [f.from, f.to])
       .filter((end) => ix.isBlackBox(end) !== box),
-    joined:
-      questionKind === 'unlabelled-boundary' && own !== undefined ? boundaryGaps(ix, own) : [],
+    joined: [
+      ...(questionKind === 'unlabelled-boundary' && own !== undefined ? boundaryGaps(ix, own) : []),
+      ...inside.flatMap((ref) => PARTNER_GAPS.map((kind) => ({ subject: ref, kind }))),
+    ],
   };
 }
 

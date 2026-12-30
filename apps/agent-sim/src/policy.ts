@@ -21,10 +21,11 @@
  *   `other-context` as the procedure asks (§7 step 3);
  * - **not judged** for `compatible` candidates below `askAt` (type-compatible
  *   endpoints without lexical evidence; semantic judgement is what an LLM
- *   agent adds). The claim assigns a `compatible` pair only when it is a
- *   relation without a current judgement (in the simulation's runs only
- *   its own proposals, already judged, make such relations), so these never
- *   count as `uncovered`.
+ *   agent adds), but for the pairs in `again`, which are this task's to judge
+ *   and get a no-link. The claim assigns another `compatible` pair only when
+ *   it is a relation without a current judgement (in the simulation's runs
+ *   only its own proposals, already judged, make such relations), so these
+ *   never count as `uncovered`.
  *
  * The verdict depends on the score, never on the basis, so a pair would be
  * judged the same way in the tasks of both its models; since
@@ -261,6 +262,7 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
   const existing = new Map<string, ClaimRelation>(
     input.relations.map((r) => [pairKey(r.type, r.from, r.to), r]),
   );
+  const again = new Set((input.again ?? []).map((a) => pairKey(a.type, a.from, a.to)));
   const counts: Record<Verdict, number> = {
     propose: 0,
     ask: 0,
@@ -285,7 +287,7 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
     else if (rel?.status === 'held') verdict = 'skip-held';
     else if (rel?.status === 'rejected' && rel.endpointState !== 'changed')
       verdict = 'skip-rejected';
-    else if (score < askAt && basis === 'compatible') verdict = 'not-judged';
+    else if (score < askAt && basis === 'compatible' && !again.has(key)) verdict = 'not-judged';
     else if (outside.has(from) || outside.has(to) || score < askAt) verdict = 'no-link';
     else verdict = score >= proposeAt ? 'propose' : 'ask';
     counts[verdict]++;

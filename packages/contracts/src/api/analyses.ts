@@ -429,6 +429,18 @@ export const ClaimSkip = z
 export type ClaimSkip = z.infer<typeof ClaimSkip>;
 
 /**
+ * A pair no basis and no relation assigns, whose no-link this model's agent
+ * judges again since people overtook it: it was coded `missing-info` and
+ * somebody answered since, or its claim showed an outside mark that was
+ * withdrawn since. `reason` is that no-link's, cut to
+ * {@link CLAIM_REASON_CHARS} characters.
+ */
+export const ClaimAgain = z
+  .object({ type: JudgedType, from: Ref, to: Ref, reason: z.string() })
+  .meta({ id: 'ClaimAgain', description: 'A pair to judge again, with its earlier no-link.' });
+export type ClaimAgain = z.infer<typeof ClaimAgain>;
+
+/**
  * What people answered to an open question about an element, a process or a
  * pool without a process (M6 S7): `subject`, the `question` as it was shown,
  * the answer's `text`, and `outside` for the mark „Liegt außerhalb der
@@ -523,11 +535,12 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   when there is none. The remaining `rule`, `key` and `lexical`
  *   candidates and the relations in neither list are this task's
  *   assignment (judge each pair once), except accepted pairs, rejected ones
- *   with unchanged endpoints and relations with a missing end; so is, for the
- *   model that made it, the pair of a no-link coded `missing-info` that was
- *   answered since or of one made under an outside mark withdrawn since,
- *   whatever the pair's basis (M6 S7). The other `compatible` candidates are
- *   nobody's assignment but the search space for missing partners;
+ *   with unchanged endpoints and relations with a missing end; the pairs in
+ *   `again` are, too. The other `compatible` candidates are nobody's
+ *   assignment but the search space for missing partners;
+ * - `again`: the pairs of the search space this task judges again
+ *   ({@link ClaimAgain}, M6 S7), sorted by pair; listed among the
+ *   `candidates` as well; left out when there is none;
  * - `answers`: what people answered to open questions ({@link ClaimAnswer}),
  *   oldest first, the latest holds where two contradict: every answer on an
  *   element, process or pool of the model, also where nothing is left to
@@ -544,8 +557,8 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  * - `bounds`: what bounds left out ({@link ClaimBounds}); left out when
  *   nothing was.
  *
- * `partnerProcesses`, `judged`, `skip`, `findings`, `bounds`, `answers`,
- * `model.derived` and `isExecutable` came later in `analyzr-claim/1`, so they
+ * `partnerProcesses`, `judged`, `skip`, `again`, `findings`, `bounds`,
+ * `answers`, `model.derived` and `isExecutable` came later in `analyzr-claim/1`, so they
  * are optional. The XML comes only through
  * `get_model_xml`.
  */
@@ -580,6 +593,8 @@ export const ClaimInput = z
     judged: z.array(ClaimJudged).optional(),
     /** Candidate pairs a partner model's analysis judges. */
     skip: z.array(ClaimSkip).optional(),
+    /** Pairs of the search space this task judges again, since people overtook their no-link. */
+    again: z.array(ClaimAgain).optional(),
     /** What people answered to open questions about the model and its partners' ends, oldest first. */
     answers: z.array(ClaimAnswer).optional(),
     /** Findings of the project with a ref in the model (unresolved or dynamic calls, dangling throws, …). */

@@ -4,6 +4,7 @@ import {
   MAX_SUBMISSION_NO_LINKS,
   MAX_SUBMISSION_RELATIONS,
   MAX_SUMMARY_CHARS,
+  ClaimAgain,
   ClaimAnswer,
   SubmitAnalysisBody,
   type ClaimCandidate,
@@ -118,6 +119,17 @@ describe('decide (sim-policy-1)', () => {
     expect(marked.counts['not-judged']).toBe(d.counts['not-judged']);
     // A note alone rules nothing out.
     expect(decide({ ...claimInput(), answers: [answer(false)] }).relations).toEqual(d.relations);
+  });
+
+  it('judges a pair of the search space the claim asks about again (M6 S7)', () => {
+    const [left] = d.judgements.filter((j) => j.verdict === 'not-judged');
+    if (!left) throw new Error('no pair left out');
+    const { type, from, to } = left;
+    const asked = ClaimAgain.parse({ type, from, to, reason: 'missing-info: Empfänger fehlt.' });
+    const again = decide({ ...claimInput(), again: [asked] });
+    expect(again.counts['not-judged']).toBe(d.counts['not-judged'] - 1);
+    expect(again.relations).toEqual(d.relations);
+    expect(again.noLinks.filter((n) => n.from === from && n.to === to)).toHaveLength(1);
   });
 
   it('summarizes what it did', () => {

@@ -725,6 +725,8 @@ export interface ReopenedPair {
   pair: TypedPair;
   /** The model whose claim is assigned it: the one whose analysis ruled the pair out. */
   origin: string;
+  /** The reason of the no-link that lost its ground. */
+  reason: string;
 }
 
 /**
@@ -768,17 +770,16 @@ export function reopenedPairs(src: {
     if (keys === undefined) names.set(modelKey, (keys = new Set(src.named(modelKey).map(pairKey))));
     return keys;
   };
-  const byOrigin = new Map<string, Map<string, TypedPair>>();
+  const byOrigin = new Map<string, Map<string, ReopenedPair>>();
   for (const j of [...groundless].sort(comparePairs)) {
     const key = pairKey(j);
     if ([modelOf(j.from), modelOf(j.to)].some((m) => namesOf(m).has(key))) continue;
-    const own = byOrigin.get(j.origin) ?? new Map<string, TypedPair>();
+    const own = byOrigin.get(j.origin) ?? new Map<string, ReopenedPair>();
     if (namesOf(j.origin).size + own.size >= CLAIM_PAIRS) continue;
-    byOrigin.set(j.origin, own.set(key, { type: j.type, from: j.from, to: j.to }));
+    const pair = { type: j.type, from: j.from, to: j.to };
+    byOrigin.set(j.origin, own.set(key, { pair, origin: j.origin, reason: j.reason ?? '' }));
   }
-  return [...byOrigin].flatMap(([origin, pairs]) =>
-    [...pairs.values()].map((pair) => ({ pair, origin })),
-  );
+  return [...byOrigin.values()].flatMap((pairs) => [...pairs.values()]);
 }
 
 /** The pairs each model's claim judges: those it names, then the {@link reopenedPairs} it takes. */

@@ -211,6 +211,7 @@ export type {
   CandidateSignals,
   CandidatesUnavailable,
   ChooseCopyActionBody,
+  ClaimAgain,
   ClaimAnalysesData,
   ClaimAnalysesError,
   ClaimAnalysesErrors,

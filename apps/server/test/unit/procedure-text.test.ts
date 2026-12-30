@@ -19,6 +19,7 @@ import {
   CLAIM_PAIR_BYTES,
   CLAIM_PAIRS,
   CandidatePassState,
+  ClaimAgain,
   ClaimAnswer,
   ClaimBounds,
   ClaimInput,
@@ -260,18 +261,19 @@ describe('the relations procedure text', () => {
     );
   });
 
-  it('assigns a `compatible` pair whose no-link people overtook (M6 S7)', () => {
+  it('names the pairs of `again` as the agent’s own (M6 S7)', () => {
     const input = section('The claim input');
+    const listed = /^- `again`: `\{([^}]*)\}`: /m.exec(text)?.[1]?.split(', ');
+    expect(listed).toEqual(Object.keys(ClaimAgain.shape));
+    expect(ClaimInput.shape.again.unwrap().element).toBe(ClaimAgain);
+    expect(input).toContain('So is each pair in `again`, whatever its score.');
     expect(input).toContain(
-      'So is a `compatible` pair without a relation whose no-link people overtook: one coded `missing-info` before an answer about its ends, their processes or pools, or one made under an `outside` mark taken back since.',
-    );
-    expect(input).toContain(
-      'A pair people wrote about since (a note, an answer) is not listed but judged again; a `compatible` one without a relation only where your pairs (below) include it.',
+      'A pair people wrote about since (a note, an answer) is not listed but judged again; a `compatible` one without a relation only where `again` lists it.',
     );
     expect(section('Work order for one task')).toContain(
-      "Scan its `compatible` candidates, and those of an end with a partner where `answers` are about the end, its process or its pool (at its flow's other end), and examine the plausible ones,",
+      '`compatible` candidates that are not yours are examined in step 4;',
     );
-    // else the pair of a `missing-info` answered with a mark would stay `uncovered`
+    // so that the mark taken back brings them back (`again`)
     expect(section('Work order for one task')).toContain(
       'an `outside` mark) stay unlinked; the plausible `compatible` candidates of a marked end get `other-context`.',
     );

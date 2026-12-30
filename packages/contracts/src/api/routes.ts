@@ -1871,7 +1871,7 @@ export const apiRoutes = withDemoReadOnly({
       'current agent judgements on pairs touching the model (`judged`) and the pairs a partner ' +
       'analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and ' +
       '`lexical` candidates and the relations in neither list, accepted pairs, unchanged ' +
-      'rejections and missing ends aside, are the task’s assignment, with the `compatible` pairs ' +
+      'rejections and missing ends aside, are the task’s assignment, with the pairs in `again`, ' +
       'whose `missing-info` no-link somebody answered since or whose no-link rests on an outside ' +
       'mark withdrawn since; the other `compatible` candidates are the search space for missing ' +
       'partners. `answers` is what people said about the model and its partners’ ends (M6 S7). ' +

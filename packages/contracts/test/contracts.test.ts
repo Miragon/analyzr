@@ -1048,6 +1048,7 @@ describe('pipeline and review contracts (M2)', () => {
       'ClaimCandidate',
       'ClaimJudged',
       'ClaimSkip',
+      'ClaimAgain',
       'NoLinkOutcome',
       'RelationNoLink',
       'SubmissionNoLinks',

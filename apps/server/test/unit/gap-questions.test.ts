@@ -549,6 +549,46 @@ describe('an answer to a gap that joined a card', () => {
     });
   });
 
+  it('given on a pool’s card, reaches the partner gaps of the process its flow joins', async () => {
+    const AMT = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS} ${C7}>
+  <bpmn:collaboration id="Collab_Amt">
+    <bpmn:participant id="Participant_Antrag" name="Antrag" processRef="P_Antrag"/>
+    <bpmn:participant id="Participant_Amt" name="Amt"/>
+    <bpmn:messageFlow id="Flow_Amt" name="Bescheid" sourceRef="Participant_Amt" targetRef="Participant_Antrag"/>
+  </bpmn:collaboration>
+  <bpmn:process id="P_Antrag" name="Antrag" isExecutable="true">
+    <bpmn:startEvent id="Start_Antrag" name="Antrag gestellt"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+    const input = await synthetic([{ key: 'service/amt', bytes: AMT }]);
+    const process = 'service/amt#P_Antrag' as Ref;
+    const { index, items } = buildOpenQuestions(input);
+    const card = items.find((q) => q.subject.id === 'service/amt#Participant_Amt');
+    if (!card) throw new Error('no card for the pool');
+    const row = {
+      ...answerTo(input, gap(START_LEER, 'other'), 'Das Bauamt.').row,
+      questionId: card.id,
+      questionKind: card.kind,
+      questionText: card.text,
+      subjectType: card.subject.type,
+      subjectId: card.subject.id,
+      subjectVersion: subjectVersion(index, card.subject),
+    };
+    const { heard } = buildOpenQuestions({ ...input, answers: [row] }).index;
+    const joined = GAP_KINDS.filter((kind) =>
+      openQuestions({ ...input, gaps: [gap(process, kind)] })
+        .find((q) => q.id === card.id)
+        ?.detail?.includes('Laut Agent'),
+    );
+    expect(joined).toEqual(['missing-partner', 'external-party-unclear']);
+    const reached = GAP_KINDS.filter((kind) => {
+      const g = gap(process, kind);
+      return heard.unseenAtGap(g.view, g);
+    });
+    expect(reached).toEqual(joined);
+  });
+
   it('shows on the gap once the card is gone', async () => {
     const input = await landscape();
     const coded = { ...input, noLinks: [noLink(9, TASK, N, 'collaboration: Extern.')] };

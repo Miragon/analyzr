@@ -22,6 +22,7 @@ import {
   type ClaimJudged,
   type ClaimPartnerProcess,
   type ClaimRelation,
+  type ClaimAgain,
   type ClaimSkip,
   type DerivedKind,
   type Engine,
@@ -72,6 +73,8 @@ export interface ClaimInputSource {
   judged?: readonly Judgement[];
   /** The candidate pairs partner analyses judge (`planClaim`). */
   skip?: readonly ClaimSkip[];
+  /** The assigned pairs of the search space (`reopenedPairs`), sorted by pair. */
+  again?: readonly ClaimAgain[];
   /** The claiming principal (`mine` on its own judgements). */
   claimant?: PrincipalId;
   /** What bounds left out (owner decision 36); listed only where it is not empty. */
@@ -342,6 +345,10 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
 
   const judged = sortJudgements(src.judged ?? []).map((j) => compactJudgement(j, src.claimant));
   const skip = [...(src.skip ?? [])];
+  const again = (src.again ?? []).map((a) => ({
+    ...a,
+    reason: truncate(a.reason, CLAIM_REASON_CHARS),
+  }));
 
   return {
     format: CLAIM_INPUT_FORMAT,
@@ -366,6 +373,7 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
     relations,
     ...(judged.length > 0 ? { judged } : {}),
     ...(skip.length > 0 ? { skip } : {}),
+    ...(again.length > 0 ? { again } : {}),
     ...(findings.length > 0 ? { findings } : {}),
     ...(src.bounds !== undefined && Object.keys(src.bounds).length > 0
       ? { bounds: src.bounds }

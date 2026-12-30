@@ -8958,6 +8958,15 @@ const ClaimSkip = object({
 	id: "ClaimSkip",
 	description: "A candidate pair a partner analysis judges."
 });
+const ClaimAgain = object({
+	type: JudgedType,
+	from: Ref,
+	to: Ref,
+	reason: string()
+}).meta({
+	id: "ClaimAgain",
+	description: "A pair to judge again, with its earlier no-link."
+});
 const ClaimAnswer = object({
 	subject: Ref,
 	question: string(),
@@ -8999,6 +9008,7 @@ const ClaimInput = object({
 	relations: array(ClaimRelation),
 	judged: array(ClaimJudged).optional(),
 	skip: array(ClaimSkip).optional(),
+	again: array(ClaimAgain).optional(),
 	answers: array(ClaimAnswer).optional(),
 	findings: array(Finding).optional(),
 	bounds: ClaimBounds.optional()
@@ -12887,7 +12897,7 @@ withDemoReadOnly({
 		operationId: "claimAnalyses",
 		tags: ["analyses"],
 		summary: "Claim up to 5 queued analysis tasks (15-minute lease, analyzr:propose)",
-		description: "Claims queued tasks (and tasks whose lease expired with attempts left), oldest first, in the projects where the caller may propose (`projectId` narrows it), of the kinds the caller handles (`kinds`, default `[\"relations\"]`), with `FOR UPDATE SKIP LOCKED`. Each item carries its `kind`, a lease token (shown once, bound to the task and the caller) and the compact claim input, rendered in the claim transaction. A `relations` item: the current agent judgements on pairs touching the model (`judged`) and the pairs a partner analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and `lexical` candidates and the relations in neither list, accepted pairs, unchanged rejections and missing ends aside, are the task’s assignment, with the `compatible` pairs whose `missing-info` no-link somebody answered since or whose no-link rests on an outside mark withdrawn since; the other `compatible` candidates are the search space for missing partners. `answers` is what people said about the model and its partners’ ends (M6 S7). A `placement` item (`analyzr-claim-placement/1`): the chain’s steps, the open processes whose input changed since an agent last judged them (at most 50, `truncated` when more are due) with their proposals and the human decisions, and accepted placements as examples. Empty when nothing is claimable.",
+		description: "Claims queued tasks (and tasks whose lease expired with attempts left), oldest first, in the projects where the caller may propose (`projectId` narrows it), of the kinds the caller handles (`kinds`, default `[\"relations\"]`), with `FOR UPDATE SKIP LOCKED`. Each item carries its `kind`, a lease token (shown once, bound to the task and the caller) and the compact claim input, rendered in the claim transaction. A `relations` item: the current agent judgements on pairs touching the model (`judged`) and the pairs a partner analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and `lexical` candidates and the relations in neither list, accepted pairs, unchanged rejections and missing ends aside, are the task’s assignment, with the pairs in `again`, whose `missing-info` no-link somebody answered since or whose no-link rests on an outside mark withdrawn since; the other `compatible` candidates are the search space for missing partners. `answers` is what people said about the model and its partners’ ends (M6 S7). A `placement` item (`analyzr-claim-placement/1`): the chain’s steps, the open processes whose input changed since an agent last judged them (at most 50, `truncated` when more are due) with their proposals and the human decisions, and accepted placements as examples. Empty when nothing is claimable.",
 		request: { body: jsonBody(ClaimAnalysisBody) },
 		responses: {
 			200: json$1(ClaimResult, "The claimed tasks"),
@@ -15629,13 +15639,13 @@ function reachesAgents(question) {
 	return (type === "ref" || type === "process") && question.agentsNever !== true;
 }
 function agentsEffect(question) {
-	const place = (whose) => `${whose}, unless accepted or held somewhere already`;
+	const place = (whose) => `and, with a value chain, ${whose}, unless accepted or held somewhere already`;
 	switch (question.kind) {
-		case "missing-info": return "agents see it: the model is queued to be analysed again with the note, and the question ends when the agent no longer reports it";
+		case "missing-info": return "agents see it: the model is queued to be analysed again with the note, and the question ends when the agent misses nothing there any more";
 		case "process-without-step":
 		case "placement-unsure": return "agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note";
-		case "black-box-partner": return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, and ${place("the placement of the processes it talks to")}`;
-		default: return question.subject.type === "process" ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, and ${place("its placement")}` : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and ${place("the placement of its process")}`;
+		case "black-box-partner": return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, ${place("the placement of the processes it talks to")}`;
+		default: return question.subject.type === "process" ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, ${place("its placement")}` : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, ${place("the placement of its process")}`;
 	}
 }
 function beforeAgentsLine(answer, question) {
@@ -15788,6 +15798,7 @@ function rowDetail(r, sheet) {
 		case "invalid": return invalidWhy(r, sheet);
 	}
 }
+const SHEET_FOR_AGENTS = "agents see the answers on elements, processes, pools, relations and proposed placements: what they judged without them is queued to be judged again, so start an agent";
 function formatSheet(project, file, result, sheet) {
 	const { dryRun, counts: c } = result;
 	const shown = result.rows.map((r) => ({
@@ -15809,7 +15820,7 @@ function formatSheet(project, file, result, sheet) {
 	}
 	lines.push(`${project}: ${file}${dryRun ? " (dry run, nothing recorded)" : ""}: ${c.recorded} ${dryRun ? "to record" : "recorded"}, ${c.unchanged} unchanged, ${c.unknown} unknown, ${c.invalid} invalid, ${plural$4(c.ignored, "row")} without an answer`);
 	if (result.rows.some((r) => r.warnings.length > 0)) lines.push(`${dryRun ? "check the warned notes before recording them" : "check the warned notes"}: ${PERSONAL_DATA_NOTE}`);
-	if (dryRun && c.recorded > 0) lines.push("run again without --dry-run to record them");
+	if (c.recorded > 0) lines.push(dryRun ? "run again without --dry-run to record them" : SHEET_FOR_AGENTS);
 	return `${lines.join("\n")}\n`;
 }
 function refuseLeftOut(project, result) {
@@ -16007,10 +16018,11 @@ function formatOutside(project, q, r) {
 function formatWithdrawal(project, r) {
 	const { answer, question } = r;
 	const head = `${project}: outside mark ${answer.id} on ${question.id}`;
+	const agents = answer.beforeAgents !== true && reachesAgents(question);
 	return `${[
-		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn; the question is open again`,
+		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,
 		questionLine(question),
-		...r.result === "withdrawn" && reachesAgents(question) ? ["  agents no longer see the mark: what they judged with it is queued to be judged again"] : []
+		...r.result === "withdrawn" && agents ? ["  agents no longer see the mark: what they judged with it is queued to be judged again", ...question.state === "open" ? ["  if the question still arises, it is on the list again, at the latest once an agent has judged"] : []] : []
 	].join("\n")}\n`;
 }
 function print(io, opts, result, text) {

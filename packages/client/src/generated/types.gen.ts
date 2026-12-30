@@ -3102,6 +3102,7 @@ export type ClaimInput = {
   relations: Array<ClaimRelation>;
   judged?: Array<ClaimJudged>;
   skip?: Array<ClaimSkip>;
+  again?: Array<ClaimAgain>;
   answers?: Array<ClaimAnswer>;
   findings?: Array<Finding>;
   bounds?: ClaimBounds;
@@ -3225,6 +3226,16 @@ export type ClaimSkip = {
   to: Ref;
   model: ModelKey;
   reason: 'claimed' | 'queued';
+};
+
+/**
+ * A pair to judge again, with its earlier no-link.
+ */
+export type ClaimAgain = {
+  type: 'call' | 'message' | 'signal' | 'trigger';
+  from: Ref;
+  to: Ref;
+  reason: string;
 };
 
 /**

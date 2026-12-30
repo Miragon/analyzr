@@ -985,6 +985,7 @@ describe('a pair that is only search space', () => {
     await byHand(f, RECEIVER);
     const other = await f.claim(agent, RECEIVER);
     expect(await f.assignment(other)).toEqual([]);
+    expect(other.input).not.toHaveProperty('again');
     expect(other.input.skip).toEqual([{ ...far, model: SENDER, reason: 'queued' }]);
     await f.submit(agent, other, []);
 
@@ -992,6 +993,7 @@ describe('a pair that is only search space', () => {
     expect(await f.assignment(c)).toEqual([keyOf(far)]);
     expect(judgedOf(c.input)).not.toContain(keyOf(far));
     expect(listed(c, far)?.[3]).toBe('compatible');
+    expect(c.input.again).toEqual([{ ...far, reason: LACKS }]);
     expect(answersOf(c.input)).toEqual([`${MESSAGE.from} Den Zoll beauftragt der Versand.`]);
     await byHand(f, RECEIVER);
     const during = await f.claim(agent, RECEIVER);
@@ -1052,6 +1054,7 @@ describe('a pair that is only search space', () => {
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     const back = await f.claim(agent, SENDER);
     expect(await f.assignment(back)).toEqual([keyOf(MESSAGE), keyOf(far)].sort());
+    expect(back.input.again).toEqual([{ ...far, reason: outside }]);
     expect(judgedOf(back.input)).toEqual([keyOf(TRIGGER)]);
     await f.submit(agent, back, [link(far)], [noLink(MESSAGE)]);
     expect((await f.relation(far))?.status).toBe('proposed');

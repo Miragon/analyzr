@@ -8546,7 +8546,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   is what the agent had asked for; and one whose claim showed an outside mark there that was
   withdrawn since, since the mark may be all it rests on, and a link it had ended would stay lost.
   The pair goes to the model whose agent wrote the no-link, in the same transaction, and to no
-  other. A mark set and withdrawn before an agent judged with it leaves nothing behind.
+  other; its claim lists it as `again` with that no-link's reason, since nothing else in the claim
+  would tell the agent, least of all after a mark is taken back. A mark set and withdrawn before an agent judged with it leaves nothing behind.
 - **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
   first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
   relation notes they are not cut, since people write the decisive word at the end. Only where they
