@@ -1532,7 +1532,7 @@ recordings, `eval/reports` relations sections and the released relations skill u
   only: a live `analyzr-rules` proposal no reviewer rejected → that step at 0.95; else the top hint
   not rejected for the process: score ≥ 3 → min(0.9, 0.5 + 0.1 · score) (a question when the next
   hint ties), score < 3 → 0.5 with a question; no hint left → unsure "no lexical evidence for any
-  step"; one home per process, never `@outside`, evidence `[process, step:<id>]`, English texts.
+  step" (since M6 S7 a German reason with its `kind`); one home per process, never `@outside`, evidence `[process, step:<id>]`, English texts.
   The bands follow the score alone, and the rationale states only the score (a score of 3 can come
   from folder and parent-step words or from neighbours' votes, not only from a name word on the
   step's own name).

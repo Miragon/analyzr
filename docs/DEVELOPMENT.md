@@ -95,7 +95,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `examples/agents` (M3, placements since M4 S5): reference setups for Claude Code (interactive, headless `run-headless.sh [--skill placements]`), Claude Desktop (both bridge entries, German start prompts for relations, placements and drafting a chain; since M6 S6 step 2 two generated ones on the read-only connector `analyzr-lesen`, an interview guide from the Markdown export and specs from pictures and PDFs) and Codex; documentation, not workspace packages, not in the image; no Agent SDK setup for now (owner decision 16, [HANDOFF.md](HANDOFF.md) §4) | checked without a model ([M3](#m3-2026-10-08)): shellcheck and dry runs of `run-headless.sh` against fakes (incl. failed batches, a reused log directory and a trailing slash in `ANALYZR_URL`), the Codex TOML parses; since M6 S6 step 2 the two generated Desktop start prompts by `@analyzr/integrate`'s drift and texts tests (the picture prompt's example validated and rendered); no setup has run a model yet |
 | M2 backend: analysis pipeline (claim/submit/release, lease, long-poll), claim input (with the M3 additions: message-flow ends, partner and process documentation, findings, and `judged`/`skip`), submissions, ad-hoc proposals, review (accept/reject/hold/correct, bulk, notes, timeline), model engine, relation provenance, answered findings hidden ([below](#analysis-pipeline-and-review-m2)); judge each pair once (`analyzr-relations@0.2.0`: the basis of agent judgements, the assignment at the claim, stored no-links, `Relation.noLinks`, `uncovered`; [below](#judge-each-pair-once)) | working over REST and MCP; real-Postgres integration tests incl. concurrent claims, lease expiry, cancellation, decision memory across re-uploads, the claim-input size and additions on both corpus landscapes, judge each pair once (`judge-once.test.ts`); MCP contract test with the SDK client; reviewed in the web UI ([Review in the web UI](#review-in-the-web-ui-m2)); end to end against the Docker stack with the simulation agent (HTTP and the bridge in the container; before 0.2.0) and in the browser (`e2e/pipeline.spec.ts`: review, re-upload, `suppressed` vs. `reopened`) |
 | `apps/cli`: `analyzr seed` (M3: `--project`, `--token-name`; M4 S4: `--value-chains`), `import` (M6 S1: the shared file rule, keys derived before sending, skipped plain XML, extractor warnings, the waiting tasks and the next agent step), `models list/requeue/delete` (M6 S1; since S5c-2 `models amend|pull`), `questions` (M6 S4; since S5a `questions [list]` and `questions answer`; since S5c-1 `questions outside|link|place` and notes without kinds; since S5c-2 `questions amend`; since UX2a `questions --group` and the groups in its summary line), `amendments list|export|withdraw` (M6 S5c-2), the amendments in `import`'s output (M6 S5c-2), `import` reading the manifest `analyzr-import.json` (pinned keys, provenance, import warnings with `next:` lines) and `models external-ids` (M6 S2a), `import`'s `next:` line with the web link for the unique calls of derived models and its agent-token notice (M6 S2c-2), `rules add --derived` and, with the owner key, `import`'s dry-run line and `next:` step for owners' rules for derived calls (M6 S2c-3), `rules pre-trust` and the system line's count of acceptances from before the trust rule (M6 S2c-4), `import`'s owner-rule suggestion leaving out calls into this import's reconstructed or as-told files (owner decision 30 (2)), `token create/list/revoke`, `status`, `health`, and `analyzr mcp` (stdio bridge for Claude Desktop); since M6 S3c step 3 the commands both CLIs share in `src/core-program.ts` (every one but `seed` and `mcp`), the parse guard in both (a word that reads as a flag is no option value, exit 2) and `src/plugin-main.ts`, the entry of the integrate plugin's bundled CLI `analyzr.mjs` (bundled since 0.1.4: next steps naming `node <path> --url <url>`, the owner key for this machine only; [M6 S3c step 3](#m6-s3c-step-3-2026-10-21), [step 4](#m6-s3c-step-4-2026-10-21)) | working; unit tests, an e2e test against a real server, and a live check against the running Docker stack; since M6 S3c step 3 parity tests of the plugin's entry against the checkout's, from source and since step 4 on the bundle |
-| `apps/agent-sim`: `analyzr-agent-sim`, the LLM-free simulation agent (M2 item 8): works the pipeline over MCP (HTTP or the `analyzr mcp` bridge) with the deterministic policy `sim-policy-1`, since M4 S5 both task kinds (`--kinds`, the placement policy `decidePlacements`), and records claim inputs and submissions in `eval/recordings` ([below](#simulation-agent-and-evalreplay-m2)) | working; unit tests (both policies, recorder lines of both kinds, CLI, the loop against an in-memory MCP server) and an end-to-end server test on both corpus landscapes with their golden chains (every task done, provenance, nothing decided, the committed recordings reproduced byte for byte, the holdout placement recording by digest) |
+| `apps/agent-sim`: `analyzr-agent-sim`, the LLM-free simulation agent (M2 item 8): works the pipeline over MCP (HTTP or the `analyzr mcp` bridge) with the deterministic policy `sim-policy-1`, since M4 S5 both task kinds (`--kinds`, the placement policy `decidePlacements`), since M6 S7 with gaps and the kinds of unsure processes, and records claim inputs and submissions in `eval/recordings` ([below](#simulation-agent-and-evalreplay-m2)) | working; unit tests (both policies, recorder lines of both kinds, CLI, the loop against an in-memory MCP server) and an end-to-end server test on both corpus landscapes with their golden chains (every task done, provenance, nothing decided, the committed recordings reproduced byte for byte, the holdout placement recording by digest) |
 | `apps/web`: projects (create), per project the object tabs since UX1 (owner decision 26), since decision 56 with Prozessnetz and with Wertschöpfungskette only where the project has a chain: Übersicht („Als Nächstes“, the export hub, the models table with „Modell suchen …“, the phase chips and „Offene Punkte“), Relationen (M2: review queue, bulk accept per tier, held list, no-links; the results one link away with filters, rule vs. key tier, provenance), Wertschöpfungskette (M4 S3, [below](#value-chain-in-the-web-ui-m4)), Offene Fragen (the list „Befunde“ behind a link at its foot) (M6 S4: every gap as a question, filters, Markdown and CSV export; since S5a „Antworten aus CSV übernehmen“ for reviewers; since S5c-1 each item's actions with „Rückgängig“ and „Notiz hinzufügen“ instead of „Beantworten“; since S5c-2 the amend form and the conflicts of model amendments (since UX4 the link and the amendment of one gap in one entry, the dry run inline, no „Sammeln“); since UX2b „Zu klären“ as lean cards with three filters, „Zur Information“ and „Erledigte zeigen“ closed, the export dialog for the customer, a hold answered in one dialog and decided with „Jetzt entscheiden“), the button Hochladen (files or a folder via the import endpoint) and the owners' menu „Einstellungen“ with Agent verbinden (token, Claude Code/Desktop/generic configurations, revoke) and Annahmeregeln; model view with bpmn-js that highlights relation endpoints and switches to the other model (and, since M6 S4, lists the model's open questions, since S5c-1 with their actions, since UX2b as „Fragen“ with „Zu klären“ as cards, one link to the agents' questions on its proposals, since M6 S7 one to what they found missing in it, and the agent's summary closed under „Zur Information“ (decision 24.8), and offers „Verknüpfen mit …“ on a selected collapsed subprocess; since S5c-2 „Ergänzen“ at a selected element, the badge, the overlay and both BPMN downloads); review screen per relation (both models in bpmn-js, rationale, evidence, question, provenance, timeline; accept/reject/hold/correct with A/R/H/C, J/K through the queue); bulk accept that leaves generic or widely shared names, open agent questions and ambiguous call targets unchecked (since M6 S2c-2 with the unique calls of derived models as its first group, opened with them selected by „Gesammelt annehmen“, `?bulk=calls`; since S2c-3 its toast offers owners a rule for their source); Miragon design system | working; component tests (Testing Library), Playwright smoke, review and pipeline flows and the UI load guard (`e2e/ui-load.spec.ts`, UX1, UX2b) against a running server, the screenshots below |
 | Open questions (M6 S4, [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §4 and §8 "S4 as delivered"): the read model `apps/server/src/domain/open-questions/` (every source of §4.1, the gap signals of §4.3 without `extractor-loss`, ids, `askWho`, `unlocks`, filters, cursor pages, the Markdown and CSV export), `GET …/open-questions` and `…/open-questions/export` (permission `read`), the tab „Offene Fragen“ and the model view's section, `analyzr questions` | working over REST, the CLI, the web UI and, since M6 S7 step 5, MCP (`list_open_questions`); unit tests (every source on a synthetic landscape, the signals on `nordwind-handel` and eval:descriptive's variants, the export and its CSV round trip, the review fixes), a real-PostgreSQL test (`open-questions.test.ts`: every source after the simulation agent, holds and a probe agent; ids, filters, pages, both exports), CLI unit and e2e tests, web component tests, the bundle guard and Playwright (`e2e/open-questions.spec.ts`) against a scratch server; live-run neutral (MCP snapshots, claim inputs, procedures and recordings unchanged) |
 | Answers to open questions (M6 S5a, [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §4.5 and §8 "S5a as delivered"): the append-only table `open_question_answer` (migrations 0011/0012), `open-questions/answers.ts` and the answer use cases (permission `review`, humans only; note answers through the note use cases), `POST …/open-questions/{q}/answers` and `POST …/open-questions/answers?dryRun=`, „Beantworten“ in the tab and the model view (since S5c-1 „Notiz hinzufügen“ and the actions, below), „Antworten aus CSV übernehmen“, `analyzr questions answer`, the zod-free `@analyzr/contracts/open-question-csv` and `…/personal-data`; since M6 S5b a note has agents judge the pair or process again ([below](#judge-each-pair-once)) | working over REST, the CLI and the web UI (no MCP: people answer and act); unit tests (where the text lands, the sheet check, the latest-answer rule, normalization, the personal-data check, the sheet reader with spreadsheet row numbers), real-PostgreSQL tests (`open-question-answers.test.ts`: note answers, nothing queued where no agent judged, the CSV round trip, humans only, the table's triggers and checks; both placement cases in `placement-pipeline.test.ts`; the migrations on existing data; `claim-golden.test.ts` pins seeded claims by SHA-256), CLI unit and e2e tests, web component tests, the bundle guard and Playwright (`e2e/open-questions.spec.ts`) against a scratch server ([M6 S5a](#m6-s5a-2026-10-17)); live-run neutral |
@@ -708,7 +708,7 @@ apps/server/      @analyzr/server  Hono + @hono/zod-openapi, Drizzle + pg, MCP (
 apps/cli/         @analyzr/cli     the `analyzr` command (commander); since M6 S3c step 3 src/core-program.ts (the
                                    commands both CLIs share) and src/plugin-main.ts (the integrate plugin's bundled CLI,
                                    bundled into plugins/analyzr-integrate/scripts/analyzr.mjs since M6 S3c step 4)
-apps/agent-sim/   @analyzr/agent-sim  `analyzr-agent-sim`: LLM-free simulation agent over MCP (src/{policy,agent,connect,recorder,program}.ts)
+apps/agent-sim/   @analyzr/agent-sim  `analyzr-agent-sim`: LLM-free simulation agent over MCP (src/{policy,gap-policy,placement-policy,agent,connect,recorder,program}.ts)
 apps/demo/        @analyzr/demo    `analyzr-demo seed|serve|check`: the read-only demo's seed, supervisor and check (owner decision 20)
 apps/web/         @analyzr/web     React 19 + Vite + Tailwind v4 + shadcn + TanStack (src/{routes,components,lib,theme}, test/, e2e/)
 packages/contracts/  zod schemas, types, REST route configs, buildOpenApiDocument(); src/paths.ts: the zod-free
@@ -1434,7 +1434,9 @@ self-check. Its examples are invented, so the eval landscapes stay unseen.
 the `summary` and release reasons in German, because the review UI is German; refs, element ids,
 message and signal names and quoted labels stay verbatim. A per-project language setting is deferred
 to R1.
-The simulation agent is not bound by it: `sim-policy-1` still writes English.
+The simulation agent is bound by it only where its words stand alone in „Offene Fragen“: its gaps,
+`missing-info` reasons and unsure reasons are German, its rationales, questions and the summary
+still English.
 
 **Judge each pair once (0.2.0).** The rule "repeat every pair you still support" of `0.1.0` is
 gone: a submission withdraws only judgements made on another version of its model or under another
@@ -1520,6 +1522,34 @@ task judges it, without a policy change. Confidence is the score rounded to two 
 rationale names basis, score and both endpoints (label, kind, process, model); evidence is both
 refs. The thresholds were set on the dev landscape only; the holdout was not looked at.
 
+**What it says is missing** (M6 S7, `src/gap-policy.ts`, again a function of the claim input and of
+the run's own verdicts). It follows `analyzr-relations@0.3.0` §9 and §11 as far as a claim alone can
+tell and stays quiet where it cannot. It changes no verdict: the proposals, confidences and
+no-linked pairs are the ones of before, which is why the policy keeps the id `sim-policy-1`.
+
+- **`missing-info`** replaces the reason of a no-link, never a proposal: a message or signal pair of
+  at least half the ask threshold (0.25), without a message flow in the file at either end, where
+  one end shows no name of its own and one side has no documentation, neither the element nor its
+  process.
+- **Gaps**, in this order, by ref within a rule, one per subject, at most 20; none on an element
+  that a live relation or a proposal of the run links, none where the claim's `answers` hold one:
+
+| Kind | When | Not when |
+|---|---|---|
+| `unknown-call-target` | the finding `unresolved-call`, or `dynamic-call` without documentation on the call | the call names no target and the model has no engine |
+| `missing-partner` | a message or signal end with the finding `dangling-throw` or `unmatched-catch` | its label or name speaks of an outside party (`OUTSIDE_PARTIES`: Kunde, Bank, Lieferant, carrier …), or a `missing-info` no-link asks about it |
+| `external-party-unclear` | a pool without a process whose id spells a name | the name is an outside party's; the file has several processes (the claim does not say which pool is whose); an end of it is linked |
+| `missing-partner` | a none end whose label hands over to somebody („… an QM gemeldet“) | the receiver is an outside party, or a process or call of the claim is named after it |
+| `unknown-trigger` | a none start without a label, or one that only says „Start“, in a process nothing calls | |
+| `missing-documentation` | a process without any, where a pair of it could only be asked about | no pair hangs on it: analyzr's own question names every undocumented process |
+
+The three partner rules are off where the claim could not name its candidates (`bounds.candidates`
+`unavailable`, or more refs cut than `claim-bound` lists), and skip the refs it lists. The rules and
+word lists were set on `nordwind-handel` and `nordwind-gaps` only. They read the claim and never
+`expected-gaps.yaml`, but were written by an author who knew that file, so the scores on
+`nordwind-gaps` are no independent measure. The `gaps` field is always sent, empty where nothing is
+missing.
+
 **Recordings** (`--record <dir>`, CONCEPT §7):
 `<dir>/<procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl`, one line per task in the
 format `analyzr-recording/1` (`RecordingLine` in `packages/contracts/src/recordings.ts`): landscape
@@ -1533,8 +1563,8 @@ where the submission sent them (`eval:live` alike); no-links keep their `type`. 
 optional in the format: the server does not store claim inputs (it renders them at claim time),
 so only the agent that claimed can record one, and lines that `eval:live` builds from stored
 submissions have none. A run starts each file it writes afresh. The committed recordings
-`eval/recordings/analyzr-relations@0.2.1/agent-sim/sim-policy-1/{nordwind-handel,stadtwerke-auental}.jsonl`
-(100,304 and 87,729 bytes) are written with `--record-input summary --no-record-ids`, so a re-run
+`eval/recordings/analyzr-relations@0.3.0/agent-sim/sim-policy-1/{nordwind-handel,nordwind-gaps,stadtwerke-auental}.jsonl`
+(`nordwind-gaps`, the gap landscape of `eval/gaps`, since M6 S7, relations only) are written with `--record-input summary --no-record-ids`, so a re-run
 against a fresh seed writes identical files: the server test `agent-sim.test.ts` requires exactly
 that and every recorded input below 100 KB, and a run against a separately started server with
 `analyzr seed` produced the same bytes (under `0.0.1`). The agent declares the procedure the claim
@@ -1544,13 +1574,17 @@ apart from the version (the M3 claim input changed only the recorded `input.byte
 `nordwind-handel` 48 proposals instead of 96 (48 of them `duplicate` before) and 150 no-links
 instead of 256, nothing withdrawn, `uncovered` 0 (under `0.1.0` the simulation agent judged 154
 pairs on `nordwind-handel` twice). The `0.1.0` folder is
-removed; no live run of `0.1.0` exists. The test reads the version from `@analyzr/procedures`. After
+removed; no live run of `0.1.0` exists. Under `0.3.0` the proposals and no-links of
+`nordwind-handel` are those of `0.2.1`, with the gaps beside them. The test reads the version from `@analyzr/procedures`. After
 an intended change to the policy, the candidates, the claim input, the procedure version or the
 corpus, regenerate them with `pnpm --filter @analyzr/server exec vitest run
 test/integration/agent-sim.test.ts -u`, then run `pnpm eval:replay`. `-u` writes the files at the
 current path but never deletes old ones: after a procedure version bump, remove the previous
 version's `eval/recordings/analyzr-relations@<old>/agent-sim/` directory by hand, or `eval:replay`
-keeps scoring it.
+keeps scoring it. The exception is a version whose live runs have no earlier ones to compare with:
+its simulated recordings are their gate's baseline
+([below](#live-runs-evallive-and-the-live-gate-m3)), so `analyzr-relations@0.2.1/agent-sim/` stays.
+The placement gate compares with the lexical baseline, so there the old directory always goes.
 
 **`eval:replay`** (`eval/tools/src/replay.ts`, `recordings.ts`, `replay-score.ts`,
 `replay-report.ts`) reads every recording below `eval/recordings`, finds the landscape in
@@ -2012,12 +2046,16 @@ procedures and dispatches on the claim's `kind`. `decidePlacements` (`src/placem
 the placement part of `sim-policy-1`, set on `nordwind-handel` only): a live rule-tier proposal no
 reviewer rejected → that step at 0.95; else the top `baseline-prefix/1` hint not rejected for the
 process: score ≥ 3 → min(0.9, 0.5 + 0.1 · score), with a question when the next hint ties; score
-< 3 → 0.5 with a question; no hint → unsure ("no lexical evidence for any step"). The bands follow
+< 3 → 0.5 with a question; no hint → unsure, with a German reason and its `kind` (M6 S7):
+`process-unclear` for a process without documentation, else `no-fitting-step` with a `suggestedStep`
+where the process's name gives one (`suggestedStep()`: the name without a closing infinitive,
+„Gutschrift erstellen“ → „Gutschrift“, only a short German noun phrase no step is called), never
+`several-steps`, since a tie is placed with a question. The bands follow
 the score alone (one name word on the step's own name scores 3, but so do a folder word plus a
 parent-step word, or neighbours accepted on the step), and the rationale states only the score
 ("scores 3 in the lexical baseline …, at least 3 from name, folder, parent-step or neighbour
 evidence"). One home per process, never `@outside`, evidence `[process, step:<id>]`, English
-texts. The report has
+rationales and questions. The report has
 `byKind` (`placement`: tasks, placements, questions, unsure, skipped, follow-ups) and
 `procedures`; the summary prints a line per kind.
 
@@ -2026,7 +2064,7 @@ rev, contentHash}`, the submission with `placements` and `unsure`, the result wi
 count) in the procedure's own folder; an unsure item's `kind`, `suggestedStep` and `warnings` only
 where there is one (M6 S7); relations lines as before. `agent-sim.test.ts` creates both
 golden chains after the import (as `analyzr seed --value-chains`) and lets the agent work every kind:
-`eval/recordings/analyzr-placements@0.1.0/agent-sim/sim-policy-1/nordwind-handel.jsonl` is a file
+`eval/recordings/analyzr-placements@0.2.0/agent-sim/sim-policy-1/nordwind-handel.jsonl` is a file
 snapshot, `stadtwerke-auental.jsonl` (the holdout) is compared by sha256, line and byte counts
 only, so no diff of it is ever printed; `-u` (or a missing file locally) writes it. Every recorded
 placement input is below 100 KB, and `eval:live`'s reader rebuilds the placement lines from the
@@ -6227,7 +6265,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   @analyzr/agent-sim test`, no Docker): `policy.test.ts` (one verdict per candidate incl. skips for
   accepted, rejected, held and reopened pairs, rationale and question texts, no-links, thresholds,
   verdict by score whatever the basis, the submission limits on 900 seeded random candidates),
-  `recorder.test.ts` (recording lines with and without ids, input summary, layout, files started
+  `gap-policy.test.ts` (M6 S7, invented claims: one case per rule and per reason to stay quiet, the
+  order, the limit of 20, labels with quotation marks and line breaks, `missing-info` beside every
+  band, no gap where a no-link or an answer has it), `recorder.test.ts` (recording lines with and without ids, input summary, layout, files started
   afresh per run; typed no-links, the no-link outcomes, `withdrawnNoLinks` and the `uncovered`
   count), `agent.test.ts` (the loop over the real SDK client against an in-memory MCP
   server: procedure and prompt read, one claim per task, scope and `maxTasks`, dry run, refused
@@ -6241,7 +6281,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   with the token's principal, client, procedure and model (also checked row by row in
   `relation_assertion`), no decision but the rule tier's, no `relation.decided` event by the
   agent, the recordings equal to `eval/recordings` (file snapshots), every recorded claim input
-  below 100 KB, and a dry run that leaves every task queued with no attempt counted.
+  below 100 KB, and a dry run that leaves every task queued with no attempt counted. Since M6 S7 also
+  `nordwind-gaps` over HTTP (relations only: no value chain), with no gap refused on any landscape.
   `eval/tools/test/replay.test.ts`: a fixture recording of `_sample` with every case
   (server-invalid and locally invalid items, a pair proposed twice, must_not_link at high
   confidence, unlisted, no-links incl. one on a must_link, questions) scored to exact numbers; a
@@ -6922,7 +6963,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   (`procedures.test.ts`: both procedures, `kind`, the prompts folder, the draft prompt's rules and
   skeleton; `wrappers.test.ts`: the placement claim call, the relations text unchanged,
   `renderAdHocWrapper`; `plugin.test.ts`: `RELEASED` per procedure id and `PLUGIN_RELEASES`);
-  agent-sim (`placement-policy.test.ts`, placement recorder lines, the loop with both kinds and
+  agent-sim (`placement-policy.test.ts`, since M6 S7 with the kinds, reasons and suggested steps of
+  unsure processes; placement recorder lines, the loop with both kinds and
   `--kinds`); eval/tools (`placements-replay.test.ts`: union and ranks, outcomes, the
   comparability check, holdout redaction, the report sections, the placement gate, the committed
   recordings with no holdout ref in their section; `live-placements.test.ts`: the reader with the

@@ -8355,7 +8355,7 @@ stored but not asked, so an agent names the element that lacks the partner; a ga
 or call (`missing-documentation` on an element, `other` …) has only the note as its action and ends
 with the model's next facts, whatever changed in it; no claim shows an agent the gaps reported
 before, so a later one may word the same gap anew (the id and its notes stay); the simulation agent
-sends none before step 7, so no committed recording holds one.
+sends none before step 7 (it does since; see "S7 step 7: the simulation agent").
 
 **S7 step 3 as delivered** (2026-12-29, reasons for „Einordnung unsicher“): an unsure item takes an
 optional `kind` (`UNSURE_KINDS`) and, beside `no-fitting-step`, `suggestedStep` (one line, at most
@@ -8389,9 +8389,9 @@ and reports stay byte-identical, and no input hash covers them, so nothing becam
   Schritt“. An outside mark (an S5a sheet) stands on the item that asks, on a placement as a note. A
   note for a replaced id is `unchanged` when any note for that id says the same, so a sheet can be
   read in twice.
-- **Limits:** no released procedure asks for the kinds (step 7), and the simulation agent names
-  none. The CLI's table shows the reason through the question's text, the suggested step only in
-  `--format json` and the exports. A suggested step is not compared with the chain's steps: an
+- **Limits:** no released procedure asks for the kinds, and the simulation agent names none (both do
+  since step 7). The CLI's table shows the reason through the question's text, the suggested step
+  only in `--format json` and the exports. A suggested step is not compared with the chain's steps: an
   agent may name one that exists. A verdict stored before has no kind until its input changes. The
   id of a replaced question takes notes only: its actions and the withdrawal of a mark need the
   current item's id (404 `not-found`). A note on an unsure item does not return with „Prozess ohne
@@ -8682,6 +8682,35 @@ the plan left open, the texts settle so:
   `derived` and `isExecutable` come with the server's part, and the tests of these names with it.
 - **Cost**: the relations text grew from 39 to 46 KB, the placements text from 23 to 24 KB,
   both in the agent's context for a whole run.
+
+**S7 step 7: the simulation agent** (2026-12-30, part of the release): `sim-policy-1` reports gaps,
+codes no-links `missing-info` and says why it leaves a process unplaced. The rules stand in
+[DEVELOPMENT](DEVELOPMENT.md#simulation-agent-and-evalreplay-m2), the numbers in
+[`eval/README.md`](../eval/README.md#gap-landscapes-and-the-gap-gate). What the plan left open:
+
+- **The policy id stays.** An id promises that the same input gives the same verdicts, and it does:
+  on `nordwind-handel` every proposal, confidence and no-linked pair is the one of 0.2.1. The gaps
+  come beside them, as the placement part did in M4 S5. Recordings are told apart by the procedure
+  version.
+- **Recordings** exist under both new versions, for `nordwind-gaps` too (relations; it has no value
+  chain). The placement ones of 0.1.0 are replaced; the relations ones of 0.2.1 stay, because the
+  passed live gates of 0.2.1 take their baseline from them.
+- **Scores**: on `nordwind-gaps` 7 of the 8 plants that count and no false gap among 13, on
+  `nordwind-handel` 4 natural gaps and none false, one `missing-info` no-link in all. This is no
+  evidence for the texts: the agent follows rules, not the procedure, and nothing here says how an
+  LLM reads §11.
+- **On the screen** `nordwind-handel` shows one „Angabe fehlt“ of its own („Serienfehler an QM
+  gemeldet“) after the agent's run, as the demo and a seed the agent has worked do. Its other three
+  gaps join the cards that ask already. The three unsure processes carry a reason in German, their
+  kind and a suggested step.
+- **Limits:** a claim holds a pool's id and not its name, so a pool whose id spells none is left out;
+  the outside parties are a word list; `several-steps` is never used. On `nordwind-gaps`
+  "Delivery delayed" is asked about with a wrong partner, and the missing one goes unreported.
+- **With the server's part** the claims change (`answers`, `model.derived`, `isExecutable`), so the
+  recordings are written once more, by the same command: `pnpm --filter @analyzr/server exec vitest
+  run test/integration/agent-sim.test.ts -u`, then `pnpm eval:replay`. The gap policy reads `answers`
+  where a claim has them. It does not read `derived` or `isExecutable` yet, and the placement policy
+  reads no answers.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
