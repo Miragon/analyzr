@@ -96,7 +96,8 @@ const limit = (x: number): string => `${Math.round(x * 100)} %`;
 
 function thresholdText(t: GapThresholds): string {
   return (
-    `at least ${limit(t.plantsReported)} of the counting plants reported (over the runs on the gap landscape), at most ` +
+    `at least ${limit(t.plantsNoticed)} of the counting plants reported, or their pair proposed all the same (over the ` +
+    'runs on the gap landscape), at most ' +
     `${limit(t.falseGaps)} of the gaps false and at most ${limit(t.missingInfo)} of the no-links coded ` +
     `\`missing-info\` (both over the runs on its base), and at most ${Math.round(t.recallDrop * 100)} points less ` +
     'recall over the shared pairs on the gap landscape than on its base'

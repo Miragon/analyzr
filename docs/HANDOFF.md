@@ -120,7 +120,8 @@ and code are in English.
   yes to it: people's answers reach the agents, `analyzr-relations@0.3.0`,
   `analyzr-placements@0.2.0`, the plugins `analyzr` 0.4.0 and `analyzr-integrate` 0.1.21, and
   everything undecided offered to agents once after the update (M6 §8 "S7 step 7 as delivered"). Its
-  live gates pass with Claude Sonnet 5.6 on both landscapes (M3-LIVE-RUNS.md "Results").
+  live gates pass with Claude Sonnet 5.6 on both landscapes, and so does the gap gate with the
+  owner's limits (decision 63; M3-LIVE-RUNS.md "Results").
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
   [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
   (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
@@ -2224,6 +2225,12 @@ and code are in English.
     on a whole process** has all its open pairs judged again („Ja, alle des Prozesses“). (4)
     **Postponed**: the interview texts as MCP prompts and `gaps` from the placements agent („Ja,
     beide später“).
+63. **What the live runs of M6 S7 left to decide** (2026-12-30): (1) **The limits of the gap gate**
+    („Gemeldet oder verknüpft“): at least 80 % of the planted gaps that count are reported or their
+    pair is proposed all the same, at most 15 % of the gaps are false; the other two limits as
+    proposed (at most 10 % `missing-info` among the no-links, at most 5 points less recall). The
+    gate passes with them: 24 of 24, 2 of 19 (10.5 %), 0 of 590, 0 points. (2) **Notes from before
+    S7** („Ja, weiter zeigen“): `list_open_questions` shows them to agents like REST does.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -4849,7 +4856,7 @@ Git/bpmiq.yml import, MCP App widget.
 | M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 steps 3 and 4 go to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22), PR [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)), and the check comes after their merge together with step 5 and its plugin version (the next free one, decision 34): each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it; if a sample moves `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with it (M6 §8 "S6 step 4 as delivered", OQ1). What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" and "S6 step 4 as delivered" |
 | M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4: the skill interview-facts or its Desktop start prompt, plugin 0.1.7), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy", M6 §8 "S6 step 4 as delivered" |
 | M6: answers re-queue | **Decided 2026-12-29 (decision 60 (2)): yes**, with S5b; since S7's release (`analyzr-relations@0.3.0`) also subject notes and outside marks. | M6 §10.5 |
-| M6: earlier notes over MCP | Since S7 step 5 any agent token reads „Offene Fragen“ over MCP with every note and mark, as it always could over REST: also the notes from before S7, whose dialog said only „Die Notiz bleibt bei der Frage und geht mit in den Export“. No claim carries those, ever, and no judgement uses them. Keep, or leave them out of `list_open_questions` (REST would still show them)? | M6 §8 "S7 step 5 as delivered" |
+| M6: earlier notes over MCP | **Decided 2026-12-30 (decision 63 (2)): keep them.** Any agent token reads „Offene Fragen“ over MCP with every note and mark, as over REST, also those from before S7. No claim carries those, and no judgement uses them. | M6 §8 "S7 step 5 as delivered" |
 | M6: erasure | One database per customer engagement for now, a purge use case with server mode? | M6 §10.6 |
 | M6: Modeler saves of the amendment fixtures | S5c-2's golden fixtures are hand-written in the Camunda Modeler's layout, and the expected files are `applyAmendments`' own output (regression snapshots plus a check of the BPMN XSD's child order, M6 §8 "S5c-2 as delivered"). Could you open `packages/bpmn-facts/test/fixtures/amend/c7-modeler.bpmn` and `c8-modeler.bpmn` once in Camunda Modeler 5.x, make the changes of `test/amend.test.ts`'s two snapshot tests (call targets, names, documentation, the message reference) and save them, so the child order is compared with what the Modeler writes? | M6 §4.8 c, S5c-2 |
 | M6: `If-Match` on withdrawals | S5c-2 makes `If-Match` optional on both withdrawal routes (the web always sends the head its dry run showed; `analyzr amendments withdraw --rev <n>`), so a script withdrawing by id keeps working; amendment writes require it. Keep it optional, or require it as on saves (428 without)? | M6 §4.8 c "Concurrency", S5c-2 as delivered |

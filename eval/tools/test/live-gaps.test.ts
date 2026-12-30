@@ -122,12 +122,14 @@ async function live(argv: string[], fetch: typeof globalThis.fetch, cwd: string,
 const PLANTED: [GapKind, string] = ['unknown-call-target', `${ORDER}#Call_ShipOrder`];
 const NATURAL: [GapKind, string] = ['unknown-call-target', `${ORDER}#Call_FraudCheck`];
 const FALSE: [GapKind, string] = ['other', `${ORDER}#Task_SendRejection`];
+/** Limits the owner has not confirmed. */
+const OPEN: GapThresholds = { ...GAP_THRESHOLDS, confirmed: false };
 
-test('eval:live records a run on nordwind-gaps and shows its gap score and the open gate over both landscapes', async () => {
+test('eval:live records a run on nordwind-gaps and shows its gap score and an open gate over both landscapes', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-live-gaps-'));
   try {
     // The project's key names the base, so --landscape says what it was seeded from.
-    const first = await live(['--landscape', 'nordwind-gaps'], fakeServer('cc-11', [PLANTED, NATURAL]), dir);
+    const first = await live(['--landscape', 'nordwind-gaps'], fakeServer('cc-11', [PLANTED, NATURAL]), dir, OPEN);
     assert.equal(first.err, '');
     assert.equal(first.code, 0);
     const rel = `analyzr-relations@${version}/cc-11/claude-model-a/nordwind-gaps.jsonl`;
@@ -141,7 +143,7 @@ test('eval:live records a run on nordwind-gaps and shows its gap score and the o
     assert.doesNotMatch(first.out, /#|call-ship-order/);
 
     // A run on the base counts in the same gate. All its gaps are false, and the open gate still fails nothing.
-    const base = await live(['--landscape', 'nordwind-handel', '--json'], fakeServer('cc-1', [FALSE, PLANTED]), dir);
+    const base = await live(['--landscape', 'nordwind-handel', '--json'], fakeServer('cc-1', [FALSE, PLANTED]), dir, OPEN);
     assert.equal(base.code, 0, base.err);
     const json = JSON.parse(base.out) as {
       gaps: { landscape: string; plants: number; false: number; gaps: number }[];
@@ -163,22 +165,21 @@ test('eval:live records a run on nordwind-gaps and shows its gap score and the o
   }
 });
 
-test('eval:live exits 1 on a missed limit of a confirmed gap gate, and 0 while a confirmed one only lacks runs', async () => {
+test('eval:live exits 1 on a missed limit of the gap gate, and 0 while the gate only lacks runs', async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-live-gaps-'));
   try {
     const argv = ['--landscape', 'nordwind-handel', '--no-write'];
-    const confirmed = { ...GAP_THRESHOLDS, confirmed: true };
-    const failed = await live(argv, fakeServer('cc-1', [NATURAL, FALSE]), dir, confirmed);
+    const failed = await live(argv, fakeServer('cc-1', [NATURAL, FALSE]), dir);
     assert.equal(failed.err, '');
     // Nothing else can have failed.
     assert.match(failed.out, /^live gate .*: INCOMPLETE; 1 run/m);
     assert.match(failed.out, /^gap gate .*: FAIL; 0 and 1 runs; .*false 1\/2 \(50\.0 %\)/m);
     assert.equal(failed.code, 1);
-    const lacking = await live(argv, fakeServer('cc-1', [NATURAL]), dir, confirmed);
+    const lacking = await live(argv, fakeServer('cc-1', [NATURAL]), dir);
     assert.match(lacking.out, /^gap gate .*: INCOMPLETE; 0 and 1 runs/m);
     assert.equal(lacking.code, 0, lacking.err);
-    // The same run while the limits are open.
-    assert.equal((await live(argv, fakeServer('cc-1', [NATURAL, FALSE]), dir)).code, 0);
+    // The same run with limits nobody confirmed.
+    assert.equal((await live(argv, fakeServer('cc-1', [NATURAL, FALSE]), dir, OPEN)).code, 0);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

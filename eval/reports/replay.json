@@ -15513,7 +15513,7 @@
         "gapLandscape": "nordwind-gaps",
         "base": "nordwind-handel",
         "split": "dev",
-        "status": "open",
+        "status": "pass",
         "runs": {
           "gaps": 3,
           "base": 3
@@ -15524,6 +15524,11 @@
           "ratio": 0.75
         },
         "plantsLinked": 6,
+        "plantsNoticed": {
+          "count": 24,
+          "of": 24,
+          "ratio": 1
+        },
         "notCounted": {
           "listed": 18,
           "reported": 0
@@ -15551,13 +15556,11 @@
           },
           "drop": 0
         },
-        "missed": [
-          "planted gaps reported 18/24 (75.0 %), at least 80 % wanted"
-        ],
+        "missed": [],
         "incomplete": [],
         "thresholds": {
-          "confirmed": false,
-          "plantsReported": 0.8,
+          "confirmed": true,
+          "plantsNoticed": 0.8,
           "falseGaps": 0.15,
           "missingInfo": 0.1,
           "recallDrop": 0.05

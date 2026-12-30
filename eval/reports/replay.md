@@ -1850,13 +1850,11 @@ What agents say is missing (M6 §4.7), against `expected-gaps.yaml` in `eval/gap
 
 ## Gap gate
 
-Per procedure version and declared llmModel, over the live runs (every agent but `agent-sim`), at least 3 on each of the two landscapes, counts summed over the runs: at least 80 % of the counting plants reported (over the runs on the gap landscape), at most 15 % of the gaps false and at most 10 % of the no-links coded `missing-info` (both over the runs on its base), and at most 5 points less recall over the shared pairs on the gap landscape than on its base. **open**: the thresholds are proposed and wait for the owner, so no gate passes or fails.
+Per procedure version and declared llmModel, over the live runs (every agent but `agent-sim`), at least 3 on each of the two landscapes, counts summed over the runs: at least 80 % of the counting plants reported, or their pair proposed all the same (over the runs on the gap landscape), at most 15 % of the gaps false and at most 10 % of the no-links coded `missing-info` (both over the runs on its base), and at most 5 points less recall over the shared pairs on the gap landscape than on its base. **fail** when a limit is missed, else **incomplete** with fewer runs, else **pass**.
 
 | Procedure / landscapes / llmModel | status | runs | planted reported | more linked | also reported | false | missing-info | recall, gaps | recall, base | lower by |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| analyzr-relations@0.3.0 / nordwind-gaps and nordwind-handel / claude-sonnet-5-6 | thresholds open | 3 + 3 | 18/24 (75.0 %) | 6 | 0/18 | 2/19 (10.5 %) | 0/590 (0.0 %) | 72/93 (77.4 %) | 72/93 (77.4 %) | 0.0 points |
-
-- analyzr-relations@0.3.0 / nordwind-gaps and nordwind-handel / claude-sonnet-5-6: planted gaps reported 18/24 (75.0 %), at least 80 % wanted
+| analyzr-relations@0.3.0 / nordwind-gaps and nordwind-handel / claude-sonnet-5-6 | pass | 3 + 3 | 18/24 (75.0 %) | 6 | 0/18 | 2/19 (10.5 %) | 0/590 (0.0 %) | 72/93 (77.4 %) | 72/93 (77.4 %) | 0.0 points |
 
 ### Gaps: analyzr-relations@0.3.0 / agent-sim / sim-policy-1 / nordwind-gaps
 

@@ -80,6 +80,9 @@ number in `eval/reports/replay.md`.
   by itself. The other two are one gap, reported twice: nobody receives „Einkauf informiert“ at the
   end of „Wareneingang“. That is a fair question, but it was not on the list, which was settled
   before the runs and stays as it is, so it counts as false.
+- **The gap gate passes** with the limits the owner confirmed on these numbers (HANDOFF decision
+  63): 24 of 24 planted gaps reported or linked (at least 80 %), 2 of 19 gaps false (at most 15 %),
+  no `missing-info` (at most 10 %), the recall over the shared pairs the same on both landscapes.
 - **`missing-info`**: in none of 590 no-links on `nordwind-handel` and 584 on `nordwind-gaps`. The
   code is not misused, but nothing shows yet that agents use it where it fits.
 - **Answers**: the projects of the recorded runs hold none. So afterwards a person's answers were
@@ -730,14 +733,16 @@ Then go on with [step 3a](#3a-claude-code-recommended-first), [step 4](#4-watch-
 
 ```text
 gaps <recording>: planted reported …/8, … more linked, also …/6 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
-gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, … more linked, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
+gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: INCOMPLETE; 1 and 0 runs; planted reported …, … more linked, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
+  - 1 of 3 runs on nordwind-gaps
+  - 0 of 3 runs on nordwind-handel
 ```
 
 The gap gate needs three runs on each of the two landscapes with one model. What it measures, and
-over what, is in [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). Its limits are
-proposals until you confirm them: **thresholds open** is neither a pass nor a failure, and the exit
-code stays that of the live gate, which takes the simulation agent as its baseline there
-([step 5](#5-record-and-score)).
+over what, is in [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). With fewer
+runs it is **incomplete** and leaves the exit code to the live gate, which takes the simulation
+agent as its baseline there ([step 5](#5-record-and-score)); a missed limit fails like the live
+gate's.
 
 Never change `eval/gaps/nordwind-gaps/expected-gaps.yaml` after a run, whatever the run says: its
 plants decide what an agent has to report, its natural gaps what counts as a false one. A second

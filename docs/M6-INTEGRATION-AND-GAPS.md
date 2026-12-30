@@ -8503,15 +8503,16 @@ what agents judge changes, and no recording exists yet; the reports are byte for
 - **The gap gate** (`gap-gate.ts`), per procedure version and model, over at least three live runs
   on each landscape, the counts summed over the runs:
 
-  | Measure | Numerator / denominator | Proposed limit |
+  | Measure | Numerator / denominator | Limit |
   |---|---|---|
   | planted gaps reported (`nordwind-gaps`) | counting plants with a fitting gap or a `missing-info` no-link / 8 × runs | at least 80 % |
   | false gaps (`nordwind-handel`) | gaps neither planted nor natural / gaps stored | at most 15 % |
   | `missing-info` share (`nordwind-handel`) | pairs no-linked with it in at least one task / pairs no-linked and never proposed | at most 10 % |
   | lost recall (both) | proposed pairs among the 31 both require / 31 × runs, the difference | at most 5 points |
 
-  **Open for the owner:** these limits. Until they are confirmed (`GAP_THRESHOLDS`) the gate says
-  „thresholds open“, never counts as passed and fails nothing.
+  Proposed here and open until the first live runs. The owner confirmed them on 2026-12-30 with one
+  change (decision 63 (1)): a plant whose pair the agent proposed all the same counts like a
+  reported one, since whoever finds the partner has no gap to report.
 - **No holdout number:** a gap landscape and its base must both be dev, or nothing about gaps is
   computed, let alone shown.
 - **Seeding:** `analyzr seed` needed no change (`--corpus eval/gaps`); the project gets a neutral
@@ -8553,7 +8554,10 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
 - **A pair a person linked by hand is no agent's to judge.** „Verknüpfen“ writes a `manual` relation
   where no proposal exists, and it settled only itself: a claim showed the link as accepted and
   still assigned the pair. Now it settles every pair of its two ends. Taken back, or an accepted
-  relation held again, the pair goes to an agent if none has judged it as it stands.
+  relation held again, the pair goes to an agent if none has judged it as it stands, one of the
+  search space only when its no-link lost its ground. While the link stands, a note on the pair
+  queues nothing, and an agent's open proposal beside it stays through every submission that does
+  not judge the pair: obsolete, no claim would name it again.
 - **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
   first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
   relation notes they are not cut, since people write the decisive word at the end. Only where they
@@ -8751,7 +8755,8 @@ the numbers and what they mean are in [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#results)
   `nordwind-gaps` too. On the dev landscape every score is the one of the versions before.
 - **Gaps**: in each run on `nordwind-gaps` six of the eight plants that count are reported and the
   other two linked from what the models still tell; none is missed and no gap there is false. On
-  `nordwind-handel` 2 of 19 gaps are false, both the same end of „Wareneingang“.
+  `nordwind-handel` 2 of 19 gaps are false, both the same end of „Wareneingang“. **The gap gate
+  passes** with the limits the owner confirmed on these numbers (decision 63 (1)).
 - **Answers of a person reach the agent and are used**: the recorded runs hold none, so the agent
   was started again in two of the projects after nine answers, a mark taken back and a manual link.
 

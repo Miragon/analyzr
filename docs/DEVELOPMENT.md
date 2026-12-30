@@ -1416,7 +1416,9 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   pairs are judged, and a confirmation is recorded as a judgement while the hold stays; an accepted
   `manual` relation settles every pair of its two ends, whatever type and direction,
   `settledPairs`; a decision taken back queues a model whose claim names a pair it had settled and
-  that has no current judgement, `requeueUnsettled`) goes to
+  that has no current judgement, `requeueUnsettled`, `again` pairs included; until then a note on
+  such a pair queues nothing, and an agent's open proposal there outlives every submission that does
+  not judge it) goes to
   exactly one analysis: (1) the partner model's claimed task, if its lease is live, its stored
   assignment holds the pair and its claim saw this model as it is now: `skip` `claimed` (also for a
   pair that is `compatible` here); (2) else the partner's queued task, if its model key sorts first
@@ -1653,11 +1655,12 @@ version speaks of gaps, its recordings on `nordwind-gaps` and `nordwind-handel` 
 against `eval/gaps/nordwind-gaps/expected-gaps.yaml`: the removed facts reported (eight of the 14
 count, the other six are shown apart), the false gaps (those that repeat a question of code apart),
 the share of `missing-info` among the no-links, the recall over the 31 pairs both landscapes
-require. The gap gate judges them over the live runs, with at least 80 % planted gaps reported, at
-most 15 % false gaps, at most 10 % `missing-info` and at most 5 points less recall. **These limits
-wait for the owner** (`GAP_THRESHOLDS.confirmed`): until then the gate is „thresholds open“, which
-never counts as passed and never fails a command. Numerators and denominators:
-[eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). A holdout gets no gap number.
+require. The gap gate judges them over the live runs, with at least 80 % planted gaps reported or
+their pair linked all the same, at most 15 % false gaps, at most 10 % `missing-info` and at most 5
+points less recall (decision 63 (1); limits without `GAP_THRESHOLDS.confirmed` leave the gate
+„thresholds open“, which never counts as passed and never fails a command). Numerators and
+denominators: [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). A holdout gets no
+gap number.
 
 Current numbers (`eval/reports/replay.md`):
 
