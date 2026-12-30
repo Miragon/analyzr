@@ -340,10 +340,6 @@ export function placementUseCases(deps: ValueChainDeps) {
         processDigests: inputs.hashContext.processDigests,
         hashOf: (ref) => inputs.hashOf(ref),
         priorRows: inputs.rows,
-        priorStands: (ref) => {
-          const row = inputs.rows.get(ref);
-          return row !== undefined && inputs.verdictStands(row);
-        },
         live: state.live,
         answers: inputs.answers,
       });

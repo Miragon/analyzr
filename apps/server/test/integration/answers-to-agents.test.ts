@@ -575,8 +575,11 @@ describe('an outside mark', () => {
     { kind: 'evt_start', id: 'Start_Other', name: 'Auftrag erledigt' },
   ]);
 
-  it('leaves no proposal its agent denied under it, once it is withdrawn', async () => {
-    const f = await create('mark-denied', TWO_STARTS);
+  it.each([
+    ['', false],
+    [', also beside a link a person drew since', true],
+  ])('leaves no proposal its agent denied under it, once it is withdrawn%s', async (_, drawn) => {
+    const f = await create(`mark-denied-${String(drawn)}`, TWO_STARTS);
     const agent = await f.agent();
     const first = await f.claim(agent, SENDER);
     const external = noLink(OTHER, 'collaboration: Das macht ein Dienstleister.');
@@ -590,6 +593,11 @@ describe('an outside mark', () => {
     expect(denied).toMatchObject({ withdrawn: 0, noLinks: { counts: { stored: 1 } } });
     await withdraw();
     expect(await f.open()).toHaveProperty([SENDER]);
+    if (drawn) {
+      const { from, to } = TRIGGER;
+      const manual = { type: 'manual', from, to, confidence: 1, rationale: 'Doch.' };
+      await json(await post(f.owner, `${f.base}/relations`, manual));
+    }
     const again = await f.claim(agent, SENDER);
     expect(await f.assignment(again)).toEqual([]);
     expect(await f.submit(agent, again, [])).toMatchObject({ withdrawn: 1, withdrawnNoLinks: 0 });
@@ -1129,6 +1137,10 @@ describe('a pair that is only search space', () => {
     expect(judgedOf(c.input)).toContain(keyOf(far));
   });
 
+  const RENAMED = process('Process_Send', 'Versand', [
+    { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware ist versandt', ref: 'WareVersandt' },
+    { kind: 'evt_end', id: 'End_Done', name: 'Auftrag erledigt' },
+  ]);
   /** A person links the pair's two ends by hand; the returned function rejects that link again. */
   async function byPerson(f: PairFixture): Promise<() => Promise<unknown>> {
     const drawn = { type: 'manual', from: far.from, to: far.to };
@@ -1164,11 +1176,7 @@ describe('a pair that is only search space', () => {
     );
     await f.submit(agent, await f.claim(agent, RECEIVER), []);
     const takeBack = await byPerson(f);
-    const renamed = process('Process_Send', 'Versand', [
-      { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware ist versandt', ref: 'WareVersandt' },
-      { kind: 'evt_end', id: 'End_Done', name: 'Auftrag erledigt' },
-    ]);
-    expect((await t.putModel(f.key, SENDER, renamed)).status).toBe(200);
+    expect((await t.putModel(f.key, SENDER, RENAMED)).status).toBe(200);
     const c = await f.claim(agent, SENDER);
     expect(await f.assignment(c)).not.toContain(keyOf(far));
     await f.submit(agent, c, [], [noLink(MESSAGE), noLink(TRIGGER)]);
@@ -1176,6 +1184,26 @@ describe('a pair that is only search space', () => {
     await takeBack();
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(far)]);
+  });
+
+  it('keeps an agent’s link when a person’s own is taken back while a claim made beside it is out', async () => {
+    const f = await create('compatible-lease', receiver);
+    const agent = await f.agent();
+    const no = [noLink(MESSAGE), noLink(TRIGGER)];
+    await f.submit(agent, await f.claim(agent, SENDER), [link(far)], no);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    const takeBack = await byPerson(f);
+    expect((await t.putModel(f.key, SENDER, RENAMED)).status).toBe(200);
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).not.toContain(keyOf(far));
+    await takeBack();
+    expect(await f.open()).toEqual({ [SENDER]: 'claimed requeue_after' });
+    await f.submit(agent, c, [], no);
+    expect((await f.relation(far))?.status).toBe('proposed');
+    const next = await f.claim(agent, SENDER);
+    expect(await f.assignment(next)).toEqual([keyOf(far)]);
+    // Its own to judge now, and left out: the link of the version before goes.
+    expect(await f.submit(agent, next, [])).toMatchObject({ withdrawn: 1 });
   });
 
   it('is in the claim that judges it again though it is no candidate', async () => {

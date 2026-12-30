@@ -87,15 +87,11 @@ export async function requeueNotedRelations(
   procedure: DeclaredProcedure,
   reason: Extract<RelationsQueueReason, 'human note' | 'server start'> = 'human note',
 ): Promise<void> {
-  const assigned = relations.filter(isAssignedRelation);
-  if (assigned.length === 0) return;
-  const all = await tx.relations.all(projectId);
-  const settled = settledPairs(all);
-  const open = assigned.filter((r) => !settled.has(pairKey(relationPair(r))));
+  const open = relations.filter(isAssignedRelation);
   if (open.length === 0) return;
   const histories = await historiesOf(tx, projectId, open);
   const notes = lastHumanNotes(open, histories);
-  const answers = await loadSubjectAnswers(tx, projectId, { relations: all });
+  const answers = await loadSubjectAnswers(tx, projectId);
   const noted = answers.none ? open.filter((r) => notes.has(pairKey(relationPair(r)))) : open;
   if (noted.length === 0) return;
   const origins = await tx.submissions.origins(projectId);
@@ -114,11 +110,20 @@ export async function requeueNotedRelations(
     procedure,
     answers,
   );
+  if (outdated.length === 0) return;
+  // Read last: hardly any note comes this far, and a project has few links drawn by hand.
+  const byHand = settledPairs(
+    await tx.relations.list(
+      projectId,
+      { type: 'manual', status: 'accepted' },
+      { limit: Number.MAX_SAFE_INTEGER },
+    ),
+  );
   await requeueAfterLoss(
     tx,
     actor,
     projectId,
-    outdated.map((j) => j.origin),
+    outdated.filter((j) => !byHand.has(pairKey(j))).map((j) => j.origin),
     reason,
   );
 }

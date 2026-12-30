@@ -17,9 +17,7 @@
  * process fires. Pipeline proposals count as current when made, and endpoint
  * changes in between are not reconstructed; the placements' other-agent-unsure
  * safeguard cannot be rebuilt either (`placement_input` is mutable memory):
- * documented approximations, as is a placement judged again since a neighbour
- * of its process was placed: a rule may accept it, the replay takes it for one
- * that was open before. An answer to an open question about an end, or
+ * documented approximations. An answer to an open question about an end, or
  * about a placement's process, is human input from its seq until its
  * withdrawal (M6 S7); of those, only the ones that hold for the elements as
  * they are now. A rule for derived calls (M6 S2c-3) fires at

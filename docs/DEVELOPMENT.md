@@ -1418,7 +1418,7 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   `settledPairs`; a decision taken back queues a model whose claim names a pair it had settled and
   that has no current judgement, `requeueUnsettled`, `again` pairs included; until then a note on
   such a pair queues nothing, and an agent's open proposal there outlives every submission that does
-  not judge it) goes to
+  not judge it, unless a no-link of its agent had overruled it) goes to
   exactly one analysis: (1) the partner model's claimed task, if its lease is live, its stored
   assignment holds the pair and its claim saw this model as it is now: `skip` `claimed` (also for a
   pair that is `compatible` here); (2) else the partner's queued task, if its model key sorts first
@@ -2266,7 +2266,7 @@ revision also says whose proposals it accepts (`proposedBy`: `agent`, every rule
 on the same facts, `wasOpen` in `auto-accept/evaluate.ts`: a release, an answer or a mark taken back
 has a pair or a process judged again, and what stood open waits for apply, whatever confidence it
 comes back with, also when a submission had withdrawn it in between, such as a no-link under that
-mark; a placement whose process was due for another reason, since a neighbour was placed, is new),
+mark, and for a placement also once a neighbour of its process was placed),
 at the end of the write's transaction under the project lock, after the result was computed:
 relations submissions (after `touchRelations`, before the follow-up), placement submissions (after
 the `placement_input` upsert), `propose_relation` and `propose_placement` (since M6 S2c-3 a rule for
@@ -2340,9 +2340,7 @@ the open proposals it would accept now (count, the first 50, blocked reasons), a
 (0.5 … 1.0) with `open` per point, and the agents and declared models seen. Approximations: the
 other-agent-unsure safeguard of placements cannot be rebuilt historically (`placement_input` is
 mutable), and of the answers to open questions, which count in the history from their seq until a
-mark's withdrawal, only those that hold for the elements as they are now do; and a placement judged
-again since a neighbour of its process was placed counts as open before, though the rule may accept
-it. The denominator counts
+mark's withdrawal, only those that hold for the elements as they are now do. The denominator counts
 items of the rule's kind (and type) with an agent proposal before the first unmarked human decision;
 agent and model narrowing do not apply to it. `GET
 /projects/{p}/auto-accepted?kind=&ruleId=&state=&agentPrincipalId=` is the ledger: one entry per

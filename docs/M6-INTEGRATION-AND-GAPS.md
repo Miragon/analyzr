@@ -8557,7 +8557,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   relation held again, the pair goes to an agent if none has judged it as it stands, one of the
   search space only when its no-link lost its ground. While the link stands, a note on the pair
   queues nothing, and an agent's open proposal beside it stays through every submission that does
-  not judge the pair: obsolete, no claim would name it again.
+  not judge the pair, also through one claimed before the link was taken back: obsolete, no claim
+  would name it again. Only one its agent had denied goes.
 - **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
   first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
   relation notes they are not cut, since people write the decisive word at the end. Only where they
@@ -8677,9 +8678,10 @@ under a new version no verdict is current; that alone queues nothing.
   had open on the same facts stays open, also with another confidence or wording, and waits for
   "apply" as the rules page promises; a pair or a step proposed only now goes to the rules as ever.
   The same holds later, whenever an answer or a mark taken back has an open proposal judged again,
-  also where the agent had ruled the pair out under the mark in between. A process judged again
-  since one of its neighbours was placed is new to the rules: that is new evidence. The history in
-  the previews counts it as open before, since it knows no neighbours.
+  also where the agent had ruled the pair out under the mark in between. Before S7 a rule
+  took a step again once a neighbour of its process was placed, if the agent was surer then; now
+  that waits for "apply", too: whatever stood open on the same model and chain is on a person's
+  list, and nothing there disappears by itself. The history in the previews counts the same way.
 
 **S7 step 7: the texts** (2026-12-29, part of the release): `analyzr-relations@0.3.0`,
 `analyzr-placements@0.2.0` and the plugin `analyzr` 0.4.0. What an agent does differently is listed
@@ -8782,7 +8784,9 @@ codes no-links `missing-info` and says why it leaves a process unplaced. The rul
   kind and a suggested step.
 - **Limits:** a claim holds a pool's id and not its name, so a pool whose id spells none is left out;
   the outside parties are a word list; `several-steps` is never used. On `nordwind-gaps`
-  "Delivery delayed" is asked about with a wrong partner, and the missing one goes unreported.
+  "Delivery delayed" is asked about with a wrong partner, and the missing one goes unreported. A
+  held pair it skips, as it always did, so after an update „Offene Fragen“ lists it as not judged;
+  an LLM agent judges it.
 - **It reads the claim's new fields**: no gap where a person answered; no link at an end marked as
   outside the landscape, coded `other-context`, a mark on a pool counting for the elements its
   message flows join; nothing said again about a pair a person linked by hand; a model counts as not

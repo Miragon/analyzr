@@ -392,7 +392,7 @@ describe('an owner’s auto-accept rule', () => {
     expect(await statuses()).toEqual({ [P_SEND]: 'proposed', [P_RECEIVE]: 'accepted' });
   });
 
-  it('accepts a process judged again since its neighbour was placed, not one since a mark went', async () => {
+  it('leaves what stood open to a person, judged again since a mark went or a neighbour was placed', async () => {
     const c = await ChainFixture.create('rule-neighbour');
     const placed = async (ref: string) => {
       const res = await c.f.owner(chainPath(c.f.key, '/placements?limit=50'));
@@ -407,7 +407,7 @@ describe('an owner’s auto-accept rule', () => {
     await c.submit(await c.claim(), [sure]);
     expect((await placed(P_SEND))?.status).toBe('proposed');
 
-    // The receiver’s step is new evidence about the sender.
+    // The receiver’s step makes the sender due; its open proposal is still the person’s to take.
     await c.f.decide(MESSAGE, { verdict: 'accept' });
     const receiver = `/placements/${(await placed(P_RECEIVE))?.id}/decision`;
     await json(await post(c.f.owner, chainPath(c.f.key, receiver), { verdict: 'accept' }));
@@ -418,7 +418,14 @@ describe('an owner’s auto-accept rule', () => {
     const again = await c.claim();
     expect(again.input.processes.map((p) => p.process)).toContain(P_SEND);
     await c.submit(again, [{ ...sure, confidence: 0.95 }]);
-    expect((await placed(P_SEND))?.status).toBe('accepted');
+    expect((await placed(P_SEND))?.status).toBe('proposed');
+    // The preview says the same: nothing the rule would have taken, one that "apply" takes.
+    const preview = await json<AutoAcceptPreview>(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules/preview`, RULE),
+    );
+    expect(preview.open.items.map((i) => JSON.stringify(i)).join()).toContain(P_SEND);
+    const { autoUnreviewed, undecided } = preview.history;
+    expect({ autoUnreviewed, undecided }).toEqual({ autoUnreviewed: 0, undecided: 0 });
   });
 });
 

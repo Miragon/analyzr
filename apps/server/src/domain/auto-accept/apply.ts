@@ -370,8 +370,6 @@ export interface PlacementAutoAcceptInputs {
   hashOf(processRef: string): string;
   /** The `placement_input` rows before this write, by process. */
   priorRows: ReadonlyMap<string, { principalId: PrincipalId; outcome: string; inputHash: string }>;
-  /** Whether a process's row before this write still stands but for the answers given since. */
-  priorStands(processRef: string): boolean;
   /** The live generation of each step element. */
   live: ReadonlyMap<string, number>;
   /** What people answered to open questions (M6 S7). */
@@ -418,20 +416,9 @@ export async function autoAcceptPlacements(
     const placement = ctx.placements.get(key) ?? t.placement;
     const history = ctx.histories.get(placement.id) ?? [];
     const a = t.assertion;
-    // The digests know nothing of the neighbours: a verdict that no longer stands although the
-    // procedure is the same was asked for by new evidence, which rules act on as ever.
-    const standing = inputs.priorStands(placement.processRef);
-    const procedure = a.declared?.procedure ?? null;
-    if (
-      wasOpen(
-        history,
-        a,
-        (e) =>
-          e.stepHash === a.stepHash &&
-          e.processHash === a.processHash &&
-          (standing || !sameProcedure(e.declared?.procedure ?? null, procedure)),
-      )
-    ) {
+    // Also where a neighbour was placed since: the digests know nothing of it, and what a person
+    // has on their list a rule leaves there.
+    if (wasOpen(history, a, (e) => e.stepHash === a.stepHash && e.processHash === a.processHash)) {
       continue;
     }
     const live = currentStances(history).some((s) => s.id === a.id);

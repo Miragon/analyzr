@@ -1298,14 +1298,28 @@ export function analysisUseCases(deps: UseCaseDeps) {
           ).map(({ stance }) => stance.id),
         );
         let withdrawn = 0;
-        const decided = settledPairs(relations.values());
+        // Open beside a link a person drew: no claim is assigned the pair, so nobody judged it, and
+        // obsolete a `compatible` pair would be nobody's once that link is taken back. Taken back
+        // since this claim, its follow-up judges the pair. What a no-link overruled goes all the same.
+        const byHand = settledPairs(relations.values());
+        const freed = settledPairs(
+          [...relations.values()]
+            .filter((r) => r.type === 'manual' && r.status !== 'accepted')
+            .filter((r) =>
+              (histories.get(r.id) ?? []).some(
+                (a) => a.kind === 'decision' && a.seq > (task.claimedSeq ?? Infinity),
+              ),
+            )
+            .map((r) => ({ ...r, status: 'accepted' as const })),
+        );
         for (const relation of [...relations.values()]) {
           if (relation.type === 'manual' || !touches(relation, task.modelKey)) continue;
           const pair = relationPair(relation);
           const key = pairKey(pair);
-          // Open beside a link a person drew: no claim is assigned the pair, so nobody judged it.
-          // Obsolete, a `compatible` pair would be nobody's once that link is taken back.
-          if (decided.has(key) && isAssignedRelation(relation) && !answered(key)) continue;
+          const beside =
+            isAssignedRelation(relation) &&
+            !answered(key) &&
+            (byHand.has(key) || (freed.has(key) && !assigned.has(key)));
           const spokenOf = notes.has(key) || answers.ofPair(pair).length > 0;
           let current = relation;
           for (const stance of livePipelineProposals(histories.get(relation.id) ?? [])) {
@@ -1337,6 +1351,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
               origins.get(stance.submissionId)?.modelKey === task.modelKey &&
               judgedNoLinks.has(key);
             const settledSince = !answered(key) && overruled.has(stance.id);
+            if (beside && !settledSince) continue;
             if (!superseded && !replaced && !settledSince) continue;
             if (heardSince(relation)) {
               deferred = true;

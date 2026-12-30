@@ -66,9 +66,10 @@ export const isAgentProposal = (a: { sourceKind: string; kind: string }): boolea
  * open from a submission on the same facts: judged once more after a release,
  * an answer or a mark taken back (M6 S7). Rules act on new proposals; what was
  * open before stays open for "apply", whatever confidence and wording it comes
- * back with. One that a submission withdrew in between, such as the no-link
- * made under a mark that was taken back since, counts as open; one that went
- * with its token does not.
+ * back with, for a placement also once a neighbour of its process was placed.
+ * One that a submission withdrew in between, such as the no-link made under a
+ * mark that was taken back since, counts as open; one that went with its token
+ * does not.
  *
  * @param history the subject's assertions, also those after the trigger
  */
