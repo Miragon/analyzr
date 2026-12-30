@@ -380,7 +380,9 @@ export function OpenQuestionsPage() {
             </EmptyTitle>
             <EmptyDescription>
               {active > 0
-                ? `Die Filter schließen jede der ${view.total} Fragen aus.`
+                ? view.total === 0
+                  ? 'Unter diesen Filtern ist keine Frage offen.'
+                  : `Die Filter schließen jede der ${view.total} Fragen aus.`
                 : 'Was die Agenten zu ihren Vorschlägen fragen, steht bei den Vorschlägen; was ihnen in den Modellen fehlte, unter „Art“.'}
             </EmptyDescription>
           </EmptyHeader>

@@ -625,8 +625,21 @@ describe('tab „Offene Fragen“', () => {
     expect(screen.queryAllByTestId('open-question')).toEqual([]);
     // the selected kind without items stays selectable
     expect(screen.getByLabelText<HTMLSelectElement>('Art').value).toBe('unjudged');
+    expect(empty.textContent).toContain('Die Filter schließen jede der 4 Fragen aus.');
     await user.click(within(empty).getByRole('button', { name: 'Filter zurücksetzen' }));
     expect(await ids()).toHaveLength(4);
+  });
+
+  it('says under „Angabe fehlt“ that none is open once the last one is marked (S7)', async () => {
+    setup('/projects/demo/open-questions?kind=missing-info', {
+      list: [...items, openQuestion({ ...gap, state: 'answered' })],
+    });
+    const empty = await screen.findByTestId('open-questions-empty');
+    expect(screen.getByTestId('open-questions-count').textContent).toBe('0 fehlende Angaben');
+    expect(empty.textContent).toContain('Unter diesen Filtern ist keine Frage offen.');
+    expect(screen.getByTestId('open-questions-done').querySelector('summary')?.textContent).toBe(
+      'Erledigte zeigen (1)',
+    );
   });
 
   it('says so when there is no open question, and when nothing is left to clarify', async () => {
@@ -886,7 +899,8 @@ describe('model view section „Fragen“', () => {
     const request = calls.find((c) => c.path === BASE && c.search.includes('modelKey'));
     const query = new URLSearchParams(request?.search);
     expect(query.get('modelKey')).toBe('a/order');
-    expect(query.get('state')).toBe('open');
+    // open and answered ones: the marked stand below the cards
+    expect(query.get('state')).toBeNull();
     expect(query.getAll('group')).toEqual(['ask', 'agent', 'info']);
     // the agents' questions: one link to them (they sit on their proposals until UX3 shows
     // them on the relation cards); the summary read-only, closed (decision 24.8)
@@ -908,6 +922,44 @@ describe('model view section „Fragen“', () => {
     const show = within(rows[1]!).getByTestId('question-open');
     expect(show.textContent).toBe('Im Diagramm zeigen');
     expect(show.getAttribute('href')).toBe('/projects/demo/models/a/order?element=Call_1');
+  });
+
+  it('lists the marked ones, an agent’s „Angabe fehlt“ too, under „Erledigte zeigen“ (S7)', async () => {
+    const mark = (q: OpenQuestion) =>
+      openQuestion({
+        ...q,
+        state: 'answered',
+        answers: [
+          openQuestionAnswer({
+            id: `oqa_${q.id.slice(-2)}`,
+            questionId: q.id,
+            kind: 'outside-landscape',
+            role: 'outside-mark',
+            text: null,
+          }),
+        ],
+      });
+    const list = [items[0]!, mark(items[2]!), mark(gap)];
+    const { user } = setup('/projects/demo/models/a/order', { list });
+    const section = await screen.findByTestId('model-open-questions');
+    const done = await within(section).findByTestId('model-questions-done');
+    expect(done.hasAttribute('open')).toBe(false);
+    expect(done.querySelector('summary')?.textContent).toBe('Erledigte zeigen (2)');
+    // they are no cards and in no count
+    expect(within(section).getByRole('heading', { name: 'Fragen (1)' })).toBeDefined();
+    expect(within(section).queryByTestId('model-missing-info')).toBeNull();
+    await user.click(done.querySelector('summary')!);
+    const lines = within(done).getAllByTestId('open-question');
+    expect(lines.map((l) => l.dataset['questionId']?.slice(-2))).toEqual(['a3', 'a7']);
+    expect(within(lines[1]!).getByTestId('question-withdraw-mark')).toBeDefined();
+  });
+
+  it('shows only the marked ones of the selected element', async () => {
+    const marked = [items[2]!, gap].map((q) => openQuestion({ ...q, state: 'answered' }));
+    setup('/projects/demo/models/a/order?element=Task_Check', { list: marked });
+    const section = await screen.findByTestId('model-open-questions');
+    const done = await within(section).findByTestId('model-questions-done');
+    expect(done.querySelector('summary')?.textContent).toBe('Erledigte zeigen (1)');
   });
 
   it('says when nothing about the model is to clarify', async () => {

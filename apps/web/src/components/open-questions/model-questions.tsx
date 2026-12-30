@@ -1,3 +1,4 @@
+import type { OpenQuestion } from '@analyzr/client';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowRightIcon } from 'lucide-react';
@@ -5,14 +6,14 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/api';
-import { CANDIDATES_MISSING, infoGroup, questionsOfModel } from '@/lib/open-questions';
+import { CANDIDATES_MISSING, infoGroup, isDone, questionsOfModel } from '@/lib/open-questions';
 import { useProjectPermissions } from '@/lib/permissions';
 import { modelOpenQuestionsQuery } from '@/lib/queries';
 import type { RefResolver } from '@/lib/refs';
 
 import { NoteDialog } from './note-dialog';
 import type { QuestionActor } from './question-actions';
-import { ClosedGroup, InfoItem, QuestionItem } from './question-item';
+import { ClosedGroup, DoneItem, InfoItem, QuestionItem } from './question-item';
 import { useActionFocus } from './use-action-focus';
 import { useNoteDialog } from './use-note-dialog';
 
@@ -25,9 +26,11 @@ export { default as SubprocessLink } from './subprocess-link';
  * and, for reviewers, their actions (M6 §4.8 a), and a link to the tab
  * filtered by the model; below them one link to the agents' questions about
  * its proposals (until UX3 shows each on its relation card), one to what the
- * agents found missing in it (S7), and the closed
+ * agents found missing in it (S7), the closed
  * „Zur Information“ with the agent's summary (decision 24.8: read-only in the
- * model view too). While the head's candidates are missing, it says that
+ * model view too) and the closed „Erledigte zeigen“, as in the tab, so a mark
+ * can be taken back where it was set (S7). While the head's candidates are
+ * missing, it says that
  * „Prozess ohne Verbindung“ is missing, as the tab does (blind review 15).
  * Loaded lazily with the model view's panel, so the entry
  * chunk carries none of it; the model view takes `SubprocessLink` from this
@@ -49,16 +52,17 @@ export default function ModelQuestions({
   onCount?: (count: number) => void;
 }) {
   const query = useQuery(modelOpenQuestionsQuery(project, modelKey));
-  const own = useMemo(
-    () => questionsOfModel(query.data?.items ?? [], modelKey).filter((q) => q.state === 'open'),
-    [query.data, modelKey],
-  );
-  const items = useMemo(() => {
-    const ask = own.filter((q) => q.group === 'ask');
-    if (!element) return ask;
+  const { own, items, done } = useMemo(() => {
+    const all = questionsOfModel(query.data?.items ?? [], modelKey);
+    const open = all.filter((q) => q.state === 'open');
     const ref = `${modelKey}#${element}`;
-    return ask.filter((q) => q.subject.id === ref || q.refs.includes(ref));
-  }, [own, element, modelKey]);
+    const shown = (q: OpenQuestion) => !element || q.subject.id === ref || q.refs.includes(ref);
+    return {
+      own: open,
+      items: open.filter((q) => q.group === 'ask' && shown(q)),
+      done: all.filter((q) => isDone(q) && shown(q)),
+    };
+  }, [query.data, element, modelKey]);
   const shown = query.data ? items.length : undefined;
   const missing = query.data?.candidatesUnavailable;
   useEffect(() => {
@@ -141,7 +145,7 @@ export default function ModelQuestions({
           ))}
         </ul>
       )}
-      {agentCount > 0 || missingCount > 0 || infoCount > 0 ? (
+      {agentCount > 0 || missingCount > 0 || infoCount > 0 || done.length > 0 ? (
         <div className="mt-2 flex flex-col gap-2 px-2">
           {agentCount > 0 ? (
             // The agents' questions sit on their proposals (owner decision 26); one link to them.
@@ -174,6 +178,21 @@ export default function ModelQuestions({
                 ) : null}
                 {info.rest.map((q) => (
                   <InfoItem key={q.id} q={q} project={project} currentModel={modelKey} />
+                ))}
+              </ul>
+            </ClosedGroup>
+          ) : null}
+          {done.length > 0 ? (
+            <ClosedGroup title="Erledigte zeigen" count={done.length} testId="model-questions-done">
+              <ul className="flex flex-col gap-1.5" aria-label="Erledigt">
+                {done.map((q) => (
+                  <DoneItem
+                    key={q.id}
+                    q={q}
+                    project={project}
+                    canWithdraw={canReview}
+                    currentModel={modelKey}
+                  />
                 ))}
               </ul>
             </ClosedGroup>

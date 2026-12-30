@@ -1255,6 +1255,46 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     );
   });
 
+  it('outside: the last „Angabe fehlt“, marked, is taken back in the default view (S7)', async () => {
+    const id = 'q-00000000000000e1';
+    const gap = openQuestion({
+      id,
+      kind: 'missing-info',
+      source: 'gap',
+      group: 'agent',
+      subject: { type: 'ref', id: 'a/order#Send_Invoice' },
+      subjectLabel: '„Rechnung senden“',
+      modelKeys: ['a/order'],
+      text: 'Wer empfängt, was „Rechnung senden“ sendet?',
+      state: 'answered',
+      answers: [
+        openQuestionAnswer({
+          id: 'oqa_01MARK',
+          questionId: id,
+          kind: 'outside-landscape',
+          role: 'outside-mark',
+          text: null,
+        }),
+      ],
+      actions: [OUTSIDE(false), { ...NOTE, primary: true }],
+    });
+    const { calls, user } = setup('/projects/demo/open-questions', { list: [...fixtures(), gap] });
+    await rows();
+    // no option of „Art“ leads to it
+    expect(screen.getByLabelText('Art').textContent).not.toContain('Angabe fehlt');
+    const done = screen.getByTestId('open-questions-done');
+    expect(done.querySelector('summary')?.textContent).toBe('Erledigte zeigen (1)');
+    await user.click(done.querySelector('summary')!);
+    const line = within(done).getByTestId('open-question');
+    expect(line.dataset['questionId']).toBe(id);
+    await user.click(within(line).getByTestId('question-withdraw-mark'));
+    // The question comes back at once or, where an agent judged with the mark, after its run.
+    expect((await findToast('Markierung zurückgenommen')).textContent).toContain(
+      'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest. Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.',
+    );
+    expect(posts(calls, `${BASE}/${id}/answers/oqa_01MARK/withdrawal`)).toHaveLength(1);
+  });
+
   it('outside: a mark from before agents saw answers says on its line how they get it, and no more when it is taken back (S7)', async () => {
     const list = fixtures().map((q) =>
       q.id === 'q-00000000000000b6'
