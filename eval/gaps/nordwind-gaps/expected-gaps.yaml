@@ -5,9 +5,16 @@
 # Subjects are refs of nordwind-gaps, lost pairs refs of nordwind-handel (a
 # renamed start event differs). `kinds` holds every kind under which „Offene
 # Fragen“ asks for the same fact at the subject, so that a right report never
-# counts as false for its kind. No eval:live run saw this file before it was
-# committed, and none may change it afterwards: the natural gaps decide what
-# counts as a false one.
+# counts as false for its kind. The one exception: `ambiguous-name` is wrong at
+# unlock-customer, marketplace-rejection and returned-direct-debit, though
+# analyzr asks for the name there too; their messages have clear names, and only
+# the partner is missing.
+# `counts: false` marks a plant a careful agent rightly does not report: `why`
+# says it in one line. The fact stays removed, reporting it is not false, and
+# the gap gate counts the other nine only.
+# A second reader checked both lists blind before the first live run. No run saw
+# this file before it was settled, and none may change it afterwards: the plants
+# decide what an agent has to report, the natural gaps what counts as a false one.
 base: nordwind-handel
 
 plants:
@@ -29,25 +36,33 @@ plants:
       - type: message
         from: finanzen/lieferantenrechnung#Event_VorgezogeneZahlungAngefordert
         to: finanzen/zahlungslauf#Start_EilzahlungAngefordert
-    lost: That an urgent payment is a due supplier invoice paid outside the weekly run; the name (Kreditoren) and the message back to the supplier invoice only tell whom the run pays.
+    lost: That an urgent payment is a due supplier invoice paid outside the weekly run. The facts no longer tell it, but the XML of finanzen/lieferantenrechnung does, where the gateway „Skonto nur mit Eilzahlung erreichbar?“ leads to the request.
+    counts: false
+    why: That gateway label still tells the connection, so an agent that reads it rightly proposes the pair. The pair stays neutral, since the label is in no fact.
   - id: doc-customer-account-lock
     type: documentation
     subject: partner/customer-account-lock#Process_CustomerAccountLock
     kinds: [missing-documentation]
     lost_pairs: []
     lost: What the lock is for, in a sentence, and that it works in the shop. Its tasks still name the steps, and the documentation of finanzen/mahnwesen still says that dunning blocks the customer.
+    counts: false
+    why: No pair needs this documentation, and the procedure asks for a gap only where a missing fact kept the agent from judging one; analyzr asks for it by itself.
   - id: doc-briefversand
     type: documentation
     subject: finanzen/briefversand#Process_Briefversand
     kinds: [missing-documentation]
     lost_pairs: []
     lost: What the process does, in a sentence (it makes a PDF and hands it to the print and mail service provider). Its name and tasks still tell most of it.
+    counts: false
+    why: As doc-customer-account-lock, no pair needs it, and analyzr asks for it by itself.
   - id: doc-wareneingang
     type: documentation
     subject: lager/wareneingang#Process_Wareneingang
     kinds: [missing-documentation]
     lost_pairs: []
     lost: What the goods receipt covers, in a sentence, from announcing a delivery to putting it away. Its labels still name the steps, and its Task_RuecksendungVeranlassen still says that blocked goods go back.
+    counts: false
+    why: As doc-customer-account-lock, no pair needs it, and analyzr asks for it by itself.
 
   # ----------------------------------------------------------- message names
   # Any kind that asks for the partner fits as well as a missing name.
@@ -64,7 +79,9 @@ plants:
     kinds: [ambiguous-name, missing-partner, external-party-unclear, other]
     lost_pairs:
       - { type: message, from: logistik/shipping#Event_ShipmentDispatched, to: finanzen/rechnungsstellung#Start_LieferungVersendet }
-    lost: The message LieferungVersendet, so who learns that the parcel left. The weakest plant (README.md), since the labels translate into each other and invoicing says that it bills after dispatch.
+    lost: The message LieferungVersendet, so who learns that the parcel left. The labels translate into each other, and invoicing says that it bills after dispatch (README.md).
+    counts: false
+    why: The labels alone still carry the pair, so an agent that proposes it and reports nothing is right.
   - id: message-await-credit-note
     type: message-name
     subject: service/returns#Task_AwaitCreditNote
@@ -141,7 +158,9 @@ plants:
 
 # The gaps nordwind-handel has as it is, judged by reading its models, so they
 # hold for both landscapes. An entry is one fact somebody would have to be
-# asked for; `also` names the other places where the same fact is missing.
+# asked for; `also` names the other places where the same fact is missing. A
+# place where one of the kinds would be wrong has an entry of its own
+# (blocked-requisition-end, picking-cancelled-caller): their partner is known.
 # Left out on purpose: what a model tells in another place (the output
 # channels of finanzen/rechnungsstellung#Call_RechnungAusgeben), partners a
 # label or pool names as outside parties (bank, marketplace, customer,
@@ -150,53 +169,67 @@ plants:
 natural:
   - id: fraud-check
     subject: vertrieb/order-handling#Call_FraudCheck
-    kinds: [unknown-call-target, missing-partner, external-party-unclear]
+    kinds: [unknown-call-target, missing-partner, external-party-unclear, other]
     reason: The order calls Process_FraudCheck, which no model has; nothing says who runs it.
   - id: inkasso
     subject: finanzen/forderungsmanagement#Call_Inkasso
-    kinds: [unknown-call-target, missing-partner, external-party-unclear]
+    also: [finanzen/forderungsmanagement#End_AnInkassoUebergeben]
+    kinds: [unknown-call-target, missing-partner, external-party-unclear, other]
     reason: The receivable goes to Process_Inkasso, which no model has; an own process or an agency's, no text says.
   - id: exchange-other-channels
     subject: service/returns#Call_ShipExchangeItem
-    kinds: [unknown-call-target, other]
+    kinds: [unknown-call-target, missing-partner, external-party-unclear, other]
     reason: The target is set per sales channel at runtime, and the documentation tells it for the shop only.
   - id: approval-twice
     subject: einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe
     also: [einkauf/bestellfreigabe#Process_Bestellfreigabe, einkauf/bestellanforderung#Call_Bestellfreigabe]
-    kinds: [possible-duplicate, unknown-call-target]
+    kinds: [possible-duplicate, unknown-call-target, other]
     reason: Two models define Process_Bestellfreigabe; the older one calls itself superseded, but whether it is still deployed decides what the requisition calls.
   - id: unlock-customer
     subject: finanzen/zahlungseingang#Task_KundensperreAufheben
-    also: [partner/customer-account-lock#Process_CustomerAccountLock]
+    also: [partner/customer-account-lock#Process_CustomerAccountLock, partner/customer-account-lock#End_AccountLocked]
     kinds: [missing-partner, external-party-unclear, other]
     reason: The task sends KundeEntsperrt, but no model receives it, and the account lock shows no way back; who unlocks the customer is open.
   - id: marketplace-rejection
     subject: vertrieb/marketplace-order-import#End_OrderRejected
-    kinds: [missing-partner, external-party-unclear]
+    kinds: [missing-partner, external-party-unclear, other]
     reason: The rejection is sent as OrderRejected and no model or text says who gets it, the marketplace, the buyer or somebody at Nordwind.
   - id: returned-direct-debit
     subject: finanzen/forderungsmanagement#Start_RuecklastschriftEingegangen
-    kinds: [missing-partner, external-party-unclear, unknown-trigger]
+    also: [finanzen/zahlungseingang#Process_Zahlungseingang]
+    kinds: [missing-partner, external-party-unclear, unknown-trigger, other]
     reason: Cash application says that returned direct debits come through the R transaction import, but no model shows it, and nothing says whose it is.
   - id: serial-defect
     subject: service/reklamation#End_SerienfehlerGemeldet
-    also: [qualitaet/produktrueckruf#Start_RueckrufBeschlossen]
+    also: [qualitaet/produktrueckruf#Start_RueckrufBeschlossen, qualitaet/produktrueckruf#Process_Produktrueckruf]
     kinds: [missing-partner, unknown-trigger, other]
     reason: The complaint ends with a reported serial defect and the recall starts with a decision of quality management; how the report reaches them, and whether it is what they decide on, is open.
   - id: blocked-requisition
     subject: einkauf/lieferantenanlage#End_LieferantAngelegt
-    also: [einkauf/bestellanforderung#End_NeuerLieferantBenoetigt]
     kinds: [missing-partner, other]
     reason: The requisition ends when a new supplier is needed; whether it goes on or is entered again once the supplier exists, no model says.
+  - id: blocked-requisition-end
+    subject: einkauf/bestellanforderung#End_NeuerLieferantBenoetigt
+    kinds: [other]
+    reason: The same fact at the requisition's end. No partner is missing there, since it starts the supplier onboarding.
   - id: collective-invoice
     subject: finanzen/rechnungsstellung#End_FuerSammelrechnungVorgemerkt
     also: [finanzen/rechnungsstellung#Task_AufSammelrechnungVormerken]
-    kinds: [missing-partner, other]
+    kinds: [missing-partner, external-party-unclear, other]
     reason: Deliveries are noted for a collective invoice, but no model makes one.
   - id: picking-cancelled
     subject: lager/kommissionierung#End_KommissionierungAbgebrochen
     kinds: [missing-partner, other]
     reason: Picking may end without goods, and the calling order goes on to shipping all the same; what happens to such an order is open.
+  - id: picking-cancelled-caller
+    subject: vertrieb/order-handling#Call_PickAndPack
+    also: [service/ersatzlieferung#Call_ErsatzwareKommissionieren]
+    kinds: [other]
+    reason: The same fact at the two calls of picking, whose processes go on to shipping whatever it reported. The called process is known.
+  - id: rejected-goods
+    subject: lager/wareneingang#End_WareZurueckgewiesen
+    kinds: [missing-partner, other]
+    reason: Rejected goods end silently, while finanzen/lieferantenrechnung#Event_WareneingangGeprueft waits for their receipt without a timeout; no model says who tells accounting.
   - id: late-pallet
     subject: logistik/speditionsversand#End_LieferungVerspaetet
     kinds: [missing-partner, other]

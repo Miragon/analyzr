@@ -39,6 +39,13 @@ const plant = {
   lost_pairs: z.array(LostPair),
   /** What is lost, in words. */
   lost: Text,
+  /**
+   * `false` where a careful agent rightly reports nothing. The fact stays
+   * removed; reporting it is right too, but neither demanded nor measured.
+   */
+  counts: z.boolean().default(true),
+  /** Why it does not count, in one line; only with `counts: false`. */
+  why: Text.regex(/^.*$/, 'one line only').optional(),
 };
 
 export const Plant = z.discriminatedUnion('type', [
@@ -90,6 +97,15 @@ export const GapTruth = z
     once('subject', truth.plants.flatMap((p) => [p.subject, ...p.also]));
     once('subject', truth.natural.flatMap((n) => [n.subject, ...n.also]));
     once('lost pair', truth.plants.flatMap((p) => p.lost_pairs.map((l) => `${l.type} ${l.from} ${l.to}`)));
+    for (const p of truth.plants) {
+      const refuse = (message: string) => ctx.addIssue({ code: 'custom', message: `${p.id}: ${message}` });
+      if (!p.counts && p.why === undefined) refuse('counts: false needs a why');
+      if (p.counts && p.why !== undefined) refuse('a why is for counts: false only');
+      // The procedure asks for a gap where the missing fact kept the agent from judging a pair.
+      if (p.counts && p.type === 'documentation' && p.lost_pairs.length === 0) {
+        refuse('a documentation that costs no pair cannot count');
+      }
+    }
   });
 export type GapTruth = z.infer<typeof GapTruth>;
 

@@ -95,6 +95,25 @@ test('the 14 plants: five documentations, three message names, two call targets,
   assert.equal(truth.plants.length, 14);
 });
 
+test('nine plants count; the other five say in one line why a careful agent rightly reports nothing there', () => {
+  const uncounted = truth.plants.filter((p) => !p.counts);
+  assert.deepEqual(
+    uncounted.map((p) => p.id).sort(),
+    ['doc-briefversand', 'doc-customer-account-lock', 'doc-wareneingang', 'doc-zahlungslauf', 'message-shipment-dispatched'],
+  );
+  assert.equal(truth.plants.length - uncounted.length, 9);
+  for (const p of uncounted) assert.ok(p.why, p.id);
+  // Their pairs stay neutral all the same: what was removed is gone.
+  assert.equal(uncounted.flatMap((p) => p.lost_pairs).length, 2);
+});
+
+test('doc-zahlungslauf does not count since a gateway still names the urgent payment, in the XML but in no fact', async () => {
+  const xml = await readFile(path.join(DIR, 'models/finanzen/lieferantenrechnung.bpmn'), 'utf8');
+  assert.match(xml, /name="Skonto nur mit Eilzahlung erreichbar\?"/);
+  const { facts } = await factsOf([{ key: 'finanzen/lieferantenrechnung', xml }]);
+  assert.doesNotMatch(JSON.stringify([...facts.values()]), /Eilzahlung/);
+});
+
 test('a model no plant touches is a byte-identical copy; the removed models are gone', async () => {
   const [base, gaps] = await Promise.all([loadModels(BASE), loadModels(DIR)]);
   const removed = plantsOf('partner-model').map((p) => p.model);
@@ -209,7 +228,7 @@ test('a call without a target is accepted where a plant emptied it, and nowhere 
   });
 });
 
-test('without its message name a pair is no proposal by its labels, but for the one plant the README excepts', async () => {
+test('without its message name a pair is no proposal by its labels, but for the one plant that does not count', async () => {
   const { candidates } = await runLandscape(DIR);
   // What the simulation agent proposes without a question (apps/agent-sim/src/policy.ts).
   const proposeAt = 0.65;
@@ -217,7 +236,7 @@ test('without its message name a pair is no proposal by its labels, but for the 
     p.lost_pairs.some((l) => candidates.some((c) => c.from === l.from && c.to === l.to && c.score >= proposeAt)),
   );
   assert.deepEqual(proposed.map((p) => p.id), ['message-shipment-dispatched']);
-  assert.match(await readFile(path.join(DIR, 'README.md'), 'utf8'), /`message-shipment-dispatched` is the weakest plant/);
+  assert.deepEqual(plantsOf('message-name').filter((p) => !p.counts), proposed);
 });
 
 test('no text an agent reads tells that something was removed', async () => {
@@ -279,12 +298,12 @@ test('every subject exists, the natural ones in both landscapes', async () => {
   for (const g of truth.natural) for (const ref of [g.subject, ...g.also]) assert.ok(base.has(ref), `${g.id}: ${ref}`);
 });
 
-test('refuses a plant that removes nothing, an unlisted lost pair, a holdout base and a double entry', async () => {
+test('refuses a plant that removes nothing, an unlisted lost pair, a holdout base, a double entry and one that cannot count', async () => {
   await withCopy(async (dir) => {
     const file = path.join(dir, 'expected-gaps.yaml');
     const text = await readFile(file, 'utf8');
     const refuses = async (from, to, message, options) => {
-      assert.ok(text.includes(from), from);
+      assert.ok(text.search(from) >= 0, String(from));
       await writeFile(file, text.replace(from, to));
       await assert.rejects(generateGapLandscape(dir, options), message);
     };
@@ -297,6 +316,8 @@ test('refuses a plant that removes nothing, an unlisted lost pair, a holdout bas
     await refuses('to: service/returns#Start_ReturnRequested', 'to: service/returns#Start_ProductRecall', /message-ruecksendung: message .* is no relation of nordwind-handel/);
     await refuses('model: lager/bestandsueberwachung', 'model: finanzen/kreditpruefung', /goes with a removed model, but no plant lists it as lost/);
     await refuses('id: doc-zahlungslauf', 'id: doc-gutschrift', /expected-gaps\.yaml: : id doc-gutschrift is listed twice/);
+    await refuses(/ {4}why: The labels alone .*\n/, '', /expected-gaps\.yaml: : message-shipment-dispatched: counts: false needs a why/);
+    await refuses(/ {4}counts: false\n {4}why: No pair needs .*\n/, '', /doc-customer-account-lock: a documentation that costs no pair cannot count/);
 
     const corpusDir = path.join(path.dirname(dir), 'corpus');
     await mkdir(corpusDir);
@@ -354,9 +375,18 @@ test('refuses lost pairs that do not follow from their plant: one it leaves out,
   });
 });
 
-test('the schema: one plant per subject, known kinds only', () => {
-  const plant = { id: 'a', type: 'documentation', subject: 'a/b#P', kinds: ['missing-documentation'], lost_pairs: [], lost: 'x' };
-  assert.equal(GapTruth.safeParse({ base: 'x', plants: [plant], natural: [] }).success, true);
+test('the schema: one plant per subject, known kinds only, and what may not count', () => {
+  const pair = { type: 'message', from: 'c/d#E', to: 'a/b#S' };
+  const plant = { id: 'a', type: 'documentation', subject: 'a/b#P', kinds: ['missing-documentation'], lost_pairs: [pair], lost: 'x' };
+  const parse = (over) => GapTruth.safeParse({ base: 'x', plants: [{ ...plant, ...over }], natural: [] });
+  assert.equal(parse({}).data.plants[0].counts, true);
+  for (const lost_pairs of [[], [pair]]) assert.equal(parse({ lost_pairs, counts: false, why: 'y' }).data.plants[0].counts, false);
+  const refusal = (over) => parse(over).error.issues.map((i) => i.message);
+  assert.deepEqual(refusal({ lost_pairs: [] }), ['a: a documentation that costs no pair cannot count']);
+  assert.deepEqual(refusal({ counts: false }), ['a: counts: false needs a why']);
+  assert.deepEqual(refusal({ counts: false, why: ' ' }).length, 1);
+  assert.deepEqual(refusal({ counts: false, why: 'y\nz' }), ['one line only']);
+  assert.deepEqual(refusal({ why: 'y' }), ['a: a why is for counts: false only']);
   const twice = GapTruth.safeParse({ base: 'x', plants: [plant, { ...plant, id: 'b' }], natural: [] });
   assert.match(twice.error.issues[0].message, /subject a\/b#P is listed twice/);
   assert.equal(GapTruth.safeParse({ base: 'x', plants: [{ ...plant, kinds: ['unknown'] }], natural: [] }).success, false);

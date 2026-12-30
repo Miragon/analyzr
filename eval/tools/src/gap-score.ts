@@ -21,6 +21,9 @@
 // with an end on its subject; where the subject is a process, with an end
 // anywhere inside it, since pairs end at elements, not at processes. A pair
 // two tasks judged counts as `missing-info` when one of them said so.
+// A plant that does not count (`counts: false`: a careful agent rightly says
+// nothing there) is reported the same way and its gap is not false either,
+// but it is counted apart and enters no measure.
 import {
   GAP_KINDS,
   isPlacementLine,
@@ -54,6 +57,8 @@ export interface PlantRow {
   id: string;
   type: Plant['type'];
   subject: string;
+  /** Whether the gate asks for it (`counts` in expected-gaps.yaml). */
+  counts: boolean;
   /** How it was reported; `null` when it was not. */
   by: 'gap' | 'no-link' | null;
   /** The kind of a gap on its subject that does not fit, if any. */
@@ -77,9 +82,13 @@ export interface GapScore {
   refused: number;
   /** Those of them that repeat a question code asks without any agent. */
   repeating: number;
-  /** The plants (none on the base). */
+  /** The plants (none on the base), also those that do not count. */
   plants: PlantRow[];
+  /** The plants that count, and how many of them were reported. */
+  plantsCounted: number;
   plantsReported: number;
+  /** The plants that do not count: shown, in no measure. */
+  notCounted: { listed: number; reported: number };
   natural: { listed: number; reported: number };
   neutral: number;
   false: GapRow[];
@@ -200,6 +209,7 @@ export function scoreGaps(rec: RecordingFile, run: LandscapeRun, gapLandscape: G
       id: plant.id,
       type: plant.type,
       subject: plant.subject,
+      counts: plant.counts,
       by: byGap ? 'gap' : byNoLink ? 'no-link' : null,
       otherKind: byGap ? null : (kinds[0] ?? null),
     };
@@ -212,6 +222,8 @@ export function scoreGaps(rec: RecordingFile, run: LandscapeRun, gapLandscape: G
   const planted = fits(plants);
   const isNatural = fits(truth.natural);
   const lostEnds = new Set<string>(plants.flatMap((p) => p.lost_pairs.flatMap((l) => [l.from, l.to])));
+  const tally = (rows: readonly PlantRow[]) => ({ listed: rows.length, reported: rows.filter((p) => p.by !== null).length });
+  const counted = tally(plantRows.filter((p) => p.counts));
   const repeats = askedByCode({ facts, findings: run.rules.findings, candidates: run.candidates });
   let neutral = 0;
   const wrong: GapRow[] = [];
@@ -236,7 +248,9 @@ export function scoreGaps(rec: RecordingFile, run: LandscapeRun, gapLandscape: G
     refused,
     repeating: [...stored].filter(([subject, kind]) => repeats(kind, subject)).length,
     plants: plantRows,
-    plantsReported: plantRows.filter((p) => p.by !== null).length,
+    plantsCounted: counted.listed,
+    plantsReported: counted.reported,
+    notCounted: tally(plantRows.filter((p) => !p.counts)),
     natural: {
       listed: truth.natural.length,
       reported: truth.natural.filter((n) => refsOf(n).some((r) => n.kinds.some((k) => stored.get(r) === k))).length,

@@ -571,9 +571,12 @@ a no-link coded `missing-info`. Whether it does so where something is missing,
 and only there, needs a landscape where we know what is missing.
 [`gaps/nordwind-gaps`](gaps/nordwind-gaps/README.md) is `nordwind-handel` with
 14 facts removed (the **plants**); its `expected-gaps.yaml` lists them and
-twelve gaps nordwind-handel has by itself (the **natural** ones, judged before
-any live run). It lies outside `corpus/`, so `analyzr seed`, eval:candidates and
-the demo do not know it, and the Docker images leave it out.
+15 entries of gaps nordwind-handel has by itself (the **natural** ones). Both
+lists were settled before any live run, after a second reader had checked them
+blind. Nine of the plants **count**; the other five (`counts: false`, each with
+its `why`) are removed too, but a careful agent rightly reports nothing there.
+It lies outside `corpus/`, so `analyzr seed`, eval:candidates and the demo do not
+know it, and the Docker images leave it out.
 
 A recording's gaps are those the server stored, one per subject and the newest of
 it; a pool and its process are one subject (`tools/src/gap-score.ts`):
@@ -583,7 +586,9 @@ it; a pool and its process are one subject (`tools/src/gap-score.ts`):
   start without a label). A no-link coded `missing-info` with an end at the
   subject reports the plant too; for a plant on a process, one with an end
   anywhere inside it, since pairs end at elements. Where the tasks of both models
-  no-linked a pair, one such code is enough;
+  no-linked a pair, one such code is enough. A plant that does not count is
+  reported the same way, but shown apart ("also reported"): no hit in the gate,
+  and not false either;
 - **natural**: of a fitting kind on a natural gap;
 - **neutral**: on nordwind-gaps, a missing partner at the untouched end of a
   pair that lost its evidence;
@@ -598,7 +603,7 @@ at least three on each. Counts are summed over the runs, then divided:
 
 | Measure | Landscape | Numerator | Denominator | Limit |
 |---|---|---|---|---|
-| planted gaps reported | nordwind-gaps | plants reported | 14 × runs | at least 80 % |
+| planted gaps reported | nordwind-gaps | counting plants reported | 9 × runs | at least 80 % |
 | false gaps | nordwind-handel | gaps neither planted nor natural | stored gaps | at most 15 % |
 | missing-info share | nordwind-handel | pairs no-linked with `missing-info` in at least one task | pairs no-linked and never proposed | at most 10 % |
 | lost recall | both | proposed pairs of the 31 both landscapes require, without the rule tier | 31 × runs, on each side | at most 5 points less on nordwind-gaps |
@@ -609,8 +614,9 @@ confirms them (`confirmed` in `GAP_THRESHOLDS`) every gap gate is **open**. An
 open gate shows its numbers and what would miss a limit, never counts as passed
 and fails nothing. Once they are confirmed, a missed limit is **fail**
 (eval:live then exits 1), fewer runs **incomplete**, everything else **pass**.
-Not every plant is equally hard to infer from what is left; one,
-`message-shipment-dispatched`, a good agent may well propose and not report
+Beside the first measure stand the plants that do not count, reported of
+5 × runs: they have no limit. Not every plant that counts is equally hard to
+infer from what is left
 ([its README](gaps/nordwind-gaps/README.md#what-the-landscape-still-tells)).
 
 The sections "Gaps" and "Gap gate" of `reports/replay.md` (`gaps` in

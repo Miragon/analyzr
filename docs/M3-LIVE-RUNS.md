@@ -631,9 +631,9 @@ pnpm eval:replay                        # commit the recording with the reports
 
 For a relations procedure that lets agents say what a model lacks (`gaps`, `missing-info`; from
 `analyzr-relations@0.3.0` on, M6 S7). [`nordwind-gaps`](../eval/gaps/nordwind-gaps/README.md) is
-`nordwind-handel` with 14 facts removed: 29 models, so 29 tasks. A run works like one on
-`nordwind-handel`, with the same client, model, steps and script; only the seeding differs, for two
-reasons:
+`nordwind-handel` with 14 facts removed, nine of which the gate asks for: 29 models, so 29 tasks. A
+run works like one on `nordwind-handel`, with the same client, model, steps and script; only the
+seeding differs, for two reasons:
 
 - **The key must not tell.** The agent reads the project's key and name. The name is the same as for
   `nordwind-handel`, since the description is; the key you choose. Continue the dev landscape's
@@ -669,8 +669,8 @@ Then go on with [step 3a](#3a-claude-code-recommended-first), [step 4](#4-watch-
 `eval:live` adds two lines for runs on `nordwind-gaps` and `nordwind-handel`, counts only:
 
 ```text
-gaps <recording>: planted reported …/14; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
-gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, false …, missing-info …, recall over the shared pairs … against …, … lower
+gaps <recording>: planted reported …/9, also …/5 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
+gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
 ```
 
 The gap gate needs three runs on each of the two landscapes with one model. What it measures, and
@@ -680,7 +680,8 @@ code stays that of the live gate. The live gate of `nordwind-gaps` itself is `IN
 earlier version and no simulation agent has a recording there.
 
 Never change `eval/gaps/nordwind-gaps/expected-gaps.yaml` after a run, whatever the run says: its
-natural gaps decide what counts as a false one. There is no golden value chain for `nordwind-gaps`,
+plants decide what an agent has to report, its natural gaps what counts as a false one. A second
+reader checked both blind before the first run. There is no golden value chain for `nordwind-gaps`,
 so no placement run.
 
 ## 7. Review the proposals (optional)

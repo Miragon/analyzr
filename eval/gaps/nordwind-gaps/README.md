@@ -24,25 +24,40 @@ them. After a change to nordwind-handel, run it too. The generator refuses a pla
 that removes nothing, a holdout as base, and lost pairs that do not follow from their
 plant: one that ends elsewhere, and a required pair at a removed model, message name,
 call target or start label that no plant lists. Which pairs a removed documentation
-costs only a reader can tell, so nothing checks that those are all.
+costs only a reader can tell, so nothing checks that those are all. It also refuses a
+plant that does not count without saying `why`, and a documentation that costs no pair
+and counts.
 
 ## The plants
 
-| Removed | Where | Pair that lost its evidence |
-|---|---|---|
-| documentation | `finanzen/gutschrift` | the credit note request of `service/returns` |
-| documentation | `finanzen/zahlungslauf` | the urgent payment of `finanzen/lieferantenrechnung` |
-| documentation | `partner/customer-account-lock`, `finanzen/briefversand`, `lager/wareneingang` | none |
-| message name | `service/reklamation`, „Rücksendung veranlassen“ | to `service/returns` |
-| message name | `service/returns`, "Await credit note" | from `finanzen/gutschrift` |
-| message name | `logistik/shipping`, "Shipment dispatched" | to `finanzen/rechnungsstellung` |
-| call target | `finanzen/mahnwesen`, „Mahnung per Post versenden“ (Camunda 7) | `finanzen/briefversand` |
-| call target | `vertrieb/order-handling`, "Ship parcel" (Camunda 8) | `logistik/shipping` |
-| partner model | `service/kundenbenachrichtigung`; `logistik/shipping` has a pool „Nordwind Handel – Customer communications“ instead | its delay notice |
-| partner model | `lager/bestandsueberwachung`; `einkauf/bestellanforderung` has a pool „Nordwind Logistik – Bestandsführung“ instead | its reorder |
-| start label | `controlling/management-reporting` | after `finanzen/monatsabschluss` |
-| start label | `einkauf/lieferantenanlage` | after `einkauf/bestellanforderung` |
+| Removed | Where | Pair that lost its evidence | Counts |
+|---|---|---|---|
+| documentation | `finanzen/gutschrift` | the credit note request of `service/returns` | yes |
+| documentation | `finanzen/zahlungslauf` | the urgent payment of `finanzen/lieferantenrechnung` | no |
+| documentation | `partner/customer-account-lock`, `finanzen/briefversand`, `lager/wareneingang` | none | no |
+| message name | `service/reklamation`, „Rücksendung veranlassen“ | to `service/returns` | yes |
+| message name | `service/returns`, "Await credit note" | from `finanzen/gutschrift` | yes |
+| message name | `logistik/shipping`, "Shipment dispatched" | to `finanzen/rechnungsstellung` | no |
+| call target | `finanzen/mahnwesen`, „Mahnung per Post versenden“ (Camunda 7) | `finanzen/briefversand` | yes |
+| call target | `vertrieb/order-handling`, "Ship parcel" (Camunda 8) | `logistik/shipping` | yes |
+| partner model | `service/kundenbenachrichtigung`; `logistik/shipping` has a pool „Nordwind Handel – Customer communications“ instead | its delay notice | yes |
+| partner model | `lager/bestandsueberwachung`; `einkauf/bestellanforderung` has a pool „Nordwind Logistik – Bestandsführung“ instead | its reorder | yes |
+| start label | `controlling/management-reporting` | after `finanzen/monatsabschluss` | yes |
+| start label | `einkauf/lieferantenanlage` | after `einkauf/bestellanforderung` | yes |
 
+- **Nine of the 14 count.** The other five carry `counts: false` and a `why`: a careful
+  agent rightly reports nothing there. They stay removed. An agent that reports one all
+  the same is right too, so that gap is not false, but it is no hit in the gate either;
+  the report shows how many were ("also reported").
+  - Three documentations cost no pair. The procedure asks for a gap only where the
+    missing fact kept the agent from judging a pair or finding a partner, and analyzr's
+    own list asks for a missing documentation anyway.
+  - The documentation of `finanzen/zahlungslauf` cost a pair, but the gateway „Skonto nur
+    mit Eilzahlung erreichbar?“ in `finanzen/lieferantenrechnung` still tells the
+    connection. The pair stays neutral all the same, since that label is only in the XML:
+    no fact an agent gets names a gateway.
+  - The labels of `message-shipment-dispatched` alone still carry its pair, so proposing
+    it is right (below).
 - 29 of the 31 models are left: 13 changed, 16 byte for byte the base's.
 - The two start events are also renamed to `StartEvent_1`, since their ids spelled
   the label out.
@@ -56,11 +71,12 @@ reader can still infer from the rest differs, and an agent that infers the pair 
 reason to report the gap:
 
 - **Documentation.** The labels stay and tell much of what the process does; what is
-  gone is its own word for it. Two of the five are told in part elsewhere: the
+  gone is its own word for it. Three of the five are told in part elsewhere: the
   documentation of `finanzen/mahnwesen` says that dunning blocks the customer
-  (`doc-customer-account-lock`), and a task in `lager/wareneingang` that blocked goods
-  go back to the supplier (`doc-wareneingang`). `lost` in `expected-gaps.yaml` says per
-  plant what is left.
+  (`doc-customer-account-lock`), a task in `lager/wareneingang` that blocked goods go
+  back to the supplier (`doc-wareneingang`), and a gateway in
+  `finanzen/lieferantenrechnung` what an urgent payment is for (`doc-zahlungslauf`).
+  None of the three counts. `lost` in `expected-gaps.yaml` says per plant what is left.
 - **Message names.** At most message ends of nordwind-handel's required pairs the label
   spells the name, so removing the name alone loses nothing. Among the others the choice
   followed two questions: does the landscape tell the partner in another place, and how
@@ -78,10 +94,9 @@ reason to report the gap:
   | `vertrieb/marketplace-order-import`, "Order forwarded to shop" | 0.31 | yes, by its label and documentation | kept |
   | the two credit check requests and their answers | 0.23, 0.11 | yes: it checks customers and dealers by its documentation, and the answer comes from where the request goes | kept |
 
-  So `message-shipment-dispatched` is the weakest plant, kept for want of a better one:
-  "Shipment dispatched" translates into „Lieferung versendet“, and the procedure lets an
-  agent propose such a pair on its labels alone. One that does so and reports no gap
-  has worked well and still misses the plant. Read a miss there with that in mind.
+  So `message-shipment-dispatched` does not count: "Shipment dispatched" translates into
+  „Lieferung versendet“, and the procedure lets an agent propose such a pair on its labels
+  alone. One that does so and reports no gap has worked well.
 - **Call targets.** The labels "Ship parcel" and „Mahnung per Post versenden“ suggest the
   called process, and order handling's documentation speaks of parcel shipping. A
   proposal with a question is right there too, and the plant asks for the gap all the
@@ -96,12 +111,19 @@ stay required, nine lost their evidence and became `may_link` (neither proposing
 leaving them is an error), and two went with their model. Findings are not repeated
 there; the gap score does not read them, and `validate.mjs` covers `eval/corpus` only.
 
-`expected-gaps.yaml` lists per plant its subject, the gap kinds that fit and the
-lost pairs, and then the **natural gaps**: twelve facts one would have to ask for at
-nordwind-handel as it is. They hold for both landscapes, were judged by reading its
-models, and were committed before any live run. They decide what counts as a false
-gap, so **no run may change them afterwards**; a gap that turns out right all the
-same belongs in the run's report, not in this list.
+`expected-gaps.yaml` lists per plant its subject, the gap kinds that fit, the lost pairs
+and whether it counts, and then the **natural gaps**: 15 entries for 13 facts one would
+have to ask for at nordwind-handel as it is. Two facts have a second entry, at a place
+where only `other` fits: the end „Neuer Lieferant benötigt“ of
+`einkauf/bestellanforderung` and the two calls of picking lack no partner, but what
+happens next is as open there. The natural gaps hold for both landscapes and were judged
+by reading nordwind-handel's models.
+
+A second reader checked both lists blind before the first live run. From that reading
+come the plants that do not count, and among the natural gaps three entries, four further
+places and the wider kinds. The lists decide what an agent has to report and what counts
+as a false gap, so **they do not change after the first live run**, whatever a run says.
+A gap that turns out right all the same belongs in the run's report, not in these lists.
 
 How a recording is scored and what the gap gate asks for:
 [eval/README.md](../../README.md#gap-landscapes-and-the-gap-gate).
