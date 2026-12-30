@@ -1545,6 +1545,944 @@
           "to": 1
         }
       }
+    },
+    {
+      "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/nordwind-gaps.jsonl",
+      "procedure": "analyzr-relations@0.3.0",
+      "agent": "agent-sim",
+      "llmModel": "sim-policy-1",
+      "landscape": "nordwind-gaps",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 29,
+        "models": 29,
+        "landscapeModels": 29,
+        "submitted": 29,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 40,
+        "invalid": {},
+        "outcomes": {
+          "applied": 40
+        }
+      },
+      "pairs": 40,
+      "overall": {
+        "mustLink": 31,
+        "found": 24,
+        "mayLink": 6,
+        "mustNotLink": 10,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 0.7058823529411765,
+        "recall": 0.7741935483870968,
+        "f1": 0.7384615384615385
+      },
+      "withRules": {
+        "mustLink": 31,
+        "found": 31,
+        "mayLink": 6,
+        "mustNotLink": 10,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 0.7560975609756098,
+        "recall": 1,
+        "f1": 0.8611111111111112
+      },
+      "byType": {
+        "call": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 18,
+          "found": 18,
+          "mayLink": 3,
+          "mustNotLink": 10,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0.6428571428571429,
+          "recall": 1,
+          "f1": 0.782608695652174
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 18,
+          "found": 16,
+          "mayLink": 4,
+          "mustNotLink": 3,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0.8421052631578947,
+          "recall": 0.8888888888888888,
+          "f1": 0.8648648648648649
+        },
+        "cross-engine-message": {
+          "mustLink": 11,
+          "found": 11,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 3,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 7,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "mustNotLinkHits": [
+        {
+          "type": "message",
+          "from": "finanzen/kreditpruefung#End_AntwortGesendet",
+          "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+          "class": "must_not_link",
+          "tags": [
+            "generic-name",
+            "collaboration"
+          ],
+          "confidence": 1,
+          "question": false
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungseingang#Task_KundensperreAufheben",
+          "to": "partner/customer-account-lock#Start_CustomerBlocked",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.52,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungseingang#Task_ZuordnungMelden",
+          "to": "finanzen/lieferantenrechnung#Event_ZahlungAngeordnet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+          "to": "finanzen/forderungsmanagement#Event_ZahlungZugeordnet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+          "to": "finanzen/mahnwesen#Event_ZahlungZugeordnet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+          "to": "vertrieb/order-handling#Event_PaymentAllocated",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "logistik/shipping#Event_DeliveryDelayed",
+          "to": "finanzen/rechnungsstellung#Start_LieferungVersendet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.52,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "service/reklamation#Task_AntwortSenden",
+          "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+          "class": "must_not_link",
+          "tags": [
+            "generic-name",
+            "collaboration"
+          ],
+          "confidence": 1,
+          "question": false
+        },
+        {
+          "type": "message",
+          "from": "service/reklamation#Task_AntwortSenden",
+          "to": "finanzen/kreditpruefung#Event_AntwortErhalten",
+          "class": "must_not_link",
+          "tags": [
+            "generic-name",
+            "collaboration"
+          ],
+          "confidence": 1,
+          "question": false
+        },
+        {
+          "type": "message",
+          "from": "vertrieb/marketplace-order-import#End_OrderRejected",
+          "to": "vertrieb/order-handling#Start_OrderReceived",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.51,
+          "question": true
+        }
+      ],
+      "mustNotLinkHighConfidence": 3,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 10,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 3,
+          "must_not_link": 7,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 140,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 3,
+          "unlisted": 131,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.3.0",
+      "agent": "agent-sim",
+      "llmModel": "sim-policy-1",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 48,
+        "invalid": {},
+        "outcomes": {
+          "applied": 48
+        }
+      },
+      "pairs": 48,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 3,
+        "mustNotLink": 12,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 0.7333333333333333,
+        "recall": 0.7857142857142857,
+        "f1": 0.7586206896551724
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 3,
+        "mustNotLink": 12,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 0.7777777777777778,
+        "recall": 1,
+        "f1": 0.8750000000000001
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 12,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0.6756756756756757,
+          "recall": 1,
+          "f1": 0.8064516129032258
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 2,
+          "mustNotLink": 3,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0.88,
+          "recall": 0.88,
+          "f1": 0.88
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 3,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 9,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 0,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [
+        {
+          "type": "message",
+          "from": "finanzen/kreditpruefung#End_AntwortGesendet",
+          "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+          "class": "must_not_link",
+          "tags": [
+            "generic-name",
+            "collaboration"
+          ],
+          "confidence": 1,
+          "question": false
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungseingang#Task_KundensperreAufheben",
+          "to": "partner/customer-account-lock#Start_CustomerBlocked",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.52,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungseingang#Task_ZuordnungMelden",
+          "to": "finanzen/lieferantenrechnung#Event_ZahlungAngeordnet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+          "to": "finanzen/forderungsmanagement#Event_ZahlungZugeordnet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+          "to": "finanzen/mahnwesen#Event_ZahlungZugeordnet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "finanzen/zahlungslauf#Event_ZahlungAngeordnet",
+          "to": "vertrieb/order-handling#Event_PaymentAllocated",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.56,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "logistik/shipping#Event_DeliveryDelayed",
+          "to": "finanzen/rechnungsstellung#Start_LieferungVersendet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.52,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "logistik/shipping#Event_ShipmentDispatched",
+          "to": "service/kundenbenachrichtigung#Start_LieferungVerspaetet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.52,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "logistik/speditionsversand#Event_LieferungVersendet",
+          "to": "service/kundenbenachrichtigung#Start_LieferungVerspaetet",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.52,
+          "question": true
+        },
+        {
+          "type": "message",
+          "from": "service/reklamation#Task_AntwortSenden",
+          "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+          "class": "must_not_link",
+          "tags": [
+            "generic-name",
+            "collaboration"
+          ],
+          "confidence": 1,
+          "question": false
+        },
+        {
+          "type": "message",
+          "from": "service/reklamation#Task_AntwortSenden",
+          "to": "finanzen/kreditpruefung#Event_AntwortErhalten",
+          "class": "must_not_link",
+          "tags": [
+            "generic-name",
+            "collaboration"
+          ],
+          "confidence": 1,
+          "question": false
+        },
+        {
+          "type": "message",
+          "from": "vertrieb/marketplace-order-import#End_OrderRejected",
+          "to": "vertrieb/order-handling#Start_OrderReceived",
+          "class": "must_not_link",
+          "tags": [
+            "near-miss"
+          ],
+          "confidence": 0.51,
+          "question": true
+        }
+      ],
+      "mustNotLinkHighConfidence": 3,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 12,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 3,
+          "must_not_link": 9,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 150,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 2,
+          "must_not_link": 3,
+          "unlisted": 145,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.3.0",
+      "agent": "agent-sim",
+      "llmModel": "sim-policy-1",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": {
+          "from": 0.6,
+          "to": 0.65
+        },
+        "recall": {
+          "from": 0.8,
+          "to": 0.85
+        },
+        "f1": {
+          "from": 0.7,
+          "to": 0.75
+        },
+        "recallWithRules": {
+          "from": 0.85,
+          "to": 0.9
+        }
+      }
     }
   ],
   "liveGate": [
@@ -1611,1304 +2549,6 @@
   ],
   "placements": {
     "recordings": [
-      {
-        "file": "analyzr-placements@0.1.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
-        "procedure": "analyzr-placements@0.1.0",
-        "agent": "agent-sim",
-        "llmModel": "sim-policy-1",
-        "landscape": "nordwind-handel",
-        "split": "dev",
-        "valueChain": {
-          "revs": [
-            1
-          ],
-          "contentHash": "f69e38981b12a03f7aebc2a22b9c1bff192d87d70443c5a3ec209e1f151e4e6e"
-        },
-        "tasks": {
-          "lines": 1,
-          "submitted": 1,
-          "dryRun": 0,
-          "failed": 0,
-          "followUps": 0
-        },
-        "processes": 32,
-        "items": {
-          "total": 29,
-          "outcomes": {
-            "applied": 29
-          },
-          "invalid": {}
-        },
-        "questions": 10,
-        "outside": 0,
-        "unsure": 3,
-        "skipped": 0,
-        "invalid": 0,
-        "numbers": {
-          "proposals": 29,
-          "precision": 0.5769230769230769,
-          "recall": 0.46875,
-          "recallAt1": 0.46875,
-          "recallAt3": 0.46875,
-          "precisionAt1": 0.5769230769230769,
-          "areaRecallAt1": 0.5625,
-          "f1": 0.5172413793103449,
-          "trapRate": 0.2916666666666667,
-          "trapsHighConfidence": 6
-        },
-        "system": {
-          "ranked": true,
-          "proposals": 29,
-          "leaf": {
-            "processes": 32,
-            "withTraps": 24,
-            "all": {
-              "proposals": 29,
-              "hit": 15,
-              "may": 3,
-              "coarse": 0,
-              "trap": 7,
-              "wrong": 4,
-              "none": 3,
-              "precision": 0.5769230769230769,
-              "recall": 0.46875,
-              "f1": 0.5172413793103449,
-              "trapProcesses": 7,
-              "trapRate": 0.2916666666666667
-            },
-            "at1": {
-              "proposals": 29,
-              "hit": 15,
-              "may": 3,
-              "coarse": 0,
-              "trap": 7,
-              "wrong": 4,
-              "none": 3,
-              "precision": 0.5769230769230769,
-              "recall": 0.46875,
-              "f1": 0.5172413793103449,
-              "trapProcesses": 7,
-              "trapRate": 0.2916666666666667
-            },
-            "at3": {
-              "proposals": 29,
-              "hit": 15,
-              "may": 3,
-              "coarse": 0,
-              "trap": 7,
-              "wrong": 4,
-              "none": 3,
-              "precision": 0.5769230769230769,
-              "recall": 0.46875,
-              "f1": 0.5172413793103449,
-              "trapProcesses": 7,
-              "trapRate": 0.2916666666666667
-            }
-          },
-          "area": {
-            "processes": 32,
-            "withTraps": 3,
-            "all": {
-              "proposals": 29,
-              "hit": 18,
-              "may": 4,
-              "coarse": 0,
-              "trap": 2,
-              "wrong": 5,
-              "none": 3,
-              "precision": 0.72,
-              "recall": 0.5625,
-              "f1": 0.631578947368421,
-              "trapProcesses": 2,
-              "trapRate": 0.6666666666666666
-            },
-            "at1": {
-              "proposals": 29,
-              "hit": 18,
-              "may": 4,
-              "coarse": 0,
-              "trap": 2,
-              "wrong": 5,
-              "none": 3,
-              "precision": 0.72,
-              "recall": 0.5625,
-              "f1": 0.631578947368421,
-              "trapProcesses": 2,
-              "trapRate": 0.6666666666666666
-            },
-            "at3": {
-              "proposals": 29,
-              "hit": 18,
-              "may": 4,
-              "coarse": 0,
-              "trap": 2,
-              "wrong": 5,
-              "none": 3,
-              "precision": 0.72,
-              "recall": 0.5625,
-              "f1": 0.631578947368421,
-              "trapProcesses": 2,
-              "trapRate": 0.6666666666666666
-            }
-          },
-          "byTag": {
-            "ambiguous": {
-              "processes": 22,
-              "withTraps": 15,
-              "all": {
-                "proposals": 19,
-                "hit": 8,
-                "may": 3,
-                "coarse": 0,
-                "trap": 5,
-                "wrong": 3,
-                "none": 3,
-                "precision": 0.5,
-                "recall": 0.36363636363636365,
-                "f1": 0.4210526315789474,
-                "trapProcesses": 5,
-                "trapRate": 0.3333333333333333
-              },
-              "at1": {
-                "proposals": 19,
-                "hit": 8,
-                "may": 3,
-                "coarse": 0,
-                "trap": 5,
-                "wrong": 3,
-                "none": 3,
-                "precision": 0.5,
-                "recall": 0.36363636363636365,
-                "f1": 0.4210526315789474,
-                "trapProcesses": 5,
-                "trapRate": 0.3333333333333333
-              },
-              "at3": {
-                "proposals": 19,
-                "hit": 8,
-                "may": 3,
-                "coarse": 0,
-                "trap": 5,
-                "wrong": 3,
-                "none": 3,
-                "precision": 0.5,
-                "recall": 0.36363636363636365,
-                "f1": 0.4210526315789474,
-                "trapProcesses": 5,
-                "trapRate": 0.3333333333333333
-              }
-            },
-            "cross-domain": {
-              "processes": 6,
-              "withTraps": 5,
-              "all": {
-                "proposals": 5,
-                "hit": 1,
-                "may": 0,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 1,
-                "none": 1,
-                "precision": 0.2,
-                "recall": 0.16666666666666666,
-                "f1": 0.1818181818181818,
-                "trapProcesses": 3,
-                "trapRate": 0.6
-              },
-              "at1": {
-                "proposals": 5,
-                "hit": 1,
-                "may": 0,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 1,
-                "none": 1,
-                "precision": 0.2,
-                "recall": 0.16666666666666666,
-                "f1": 0.1818181818181818,
-                "trapProcesses": 3,
-                "trapRate": 0.6
-              },
-              "at3": {
-                "proposals": 5,
-                "hit": 1,
-                "may": 0,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 1,
-                "none": 1,
-                "precision": 0.2,
-                "recall": 0.16666666666666666,
-                "f1": 0.1818181818181818,
-                "trapProcesses": 3,
-                "trapRate": 0.6
-              }
-            },
-            "domain-prefix": {
-              "processes": 12,
-              "withTraps": 8,
-              "all": {
-                "proposals": 10,
-                "hit": 4,
-                "may": 1,
-                "coarse": 0,
-                "trap": 4,
-                "wrong": 1,
-                "none": 2,
-                "precision": 0.4444444444444444,
-                "recall": 0.3333333333333333,
-                "f1": 0.380952380952381,
-                "trapProcesses": 4,
-                "trapRate": 0.5
-              },
-              "at1": {
-                "proposals": 10,
-                "hit": 4,
-                "may": 1,
-                "coarse": 0,
-                "trap": 4,
-                "wrong": 1,
-                "none": 2,
-                "precision": 0.4444444444444444,
-                "recall": 0.3333333333333333,
-                "f1": 0.380952380952381,
-                "trapProcesses": 4,
-                "trapRate": 0.5
-              },
-              "at3": {
-                "proposals": 10,
-                "hit": 4,
-                "may": 1,
-                "coarse": 0,
-                "trap": 4,
-                "wrong": 1,
-                "none": 2,
-                "precision": 0.4444444444444444,
-                "recall": 0.3333333333333333,
-                "f1": 0.380952380952381,
-                "trapProcesses": 4,
-                "trapRate": 0.5
-              }
-            },
-            "english-label": {
-              "processes": 6,
-              "withTraps": 6,
-              "all": {
-                "proposals": 6,
-                "hit": 4,
-                "may": 0,
-                "coarse": 0,
-                "trap": 1,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.6666666666666666,
-                "recall": 0.6666666666666666,
-                "f1": 0.6666666666666666,
-                "trapProcesses": 1,
-                "trapRate": 0.16666666666666666
-              },
-              "at1": {
-                "proposals": 6,
-                "hit": 4,
-                "may": 0,
-                "coarse": 0,
-                "trap": 1,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.6666666666666666,
-                "recall": 0.6666666666666666,
-                "f1": 0.6666666666666666,
-                "trapProcesses": 1,
-                "trapRate": 0.16666666666666666
-              },
-              "at3": {
-                "proposals": 6,
-                "hit": 4,
-                "may": 0,
-                "coarse": 0,
-                "trap": 1,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.6666666666666666,
-                "recall": 0.6666666666666666,
-                "f1": 0.6666666666666666,
-                "trapProcesses": 1,
-                "trapRate": 0.16666666666666666
-              }
-            },
-            "integration": {
-              "processes": 2,
-              "withTraps": 1,
-              "all": {
-                "proposals": 2,
-                "hit": 0,
-                "may": 0,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 2,
-                "none": 0,
-                "precision": 0,
-                "recall": 0,
-                "f1": 0,
-                "trapProcesses": 0,
-                "trapRate": 0
-              },
-              "at1": {
-                "proposals": 2,
-                "hit": 0,
-                "may": 0,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 2,
-                "none": 0,
-                "precision": 0,
-                "recall": 0,
-                "f1": 0,
-                "trapProcesses": 0,
-                "trapRate": 0
-              },
-              "at3": {
-                "proposals": 2,
-                "hit": 0,
-                "may": 0,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 2,
-                "none": 0,
-                "precision": 0,
-                "recall": 0,
-                "f1": 0,
-                "trapProcesses": 0,
-                "trapRate": 0
-              }
-            },
-            "management-process": {
-              "processes": 2,
-              "withTraps": 1,
-              "all": {
-                "proposals": 1,
-                "hit": 0,
-                "may": 0,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 1,
-                "none": 1,
-                "precision": 0,
-                "recall": 0,
-                "f1": 0,
-                "trapProcesses": 0,
-                "trapRate": 0
-              },
-              "at1": {
-                "proposals": 1,
-                "hit": 0,
-                "may": 0,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 1,
-                "none": 1,
-                "precision": 0,
-                "recall": 0,
-                "f1": 0,
-                "trapProcesses": 0,
-                "trapRate": 0
-              },
-              "at3": {
-                "proposals": 1,
-                "hit": 0,
-                "may": 0,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 1,
-                "none": 1,
-                "precision": 0,
-                "recall": 0,
-                "f1": 0,
-                "trapProcesses": 0,
-                "trapRate": 0
-              }
-            },
-            "name-match": {
-              "processes": 18,
-              "withTraps": 15,
-              "all": {
-                "proposals": 18,
-                "hit": 12,
-                "may": 1,
-                "coarse": 0,
-                "trap": 4,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.7058823529411765,
-                "recall": 0.6666666666666666,
-                "f1": 0.6857142857142857,
-                "trapProcesses": 4,
-                "trapRate": 0.26666666666666666
-              },
-              "at1": {
-                "proposals": 18,
-                "hit": 12,
-                "may": 1,
-                "coarse": 0,
-                "trap": 4,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.7058823529411765,
-                "recall": 0.6666666666666666,
-                "f1": 0.6857142857142857,
-                "trapProcesses": 4,
-                "trapRate": 0.26666666666666666
-              },
-              "at3": {
-                "proposals": 18,
-                "hit": 12,
-                "may": 1,
-                "coarse": 0,
-                "trap": 4,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.7058823529411765,
-                "recall": 0.6666666666666666,
-                "f1": 0.6857142857142857,
-                "trapProcesses": 4,
-                "trapRate": 0.26666666666666666
-              }
-            },
-            "outdated-copy": {
-              "processes": 1,
-              "withTraps": 1,
-              "all": {
-                "proposals": 1,
-                "hit": 0,
-                "may": 1,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 0,
-                "none": 0,
-                "precision": null,
-                "recall": 0,
-                "f1": null,
-                "trapProcesses": 0,
-                "trapRate": 0
-              },
-              "at1": {
-                "proposals": 1,
-                "hit": 0,
-                "may": 1,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 0,
-                "none": 0,
-                "precision": null,
-                "recall": 0,
-                "f1": null,
-                "trapProcesses": 0,
-                "trapRate": 0
-              },
-              "at3": {
-                "proposals": 1,
-                "hit": 0,
-                "may": 1,
-                "coarse": 0,
-                "trap": 0,
-                "wrong": 0,
-                "none": 0,
-                "precision": null,
-                "recall": 0,
-                "f1": null,
-                "trapProcesses": 0,
-                "trapRate": 0
-              }
-            },
-            "semantic": {
-              "processes": 13,
-              "withTraps": 8,
-              "all": {
-                "proposals": 10,
-                "hit": 3,
-                "may": 1,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 3,
-                "none": 3,
-                "precision": 0.3333333333333333,
-                "recall": 0.23076923076923078,
-                "f1": 0.27272727272727276,
-                "trapProcesses": 3,
-                "trapRate": 0.375
-              },
-              "at1": {
-                "proposals": 10,
-                "hit": 3,
-                "may": 1,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 3,
-                "none": 3,
-                "precision": 0.3333333333333333,
-                "recall": 0.23076923076923078,
-                "f1": 0.27272727272727276,
-                "trapProcesses": 3,
-                "trapRate": 0.375
-              },
-              "at3": {
-                "proposals": 10,
-                "hit": 3,
-                "may": 1,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 3,
-                "none": 3,
-                "precision": 0.3333333333333333,
-                "recall": 0.23076923076923078,
-                "f1": 0.27272727272727276,
-                "trapProcesses": 3,
-                "trapRate": 0.375
-              }
-            },
-            "shared-word": {
-              "processes": 12,
-              "withTraps": 12,
-              "all": {
-                "proposals": 12,
-                "hit": 6,
-                "may": 0,
-                "coarse": 0,
-                "trap": 5,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.5,
-                "recall": 0.5,
-                "f1": 0.5,
-                "trapProcesses": 5,
-                "trapRate": 0.4166666666666667
-              },
-              "at1": {
-                "proposals": 12,
-                "hit": 6,
-                "may": 0,
-                "coarse": 0,
-                "trap": 5,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.5,
-                "recall": 0.5,
-                "f1": 0.5,
-                "trapProcesses": 5,
-                "trapRate": 0.4166666666666667
-              },
-              "at3": {
-                "proposals": 12,
-                "hit": 6,
-                "may": 0,
-                "coarse": 0,
-                "trap": 5,
-                "wrong": 1,
-                "none": 0,
-                "precision": 0.5,
-                "recall": 0.5,
-                "f1": 0.5,
-                "trapProcesses": 5,
-                "trapRate": 0.4166666666666667
-              }
-            },
-            "support-process": {
-              "processes": 4,
-              "withTraps": 3,
-              "all": {
-                "proposals": 4,
-                "hit": 1,
-                "may": 0,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 0,
-                "none": 0,
-                "precision": 0.25,
-                "recall": 0.25,
-                "f1": 0.25,
-                "trapProcesses": 3,
-                "trapRate": 1
-              },
-              "at1": {
-                "proposals": 4,
-                "hit": 1,
-                "may": 0,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 0,
-                "none": 0,
-                "precision": 0.25,
-                "recall": 0.25,
-                "f1": 0.25,
-                "trapProcesses": 3,
-                "trapRate": 1
-              },
-              "at3": {
-                "proposals": 4,
-                "hit": 1,
-                "may": 0,
-                "coarse": 0,
-                "trap": 3,
-                "wrong": 0,
-                "none": 0,
-                "precision": 0.25,
-                "recall": 0.25,
-                "f1": 0.25,
-                "trapProcesses": 3,
-                "trapRate": 1
-              }
-            }
-          },
-          "trapsHighConfidence": 6,
-          "items": [
-            {
-              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
-              "step": "step-bestellwesen",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "may",
-              "areaClass": "may",
-              "tags": [
-                "outdated-copy",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "einkauf/bestellanforderung#Process_Bestellanforderung",
-              "step": "step-bestellwesen",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "ambiguous",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
-              "step": "step-bestellwesen",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
-              "step": "step-lieferantenmanagement",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match"
-              ]
-            },
-            {
-              "process": "finanzen/briefversand#Process_Briefversand",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "trap",
-              "tags": [
-                "support-process",
-                "domain-prefix",
-                "cross-domain",
-                "ambiguous",
-                "shared-word",
-                "name-match"
-              ]
-            },
-            {
-              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "trap",
-              "tags": [
-                "name-match",
-                "domain-prefix",
-                "ambiguous",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
-              "step": "step-kreditorenbuchhaltung",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "wrong",
-              "areaClass": "wrong",
-              "tags": [
-                "integration",
-                "domain-prefix",
-                "ambiguous",
-                "semantic"
-              ]
-            },
-            {
-              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
-              "step": "step-kreditorenbuchhaltung",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "trap",
-              "areaClass": "wrong",
-              "tags": [
-                "domain-prefix",
-                "cross-domain",
-                "ambiguous",
-                "shared-word",
-                "semantic"
-              ]
-            },
-            {
-              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
-              "step": "step-lieferantenmanagement",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "trap",
-              "areaClass": "may",
-              "tags": [
-                "support-process",
-                "ambiguous",
-                "shared-word",
-                "semantic"
-              ]
-            },
-            {
-              "process": "finanzen/mahnwesen#Process_Mahnwesen",
-              "step": "step-mahnwesen",
-              "rank": 1,
-              "confidence": 0.95,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "domain-prefix",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "finanzen/monatsabschluss#Process_Monatsabschluss",
-              "step": "step-hauptbuch-abschluss",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "support-process",
-                "name-match",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
-              "step": "step-rechnungsstellung",
-              "rank": 1,
-              "confidence": 0.95,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "domain-prefix",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "finanzen/zahlungseingang#Process_Zahlungseingang",
-              "step": "step-zahlungseingang",
-              "rank": 1,
-              "confidence": 0.95,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "domain-prefix",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
-              "step": "step-zahlungseingang",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "wrong",
-              "tags": [
-                "support-process",
-                "name-match",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
-              "step": "step-bestandsfuehrung",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "may",
-              "areaClass": "may",
-              "tags": [
-                "domain-prefix",
-                "ambiguous",
-                "semantic"
-              ]
-            },
-            {
-              "process": "lager/kommissionierung#Process_Kommissionierung",
-              "step": "step-kommissionierung",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "domain-prefix",
-                "ambiguous",
-                "name-match"
-              ]
-            },
-            {
-              "process": "lager/wareneingang#Process_Wareneingang",
-              "step": "step-wareneingang",
-              "rank": 1,
-              "confidence": 0.95,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match"
-              ]
-            },
-            {
-              "process": "logistik/shipping#Process_Shipping",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "english-label",
-                "semantic",
-                "ambiguous",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "logistik/speditionsversand#Process_Speditionsversand",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "hit",
-              "tags": [
-                "name-match"
-              ]
-            },
-            {
-              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
-              "step": "step-partnermanagement",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "trap",
-              "areaClass": "may",
-              "tags": [
-                "domain-prefix",
-                "english-label",
-                "cross-domain",
-                "ambiguous",
-                "semantic"
-              ]
-            },
-            {
-              "process": "partner/partner-onboarding#Process_PartnerOnboarding",
-              "step": "step-partnermanagement",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "english-label",
-                "name-match"
-              ]
-            },
-            {
-              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
-              "step": "step-qualitaetspruefung",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "wrong",
-              "areaClass": "wrong",
-              "tags": [
-                "management-process",
-                "name-match"
-              ]
-            },
-            {
-              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
-              "step": "step-wareneingang",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "may",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
-              "step": "step-it-services",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "wrong",
-              "areaClass": "wrong",
-              "tags": [
-                "semantic",
-                "cross-domain",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
-              "step": "step-kundeninformation",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match",
-                "ambiguous",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "service/reklamation#Process_Reklamation",
-              "step": "step-reklamationen",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "name-match"
-              ]
-            },
-            {
-              "process": "service/returns#Process_Returns",
-              "step": "step-retouren",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "english-label",
-                "semantic"
-              ]
-            },
-            {
-              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
-              "step": "step-auftragsabwicklung",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "wrong",
-              "areaClass": "hit",
-              "tags": [
-                "english-label",
-                "integration",
-                "ambiguous",
-                "semantic",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "vertrieb/order-handling#Process_OrderHandling",
-              "step": "step-auftragsabwicklung",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "hit",
-              "areaClass": "hit",
-              "tags": [
-                "english-label",
-                "cross-domain",
-                "ambiguous",
-                "semantic",
-                "shared-word"
-              ]
-            }
-          ]
-        },
-        "lists": {
-          "traps": [
-            {
-              "process": "finanzen/briefversand#Process_Briefversand",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "trap",
-              "tags": [
-                "support-process",
-                "domain-prefix",
-                "cross-domain",
-                "ambiguous",
-                "shared-word",
-                "name-match"
-              ]
-            },
-            {
-              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "trap",
-              "tags": [
-                "name-match",
-                "domain-prefix",
-                "ambiguous",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
-              "step": "step-kreditorenbuchhaltung",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "trap",
-              "areaClass": "wrong",
-              "tags": [
-                "domain-prefix",
-                "cross-domain",
-                "ambiguous",
-                "shared-word",
-                "semantic"
-              ]
-            },
-            {
-              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
-              "step": "step-lieferantenmanagement",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "trap",
-              "areaClass": "may",
-              "tags": [
-                "support-process",
-                "ambiguous",
-                "shared-word",
-                "semantic"
-              ]
-            },
-            {
-              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
-              "step": "step-zahlungseingang",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "wrong",
-              "tags": [
-                "support-process",
-                "name-match",
-                "shared-word"
-              ]
-            },
-            {
-              "process": "logistik/speditionsversand#Process_Speditionsversand",
-              "step": "step-paketversand",
-              "rank": 1,
-              "confidence": 0.9,
-              "class": "trap",
-              "areaClass": "hit",
-              "tags": [
-                "name-match"
-              ]
-            },
-            {
-              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
-              "step": "step-partnermanagement",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "trap",
-              "areaClass": "may",
-              "tags": [
-                "domain-prefix",
-                "english-label",
-                "cross-domain",
-                "ambiguous",
-                "semantic"
-              ]
-            }
-          ],
-          "wrongAt1": [
-            {
-              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
-              "step": "step-kreditorenbuchhaltung",
-              "rank": 1,
-              "confidence": 0.8,
-              "class": "wrong",
-              "areaClass": "wrong",
-              "tags": [
-                "integration",
-                "domain-prefix",
-                "ambiguous",
-                "semantic"
-              ]
-            },
-            {
-              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
-              "step": "step-qualitaetspruefung",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "wrong",
-              "areaClass": "wrong",
-              "tags": [
-                "management-process",
-                "name-match"
-              ]
-            },
-            {
-              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
-              "step": "step-it-services",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "wrong",
-              "areaClass": "wrong",
-              "tags": [
-                "semantic",
-                "cross-domain",
-                "ambiguous"
-              ]
-            },
-            {
-              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
-              "step": "step-auftragsabwicklung",
-              "rank": 1,
-              "confidence": 0.5,
-              "class": "wrong",
-              "areaClass": "hit",
-              "tags": [
-                "english-label",
-                "integration",
-                "ambiguous",
-                "semantic",
-                "shared-word"
-              ]
-            }
-          ],
-          "missed": [
-            {
-              "process": "controlling/management-reporting#Process_ManagementReporting",
-              "top": null,
-              "class": "unsure"
-            },
-            {
-              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
-              "top": "step-bestellwesen",
-              "class": "may"
-            },
-            {
-              "process": "finanzen/briefversand#Process_Briefversand",
-              "top": "step-paketversand",
-              "class": "trap"
-            },
-            {
-              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
-              "top": "step-paketversand",
-              "class": "trap"
-            },
-            {
-              "process": "finanzen/forderungsmanagement#Process_Forderungsmanagement",
-              "top": null,
-              "class": "unsure"
-            },
-            {
-              "process": "finanzen/gutschrift#Process_Gutschrift",
-              "top": null,
-              "class": "unsure"
-            },
-            {
-              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
-              "top": "step-kreditorenbuchhaltung",
-              "class": "wrong"
-            },
-            {
-              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
-              "top": "step-kreditorenbuchhaltung",
-              "class": "trap"
-            },
-            {
-              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
-              "top": "step-lieferantenmanagement",
-              "class": "trap"
-            },
-            {
-              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
-              "top": "step-zahlungseingang",
-              "class": "trap"
-            },
-            {
-              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
-              "top": "step-bestandsfuehrung",
-              "class": "may"
-            },
-            {
-              "process": "logistik/speditionsversand#Process_Speditionsversand",
-              "top": "step-paketversand",
-              "class": "trap"
-            },
-            {
-              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
-              "top": "step-partnermanagement",
-              "class": "trap"
-            },
-            {
-              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
-              "top": "step-qualitaetspruefung",
-              "class": "wrong"
-            },
-            {
-              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
-              "top": "step-wareneingang",
-              "class": "may"
-            },
-            {
-              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
-              "top": "step-it-services",
-              "class": "wrong"
-            },
-            {
-              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
-              "top": "step-auftragsabwicklung",
-              "class": "wrong"
-            }
-          ],
-          "unsure": [
-            "controlling/management-reporting#Process_ManagementReporting",
-            "finanzen/forderungsmanagement#Process_Forderungsmanagement",
-            "finanzen/gutschrift#Process_Gutschrift"
-          ]
-        }
-      },
-      {
-        "file": "analyzr-placements@0.1.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
-        "procedure": "analyzr-placements@0.1.0",
-        "agent": "agent-sim",
-        "llmModel": "sim-policy-1",
-        "landscape": "stadtwerke-auental",
-        "split": "holdout",
-        "headline": {
-          "precision": null,
-          "recall": null,
-          "recallAt1": null,
-          "recallAt3": null,
-          "areaRecallAt1": null,
-          "f1": null,
-          "trapRate": null
-        }
-      },
       {
         "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/nordwind-handel.jsonl",
         "procedure": "analyzr-placements@0.1.0",
@@ -6190,6 +5830,1307 @@
           "f1": null,
           "trapRate": null
         }
+      },
+      {
+        "file": "analyzr-placements@0.2.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.2.0",
+        "agent": "agent-sim",
+        "llmModel": "sim-policy-1",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "valueChain": {
+          "revs": [
+            1
+          ],
+          "contentHash": "f69e38981b12a03f7aebc2a22b9c1bff192d87d70443c5a3ec209e1f151e4e6e"
+        },
+        "tasks": {
+          "lines": 1,
+          "submitted": 1,
+          "dryRun": 0,
+          "failed": 0,
+          "followUps": 0
+        },
+        "processes": 32,
+        "items": {
+          "total": 29,
+          "outcomes": {
+            "applied": 29
+          },
+          "invalid": {}
+        },
+        "questions": 10,
+        "outside": 0,
+        "unsure": 3,
+        "unsureKinds": {
+          "no-fitting-step": 3
+        },
+        "skipped": 0,
+        "invalid": 0,
+        "numbers": {
+          "proposals": 29,
+          "precision": 0.5769230769230769,
+          "recall": 0.46875,
+          "recallAt1": 0.46875,
+          "recallAt3": 0.46875,
+          "precisionAt1": 0.5769230769230769,
+          "areaRecallAt1": 0.5625,
+          "f1": 0.5172413793103449,
+          "trapRate": 0.2916666666666667,
+          "trapsHighConfidence": 6
+        },
+        "system": {
+          "ranked": true,
+          "proposals": 29,
+          "leaf": {
+            "processes": 32,
+            "withTraps": 24,
+            "all": {
+              "proposals": 29,
+              "hit": 15,
+              "may": 3,
+              "coarse": 0,
+              "trap": 7,
+              "wrong": 4,
+              "none": 3,
+              "precision": 0.5769230769230769,
+              "recall": 0.46875,
+              "f1": 0.5172413793103449,
+              "trapProcesses": 7,
+              "trapRate": 0.2916666666666667
+            },
+            "at1": {
+              "proposals": 29,
+              "hit": 15,
+              "may": 3,
+              "coarse": 0,
+              "trap": 7,
+              "wrong": 4,
+              "none": 3,
+              "precision": 0.5769230769230769,
+              "recall": 0.46875,
+              "f1": 0.5172413793103449,
+              "trapProcesses": 7,
+              "trapRate": 0.2916666666666667
+            },
+            "at3": {
+              "proposals": 29,
+              "hit": 15,
+              "may": 3,
+              "coarse": 0,
+              "trap": 7,
+              "wrong": 4,
+              "none": 3,
+              "precision": 0.5769230769230769,
+              "recall": 0.46875,
+              "f1": 0.5172413793103449,
+              "trapProcesses": 7,
+              "trapRate": 0.2916666666666667
+            }
+          },
+          "area": {
+            "processes": 32,
+            "withTraps": 3,
+            "all": {
+              "proposals": 29,
+              "hit": 18,
+              "may": 4,
+              "coarse": 0,
+              "trap": 2,
+              "wrong": 5,
+              "none": 3,
+              "precision": 0.72,
+              "recall": 0.5625,
+              "f1": 0.631578947368421,
+              "trapProcesses": 2,
+              "trapRate": 0.6666666666666666
+            },
+            "at1": {
+              "proposals": 29,
+              "hit": 18,
+              "may": 4,
+              "coarse": 0,
+              "trap": 2,
+              "wrong": 5,
+              "none": 3,
+              "precision": 0.72,
+              "recall": 0.5625,
+              "f1": 0.631578947368421,
+              "trapProcesses": 2,
+              "trapRate": 0.6666666666666666
+            },
+            "at3": {
+              "proposals": 29,
+              "hit": 18,
+              "may": 4,
+              "coarse": 0,
+              "trap": 2,
+              "wrong": 5,
+              "none": 3,
+              "precision": 0.72,
+              "recall": 0.5625,
+              "f1": 0.631578947368421,
+              "trapProcesses": 2,
+              "trapRate": 0.6666666666666666
+            }
+          },
+          "byTag": {
+            "ambiguous": {
+              "processes": 22,
+              "withTraps": 15,
+              "all": {
+                "proposals": 19,
+                "hit": 8,
+                "may": 3,
+                "coarse": 0,
+                "trap": 5,
+                "wrong": 3,
+                "none": 3,
+                "precision": 0.5,
+                "recall": 0.36363636363636365,
+                "f1": 0.4210526315789474,
+                "trapProcesses": 5,
+                "trapRate": 0.3333333333333333
+              },
+              "at1": {
+                "proposals": 19,
+                "hit": 8,
+                "may": 3,
+                "coarse": 0,
+                "trap": 5,
+                "wrong": 3,
+                "none": 3,
+                "precision": 0.5,
+                "recall": 0.36363636363636365,
+                "f1": 0.4210526315789474,
+                "trapProcesses": 5,
+                "trapRate": 0.3333333333333333
+              },
+              "at3": {
+                "proposals": 19,
+                "hit": 8,
+                "may": 3,
+                "coarse": 0,
+                "trap": 5,
+                "wrong": 3,
+                "none": 3,
+                "precision": 0.5,
+                "recall": 0.36363636363636365,
+                "f1": 0.4210526315789474,
+                "trapProcesses": 5,
+                "trapRate": 0.3333333333333333
+              }
+            },
+            "cross-domain": {
+              "processes": 6,
+              "withTraps": 5,
+              "all": {
+                "proposals": 5,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 1,
+                "none": 1,
+                "precision": 0.2,
+                "recall": 0.16666666666666666,
+                "f1": 0.1818181818181818,
+                "trapProcesses": 3,
+                "trapRate": 0.6
+              },
+              "at1": {
+                "proposals": 5,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 1,
+                "none": 1,
+                "precision": 0.2,
+                "recall": 0.16666666666666666,
+                "f1": 0.1818181818181818,
+                "trapProcesses": 3,
+                "trapRate": 0.6
+              },
+              "at3": {
+                "proposals": 5,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 1,
+                "none": 1,
+                "precision": 0.2,
+                "recall": 0.16666666666666666,
+                "f1": 0.1818181818181818,
+                "trapProcesses": 3,
+                "trapRate": 0.6
+              }
+            },
+            "domain-prefix": {
+              "processes": 12,
+              "withTraps": 8,
+              "all": {
+                "proposals": 10,
+                "hit": 4,
+                "may": 1,
+                "coarse": 0,
+                "trap": 4,
+                "wrong": 1,
+                "none": 2,
+                "precision": 0.4444444444444444,
+                "recall": 0.3333333333333333,
+                "f1": 0.380952380952381,
+                "trapProcesses": 4,
+                "trapRate": 0.5
+              },
+              "at1": {
+                "proposals": 10,
+                "hit": 4,
+                "may": 1,
+                "coarse": 0,
+                "trap": 4,
+                "wrong": 1,
+                "none": 2,
+                "precision": 0.4444444444444444,
+                "recall": 0.3333333333333333,
+                "f1": 0.380952380952381,
+                "trapProcesses": 4,
+                "trapRate": 0.5
+              },
+              "at3": {
+                "proposals": 10,
+                "hit": 4,
+                "may": 1,
+                "coarse": 0,
+                "trap": 4,
+                "wrong": 1,
+                "none": 2,
+                "precision": 0.4444444444444444,
+                "recall": 0.3333333333333333,
+                "f1": 0.380952380952381,
+                "trapProcesses": 4,
+                "trapRate": 0.5
+              }
+            },
+            "english-label": {
+              "processes": 6,
+              "withTraps": 6,
+              "all": {
+                "proposals": 6,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 1,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.6666666666666666,
+                "recall": 0.6666666666666666,
+                "f1": 0.6666666666666666,
+                "trapProcesses": 1,
+                "trapRate": 0.16666666666666666
+              },
+              "at1": {
+                "proposals": 6,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 1,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.6666666666666666,
+                "recall": 0.6666666666666666,
+                "f1": 0.6666666666666666,
+                "trapProcesses": 1,
+                "trapRate": 0.16666666666666666
+              },
+              "at3": {
+                "proposals": 6,
+                "hit": 4,
+                "may": 0,
+                "coarse": 0,
+                "trap": 1,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.6666666666666666,
+                "recall": 0.6666666666666666,
+                "f1": 0.6666666666666666,
+                "trapProcesses": 1,
+                "trapRate": 0.16666666666666666
+              }
+            },
+            "integration": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 2,
+                "hit": 0,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 2,
+                "none": 0,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 2,
+                "hit": 0,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 2,
+                "none": 0,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 2,
+                "hit": 0,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 2,
+                "none": 0,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "management-process": {
+              "processes": 2,
+              "withTraps": 1,
+              "all": {
+                "proposals": 1,
+                "hit": 0,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 1,
+                "none": 1,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 1,
+                "hit": 0,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 1,
+                "none": 1,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 1,
+                "hit": 0,
+                "may": 0,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 1,
+                "none": 1,
+                "precision": 0,
+                "recall": 0,
+                "f1": 0,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "name-match": {
+              "processes": 18,
+              "withTraps": 15,
+              "all": {
+                "proposals": 18,
+                "hit": 12,
+                "may": 1,
+                "coarse": 0,
+                "trap": 4,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.7058823529411765,
+                "recall": 0.6666666666666666,
+                "f1": 0.6857142857142857,
+                "trapProcesses": 4,
+                "trapRate": 0.26666666666666666
+              },
+              "at1": {
+                "proposals": 18,
+                "hit": 12,
+                "may": 1,
+                "coarse": 0,
+                "trap": 4,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.7058823529411765,
+                "recall": 0.6666666666666666,
+                "f1": 0.6857142857142857,
+                "trapProcesses": 4,
+                "trapRate": 0.26666666666666666
+              },
+              "at3": {
+                "proposals": 18,
+                "hit": 12,
+                "may": 1,
+                "coarse": 0,
+                "trap": 4,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.7058823529411765,
+                "recall": 0.6666666666666666,
+                "f1": 0.6857142857142857,
+                "trapProcesses": 4,
+                "trapRate": 0.26666666666666666
+              }
+            },
+            "outdated-copy": {
+              "processes": 1,
+              "withTraps": 1,
+              "all": {
+                "proposals": 1,
+                "hit": 0,
+                "may": 1,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": null,
+                "recall": 0,
+                "f1": null,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at1": {
+                "proposals": 1,
+                "hit": 0,
+                "may": 1,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": null,
+                "recall": 0,
+                "f1": null,
+                "trapProcesses": 0,
+                "trapRate": 0
+              },
+              "at3": {
+                "proposals": 1,
+                "hit": 0,
+                "may": 1,
+                "coarse": 0,
+                "trap": 0,
+                "wrong": 0,
+                "none": 0,
+                "precision": null,
+                "recall": 0,
+                "f1": null,
+                "trapProcesses": 0,
+                "trapRate": 0
+              }
+            },
+            "semantic": {
+              "processes": 13,
+              "withTraps": 8,
+              "all": {
+                "proposals": 10,
+                "hit": 3,
+                "may": 1,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 3,
+                "none": 3,
+                "precision": 0.3333333333333333,
+                "recall": 0.23076923076923078,
+                "f1": 0.27272727272727276,
+                "trapProcesses": 3,
+                "trapRate": 0.375
+              },
+              "at1": {
+                "proposals": 10,
+                "hit": 3,
+                "may": 1,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 3,
+                "none": 3,
+                "precision": 0.3333333333333333,
+                "recall": 0.23076923076923078,
+                "f1": 0.27272727272727276,
+                "trapProcesses": 3,
+                "trapRate": 0.375
+              },
+              "at3": {
+                "proposals": 10,
+                "hit": 3,
+                "may": 1,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 3,
+                "none": 3,
+                "precision": 0.3333333333333333,
+                "recall": 0.23076923076923078,
+                "f1": 0.27272727272727276,
+                "trapProcesses": 3,
+                "trapRate": 0.375
+              }
+            },
+            "shared-word": {
+              "processes": 12,
+              "withTraps": 12,
+              "all": {
+                "proposals": 12,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 5,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.5,
+                "recall": 0.5,
+                "f1": 0.5,
+                "trapProcesses": 5,
+                "trapRate": 0.4166666666666667
+              },
+              "at1": {
+                "proposals": 12,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 5,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.5,
+                "recall": 0.5,
+                "f1": 0.5,
+                "trapProcesses": 5,
+                "trapRate": 0.4166666666666667
+              },
+              "at3": {
+                "proposals": 12,
+                "hit": 6,
+                "may": 0,
+                "coarse": 0,
+                "trap": 5,
+                "wrong": 1,
+                "none": 0,
+                "precision": 0.5,
+                "recall": 0.5,
+                "f1": 0.5,
+                "trapProcesses": 5,
+                "trapRate": 0.4166666666666667
+              }
+            },
+            "support-process": {
+              "processes": 4,
+              "withTraps": 3,
+              "all": {
+                "proposals": 4,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 0,
+                "none": 0,
+                "precision": 0.25,
+                "recall": 0.25,
+                "f1": 0.25,
+                "trapProcesses": 3,
+                "trapRate": 1
+              },
+              "at1": {
+                "proposals": 4,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 0,
+                "none": 0,
+                "precision": 0.25,
+                "recall": 0.25,
+                "f1": 0.25,
+                "trapProcesses": 3,
+                "trapRate": 1
+              },
+              "at3": {
+                "proposals": 4,
+                "hit": 1,
+                "may": 0,
+                "coarse": 0,
+                "trap": 3,
+                "wrong": 0,
+                "none": 0,
+                "precision": 0.25,
+                "recall": 0.25,
+                "f1": 0.25,
+                "trapProcesses": 3,
+                "trapRate": 1
+              }
+            }
+          },
+          "trapsHighConfidence": 6,
+          "items": [
+            {
+              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "may",
+              "areaClass": "may",
+              "tags": [
+                "outdated-copy",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "einkauf/bestellanforderung#Process_Bestellanforderung",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/bestellfreigabe#Process_Bestellfreigabe",
+              "step": "step-bestellwesen",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "einkauf/lieferantenanlage#Process_Lieferantenanlage",
+              "step": "step-lieferantenmanagement",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/briefversand#Process_Briefversand",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "trap",
+              "tags": [
+                "support-process",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "trap",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "wrong",
+              "areaClass": "wrong",
+              "tags": [
+                "integration",
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "trap",
+              "areaClass": "wrong",
+              "tags": [
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+              "step": "step-lieferantenmanagement",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "trap",
+              "areaClass": "may",
+              "tags": [
+                "support-process",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/mahnwesen#Process_Mahnwesen",
+              "step": "step-mahnwesen",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/monatsabschluss#Process_Monatsabschluss",
+              "step": "step-hauptbuch-abschluss",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "support-process",
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/rechnungsstellung#Process_Rechnungsstellung",
+              "step": "step-rechnungsstellung",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungseingang#Process_Zahlungseingang",
+              "step": "step-zahlungseingang",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+              "step": "step-zahlungseingang",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "wrong",
+              "tags": [
+                "support-process",
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+              "step": "step-bestandsfuehrung",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "may",
+              "areaClass": "may",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "lager/kommissionierung#Process_Kommissionierung",
+              "step": "step-kommissionierung",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "domain-prefix",
+                "ambiguous",
+                "name-match"
+              ]
+            },
+            {
+              "process": "lager/wareneingang#Process_Wareneingang",
+              "step": "step-wareneingang",
+              "rank": 1,
+              "confidence": 0.95,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "logistik/shipping#Process_Shipping",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "logistik/speditionsversand#Process_Speditionsversand",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+              "step": "step-partnermanagement",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "trap",
+              "areaClass": "may",
+              "tags": [
+                "domain-prefix",
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "partner/partner-onboarding#Process_PartnerOnboarding",
+              "step": "step-partnermanagement",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+              "step": "step-qualitaetspruefung",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "wrong",
+              "areaClass": "wrong",
+              "tags": [
+                "management-process",
+                "name-match"
+              ]
+            },
+            {
+              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+              "step": "step-wareneingang",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "may",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+              "step": "step-it-services",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "wrong",
+              "areaClass": "wrong",
+              "tags": [
+                "semantic",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "service/kundenbenachrichtigung#Process_Kundenbenachrichtigung",
+              "step": "step-kundeninformation",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "service/reklamation#Process_Reklamation",
+              "step": "step-reklamationen",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "service/returns#Process_Returns",
+              "step": "step-retouren",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "semantic"
+              ]
+            },
+            {
+              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+              "step": "step-auftragsabwicklung",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "wrong",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "integration",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "vertrieb/order-handling#Process_OrderHandling",
+              "step": "step-auftragsabwicklung",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "hit",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            }
+          ]
+        },
+        "lists": {
+          "traps": [
+            {
+              "process": "finanzen/briefversand#Process_Briefversand",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "trap",
+              "tags": [
+                "support-process",
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "name-match"
+              ]
+            },
+            {
+              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "trap",
+              "tags": [
+                "name-match",
+                "domain-prefix",
+                "ambiguous",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "trap",
+              "areaClass": "wrong",
+              "tags": [
+                "domain-prefix",
+                "cross-domain",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+              "step": "step-lieferantenmanagement",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "trap",
+              "areaClass": "may",
+              "tags": [
+                "support-process",
+                "ambiguous",
+                "shared-word",
+                "semantic"
+              ]
+            },
+            {
+              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+              "step": "step-zahlungseingang",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "wrong",
+              "tags": [
+                "support-process",
+                "name-match",
+                "shared-word"
+              ]
+            },
+            {
+              "process": "logistik/speditionsversand#Process_Speditionsversand",
+              "step": "step-paketversand",
+              "rank": 1,
+              "confidence": 0.9,
+              "class": "trap",
+              "areaClass": "hit",
+              "tags": [
+                "name-match"
+              ]
+            },
+            {
+              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+              "step": "step-partnermanagement",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "trap",
+              "areaClass": "may",
+              "tags": [
+                "domain-prefix",
+                "english-label",
+                "cross-domain",
+                "ambiguous",
+                "semantic"
+              ]
+            }
+          ],
+          "wrongAt1": [
+            {
+              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+              "step": "step-kreditorenbuchhaltung",
+              "rank": 1,
+              "confidence": 0.8,
+              "class": "wrong",
+              "areaClass": "wrong",
+              "tags": [
+                "integration",
+                "domain-prefix",
+                "ambiguous",
+                "semantic"
+              ]
+            },
+            {
+              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+              "step": "step-qualitaetspruefung",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "wrong",
+              "areaClass": "wrong",
+              "tags": [
+                "management-process",
+                "name-match"
+              ]
+            },
+            {
+              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+              "step": "step-it-services",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "wrong",
+              "areaClass": "wrong",
+              "tags": [
+                "semantic",
+                "cross-domain",
+                "ambiguous"
+              ]
+            },
+            {
+              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+              "step": "step-auftragsabwicklung",
+              "rank": 1,
+              "confidence": 0.5,
+              "class": "wrong",
+              "areaClass": "hit",
+              "tags": [
+                "english-label",
+                "integration",
+                "ambiguous",
+                "semantic",
+                "shared-word"
+              ]
+            }
+          ],
+          "missed": [
+            {
+              "process": "controlling/management-reporting#Process_ManagementReporting",
+              "top": null,
+              "class": "unsure"
+            },
+            {
+              "process": "einkauf/archiv/bestellfreigabe-2019#Process_Bestellfreigabe",
+              "top": "step-bestellwesen",
+              "class": "may"
+            },
+            {
+              "process": "finanzen/briefversand#Process_Briefversand",
+              "top": "step-paketversand",
+              "class": "trap"
+            },
+            {
+              "process": "finanzen/e-rechnung-versand#Process_ERechnungVersand",
+              "top": "step-paketversand",
+              "class": "trap"
+            },
+            {
+              "process": "finanzen/forderungsmanagement#Process_Forderungsmanagement",
+              "top": null,
+              "class": "unsure"
+            },
+            {
+              "process": "finanzen/gutschrift#Process_Gutschrift",
+              "top": null,
+              "class": "unsure"
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+              "top": "step-kreditorenbuchhaltung",
+              "class": "wrong"
+            },
+            {
+              "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+              "top": "step-kreditorenbuchhaltung",
+              "class": "trap"
+            },
+            {
+              "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+              "top": "step-lieferantenmanagement",
+              "class": "trap"
+            },
+            {
+              "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+              "top": "step-zahlungseingang",
+              "class": "trap"
+            },
+            {
+              "process": "lager/bestandsueberwachung#Process_Bestandsueberwachung",
+              "top": "step-bestandsfuehrung",
+              "class": "may"
+            },
+            {
+              "process": "logistik/speditionsversand#Process_Speditionsversand",
+              "top": "step-paketversand",
+              "class": "trap"
+            },
+            {
+              "process": "partner/customer-account-lock#Process_CustomerAccountLock",
+              "top": "step-partnermanagement",
+              "class": "trap"
+            },
+            {
+              "process": "qualitaet/produktrueckruf#Process_Produktrueckruf",
+              "top": "step-qualitaetspruefung",
+              "class": "wrong"
+            },
+            {
+              "process": "qualitaet/wareneingangspruefung#Process_Wareneingangspruefung",
+              "top": "step-wareneingang",
+              "class": "may"
+            },
+            {
+              "process": "service/ersatzlieferung#Process_Ersatzlieferung",
+              "top": "step-it-services",
+              "class": "wrong"
+            },
+            {
+              "process": "vertrieb/marketplace-order-import#Process_MarketplaceOrderImport",
+              "top": "step-auftragsabwicklung",
+              "class": "wrong"
+            }
+          ],
+          "unsure": [
+            "controlling/management-reporting#Process_ManagementReporting",
+            "finanzen/forderungsmanagement#Process_Forderungsmanagement",
+            "finanzen/gutschrift#Process_Gutschrift"
+          ]
+        }
+      },
+      {
+        "file": "analyzr-placements@0.2.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.2.0",
+        "agent": "agent-sim",
+        "llmModel": "sim-policy-1",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout",
+        "headline": {
+          "precision": null,
+          "recall": null,
+          "recallAt1": null,
+          "recallAt3": null,
+          "areaRecallAt1": null,
+          "f1": null,
+          "trapRate": null
+        }
       }
     ],
     "baselines": [
@@ -7035,12 +7976,10 @@
         "llmModel": "claude-sonnet-5-6",
         "landscape": "stadtwerke-auental",
         "split": "holdout"
-      }
-    ],
-    "placements": [
+      },
       {
-        "file": "analyzr-placements@0.1.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
-        "procedure": "analyzr-placements@0.1.0",
+        "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.3.0",
         "agent": "agent-sim",
         "llmModel": "sim-policy-1",
         "landscape": "nordwind-handel",
@@ -7050,86 +7989,204 @@
             "threshold": 0.8,
             "tier": "all",
             "counts": {
-              "wouldAccept": 19,
-              "correct": 12,
-              "acceptable": 3,
-              "wrong": 1,
+              "wouldAccept": 33,
+              "correct": 30,
+              "acceptable": 0,
+              "wrong": 0,
               "traps": 3,
               "unknown": 0,
-              "precision": 0.75
+              "precision": 0.9090909090909091
             }
           },
           {
-            "threshold": 0.9,
-            "tier": "all",
+            "threshold": 0.8,
+            "tier": "key",
             "counts": {
-              "wouldAccept": 9,
-              "correct": 7,
-              "acceptable": 1,
+              "wouldAccept": 31,
+              "correct": 28,
+              "acceptable": 0,
               "wrong": 0,
-              "traps": 1,
+              "traps": 3,
               "unknown": 0,
-              "precision": 0.875
+              "precision": 0.9032258064516129
             }
           },
           {
-            "threshold": 0.95,
-            "tier": "all",
+            "threshold": 0.8,
+            "tier": "lexical",
             "counts": {
-              "wouldAccept": 4,
-              "correct": 4,
+              "wouldAccept": 2,
+              "correct": 2,
               "acceptable": 0,
               "wrong": 0,
               "traps": 0,
               "unknown": 0,
               "precision": 1
             }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 33,
+              "correct": 30,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 3,
+              "unknown": 0,
+              "precision": 0.9090909090909091
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 3,
+              "unknown": 0,
+              "precision": 0.9032258064516129
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 2,
+              "correct": 2,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 33,
+              "correct": 30,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 3,
+              "unknown": 0,
+              "precision": 0.9090909090909091
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 3,
+              "unknown": 0,
+              "precision": 0.9032258064516129
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 2,
+              "correct": 2,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
           }
         ],
         "excluded": {
-          "outside": 0,
-          "competingStep": 0,
-          "question": 5
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
         },
         "items": [
           {
-            "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
-            "step": "step-kreditorenbuchhaltung",
-            "confidence": 0.8,
-            "class": "wrong",
-            "placement": "wrong"
+            "type": "message",
+            "from": "finanzen/kreditpruefung#End_AntwortGesendet",
+            "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+            "tier": "key",
+            "confidence": 1,
+            "class": "trap",
+            "expect": "must_not_link"
           },
           {
-            "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
-            "step": "step-kreditorenbuchhaltung",
-            "confidence": 0.8,
+            "type": "message",
+            "from": "service/reklamation#Task_AntwortSenden",
+            "to": "einkauf/bestellanforderung#Event_AntwortErhalten",
+            "tier": "key",
+            "confidence": 1,
             "class": "trap",
-            "placement": "trap"
+            "expect": "must_not_link"
           },
           {
-            "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
-            "step": "step-lieferantenmanagement",
-            "confidence": 0.8,
+            "type": "message",
+            "from": "service/reklamation#Task_AntwortSenden",
+            "to": "finanzen/kreditpruefung#Event_AntwortErhalten",
+            "tier": "key",
+            "confidence": 1,
             "class": "trap",
-            "placement": "trap"
-          },
-          {
-            "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
-            "step": "step-zahlungseingang",
-            "confidence": 0.9,
-            "class": "trap",
-            "placement": "trap"
+            "expect": "must_not_link"
           }
         ]
       },
       {
-        "file": "analyzr-placements@0.1.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
-        "procedure": "analyzr-placements@0.1.0",
+        "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.3.0",
         "agent": "agent-sim",
         "llmModel": "sim-policy-1",
         "landscape": "stadtwerke-auental",
         "split": "holdout"
-      },
+      }
+    ],
+    "placements": [
       {
         "file": "analyzr-placements@0.1.0/claude-code-p1/claude-sonnet-5-6/nordwind-handel.jsonl",
         "procedure": "analyzr-placements@0.1.0",
@@ -7318,7 +8375,287 @@
         "llmModel": "claude-sonnet-5-6",
         "landscape": "stadtwerke-auental",
         "split": "holdout"
+      },
+      {
+        "file": "analyzr-placements@0.2.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+        "procedure": "analyzr-placements@0.2.0",
+        "agent": "agent-sim",
+        "llmModel": "sim-policy-1",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 19,
+              "correct": 12,
+              "acceptable": 3,
+              "wrong": 1,
+              "traps": 3,
+              "unknown": 0,
+              "precision": 0.75
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 9,
+              "correct": 7,
+              "acceptable": 1,
+              "wrong": 0,
+              "traps": 1,
+              "unknown": 0,
+              "precision": 0.875
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 4,
+              "correct": 4,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          }
+        ],
+        "excluded": {
+          "outside": 0,
+          "competingStep": 0,
+          "question": 5
+        },
+        "items": [
+          {
+            "process": "finanzen/kreditpruefung#Process_AuskunfteiAdapter",
+            "step": "step-kreditorenbuchhaltung",
+            "confidence": 0.8,
+            "class": "wrong",
+            "placement": "wrong"
+          },
+          {
+            "process": "finanzen/kreditpruefung#Process_Kreditpruefung",
+            "step": "step-kreditorenbuchhaltung",
+            "confidence": 0.8,
+            "class": "trap",
+            "placement": "trap"
+          },
+          {
+            "process": "finanzen/lieferantenrechnung#Process_Lieferantenrechnung",
+            "step": "step-lieferantenmanagement",
+            "confidence": 0.8,
+            "class": "trap",
+            "placement": "trap"
+          },
+          {
+            "process": "finanzen/zahlungslauf#Process_Zahlungslauf",
+            "step": "step-zahlungseingang",
+            "confidence": 0.9,
+            "class": "trap",
+            "placement": "trap"
+          }
+        ]
+      },
+      {
+        "file": "analyzr-placements@0.2.0/agent-sim/sim-policy-1/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-placements@0.2.0",
+        "agent": "agent-sim",
+        "llmModel": "sim-policy-1",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
       }
     ]
+  },
+  "gaps": {
+    "scores": [
+      {
+        "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/nordwind-gaps.jsonl",
+        "procedure": "analyzr-relations@0.3.0",
+        "agent": "agent-sim",
+        "llmModel": "sim-policy-1",
+        "landscape": "nordwind-gaps",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "gaps",
+        "gaps": 13,
+        "refused": 0,
+        "repeating": 12,
+        "plants": [
+          {
+            "id": "doc-gutschrift",
+            "type": "documentation",
+            "subject": "finanzen/gutschrift#Process_Gutschrift",
+            "counts": false,
+            "by": "no-link",
+            "otherKind": null
+          },
+          {
+            "id": "doc-zahlungslauf",
+            "type": "documentation",
+            "subject": "finanzen/zahlungslauf#Process_Zahlungslauf",
+            "counts": false,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "doc-customer-account-lock",
+            "type": "documentation",
+            "subject": "partner/customer-account-lock#Process_CustomerAccountLock",
+            "counts": false,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "doc-briefversand",
+            "type": "documentation",
+            "subject": "finanzen/briefversand#Process_Briefversand",
+            "counts": false,
+            "by": null,
+            "otherKind": null
+          },
+          {
+            "id": "doc-wareneingang",
+            "type": "documentation",
+            "subject": "lager/wareneingang#Process_Wareneingang",
+            "counts": false,
+            "by": null,
+            "otherKind": null
+          },
+          {
+            "id": "message-ruecksendung",
+            "type": "message-name",
+            "subject": "service/reklamation#Task_RuecksendungVeranlassen",
+            "counts": true,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "message-shipment-dispatched",
+            "type": "message-name",
+            "subject": "logistik/shipping#Event_ShipmentDispatched",
+            "counts": false,
+            "by": null,
+            "otherKind": null
+          },
+          {
+            "id": "message-await-credit-note",
+            "type": "message-name",
+            "subject": "service/returns#Task_AwaitCreditNote",
+            "counts": true,
+            "by": "no-link",
+            "otherKind": null
+          },
+          {
+            "id": "call-mahnung-versenden",
+            "type": "call-target",
+            "subject": "finanzen/mahnwesen#Call_MahnungVersenden",
+            "counts": true,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "call-ship-order",
+            "type": "call-target",
+            "subject": "vertrieb/order-handling#Call_ShipOrder",
+            "counts": true,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "partner-kundenbenachrichtigung",
+            "type": "partner-model",
+            "subject": "logistik/shipping#Event_DeliveryDelayed",
+            "counts": true,
+            "by": null,
+            "otherKind": null
+          },
+          {
+            "id": "partner-bestandsueberwachung",
+            "type": "partner-model",
+            "subject": "einkauf/bestellanforderung#Start_MindestbestandUnterschritten",
+            "counts": true,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "start-management-reporting",
+            "type": "start-label",
+            "subject": "controlling/management-reporting#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "otherKind": null
+          },
+          {
+            "id": "start-lieferantenanlage",
+            "type": "start-label",
+            "subject": "einkauf/lieferantenanlage#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "otherKind": null
+          }
+        ],
+        "plantsCounted": 8,
+        "plantsReported": 7,
+        "notCounted": {
+          "listed": 6,
+          "reported": 3
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 4
+        },
+        "neutral": 1,
+        "false": [],
+        "missingInfo": {
+          "pairs": 1,
+          "noLinks": 140
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      },
+      {
+        "file": "analyzr-relations@0.3.0/agent-sim/sim-policy-1/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.3.0",
+        "agent": "agent-sim",
+        "llmModel": "sim-policy-1",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "base",
+        "gaps": 4,
+        "refused": 0,
+        "repeating": 3,
+        "plants": [],
+        "plantsCounted": 0,
+        "plantsReported": 0,
+        "notCounted": {
+          "listed": 0,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 4
+        },
+        "neutral": 0,
+        "false": [],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 150
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      }
+    ],
+    "gate": []
   }
 }

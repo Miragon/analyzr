@@ -312,7 +312,7 @@ describe('open questions on nordwind-handel', () => {
     // agent (the state the UI load guard and the owner's walkthrough use): 21 to clarify,
     // the agents' questions on their proposals, the chain's own queue, the summaries.
     const simSummary = await summary('&state=open');
-    expect(simSummary.totals).toEqual({ ask: 21, agent: 22, proposal: 27, info: 32 });
+    expect(simSummary.totals).toEqual({ ask: 21, agent: 23, proposal: 27, info: 32 });
     expect(groupCounts(afterSim)).toEqual(simSummary.totals);
     // UX9: the project summary (the projects list's „Offen für dich“) counts what the tabs'
     // badges count: the relations to review, the open placements, the questions to clarify.
@@ -338,6 +338,8 @@ describe('open questions on nordwind-handel', () => {
     });
     expect(counts(afterSim, (q) => `${q.group} ${q.kind}`)).toEqual({
       'agent agent-question': 22,
+      // What the agent says is missing, where no question of the code's own asks for it (M6 S7).
+      'agent missing-info': 1,
       'ask black-box-partner': 6,
       'ask call-target-dynamic': 2,
       'ask call-target-unknown': 2,
@@ -404,6 +406,18 @@ describe('open questions on nordwind-handel', () => {
         .map((q) => q.subject.id)
         .sort(),
     ).toEqual(asked.map((r) => r.id).sort());
+    // Its gap about a handover no process is named after, in the agent's own words.
+    expect(afterSim.filter((q) => q.kind === 'missing-info')).toMatchObject([
+      {
+        source: 'gap',
+        subject: { id: 'service/reklamation#End_SerienfehlerGemeldet' },
+        detail: expect.stringContaining('und kein Modell schließt dort an.') as unknown,
+      },
+    ]);
+    // Why the processes stay unplaced, coded and with the step the chain misses.
+    expect(
+      afterSim.filter((q) => q.kind === 'placement-unsure').map((q) => q.detail),
+    ).toMatchObject(Array(3).fill(expect.stringMatching(/^Kein Schritt der Kette passt zu „/)));
     // A current submission per model, each with the simulation agent's summary.
     expect(
       afterSim.filter((q) => q.kind === 'summary-note' && q.subject.type === 'model'),
@@ -499,7 +513,7 @@ describe('open questions on nordwind-handel', () => {
     // fraud check's finding, the customer's pool; UX2b review): 26, not 28.
     expect((await summary('&state=open')).totals).toEqual({
       ask: 26,
-      agent: 19,
+      agent: 20,
       proposal: 26,
       info: 32,
     });
@@ -512,6 +526,7 @@ describe('open questions on nordwind-handel', () => {
         'hold',
         'agent-question',
         'unsure',
+        'gap',
         'summary',
         'unjudged',
         'signal',
@@ -540,13 +555,26 @@ describe('open questions on nordwind-handel', () => {
     // The simulation agent's current unsure verdicts, as the chain lists them.
     const unsure = detail.unsure.filter((u) => u.current);
     expect(unsure.length).toBeGreaterThan(0);
-    // The question from code, the agent's reason verbatim as the detail (UX2a).
+    // The question from code, the agent's reason verbatim as the detail (UX2a), with the step it misses (M6 S7).
+    expect(unsure.map((u) => u.suggestedStep).sort()).toEqual([
+      'Forderungsmanagement',
+      'Gutschrift',
+      'Management-Reporting',
+    ]);
     expect(
       after
         .filter((q) => q.kind === 'placement-unsure')
         .map((q) => [q.subject.id, q.detail, q.raisedBy.handle])
         .sort(),
-    ).toEqual(unsure.map((u) => [u.process, u.reason, u.by]).sort());
+    ).toEqual(
+      unsure
+        .map((u) => [
+          u.process,
+          `${u.reason}\nVorschlag des Agenten für einen neuen Schritt: „${u.suggestedStep}“`,
+          u.by,
+        ])
+        .sort(),
+    );
     // The probe's question on its ad-hoc placement, next to the simulation agent's.
     expect(
       one(
