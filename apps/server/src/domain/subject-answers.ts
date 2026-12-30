@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 
 import { MAX_ANSWER_CHARS, type OpenQuestion, type OpenQuestionSubject } from '@analyzr/contracts';
 
-import type { OpenQuestionIndex } from './open-questions/model.ts';
+import type { FactsIndex } from './facts-index.ts';
 import { cutText } from './warnings.ts';
 
 /** Longest stored question text: as long as an answer's (a pool's question names all its messages). */
@@ -46,12 +46,12 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
  * a name amendment writes. Nothing tells whether such an answer still holds,
  * so `null` never equals a version, not even another `null`.
  */
-export function subjectVersion(ix: OpenQuestionIndex, subject: OpenQuestionSubject): string | null {
+export function subjectVersion(ix: FactsIndex, subject: OpenQuestionSubject): string | null {
   const version = factsOf(ix, subject);
   return version === null ? null : createHash('sha256').update(version, 'utf8').digest('hex');
 }
 
-function factsOf(ix: OpenQuestionIndex, { type, id }: OpenQuestionSubject): string | null {
+function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | null {
   if (type !== 'ref' && type !== 'process') return null;
   if (ix.factsAt(id).length > 0) return ix.factVersion([id]);
   if (!ix.isBlackBox(id)) return null;
