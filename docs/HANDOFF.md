@@ -100,14 +100,17 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 65):** `main` is `e145e94`, the squash
+- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` is `0daa090`, the squash
   merge of
+  [#105 perf(server): an answer reads the project once, and a revoked token queues its models in a fixed number of statements](https://github.com/Miragon/analyzr/pull/105),
+  after `e145e94`,
   [#103 fix(deps): the open dependency updates and two new advisories](https://github.com/Miragon/analyzr/pull/103),
-  after `0a08c35`,
+  and `0a08c35`,
   [#102 feat: people's answers reach the agents, and agents report what a model lacks (M6 S7, the release)](https://github.com/Miragon/analyzr/pull/102):
-  all three things the owner ordered in decision 60 are done, and the dependencies with them. Next
-  (decision 65): **„Fachliche Modelle“** (facts v2, with a plan for the owner first), **„Tempo bei
-  großen Projekten“** (the pull request that wrote this line) and **„Update auf hono 5“**.
+  all three things the owner ordered in decision 60 are done, and the dependencies with them. Of the
+  three ordered next (decision 65), **„Tempo bei großen Projekten“** is done with #105 and **„Update
+  auf hono 5“** with the pull request that wrote this line; **„Fachliche Modelle“** (facts v2) is
+  planned and goes on in four steps (decision 66).
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),
@@ -2252,7 +2255,19 @@ and code are in English.
     (2) **„Tempo bei großen Projekten“**: an answer to an open question read the project three to
     four times; one small pull request. (3) **„Update auf hono 5“**: the major version of the
     server's web framework in a pull request of its own, with all routes checked (#86 alone does
-    not do it: the override pins hono 4). Every merge needs the owner's OK again.
+    not do it: the override pins hono 4). Every merge needs the owner's OK again. (2) is merged as
+    `0daa090` („Ja, beide mergen“, which covers (3) too).
+66. **How facts v2 goes** (2026-12-30, an interview over the plan): (1) **Scope** („Alle vier, der
+    Reihe nach“), each step a pull request: names of pools without a process and empty subprocesses
+    as facts, with the stored models read again without losing a judgement; a question with one
+    click where a subprocess or pool is named exactly like a process; test landscapes with
+    realistic names; then the agents (`analyzr-relations@0.4.0`), whose release comes to the owner
+    with the measurements first. (2) **A target for a call or an empty subprocess without one**
+    („Ja, immer mit Rückfrage“): agents may propose it when a name or description speaks for it, at
+    most 0.7 sure, always with a question, and no owner's rule ever accepts it; until then the
+    procedure forbids it. (3) **A real export** will not come („Du kannst dir auch neue Modelle
+    generieren“): the implementing agent generates realistic models, and what the step brings on a
+    customer's landscape stays open until one is imported.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
