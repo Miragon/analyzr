@@ -610,6 +610,11 @@ describe('planPlacementSupersession', () => {
       ],
     ]);
     expect(plan(liveProposals([a], histories))).toEqual([[P, OTHER, 'stale']]);
+    // Repeating it is the caller's own verdict, not another agent's.
+    const repeated = new Set([a.id]);
+    expect(plan(liveProposals([a], histories), { repeated })).toEqual([[P, OTHER, 'stale']]);
+    expect(plan(liveProposals([a], histories), { caller: OTHER, repeated })).toEqual([]);
+    expect(plan(liveProposals([a], histories), { caller: OTHER })).toEqual([[P, OTHER, 'stale']]);
   });
 });
 

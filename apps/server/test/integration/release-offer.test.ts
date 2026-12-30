@@ -7,7 +7,12 @@
  * its own; a second start queues nothing. What the migration writes is in
  * `migration-release.test.ts`, the read-only demo in `demo-mode.test.ts`.
  */
-import { MAX_ATTEMPTS, LEASE_MINUTES, type DeclaredProcedure } from '@analyzr/contracts';
+import {
+  MAX_ATTEMPTS,
+  LEASE_MINUTES,
+  type DeclaredProcedure,
+  type Placement,
+} from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -27,6 +32,7 @@ import {
   keyOf,
   link,
   noLink,
+  notesOf,
 } from '../support/pair-fixture.ts';
 import {
   PLACEMENTS_PROCEDURE,
@@ -35,6 +41,7 @@ import {
   claim,
   claimPlacement,
   placementSubmission,
+  post,
   submission,
   submit,
   submitPlacement,
@@ -308,6 +315,89 @@ describe('the first start after the release', () => {
     });
     expect((await submitPlacement(r.agent, chainedAgain.taskId, done)).followUp).toBe(false);
     expect(await r.tasks()).toEqual([`${RECEIVER}: queued`]);
+  });
+
+  it('keeps what a claim from before it confirms word for word, with the notes on it', async () => {
+    const r = await ReleaseFixture.create('confirmed');
+    const requeued = async (modelKeys: string[]) =>
+      json(await post(r.f.owner, `${r.f.base}/analyses/requeue`, { modelKeys }));
+    const claimed = async (caller: Caller) => {
+      const [task] = await claim(caller, { projectId: 'confirmed', modelKey: SENDER });
+      if (!task) throw new Error('no task of the sender');
+      return task;
+    };
+    const confirm = async (caller: Caller, procedure = RELATIONS_PROCEDURE) => {
+      const c = await claimed(caller);
+      return submit(caller, c.taskId, submission(c, [link(TRIGGER)], { procedure }));
+    };
+    const placements = async () =>
+      (
+        await json<{ items: Placement[] }>(
+          await r.f.owner(chainPath('confirmed', '/placements?limit=200')),
+        )
+      ).items.map((p) => `${p.elementId} ${p.status}`);
+
+    // An agent's link and its placement, each with a person's note.
+    await requeued([SENDER]);
+    await confirm(r.old);
+    await r.f.note(TRIGGER, 'Nur bei Paketversand.');
+    await confirm(r.old);
+    const [placed] = (
+      await json<{ items: Placement[] }>(
+        await r.f.owner(chainPath('confirmed', '/placements?limit=200')),
+      )
+    ).items;
+    await json(
+      await post(r.f.owner, chainPath('confirmed', `/placements/${placed?.id ?? ''}/notes`), {
+        text: 'Bitte prüfen.',
+      }),
+      201,
+    );
+    await requeued([SENDER]);
+    const held = await claimed(r.old);
+    const [chained] = await claimPlacement(r.old, { projectId: 'confirmed' });
+    if (!chained) throw new Error('no placement task');
+    await r.list();
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+
+    // The same items once more, after the update: nothing new, and nothing goes.
+    const linked = await submit(r.agent, held.taskId, submission(held, [link(TRIGGER)]));
+    expect(linked.items).toMatchObject([{ result: 'duplicate', status: 'proposed' }]);
+    expect(linked.withdrawn).toBe(0);
+    const body = placementSubmission(chained, [place('step-lager', P_RECEIVE)]);
+    expect(await submitPlacement(r.agent, chained.taskId, body)).toMatchObject({
+      placements: { items: [{ result: 'duplicate', status: 'proposed' }] },
+      withdrawn: 0,
+      followUp: true,
+    });
+
+    // The follow-ups judge both again, with the notes, and nothing is left due.
+    const again = await claimed(r.agent);
+    expect(notesOf(again.input, TRIGGER)).toEqual(['Nur bei Paketversand.']);
+    expect(await r.f.assignment(again)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    const both = submission(again, [link(MESSAGE), link(TRIGGER)], { procedure: RELATIONS });
+    expect(await submit(r.agent, again.taskId, both)).toMatchObject({
+      counts: { applied: 2 },
+      uncovered: { count: 0 },
+    });
+    const [chainedAgain] = await claimPlacement(r.agent, { projectId: 'confirmed' });
+    if (!chainedAgain) throw new Error('no follow-up of the chain');
+    const process = chainedAgain.input.processes.find((p) => p.process === P_RECEIVE);
+    expect(process?.proposals).toHaveLength(1);
+    expect(JSON.stringify(process)).toContain('Bitte prüfen.');
+    const last = placementSubmission(chainedAgain, [place('step-lager', P_RECEIVE)], {
+      unsure: [DOUBT],
+      procedure: PLACEMENTS,
+    });
+    expect(await submitPlacement(r.agent, chainedAgain.taskId, last)).toMatchObject({
+      followUp: false,
+    });
+    expect(await placements()).toEqual(['step-lager proposed']);
+    expect(await r.tasks()).toEqual([`${RECEIVER}: queued`]);
+    const chainNow = await json<{ pipeline?: { due: number } }>(
+      await updated.asOwner(chainPath('confirmed')),
+    );
+    expect(chainNow.pipeline?.due ?? 0).toBe(0);
   });
 
   it('leaves a model its one offer when the mark that had queued it is taken back', async () => {

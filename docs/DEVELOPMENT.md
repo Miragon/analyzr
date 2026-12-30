@@ -1217,7 +1217,9 @@ missing (rows from before 0.2.0); and, since M6 S5b, every one that missed a hum
 an answer to an open question or its withdrawal, that its own judgement of the pair was made with.
 One made on the same facts under another procedure than claims name now (`staleFor` answers
 `procedure`, not `facts`; M6 S7) goes only when this submission answers its pair; a proposal also
-when the pair is in the task's assignment and was left out, or the relation has a missing end.
+when the pair is in the task's assignment and was left out, or the relation has a missing end. The
+caller's own proposal stays where the submission repeats it word for word (`duplicate`), as one from
+a claim before the release does: the follow-up judges it again, with the notes on it.
 Before S7 the first analysis after a release withdrew them all, also on pairs a partner was
 assigned: a relation found on a `compatible` pair turned obsolete before anybody judged it again.
 Judgements stale only on the partner's side are left to the partner's analysis, and current ones
@@ -1984,7 +1986,8 @@ Supersession for the input's processes: any principal's live pipeline proposal o
 another basis (chain digest, process digest, procedure) is withdrawn with `Veraltet: ersetzt
 durch Einreichung <submissionId>`, the caller's own unrepeated pipeline proposal on a process it
 gave a verdict with `Ersetzt durch Einreichung <submissionId>`; other agents' current proposals,
-ad-hoc and rule proposals stay. Then one verdict row per input process (none after only invalid
+ad-hoc and rule proposals stay, and so does the caller's own that differs only in its procedure and
+is repeated word for word. Then one verdict row per input process (none after only invalid
 items, so the process comes back), the task done, the submission stored. **Ad hoc:** a valid
 agent item of `propose_placement` writes the process's row too (`proposed`, no task), unless a note
 (M6 S5b) or an answer (M6 S7) about it waits that no claim has shown, and

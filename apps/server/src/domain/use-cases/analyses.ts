@@ -1215,7 +1215,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    accept because another one was analysed first. A proposal goes with an answer, too,
         //    and when the pair was this claim's to judge and the agent left it out; on a pair a
         //    partner has it stays, else the relation were obsolete before anybody judged it, and
-        //    a `compatible` pair would be assigned to nobody again.
+        //    a `compatible` pair would be assigned to nobody again. Nor does the caller's own go
+        //    that this submission repeats: a claim from before a release confirms it so.
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
         const heardSince = (relation: RelationRecord): boolean =>
           isAssignedRelation(relation) &&
@@ -1244,13 +1245,19 @@ export function analysisUseCases(deps: UseCaseDeps) {
               procedure: stance.declared?.procedure ?? null,
             };
             const how = stale(basis);
+            const missed = answered(key) && missedInput(stance.submissionId, pair);
+            // Repeated word for word (`duplicate`): this is the caller's judgement of now.
+            const repeated =
+              stance.principalId === actor.principalId && judgedLinks.has(key) && !missed;
             const superseded =
               how === 'facts' ||
-              (how === 'procedure' &&
-                (answered(key) || assigned.has(key) || relation.endpointState === 'missing')) ||
-              (answered(key) &&
-                (missedInput(stance.submissionId, pair) ||
-                  (spokenOf && !isCurrent(basis, basis.procedure, heads, procedure))));
+              missed ||
+              (!repeated &&
+                ((how === 'procedure' &&
+                  (answered(key) || assigned.has(key) || relation.endpointState === 'missing')) ||
+                  (answered(key) &&
+                    spokenOf &&
+                    !isCurrent(basis, basis.procedure, heads, procedure))));
             const replaced =
               stance.principalId === actor.principalId &&
               stance.submissionId !== null &&

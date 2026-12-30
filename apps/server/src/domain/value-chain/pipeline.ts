@@ -495,7 +495,8 @@ export type SupersessionReason = 'stale' | 'replaced';
  * each process once), for the processes of its claim only:
  * - `stale`: any principal's live pipeline proposal whose basis (the chain's
  *   and the process's input digests, what its claim showed) differs from
- *   the claim's, or that was made under another procedure;
+ *   the claim's, or that was made under another procedure, unless the caller
+ *   repeats it as it is (a claim from before a release confirms it so);
  * - `replaced`: the caller's own live pipeline proposals on a process it gave
  *   a verdict (a valid placement or an unsure item) that this submission
  *   does not repeat.
@@ -523,19 +524,17 @@ export function planPlacementSupersession(src: {
     if (stance.submissionId === null || stance.submissionId === src.submissionId) continue;
     const input = src.inputProcesses.get(placement.processRef);
     if (!input) continue;
+    const own = stance.principalId === src.caller;
+    const repeated = own && src.repeated.has(placement.id);
     const stale =
       stance.stepHash !== src.chainDigest ||
       stance.processHash !== input.processDigest ||
-      !sameProcedure(stance.declared?.procedure ?? null, src.procedure);
+      (!repeated && !sameProcedure(stance.declared?.procedure ?? null, src.procedure));
     if (stale) {
       out.push({ ...p, reason: 'stale' });
       continue;
     }
-    if (
-      stance.principalId === src.caller &&
-      src.verdicts.has(placement.processRef) &&
-      !src.repeated.has(placement.id)
-    ) {
+    if (own && src.verdicts.has(placement.processRef) && !repeated) {
       out.push({ ...p, reason: 'replaced' });
     }
   }
