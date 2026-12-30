@@ -100,7 +100,7 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` is `fa1757c`, the squash
+- **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
   models in a fixed number of statements](https://github.com/Miragon/analyzr/pull/105), `e145e94`,
@@ -116,8 +116,10 @@ and code are in English.
   1)](https://github.com/Miragon/analyzr/pull/107); step 2, the question where a subprocess or pool
   is named exactly like a process, is
   [#108 feat(server,web,cli): ask whether a subprocess or pool stands for the process of its name (facts v2 step 2)](https://github.com/Miragon/analyzr/pull/108);
-  step 3, the variant `own-words` of `eval:descriptive`, drawn in people's own words, is the pull
-  request that wrote this line.
+  step 3, the variant `own-words` of `eval:descriptive`, drawn in people's own words, is
+  [#109 feat(eval): descriptive models in people's own words, with no name copied from what the variants strip (facts v2 step 3)](https://github.com/Miragon/analyzr/pull/109),
+  now the head of `main` (`504a6c8`); step 4, `analyzr-relations@0.4.0`, with which agents ask about
+  the links a drawing only hints at, is the pull request that wrote this line.
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),

@@ -6892,7 +6892,11 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   round trip keeps the facts; every variant extracts without warnings but for own-words' calls
   without a target, with complete DI and every element id), the holdout headline view (a synthetic
   holdout landscape, and the real holdout's keys and bucket bounds, printing key names and PASS/FAIL
-  only) and a deterministic report. The server's unit test `claim-estimate.test.ts` requires
+  only) and a deterministic report. `variant-landscape.ts` writes a variant with neutral ids as a
+  landscape for live runs and counts what became of the hinted ends in one
+  ([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md) step 6c); `variant-landscape.test.ts` checks that no id of the
+  corpus is left, that the facts are the same but for the ids, the partial landscape and the counts.
+  The server's unit test `claim-estimate.test.ts` requires
   `renderClaimInput` to render the estimate's bytes for every dev model.
 - `pnpm eval:network` (M5 S2; `eval/tools/src/network.ts`, `network-elk.ts`,
   `network-elk-worker.ts`) checks the process network's layout, console only (M5 §6.1). It takes

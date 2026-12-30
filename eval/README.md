@@ -126,7 +126,7 @@ dangling-throw and unmatched-catch, the tasks cost the message endpoints.
 Element ids never change, so `expected.yaml` applies unchanged. The partners and
 callee names come from the unchanged models' facts (the rule tier's
 message-name pairs), never from `expected.yaml`, so a transformed model carries
-no ground truth, and transformed models are never written to disk. A collapsed
+no ground truth, and eval:descriptive never writes transformed models to disk. A collapsed
 subprocess carries the callee's exact process name and a partner pool the
 partner's exact pool or process name: the optimistic case, known only through
 the call targets and message names the variants strip. `own-words`, the variant
@@ -139,7 +139,10 @@ no pool becomes a subprocess without content that stands for nothing. In the
 cumulative variants an endpoint without a partner by name gets one pool
 „Externer Partner“, so no pool carries a message name. The element ids still
 say what an element was and sometimes whom it calls (`Call_Mahnwesen`), so an
-agent that is to read a variant gets neutral ids. Per variant (and the unchanged models) and per relation
+agent that is to read a variant gets neutral ids: `src/variant-landscape.ts write`
+writes one as a landscape of its own, with ids as bpmn-js gives them, for a live
+run (docs/M3-LIVE-RUNS.md step 6c), `boxes` counts what a run made of the ends
+the models only hint at, and no holdout can be written. Per variant (and the unchanged models) and per relation
 type it reports must_link coverage among rules ∪ candidates (the
 eval:candidates metric), within key/lexical candidates and within the rule
 tier, the rule tier's acceptances with their precision and how many decision

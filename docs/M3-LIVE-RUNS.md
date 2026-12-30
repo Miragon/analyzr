@@ -763,6 +763,31 @@ plants decide what an agent has to report, its natural gaps what counts as a fal
 reader checked both blind before the first run. There is no golden value chain for `nordwind-gaps`,
 so no placement run.
 
+
+## 6c. Models drawn without an engine
+
+For a relations procedure that may name what a model only hints at (`analyzr-relations@0.4.0` on,
+[M6](M6-INTEGRATION-AND-GAPS.md) §3.12): `nordwind-handel` as people draw it who execute nothing.
+The landscape is not committed, it is written from the corpus:
+
+```sh
+node eval/tools/src/variant-landscape.ts write nordwind-handel own-words /tmp/drawn          # 31 models
+node eval/tools/src/variant-landscape.ts write nordwind-handel own-words /tmp/drawn --part   # 21 of them
+```
+
+Seed it like the gap landscape, with `LANDSCAPE=nordwind-handel-own-words` (or `…-own-words-part`),
+`--corpus /tmp/drawn` and a key of the dev landscape, since the key must not tell here either; the
+agent works as ever. Then score it, keeping the recording out of the repository:
+
+```sh
+pnpm eval:live --project "$RUN_PROJECT" --landscape "$LANDSCAPE" --corpus /tmp/drawn --out /tmp/drawn-runs
+node eval/tools/src/variant-landscape.ts boxes "/tmp/drawn/$LANDSCAPE" /tmp/drawn-runs
+```
+
+`boxes` says what became of the ends the models only hint at: how many that stand for something got
+the right link, only a wrong one or none, and how many that stand for nothing were linked anyway.
+The live gate stays incomplete, since no earlier version has a run there. The variants never take
+the holdout.
 ## 7. Review the proposals (optional)
 
 Once the run is recorded, its proposals wait in the run project's „Relationen › Zu prüfen“:
