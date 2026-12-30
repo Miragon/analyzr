@@ -1197,7 +1197,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     );
     await user.click(undo);
     expect((await findToast('Markierung zurückgenommen')).textContent).toContain(
-      'Die Frage ist wieder offen. Die Analysen der Agenten berücksichtigen die Markierung nicht mehr.',
+      'Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.',
     );
     expect(posts(calls, `${BASE}/q-00000000000000b6/answers/oqa_01MARK/withdrawal`)).toHaveLength(
       1,
@@ -1253,6 +1253,39 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     expect(posts(calls, `${BASE}/q-00000000000000b6/answers/oqa_01MARK/withdrawal`)).toHaveLength(
       1,
     );
+  });
+
+  it('outside: a mark from before agents saw answers says on its line how they get it, and no more when it is taken back (S7)', async () => {
+    const list = fixtures().map((q) =>
+      q.id === 'q-00000000000000b6'
+        ? {
+            ...q,
+            state: 'answered' as const,
+            answers: [
+              openQuestionAnswer({
+                id: 'oqa_01MARK',
+                questionId: q.id,
+                kind: 'outside-landscape',
+                role: 'outside-mark',
+                text: null,
+                beforeAgents: true,
+              }),
+            ],
+          }
+        : q,
+    );
+    const { user } = setup('/projects/demo/open-questions', { list });
+    await rows();
+    const done = screen.getByTestId('open-questions-done');
+    await user.click(done.querySelector('summary')!);
+    const line = within(done).getByTestId('open-question');
+    expect(within(line).getByTestId('question-before-agents').textContent).toBe(
+      'Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.',
+    );
+    await user.click(within(line).getByTestId('question-withdraw-mark'));
+    const toast = await findToast('Markierung zurückgenommen');
+    expect(toast.textContent).toContain('Die Frage ist wieder offen.');
+    expect(toast.textContent).not.toContain('Agenten');
   });
 
   it('decide: a hold answers in the note dialog and is decided on the review screen (Q4)', async () => {

@@ -12,7 +12,7 @@ import { useMemo } from 'react';
 
 import { api, errorMessage, unwrap } from '@/lib/api';
 import { VALUE_CHAIN_KEY } from '@/lib/limits';
-import { reachesAgents } from '@/lib/open-question-answers';
+import { withdrawnMarkText } from '@/lib/open-question-answers';
 import {
   UNDO_REASON,
   actionToast,
@@ -123,13 +123,7 @@ export async function withdrawMark(
         ? {
             tone: 'success',
             title: 'Markierung zurückgenommen',
-            description:
-              (result.question.state === 'open'
-                ? 'Die Frage ist wieder offen.'
-                : 'Eine andere Markierung gilt noch.') +
-              (reachesAgents(result.question)
-                ? ' Die Analysen der Agenten berücksichtigen die Markierung nicht mehr.'
-                : ''),
+            description: withdrawnMarkText(result.answer, result.question),
           }
         : {
             tone: 'info',

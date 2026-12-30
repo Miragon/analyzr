@@ -22,7 +22,11 @@ import { Principal } from '@/components/review/provenance';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDate, formatDateTime } from '@/lib/labels';
-import { ANSWER_TARGET_LABELS, answersSummaryText } from '@/lib/open-question-answers';
+import {
+  ANSWER_TARGET_LABELS,
+  answersSummaryText,
+  repeatedBeforeAgents,
+} from '@/lib/open-question-answers';
 import {
   OPEN_QUESTION_KINDS,
   OPEN_QUESTION_STATES,
@@ -427,7 +431,8 @@ export function QuestionItem({
 /**
  * A done item (UX-SIMPLIFICATION.md §3.3 item 9): one line „Außerhalb der
  * Landschaft · <Notiz>“ with the subject, and „Markierung zurücknehmen“ for
- * reviewers. Shown under „Erledigte zeigen“.
+ * reviewers, who also read here that a mark from before agents saw answers
+ * reaches none (S7). Shown under „Erledigte zeigen“.
  */
 export function DoneItem({
   q,
@@ -444,6 +449,7 @@ export function DoneItem({
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const mark = q.answers.find((a) => a.role === 'outside-mark' && a.withdrawal === null);
+  const hint = canWithdraw ? repeatedBeforeAgents(mark, q) : null;
   return (
     <li
       data-testid="open-question"
@@ -486,6 +492,14 @@ export function DoneItem({
           {busy ? <Spinner data-icon="inline-start" /> : <Undo2Icon data-icon="inline-start" />}
           Markierung zurücknehmen
         </Button>
+      ) : null}
+      {hint ? (
+        <p
+          className="basis-full text-xs text-muted-foreground"
+          data-testid="question-before-agents"
+        >
+          {hint}
+        </p>
       ) : null}
     </li>
   );

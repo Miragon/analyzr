@@ -42,6 +42,7 @@ import {
   sheetPersonalDataText,
   sheetResult,
   sheetSummaryText,
+  withdrawnMarkText,
 } from '../src/lib/open-question-answers';
 
 const SUBJECTS: OpenQuestionSubjectType[] = [
@@ -138,7 +139,7 @@ describe('where an answer lands', () => {
       'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.',
     );
     expect(repeatedBeforeAgents({ role: 'outside-mark', beforeAgents: true }, question)).toBe(
-      'Die Analysen der Agenten berücksichtigen sie erst, wenn du die Markierung zurücknimmst und neu setzt.',
+      'Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.',
     );
     expect(repeatedBeforeAgents({ role: 'note' }, question)).toBeNull();
     expect(repeatedBeforeAgents(undefined, question)).toBeNull();
@@ -149,6 +150,28 @@ describe('where an answer lands', () => {
         { ...question, agentsNever: true },
       ),
     ).toBeNull();
+  });
+
+  it('says what taking a mark back does: agents judge again, and only then may the question be back (M6 S7)', () => {
+    const text = (
+      state: 'open' | 'answered',
+      { beforeAgents, agentsNever }: { beforeAgents?: true; agentsNever?: true } = {},
+    ) =>
+      withdrawnMarkText(
+        { ...(beforeAgents ? { beforeAgents } : {}) },
+        { state, subject: { type: 'ref' }, ...(agentsNever ? { agentsNever } : {}) },
+      );
+    const again =
+      'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest.';
+    expect(text('open')).toBe(
+      `${again} Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.`,
+    );
+    expect(text('answered')).toBe(`${again} Eine andere Markierung gilt noch.`);
+    // No agent ever judged with it: the question never left the list, and nothing is judged again.
+    for (const never of [{ beforeAgents: true }, { agentsNever: true }] as const) {
+      expect(text('open', never)).toBe('Die Frage ist wieder offen.');
+      expect(text('answered', never)).toBe('Eine andere Markierung gilt noch.');
+    }
   });
 
   it('names the entry an amendment is set with (UX4)', () => {

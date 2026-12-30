@@ -990,9 +990,7 @@ describe('analyzr questions outside|link|place (M6 S5c-1)', () => {
     const undone = await analyzr(['questions', 'outside', pool.id, '-p', P, '--undo', markId]);
     expect(undone.err).toBe('');
     expect(undone.code).toBe(0);
-    expect(undone.out).toContain(
-      `${P}: outside mark ${markId} on ${pool.id} withdrawn; the question is open again\n`,
-    );
+    expect(undone.out).toContain(`${P}: outside mark ${markId} on ${pool.id} withdrawn\n`);
     expect(await list('--state', 'answered')).toEqual([]);
     const undoneAgain = await analyzr(['questions', 'outside', pool.id, '-p', P, '--undo', markId]);
     expect(undoneAgain.out).toContain('unchanged: withdrawn before');

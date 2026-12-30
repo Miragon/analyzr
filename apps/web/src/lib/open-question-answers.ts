@@ -200,8 +200,28 @@ export function repeatedBeforeAgents(
 ): string | null {
   if (answer?.beforeAgents !== true || !question || !reachesAgents(question)) return null;
   return answer.role === 'outside-mark'
-    ? 'Die Analysen der Agenten berücksichtigen sie erst, wenn du die Markierung zurücknimmst und neu setzt.'
+    ? 'Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.'
     : 'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.';
+}
+
+/**
+ * What taking an outside mark back did. Where agents judged with it, the mark
+ * may be all that kept the question listed (an agent ruled the pair out, M6
+ * S7), and the page cannot tell. So the text says when the question is back,
+ * not that it is open again. A mark no agent ever got (`beforeAgents`,
+ * `agentsNever`) changed nothing for them.
+ */
+export function withdrawnMarkText(
+  answer: Pick<OpenQuestionAnswer, 'beforeAgents'>,
+  question: Parameters<typeof reachesAgents>[0] & Pick<OpenQuestion, 'state'>,
+): string {
+  const agents = answer.beforeAgents !== true && reachesAgents(question);
+  const again =
+    'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest. ';
+  if (question.state !== 'open') return `${agents ? again : ''}Eine andere Markierung gilt noch.`;
+  return agents
+    ? `${again}Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.`
+    : 'Die Frage ist wieder offen.';
 }
 
 /** Whether an item has an action besides the note that can end it (items without `actions` count as having one). */
