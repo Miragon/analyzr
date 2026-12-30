@@ -228,7 +228,7 @@ describe('read-only demo: writes', () => {
 
 describe('routes the router cannot split from their guards', () => {
   // The app runs on hono's TrieRouter (RegExpRouter cannot hold `/models/by-key/:key` beside
-  // `/models/:model`). Its advisories GHSA-4g8q and GHSA-w7f3 skip middleware for a constrained
+  // `/models/:model`), also since hono 5. Its advisories GHSA-4g8q and GHSA-w7f3 skip middleware for a constrained
   // parameter (`:id{…}`) or a wildcard inside a path; analyzr's guards are global or sit on the
   // handler's exact path, which holds only while no route has either.
   it.each([

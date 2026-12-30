@@ -1,6 +1,6 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { ApiProblem, Health, apiRoutes, buildOpenApiDocument } from '@analyzr/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createApp, createAnalyzrApp } from '../../src/app.ts';
 import type { AppEnv } from '../../src/http/context.ts';
@@ -45,6 +45,32 @@ describe('GET /api/v1/openapi.json', () => {
       for (const method of Object.keys(item)) {
         expect(contract.paths?.[path]?.[method as 'get'], `${method} ${path}`).toBeDefined();
       }
+    }
+  });
+});
+
+describe('an unexpected failure', () => {
+  // Until hono 4 a thrown value that is no Error left the app without an answer of its own.
+  it.each([
+    ['an Error', new Error('kaputt')],
+    ['a string', 'kaputt'],
+    ['an object', { code: 'kaputt' }],
+  ])('answers an internal problem for %s, which says nothing about it', async (_what, thrown) => {
+    const failing = createApp({ config, database: fakeDatabase(), version: '9.9.9' });
+    // A rejection may hold anything, as a throw may.
+    failing.get('/fails', () => Promise.reject(thrown as Error));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const res = await failing.request('/fails');
+      expect(res.status).toBe(500);
+      expect(res.headers.get('content-type')).toBe('application/problem+json');
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+      const text = await res.text();
+      expect(ApiProblem.parse(JSON.parse(text)).code).toBe('internal');
+      expect(text).not.toContain('kaputt');
+      expect(logged).toHaveBeenCalledOnce();
+    } finally {
+      logged.mockRestore();
     }
   });
 });
