@@ -1415,8 +1415,8 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   judgement and without a settling decision (accepted, or rejected with unchanged endpoints; held
   pairs are judged, and a confirmation is recorded as a judgement while the hold stays; an accepted
   `manual` relation settles every pair of its two ends, whatever type and direction,
-  `settledPairs`, and taking it back queues the models whose claims name one that no agent had
-  judged, `requeueUnlinked`) goes to
+  `settledPairs`; a decision taken back queues a model whose claim names a pair it had settled and
+  that has no current judgement, `requeueUnsettled`) goes to
   exactly one analysis: (1) the partner model's claimed task, if its lease is live, its stored
   assignment holds the pair and its claim saw this model as it is now: `skip` `claimed` (also for a
   pair that is `compatible` here); (2) else the partner's queued task, if its model key sorts first

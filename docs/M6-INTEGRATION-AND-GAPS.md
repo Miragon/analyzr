@@ -8552,8 +8552,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   agent judged with it leaves nothing behind.
 - **A pair a person linked by hand is no agent's to judge.** „Verknüpfen“ writes a `manual` relation
   where no proposal exists, and it settled only itself: a claim showed the link as accepted and
-  still assigned the pair. Now it settles every pair of its two ends. Taken back, the pair goes to
-  the agents that never judged it.
+  still assigned the pair. Now it settles every pair of its two ends. Taken back, or an accepted
+  relation held again, the pair goes to an agent if none has judged it as it stands.
 - **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
   first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
   relation notes they are not cut, since people write the decisive word at the end. Only where they
@@ -8609,6 +8609,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   about its ends, and so does what exceeds the 500 pairs of its model's claim. Such a no-link that
   an upload makes current again (the partner's old version comes back) after somebody answered waits
   for the next task of the model whose agent wrote it, since the upload queues only its own model.
+  An automatic acceptance from before the update that is revoked after it returns with its old
+  proposal for a person to decide; agents judge the pair with the next task of one of its models.
 
 **Placements: the same answers reach the agent that places processes.** No migration of its own.
 

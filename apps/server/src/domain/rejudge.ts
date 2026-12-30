@@ -54,6 +54,20 @@ import { queueAnsweredProcesses, takeBackPlacementTask } from './value-chain/que
  */
 const READ_BY_ID_MAX = 1000;
 
+/** The assertions on `relations`, maybe of others too, by relation. */
+async function historiesOf(
+  tx: Tx,
+  projectId: ProjectId,
+  relations: readonly RelationRecord[],
+): Promise<Map<string, StoredAssertion[]>> {
+  const ids = relations.map((r) => r.id);
+  return byRelation<StoredAssertion>(
+    await (ids.length > READ_BY_ID_MAX
+      ? tx.assertions.listForProject(projectId)
+      : tx.assertions.listForRelations(projectId, ids)),
+  );
+}
+
 /**
  * Queues the origin model of every agent judgement on `relations` that a
  * human note outdated, or an answer to an open question about one of its ends
@@ -74,12 +88,7 @@ export async function requeueNotedRelations(
 ): Promise<void> {
   const open = relations.filter(isAssignedRelation);
   if (open.length === 0) return;
-  const ids = open.map((r) => r.id);
-  const histories = byRelation<StoredAssertion>(
-    await (ids.length > READ_BY_ID_MAX
-      ? tx.assertions.listForProject(projectId)
-      : tx.assertions.listForRelations(projectId, ids)),
-  );
+  const histories = await historiesOf(tx, projectId, open);
   const notes = lastHumanNotes(open, histories);
   const answers = await loadSubjectAnswers(tx, projectId);
   const noted = answers.none ? open.filter((r) => notes.has(pairKey(relationPair(r)))) : open;
@@ -317,14 +326,17 @@ export async function takeBackQueued(
 }
 
 /**
- * Queues the models whose claims name a pair between two elements that a
- * `manual` link settled ({@link settledPairs}) until this decision took it
- * back, where no agent had judged the pair before. For the write that takes
- * relations out of `accepted`, in its transaction.
+ * Queues agents for the pairs decisions settled ({@link settledPairs}) until
+ * this write took them back (a link drawn by hand rejected, an accepted
+ * relation held), where no agent judgement is current: nobody was assigned
+ * such a pair while it was settled, so nothing else brings it a task. Per
+ * pair one model whose claim names it, one with a queued task first. A pair
+ * no claim names queues nothing, nor does a revoked auto-acceptance, which
+ * leaves the open proposal that had set the rule off.
  *
- * @param before the relations as they were, only the accepted `manual` ones matter
+ * @param before the relations as they were
  */
-export async function requeueUnlinked(
+export async function requeueUnsettled(
   tx: Tx,
   deps: { analysis: Pick<AnalysisPort, 'cachedCandidatePass'> },
   actor: Actor,
@@ -332,46 +344,53 @@ export async function requeueUnlinked(
   before: readonly RelationRecord[],
   procedure: DeclaredProcedure,
 ): Promise<void> {
-  const links = before.filter((r) => r.type === 'manual' && r.status === 'accepted');
-  if (links.length === 0) return;
+  const was = settledPairs(before);
+  if (was.size === 0) return;
   const relations = (await tx.relations.all(projectId)).filter((r) => r.status !== 'obsolete');
   const settled = settledPairs(relations);
-  const freed = new Set([...settledPairs(links)].filter((key) => !settled.has(key)));
+  const freed = new Set([...was].filter((key) => !settled.has(key)));
+  if (freed.size === 0) return;
   const heads = await tx.revisions.headHashes(projectId);
   const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
-  const ends = new Set(links.flatMap((r) => [modelOf(r.fromRef), modelOf(r.toRef)]));
+  const ends = [...new Set(before.flatMap((r) => [modelOf(r.fromRef), modelOf(r.toRef)]))].sort();
   if (pass === undefined) {
     // Rather a run that finds nothing than a pair nobody judges.
     await requeueAfterLoss(tx, actor, projectId, ends, 'human note');
     return;
   }
   const named = claimPairs(await tx.facts.headProjectFacts(projectId), pass, relations);
-  const pairs = [...ends].flatMap((modelKey) =>
-    named
-      .named(modelKey)
-      .filter((pair) => freed.has(pairKey(pair)))
-      .map((pair) => ({ modelKey, pair })),
-  );
-  if (pairs.length === 0) return;
-  const asked = new Set(pairs.map(({ pair }) => pairKey(pair)));
-  const own = relations.filter((r) => asked.has(naturalKey(r.type, r.fromRef, r.toRef)));
+  const judges = new Map<string, { pair: TypedPair; models: string[] }>();
+  for (const modelKey of ends) {
+    for (const pair of named.named(modelKey)) {
+      const key = pairKey(pair);
+      if (!freed.has(key)) continue;
+      const entry = judges.get(key) ?? { pair, models: [] };
+      entry.models.push(modelKey);
+      judges.set(key, entry);
+    }
+  }
+  if (judges.size === 0) return;
+  const own = relations.filter((r) => judges.has(naturalKey(r.type, r.fromRef, r.toRef)));
   const judged = currentlyJudged(
     own,
-    await tx.noLinks.listLive(projectId, { pairs: pairs.map(({ pair }) => pair) }, procedure),
-    byRelation<StoredAssertion>(
-      own.length === 0
-        ? []
-        : await tx.assertions.listForRelations(
-            projectId,
-            own.map((r) => r.id),
-          ),
+    await tx.noLinks.listLive(
+      projectId,
+      { pairs: [...judges.values()].map(({ pair }) => pair) },
+      procedure,
     ),
+    await historiesOf(tx, projectId, own),
     await tx.submissions.origins(projectId),
     heads,
     procedure,
     await loadSubjectAnswers(tx, projectId),
   );
-  const models = pairs.filter(({ pair }) => !judged.has(pairKey(pair))).map((p) => p.modelKey);
+  const due = [...judges].filter(([key]) => !judged.has(key)).map(([, { models }]) => models);
+  const queued = new Set<string>();
+  for (const key of new Set(due.flat())) {
+    const model = await tx.models.findByKey(projectId, key);
+    if (model && (await tx.tasks.latest(projectId, model.id, ['queued']))) queued.add(key);
+  }
+  const models = due.flatMap((of) => of.find((key) => queued.has(key)) ?? of.slice(0, 1));
   await requeueAfterLoss(tx, actor, projectId, models, 'human note');
 }
 

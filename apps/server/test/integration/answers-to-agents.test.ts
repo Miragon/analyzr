@@ -1187,12 +1187,28 @@ describe('a pair a person linked by hand', () => {
         reason: 'Doch nicht.',
       }),
     );
-    expect(await f.open()).toEqual({ [RECEIVER]: 'queued', [SENDER]: 'queued' });
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     expect(await f.pairsToJudge()).toBe(1);
     const back = await f.claim(agent, SENDER);
     expect(await f.assignment(back)).toEqual([keyOf(TRIGGER)]);
     await f.submit(agent, back, [link(TRIGGER)]);
-    expect(await f.assignment(await f.claim(agent, RECEIVER))).toEqual([]);
+    expect(await f.open()).toEqual({});
+  });
+
+  it('is theirs, too, when a person holds what was accepted before any agent saw it', async () => {
+    const f = await create('held-unseen');
+    const agent = await f.agent();
+    expect((await f.decide(MESSAGE, { verdict: 'accept' })).status).toBe('accepted');
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([keyOf(TRIGGER)]);
+    await f.submit(agent, c, [link(TRIGGER)]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    // Rejected it stays settled; held it waits for an answer, and agents judge it.
+    await f.decide(MESSAGE, { verdict: 'reject', reason: 'Nein.' });
+    expect(await f.open()).toEqual({});
+    await f.decide(MESSAGE, { verdict: 'hold', note: 'Klären.' });
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(MESSAGE)]);
   });
 
   it('queues nothing when an agent had judged it before', async () => {
