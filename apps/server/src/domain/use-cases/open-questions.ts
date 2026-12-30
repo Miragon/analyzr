@@ -363,7 +363,7 @@ export async function loadOpenQuestionInput(
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
-    gaps: reportedGaps(await tx.submissions.currentGaps(projectId, procedure), projectFacts.models),
+    gaps: reportedGaps(await tx.submissions.currentAnalyses(projectId, procedure), projectFacts.models),
     answers: await tx.openQuestionAnswers.list(projectId),
     ...(amendments.size > 0 ? { amendments } : {}),
   };

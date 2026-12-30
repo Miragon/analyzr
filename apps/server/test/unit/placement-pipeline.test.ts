@@ -745,6 +745,7 @@ describe('the task view of both subjects', () => {
     lastError: null,
     submissionId: null,
     claimedSeq: 4,
+    shownAnswers: null,
     requeueAfter: false,
     createdAt: new Date(0),
     updatedAt: new Date(0),

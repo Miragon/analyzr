@@ -191,7 +191,8 @@ describe('the human notes in the basis (M6 S5b)', () => {
       current: true,
     } as unknown as StoredNoLink;
     const notes = lastHumanNotes(relations, histories);
-    const by = (claimedSeq: number) => new Map([['sbm_1', { modelKey: 'a/x', claimedSeq }]]);
+    const by = (claimedSeq: number) =>
+      new Map([['sbm_1', { modelKey: 'a/x', claimedSeq, shownAnswers: null }]]);
     const outdated = noLinkJudgement(noLink, by(4), notes);
     expect(outdated).toMatchObject({ unseenNote: true, current: false });
     expect(noLinkJudgement(noLink, by(5), notes)).toMatchObject({

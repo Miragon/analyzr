@@ -81,8 +81,8 @@ async function retractToken(
     relations,
   );
   for (const n of noLinks) lost.add(n.fromModel).add(n.toModel);
-  for (const s of await tx.submissions.currentGaps(project.id, procedure)) {
-    if (s.principalId === token.principalId) lost.add(s.modelKey);
+  for (const s of await tx.submissions.currentAnalyses(project.id, procedure)) {
+    if (s.principalId === token.principalId && s.outcomes !== null) lost.add(s.modelKey);
   }
 
   let released = 0;

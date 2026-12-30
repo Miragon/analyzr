@@ -378,6 +378,11 @@ interface TaskLease {
   /** Seq of the latest `analysis.claimed` event: the state the claim input shows. */
   claimedSeq: number | null;
   /**
+   * The answers to open questions the latest claim showed ({@link ClaimView});
+   * `null` for none, and after a release or cancel.
+   */
+  shownAnswers: readonly string[] | null;
+  /**
    * A judgement the claim relied on was withdrawn (relations), or the chain
    * or the models changed during the lease (placement): the submit queues a
    * follow-up.
@@ -1051,10 +1056,16 @@ export interface TaskRepo {
     claim: PlacementClaim,
     valueChainRevisionId: ValueChainRevisionId,
   ): Promise<void>;
+  /** Stores the ids of the answers to open questions the claim showed (M6 S7); none as `null`. */
+  setShownAnswers(
+    projectId: ProjectId,
+    id: AnalysisTaskId,
+    answers: readonly string[],
+  ): Promise<void>;
   setRequeueAfter(projectId: ProjectId, id: AnalysisTaskId): Promise<void>;
   /**
-   * Back to `queued`; the attempt is given back, assignment, placement claim
-   * and `requeueAfter` are cleared.
+   * Back to `queued`; the attempt is given back, assignment, placement claim,
+   * shown answers and `requeueAfter` are cleared.
    */
   release(projectId: ProjectId, id: AnalysisTaskId, reason: string | null): Promise<void>;
   /**
@@ -1091,11 +1102,11 @@ export interface SubmissionRepo {
    */
   origins(projectId: ProjectId): Promise<Map<SubmissionId, SubmissionOrigin>>;
   /**
-   * The stored gaps (M6 S7) of the submissions that count: of a `relations`
-   * task on a live model's head facts, under `procedure`. Reads nothing of a
-   * submission but its gaps (a payload may have 1 MB).
+   * The submissions that count: of a `relations` task on a live model's head
+   * facts, under `procedure`, with the gaps they stored (M6 S7) and what their
+   * claims showed. Reads nothing else of a submission (a payload may have 1 MB).
    */
-  currentGaps(projectId: ProjectId, procedure: DeclaredProcedure): Promise<SubmittedGaps[]>;
+  currentAnalyses(projectId: ProjectId, procedure: DeclaredProcedure): Promise<CurrentAnalysis[]>;
 }
 
 /**
@@ -1112,28 +1123,26 @@ export interface ClaimView {
 }
 
 /**
- * The origin of a relations submission's judgements: the analysed model,
- * and the claim it answers (`analysis_task.claimed_seq`; a submitted task is
- * never claimed again, so it stays that claim's). The claim's input shows
- * every human note up to that seq (M6 S5b).
+ * The origin of a relations submission's judgements: the analysed model, and
+ * what the claim it answers showed (a submitted task is never claimed again,
+ * so its columns stay that claim's).
  */
-export interface SubmissionOrigin {
+export interface SubmissionOrigin extends ClaimView {
   modelKey: string;
-  claimedSeq: number | null;
 }
 
-/** The gaps of one stored submission as the repository reads them, without the rest of it. */
-export interface SubmittedGaps {
+/** A stored submission of a `relations` task as the gaps read it, without the rest of it. */
+export interface CurrentAnalysis extends ClaimView {
   modelKey: string;
   principalId: PrincipalId;
   handle: string;
   /** Whether the principal's agent token was revoked. */
   revoked: boolean;
   seq: number;
-  /** `payload.gaps`, the items as sent. */
+  /** `payload.gaps`, the items as sent; `null` when none was stored. */
   items: unknown;
-  /** `result.gaps`, their outcomes. */
-  outcomes: SubmissionGaps;
+  /** `result.gaps`, their outcomes; `null` when none was stored. */
+  outcomes: SubmissionGaps | null;
 }
 
 /** The agent's last verdict on a process of a chain (`placement_input`, M4 §3.2). */
@@ -1595,7 +1604,7 @@ export interface EventRepo {
 
 /** Repositories bound to one transaction. */
 /** A one-time step a migration left to the server (`pending_start_step`). */
-export type StartStep = 'requeue-noted-pairs';
+export type StartStep = 'requeue-noted-pairs' | 'offer-release';
 
 export interface StartStepRepo {
   /** The projects the step still has to run on, by id. */

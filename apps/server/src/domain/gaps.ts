@@ -18,7 +18,7 @@ import {
   type SubmissionGaps,
 } from '@analyzr/contracts';
 
-import type { SubmittedGaps } from './ports.ts';
+import type { CurrentAnalysis } from './ports.ts';
 
 /** A gap of a stored submission that „Offene Fragen“ asks. */
 export interface ReportedGap {
@@ -122,12 +122,12 @@ function outcomesOf(results: readonly SubmissionGaps['items'][number]['result'][
  * is not judged yet and says nothing about the rest.
  */
 export function reportedGaps(
-  submissions: readonly SubmittedGaps[],
+  submissions: readonly CurrentAnalysis[],
   models: readonly ModelFacts[],
 ): ReportedGap[] {
   const bySubject = new Map<string, ReportedGap>();
   for (const s of [...submissions].sort((a, b) => a.seq - b.seq)) {
-    if (s.revoked || !Array.isArray(s.items)) continue;
+    if (s.revoked || s.outcomes === null || !Array.isArray(s.items)) continue;
     const items: readonly unknown[] = s.items;
     const subjects = gapSubjects(models.find((m) => m.modelKey === s.modelKey));
     for (const { index, result } of s.outcomes.items) {

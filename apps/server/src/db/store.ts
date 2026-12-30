@@ -1088,6 +1088,7 @@ function repos(db: Conn): Tx {
         lastError: r.task.lastError,
         submissionId: r.submissionId,
         claimedSeq: r.task.claimedSeq,
+        shownAnswers: r.task.shownAnswers,
         requeueAfter: r.task.requeueAfter,
         createdAt: r.task.createdAt,
         updatedAt: r.task.updatedAt,
@@ -1917,7 +1918,9 @@ function repos(db: Conn): Tx {
             updatedAt: sql`now()`,
             ...(lastError === undefined ? {} : { lastError }),
             // A cancelled claim judges nothing any more.
-            ...(state === 'cancelled' ? { assignment: null, placementClaim: null } : {}),
+            ...(state === 'cancelled'
+              ? { assignment: null, placementClaim: null, shownAnswers: null }
+              : {}),
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
@@ -2091,6 +2094,7 @@ function repos(db: Conn): Tx {
             // The claim renders its input and assignment next; it sees every loss so far.
             assignment: null,
             placementClaim: null,
+            shownAnswers: null,
             requeueAfter: false,
             updatedAt: sql`now()`,
           })
@@ -2129,6 +2133,12 @@ function repos(db: Conn): Tx {
           .set({ placementClaim: claim, valueChainRevisionId })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
+      async setShownAnswers(projectId, id, answers) {
+        await db
+          .update(s.analysisTask)
+          .set({ shownAnswers: answers.length === 0 ? null : [...answers] })
+          .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
+      },
       async setRequeueAfter(projectId, id) {
         await db
           .update(s.analysisTask)
@@ -2146,6 +2156,7 @@ function repos(db: Conn): Tx {
             lastError: reason,
             assignment: null,
             placementClaim: null,
+            shownAnswers: null,
             requeueAfter: false,
             updatedAt: sql`now()`,
           })
@@ -2201,6 +2212,7 @@ function repos(db: Conn): Tx {
             id: s.analysisSubmission.id,
             key: s.model.key,
             claimedSeq: s.analysisTask.claimedSeq,
+            shownAnswers: s.analysisTask.shownAnswers,
           })
           .from(s.analysisSubmission)
           .innerJoin(
@@ -2224,11 +2236,16 @@ function repos(db: Conn): Tx {
             ),
           );
         return new Map(
-          rows.map((r) => [r.id as SubmissionId, { modelKey: r.key, claimedSeq: r.claimedSeq }]),
+          rows.map(({ id, key, claimedSeq, shownAnswers }) => [
+            id as SubmissionId,
+            { modelKey: key, claimedSeq, shownAnswers },
+          ]),
         );
       },
-      async currentGaps(projectId, procedure) {
+      async currentAnalyses(projectId, procedure) {
         const sub = s.analysisSubmission;
+        // The gaps of a submission that stored one; the others only tell what their claim showed.
+        const stored = sql`coalesce(${sub.result}->'gaps'->'counts'->>'stored', '0') <> '0'`;
         const rows = await db
           .select({
             modelKey: s.model.key,
@@ -2236,8 +2253,10 @@ function repos(db: Conn): Tx {
             handle: s.principal.handle,
             revokedAt: s.agentToken.revokedAt,
             seq: sub.seq,
-            items: sql<unknown>`${sub.payload}->'gaps'`,
-            outcomes: sql<SubmissionGaps>`${sub.result}->'gaps'`,
+            claimedSeq: s.analysisTask.claimedSeq,
+            shownAnswers: s.analysisTask.shownAnswers,
+            items: sql<unknown>`case when ${stored} then ${sub.payload}->'gaps' end`,
+            outcomes: sql<SubmissionGaps | null>`case when ${stored} then ${sub.result}->'gaps' end`,
           })
           .from(sub)
           .innerJoin(
@@ -2267,7 +2286,6 @@ function repos(db: Conn): Tx {
               eq(sub.projectId, projectId),
               sql`${sub.declared}->'procedure'->>'id' = ${procedure.id}`,
               sql`${sub.declared}->'procedure'->>'version' = ${procedure.version}`,
-              sql`${sub.result}->'gaps'->'counts'->>'stored' <> '0'`,
             ),
           )
           .orderBy(asc(sub.seq));
@@ -2277,6 +2295,8 @@ function repos(db: Conn): Tx {
           handle: r.handle,
           revoked: r.revokedAt !== null,
           seq: r.seq,
+          claimedSeq: r.claimedSeq,
+          shownAnswers: r.shownAnswers,
           items: r.items,
           outcomes: r.outcomes,
         }));

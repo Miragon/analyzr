@@ -8,7 +8,7 @@ import { GAP_KINDS, MAX_GAP_TEXT_CHARS, type Ref } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { checkGaps, gapSubjects, refuseGaps, reportedGaps } from '../../src/domain/gaps.ts';
-import type { SubmittedGaps } from '../../src/domain/ports.ts';
+import type { CurrentAnalysis } from '../../src/domain/ports.ts';
 import { libraryInput } from '../support/open-questions.ts';
 import { N, NOTIZ, TASK_NOTIZ } from '../support/open-questions-synthetic.ts';
 
@@ -107,13 +107,15 @@ describe('the gaps that are asked', () => {
   const submitted = (
     seq: number,
     items: { subject: string; kind: string; text: string }[],
-    over: Partial<SubmittedGaps> = {},
-  ): SubmittedGaps => ({
+    over: Partial<CurrentAnalysis> = {},
+  ): CurrentAnalysis => ({
     modelKey: 'a/m',
     principalId: `prn_${'0'.repeat(26)}`,
     handle: `agent:${seq}`,
     revoked: false,
     seq,
+    claimedSeq: seq - 1,
+    shownAnswers: null,
     items,
     outcomes: checkGaps(items, 'a/m', itself('a/m#E', 'a/m#F')),
     ...over,
