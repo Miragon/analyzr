@@ -298,6 +298,13 @@ describe('the gap signals', () => {
         'isolated-process': 2,
         'descriptive-model': 31,
       },
+      // In people's own words no call and no pool is named exactly like a process.
+      'own-words': {
+        ...none,
+        'black-box-partner': 44,
+        'isolated-process': 2,
+        'descriptive-model': 31,
+      },
     });
     expect(nameless).toEqual({
       baseline: { flowEnds: 4, findings: 0, other: 0 },
@@ -306,6 +313,7 @@ describe('the gap signals', () => {
       pools: { flowEnds: 65, findings: 0, other: 0 },
       tasks: { flowEnds: 39, findings: 0, other: 0 },
       'no-docs': { flowEnds: 39, findings: 0, other: 0 },
+      'own-words': { flowEnds: 39, findings: 0, other: 0 },
     });
   }, 60_000);
 });

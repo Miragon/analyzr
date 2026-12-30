@@ -5,15 +5,16 @@
 // tier's key-tier pairs: equal message names), never from expected.yaml, so a
 // transformed model carries no ground truth.
 //
-// Both names are the optimistic case: a collapsed subprocess carries the
-// callee's exact process name and a black-box pool the partner's exact pool
-// name, both known here only through the call targets and message names the
-// descriptive variants strip. Facts v1 reads neither, so no number depends on
-// them today; a facts version that matches subprocess or pool names against
-// processes needs a pessimistic variant first (names not copied verbatim),
-// or the key tier comes back in through the names.
+// Both names are the kind case: a collapsed subprocess carries the callee's
+// exact process name and a black-box pool the partner's exact pool name, both
+// known here only through the call targets and message names the descriptive
+// variants strip. Facts v1 reads neither, so no number of this report depends
+// on them, but the server's questions about processes of the same name do (M6
+// §3.12). own-words is the other case: no name comes from what was stripped.
+// A call keeps its label, and a pool says no more than the department of the
+// partner, the first folder of its model.
 import type { ProcessInfo, ProjectFacts, Ref } from '@analyzr/contracts';
-import { indexLandscape, runRules } from '@analyzr/relations';
+import { indexLandscape, runRules, type ProcessEntry } from '@analyzr/relations';
 
 import type { MessagePartners, TransformContext } from '../lib/descriptive.mjs';
 
@@ -29,7 +30,24 @@ export function poolName(p: Pick<ProcessInfo, 'name' | 'participantName' | 'proc
   return p.participantName ?? p.name ?? p.processId;
 }
 
+/**
+ * A partner process as somebody of another department names it: „Finanzen“ for
+ * a model below `finanzen/`; a model in no folder by its pool's name.
+ */
+export function departmentName(modelKey: string, p: Pick<ProcessInfo, 'name' | 'participantName' | 'processId'>): string {
+  const [folder = '', ...rest] = modelKey.split('/');
+  return rest.length === 0 || folder === '' ? poolName(p) : folder.charAt(0).toUpperCase() + folder.slice(1);
+}
+
+/** The context of a model that needs nothing from the others. */
+export const emptyContext = (): TransformContext => ({
+  callees: {},
+  messages: {},
+  ownWords: { callees: {}, untargeted: [], messages: {} },
+});
+
 const elementIdOf = (ref: Ref): string => ref.slice(ref.indexOf('#') + 1);
+const modelKeyOf = (ref: Ref): string => ref.slice(0, ref.indexOf('#'));
 
 /**
  * The pool of an endpoint the rule tier pairs with no other model: one
@@ -46,7 +64,10 @@ export const UNKNOWN_PARTNER = 'Externer Partner';
  * - `messages`: every message endpoint without a message flow inside its
  *   file; its partners are the processes the rule tier pairs it with by
  *   message name (pool names, deduplicated and sorted); without such a
- *   pair, the one pool {@link UNKNOWN_PARTNER}.
+ *   pair, the one pool {@link UNKNOWN_PARTNER};
+ * - `ownWords`: the same endpoints with the partners' departments, and every
+ *   second call activity of the landscape (by ref) without a target; no
+ *   callee's name.
  */
 export function transformContexts(projectFacts: ProjectFacts): Map<string, TransformContext> {
   const index = indexLandscape(projectFacts);
@@ -56,7 +77,7 @@ export function transformContexts(projectFacts: ProjectFacts): Map<string, Trans
   const ctxOf = (modelKey: string): TransformContext => {
     let ctx = contexts.get(modelKey);
     if (!ctx) {
-      ctx = { callees: {}, messages: {} };
+      ctx = emptyContext();
       contexts.set(modelKey, ctx);
     }
     return ctx;
@@ -67,13 +88,18 @@ export function transformContexts(projectFacts: ProjectFacts): Map<string, Trans
     const target = call.name === null ? undefined : index.processesById.get(call.name)?.[0];
     ctxOf(call.modelKey).callees[call.fact.elementId] = target ? calleeName(target) : null;
   }
+  const calls = index.endpoints.call.from.map((c) => c.ref).sort(compareStrings);
+  const untargeted = new Set(calls.filter((_, i) => i % 2 === 1));
+  for (const m of projectFacts.models) {
+    ctxOf(m.modelKey).ownWords.untargeted = m.facts.filter((f) => untargeted.has(f.ref)).map((f) => f.elementId);
+  }
 
-  const partnersOf = new Map<Ref, Set<string>>();
+  const partnersOf = new Map<Ref, Set<ProcessEntry>>();
   const note = (ref: Ref, processRef: Ref): void => {
     const p = processByRef.get(processRef);
     if (!p) return;
-    const set = partnersOf.get(ref) ?? new Set<string>();
-    set.add(poolName(p));
+    const set = partnersOf.get(ref) ?? new Set<ProcessEntry>();
+    set.add(p);
     partnersOf.set(ref, set);
   };
   const endpoints = new Map([...index.endpoints.message.from, ...index.endpoints.message.to].map((e) => [e.ref, e]));
@@ -89,12 +115,14 @@ export function transformContexts(projectFacts: ProjectFacts): Map<string, Trans
   for (const side of ['from', 'to'] as const) {
     for (const e of index.endpoints.message[side]) {
       if (index.messageFlowRefs.has(e.ref)) continue;
-      const found = [...(partnersOf.get(e.ref) ?? [])].sort(compareStrings);
-      const entry: MessagePartners = {
-        direction: side === 'from' ? 'out' : 'in',
-        partners: found.length > 0 ? found : [UNKNOWN_PARTNER],
+      const found = [...(partnersOf.get(e.ref) ?? [])];
+      const entry = (nameOf: (p: ProcessEntry) => string): MessagePartners => {
+        const names = [...new Set(found.map(nameOf))].sort(compareStrings);
+        return { direction: side === 'from' ? 'out' : 'in', partners: names.length > 0 ? names : [UNKNOWN_PARTNER] };
       };
-      ctxOf(e.modelKey).messages[elementIdOf(e.ref)] = entry;
+      const ctx = ctxOf(e.modelKey);
+      ctx.messages[elementIdOf(e.ref)] = entry(poolName);
+      ctx.ownWords.messages[elementIdOf(e.ref)] = entry((p) => departmentName(modelKeyOf(p.ref), p));
     }
   }
   return contexts;

@@ -6,9 +6,9 @@
 //
 // For every scored landscape: transform the models with the cumulative
 // variants of lib/descriptive.mjs (engine-stripped, descriptive, pools,
-// tasks, no-docs; the context from the unchanged models' facts, never from
-// expected.yaml), extract the facts of each variant (an extractor warning is
-// an error), run the rule tier and the candidate generation, score them
+// tasks, no-docs) and own-words beside them (the context from the unchanged
+// models' facts, never from expected.yaml), extract the facts of each variant
+// (an extractor warning is an error, but for a call without a target), run the rule tier and the candidate generation, score them
 // against expected.yaml (src/score.ts), estimate each model's claim input
 // (src/claim-estimate.ts) and write eval/reports/descriptive.{md,json}. The
 // report and the console show a holdout landscape as its headline view only
@@ -25,7 +25,7 @@ import { VARIANTS, transformModel } from '../lib/descriptive.mjs';
 import { REPORTS_DIR } from './candidates.ts';
 import { CORPUS_DIR, listScoredLandscapes } from './corpus.ts';
 import { CLAIM_BUDGET_BYTES } from './claim-estimate.ts';
-import { transformContexts } from './descriptive-context.ts';
+import { emptyContext, transformContexts } from './descriptive-context.ts';
 import {
   ASSUMPTIONS,
   FACTS_EFFECTS,
@@ -46,7 +46,7 @@ import { loadLandscape } from './landscape.ts';
 
 export const USAGE = 'usage: pnpm eval:descriptive [--out <dir>] [--no-write] [landscape ...]\n';
 
-/** The report order: the unchanged models, then the cumulative variants. */
+/** The report order: the unchanged models, the cumulative variants, own-words. */
 export const REPORT_VARIANTS: readonly VariantName[] = ['baseline', ...VARIANTS];
 
 /** A transform produced BPMN the extractor warns about, or could not run. */
@@ -64,7 +64,7 @@ export async function landscapeVariants(dir: string): Promise<{
   const variants = new Map<VariantName, VariantModel[]>(REPORT_VARIANTS.map((v) => [v, []]));
   for (const m of loaded.models) {
     variants.get('baseline')?.push({ key: m.key, xml: m.xml });
-    const ctx = contexts.get(m.key) ?? { callees: {}, messages: {} };
+    const ctx = contexts.get(m.key) ?? emptyContext();
     let out;
     try {
       out = await transformModel(m.xml, ctx);

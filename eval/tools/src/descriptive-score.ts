@@ -1,5 +1,5 @@
 // eval:descriptive (M6 §3.11): the numbers of one landscape in one variant
-// (the unchanged models or one of the cumulative transforms of
+// (the unchanged models or one of the transforms of
 // lib/descriptive.mjs). The report shows a holdout landscape as its headline
 // view only (holdout.ts).
 //
@@ -65,7 +65,7 @@ export interface FindingRow {
 
 export interface VariantResult {
   variant: VariantName;
-  /** Extractor warnings over all models (the transforms must produce none). */
+  /** Extractor warnings over all models, but for own-words' calls without a target (the transforms must produce none). */
   warnings: number;
   engines: { c7: number; c8: number; none: number };
   processes: number;
@@ -113,7 +113,7 @@ export interface VariantModel {
   xml: string;
 }
 
-/** Facts of a variant's models; every extractor warning is counted. */
+/** Facts of a variant's models; every extractor warning is counted, but for a call without a target (own-words draws some). */
 export async function variantFacts(
   models: readonly VariantModel[],
 ): Promise<{ projectFacts: ProjectFacts; engines: Map<string, 'c7' | 'c8' | null>; warnings: number }> {
@@ -129,7 +129,7 @@ export async function variantFacts(
       })),
     },
     engines: new Map(extracted.map((r) => [r.modelKey, r.engine])),
-    warnings: extracted.reduce((n, r) => n + r.warnings.length, 0),
+    warnings: extracted.reduce((n, r) => n + r.warnings.filter((w) => w.code !== 'call-without-target').length, 0),
   };
 }
 

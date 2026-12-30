@@ -13,10 +13,10 @@ import type { ProjectFacts } from '@analyzr/contracts';
 import { generateCandidates, runRules } from '@analyzr/relations';
 
 import { checkDi } from '../lib/checks.mjs';
-import { VARIANTS, roundTrip, transformModel, type Variant } from '../lib/descriptive.mjs';
+import { CUMULATIVE, VARIANTS, roundTrip, transformModel, type Variant } from '../lib/descriptive.mjs';
 import { createModdle } from '../lib/moddle.mjs';
 import { CORPUS_DIR, loadModels } from '../src/corpus.ts';
-import { UNKNOWN_PARTNER, transformContexts } from '../src/descriptive-context.ts';
+import { UNKNOWN_PARTNER, emptyContext, transformContexts } from '../src/descriptive-context.ts';
 import { descriptiveView, renderDescriptiveMarkdown } from '../src/descriptive-report.ts';
 import type { FindingRow, LandscapeDescriptive, VariantResult } from '../src/descriptive-score.ts';
 import { consoleLines, evaluateDescriptive } from '../src/descriptive.ts';
@@ -316,23 +316,24 @@ async function elementIds(xml: string): Promise<Map<string, Walked>> {
 /**
  * Element ids of the original a variant lost beyond the intended ones: the
  * message and signal definitions (from descriptive on), the event definitions
- * of events that became tasks (from tasks on), documentation (no-docs).
+ * of events that became tasks (from tasks on), documentation (no-docs);
+ * own-words loses what `tasks` does.
  */
 function unexpectedlyLost(original: Map<string, Walked>, variant: Map<string, Walked>, v: Variant): number {
-  const at = VARIANTS.indexOf(v);
+  const at = CUMULATIVE.indexOf(v === 'own-words' ? 'tasks' : v);
   let lost = 0;
   for (const [id, el] of original) {
     if (variant.has(id)) continue;
-    if ((el.type === 'bpmn:Message' || el.type === 'bpmn:Signal') && at >= VARIANTS.indexOf('descriptive')) continue;
+    if ((el.type === 'bpmn:Message' || el.type === 'bpmn:Signal') && at >= CUMULATIVE.indexOf('descriptive')) continue;
     if (
       el.type === 'bpmn:MessageEventDefinition' &&
-      at >= VARIANTS.indexOf('tasks') &&
+      at >= CUMULATIVE.indexOf('tasks') &&
       el.parent !== null &&
       variant.get(el.parent)?.type === 'bpmn:Task'
     ) {
       continue;
     }
-    if (el.type === 'bpmn:Documentation' && at >= VARIANTS.indexOf('no-docs')) continue;
+    if (el.type === 'bpmn:Documentation' && at >= CUMULATIVE.indexOf('no-docs')) continue;
     lost++;
   }
   return lost;
@@ -343,6 +344,8 @@ test('the transform context names callees and message partners from the model fi
   assert.deepEqual(contexts.get('a/order'), {
     callees: { Call_Bill: 'Rechnungsstellung' },
     messages: { Event_Shipped: { direction: 'out', partners: ['Rechnungsstellung'] } },
+    // The partner's folder, and no callee's name; every second call of the landscape without a target.
+    ownWords: { callees: {}, untargeted: [], messages: { Event_Shipped: { direction: 'out', partners: ['B'] } } },
   });
   assert.deepEqual(contexts.get('b/billing'), {
     callees: {},
@@ -351,9 +354,21 @@ test('the transform context names callees and message partners from the model fi
       // No partner by name: the neutral pool, not the message name.
       Task_Notify: { direction: 'out', partners: [UNKNOWN_PARTNER] },
     },
+    ownWords: {
+      callees: {},
+      untargeted: [],
+      messages: {
+        Catch_Shipped: { direction: 'in', partners: ['A'] },
+        Task_Notify: { direction: 'out', partners: [UNKNOWN_PARTNER] },
+      },
+    },
   });
   // A dynamic and an unresolved target: no callee, the activity keeps its name.
-  assert.deepEqual(contexts.get('c/calls'), { callees: { Call_Dynamic: null, Call_Unknown: null }, messages: {} });
+  assert.deepEqual(contexts.get('c/calls'), {
+    callees: { Call_Dynamic: null, Call_Unknown: null },
+    messages: {},
+    ownWords: { callees: {}, untargeted: ['Call_Dynamic'], messages: {} },
+  });
 
   const exchange = transformContexts(projectFactsOf(await extractAll(EXCHANGE)));
   assert.deepEqual(exchange.get('x/hub')?.messages, {
@@ -587,6 +602,33 @@ test('pools and tasks: start, boundary and end events, two partners, a reused bl
   assert.equal(pair(taskFacts), false);
 });
 
+test('own-words: labels instead of the names a stripped target or message name reveals, and a box for nothing', async () => {
+  const [order, billing, calls] = (await syntheticVariants()).get('own-words') ?? [];
+  assert.ok(order && billing && calls);
+  const facts = await extractAll([order, billing, calls]);
+  for (const m of [order, billing, calls]) {
+    assert.deepEqual(await diProblems(m.xml), [], m.key);
+    // What the variant strips is nowhere, neither as a target nor as a name.
+    assert.doesNotMatch(m.xml, /camunda|zeebe|calledElement|messageRef|<bpmn:message /i, m.key);
+    if (m.key !== 'b/billing') assert.doesNotMatch(m.xml, /Rechnungsstellung/, m.key);
+    if (m.key !== 'a/order') assert.doesNotMatch(m.xml, /Auftragsabwicklung/, m.key);
+  }
+  assert.deepEqual(
+    facts.map((r) => r.emptyBoxes.map((b) => `${b.kind} ${b.name}`)),
+    [
+      // The partner's department; the call by its own label; the first task, which nobody detailed.
+      ['pool B', 'subprocess Rechnung stellen', 'subprocess Auftrag prüfen'],
+      ['pool A', `pool ${UNKNOWN_PARTNER}`],
+      ['subprocess Altsystem aufrufen'],
+    ],
+  );
+  // The task that talks to a pool stays a task; every second call stays one, without a target.
+  assert.equal(factOf(facts[1], 'Task_Notify')?.kind, 'task');
+  assert.deepEqual([factOf(facts[2], 'Call_Dynamic')?.kind, factOf(facts[2], 'Call_Dynamic')?.keyRaw], ['call', '']);
+  assert.deepEqual(facts.flatMap((r) => r.warnings.map((w) => [w.code, w.elementId])), [['call-without-target', 'Call_Dynamic']]);
+  assert.match(order.xml, /<bpmn:documentation>Prüft den Auftrag.<\/bpmn:documentation>/);
+});
+
 test('no-docs removes every documentation; the transforms are deterministic', async () => {
   const variants = await syntheticVariants();
   for (const m of variants.get('no-docs') ?? []) assert.doesNotMatch(m.xml, /documentation/, m.key);
@@ -611,10 +653,11 @@ test('every corpus model: a plain round trip keeps the facts; every variant extr
         `${landscape}/${m.key}: the round trip changed facts`,
       );
       const ids = await elementIds(m.xml);
-      const out = await transformModel(m.xml, contexts.get(m.key) ?? { callees: {}, messages: {} });
+      const out = await transformModel(m.xml, contexts.get(m.key) ?? emptyContext());
       for (const v of VARIANTS) {
         const r = await extractFacts(out[v], { modelKey: m.key });
-        assert.equal(r.warnings.length, 0, `${landscape}/${m.key} (${v}): ${r.warnings.length} extractor warnings`);
+        const warnings = r.warnings.filter((w) => v !== 'own-words' || w.code !== 'call-without-target');
+        assert.equal(warnings.length, 0, `${landscape}/${m.key} (${v}): ${warnings.length} extractor warnings`);
         assert.ok(r.engine === null, `${landscape}/${m.key} (${v}): an engine detected`);
         assert.equal((await diProblems(out[v])).length, 0, `${landscape}/${m.key} (${v}): DI problems`);
         const lost = unexpectedlyLost(ids, await elementIds(out[v]), v);

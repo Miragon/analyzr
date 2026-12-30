@@ -493,7 +493,7 @@ describe('nordwind-handel as drawings without calls or messages', () => {
     const { variants } = await landscapeVariants(path.join(CORPUS_DIR, 'nordwind-handel'));
     const inputs = new Map<string, OpenQuestionInput>();
     for (const [name, models] of variants) {
-      if (name === 'baseline' || name === 'pools')
+      if (name === 'baseline' || name === 'pools' || name === 'own-words')
         inputs.set(name, await libraryInput(models.map((m) => ({ key: m.key, bytes: m.xml }))));
     }
     const [baseline, drawn] = [inputs.get('baseline'), inputs.get('pools')];
@@ -522,5 +522,14 @@ describe('nordwind-handel as drawings without calls or messages', () => {
     expect(calls.size).toBe(11);
     expect(right('same-name-process', calls)).toEqual({ named: 10, oneClick: 9, right: 10 });
     expect(right('black-box-partner', either)).toEqual({ named: 37, oneClick: 37, right: 37 });
+
+    // Drawn in people's own words nothing is named exactly like a process: no help, and no wrong name
+    // for the 31 subprocesses that stand for nothing.
+    const own = inputs.get('own-words');
+    if (!own) throw new Error('variant missing');
+    expect(own.projectFacts.models.flatMap((m) => m.emptyBoxes ?? [])).toHaveLength(82);
+    expect(buildOpenQuestions(own).items.filter((q) => q.actions.some((a) => a.sameName))).toEqual(
+      [],
+    );
   });
 });

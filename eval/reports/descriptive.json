@@ -5,7 +5,8 @@
     "descriptive",
     "pools",
     "tasks",
-    "no-docs"
+    "no-docs",
+    "own-words"
   ],
   "budgetBytes": 102400,
   "assumptions": [
@@ -15,6 +16,7 @@
     "Modellers connect an exchange with another process by a message flow to a black-box pool named exactly like the partner (pools; the exact name is the optimistic case, and a partner the unchanged models do not reveal becomes one pool „Externer Partner“).",
     "Modellers draw such an exchange as a task (tasks); they keep message start, end and boundary events, and catches after an event-based gateway, as events.",
     "Message flows to black-box pools carry no name; the layout of added pools and flows is generated (pools below the diagram).",
+    "People name what they draw in their own words, often leave a call activity without a target and a subprocess without content (own-words; in the public BPMN MIWG exports 79 of 163 call activities have no target, and of 110 empty subprocesses one stands for another diagram).",
     "Element ids survive the export unchanged (as the integrate skill requires, M6 §3.4); labels and documentation are the corpus texts."
   ],
   "factsEffects": [
@@ -843,6 +845,142 @@
               "ruleAcceptedCorrect": 0
             }
           ]
+        },
+        {
+          "variant": "own-words",
+          "warnings": 0,
+          "engines": {
+            "c7": 0,
+            "c8": 0,
+            "none": 31
+          },
+          "processes": 32,
+          "executableProcesses": 0,
+          "facts": 394,
+          "mustLink": {
+            "total": 42,
+            "covered": 13,
+            "keyLexical": 12,
+            "rules": 0
+          },
+          "ruleTier": {
+            "accepted": 0,
+            "correct": 0,
+            "precision": null,
+            "proposed": 0,
+            "acceptedUnderTrustPolicy": 0
+          },
+          "candidates": {
+            "total": 1206,
+            "rule": 0,
+            "key": 0,
+            "lexical": 112,
+            "compatible": 1094
+          },
+          "claim": {
+            "meanBytes": 30943,
+            "maxBytes": 58552,
+            "maxModel": "vertrieb/order-handling",
+            "overBudget": 0
+          },
+          "findings": [
+            {
+              "kind": "unresolved-call",
+              "computed": 7,
+              "expected": 2,
+              "found": 2
+            },
+            {
+              "kind": "dynamic-call",
+              "computed": 0,
+              "expected": 2,
+              "found": 0
+            },
+            {
+              "kind": "duplicate-process-id",
+              "computed": 1,
+              "expected": 1,
+              "found": 1
+            },
+            {
+              "kind": "dangling-throw",
+              "computed": 2,
+              "expected": 3,
+              "found": 0
+            },
+            {
+              "kind": "unmatched-catch",
+              "computed": 6,
+              "expected": 2,
+              "found": 0
+            }
+          ],
+          "byType": [
+            {
+              "type": "call",
+              "coverage": {
+                "total": 9,
+                "covered": 4,
+                "keyLexical": 3,
+                "rules": 0
+              },
+              "endpoints": {
+                "from": 7,
+                "to": 32
+              },
+              "candidates": 217,
+              "ruleAccepted": 0,
+              "ruleAcceptedCorrect": 0
+            },
+            {
+              "type": "message",
+              "coverage": {
+                "total": 25,
+                "covered": 1,
+                "keyLexical": 1,
+                "rules": 0
+              },
+              "endpoints": {
+                "from": 13,
+                "to": 26
+              },
+              "candidates": 314,
+              "ruleAccepted": 0,
+              "ruleAcceptedCorrect": 0
+            },
+            {
+              "type": "signal",
+              "coverage": {
+                "total": 6,
+                "covered": 6,
+                "keyLexical": 6,
+                "rules": 0
+              },
+              "endpoints": {
+                "from": 2,
+                "to": 6
+              },
+              "candidates": 12,
+              "ruleAccepted": 0,
+              "ruleAcceptedCorrect": 0
+            },
+            {
+              "type": "trigger",
+              "coverage": {
+                "total": 2,
+                "covered": 2,
+                "keyLexical": 2,
+                "rules": 0
+              },
+              "endpoints": {
+                "from": 49,
+                "to": 14
+              },
+              "candidates": 663,
+              "ruleAccepted": 0,
+              "ruleAcceptedCorrect": 0
+            }
+          ]
         }
       ],
       "byTag": [
@@ -855,7 +993,8 @@
             0,
             0,
             0,
-            0
+            0,
+            4
           ]
         },
         {
@@ -867,7 +1006,8 @@
             22,
             22,
             3,
-            3
+            3,
+            5
           ]
         },
         {
@@ -878,6 +1018,7 @@
             14,
             14,
             14,
+            1,
             1,
             1
           ]
@@ -891,6 +1032,7 @@
             2,
             2,
             0,
+            0,
             0
           ]
         },
@@ -902,6 +1044,7 @@
             8,
             8,
             8,
+            0,
             0,
             0
           ]
@@ -915,6 +1058,7 @@
             1,
             1,
             0,
+            0,
             0
           ]
         },
@@ -922,6 +1066,7 @@
           "tag": "signal-broadcast",
           "mustLink": 6,
           "covered": [
+            6,
             6,
             6,
             6,
@@ -939,6 +1084,7 @@
             3,
             3,
             1,
+            1,
             1
           ]
         },
@@ -946,6 +1092,7 @@
           "tag": "trigger",
           "mustLink": 2,
           "covered": [
+            2,
             2,
             2,
             2,
@@ -1031,6 +1178,19 @@
             "mustLinkInCandidates": {
               "from": 0.3,
               "to": 0.35
+            },
+            "mustLinkInRuleTier": {
+              "from": 0,
+              "to": 0.05
+            }
+          }
+        },
+        {
+          "variant": "own-words",
+          "headline": {
+            "mustLinkInCandidates": {
+              "from": 0.35,
+              "to": 0.4
             },
             "mustLinkInRuleTier": {
               "from": 0,

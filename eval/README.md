@@ -108,7 +108,7 @@ fresh run. The analyzr rules check of the golden chains runs in `pnpm test`
 
 `pnpm eval:descriptive` (M6 §3.11) measures how much of the LLM-free relation
 finding survives descriptive, tool-style models. It transforms every scored
-landscape's models with five cumulative, deterministic variants
+landscape's models with five cumulative, deterministic variants and a sixth beside them
 (`lib/descriptive.mjs`): `engine-stripped` (the Camunda namespaces and
 everything in them removed, so no engine is detected; a C8 call target moves
 verbatim to the standard `calledElement`), `descriptive` (plus
@@ -129,9 +129,12 @@ message-name pairs), never from `expected.yaml`, so a transformed model carries
 no ground truth, and transformed models are never written to disk. A collapsed
 subprocess carries the callee's exact process name and a partner pool the
 partner's exact pool or process name: the optimistic case, known only through
-the call targets and message names the variants strip. Facts v1 reads neither,
-so no number depends on them today; before a facts version matches subprocess
-or pool names, the eval needs a variant whose names are not copied verbatim. An
+the call targets and message names the variants strip. `own-words`, the variant
+beside the cumulative ones, is the other case (M6 §3.12): it changes what
+`tasks` changes, but every call keeps its own label, every second one stays a
+call activity without a target, a pool is named by the partner's department
+(the first folder of its model), and in every model one task that talks to no
+pool becomes a subprocess without content that stands for nothing. An
 endpoint without a partner by name gets one pool „Externer Partner“, so no pool
 carries a message name. Per variant (and the unchanged models) and per relation
 type it reports must_link coverage among rules ∪ candidates (the
