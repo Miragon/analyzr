@@ -14,6 +14,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import {
+  LONELY,
+  LONELY_EVENT,
+  LONELY_XML,
   MESSAGE,
   PairFixture,
   RECEIVER,
@@ -305,6 +308,25 @@ describe('the first start after the release', () => {
     });
     expect((await submitPlacement(r.agent, chainedAgain.taskId, done)).followUp).toBe(false);
     expect(await r.tasks()).toEqual([`${RECEIVER}: queued`]);
+  });
+
+  it('leaves a model its one offer when the mark that had queued it is taken back', async () => {
+    const r = await ReleaseFixture.create('marked');
+    expect((await t.putModel('marked', LONELY, LONELY_XML)).status).toBe(201);
+    const [first] = await claim(r.old, { projectId: 'marked', modelKey: LONELY });
+    if (!first) throw new Error('no task of the third model');
+    expect(await r.f.assignment(first)).toEqual([]);
+    const lost = { ...GAP, subject: LONELY_EVENT };
+    await submit(r.old, first.taskId, submission(first, [], { gaps: [lost] }));
+    // The mark has its gap analysed again, and the update finds that task waiting.
+    const withdraw = await r.f.mark('message-partner-missing', LONELY_EVENT);
+    const waiting = `${LONELY}: queued`;
+    expect(await r.tasks()).toContain(waiting);
+    await r.list();
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+    // Nothing is left to judge, but nobody has analysed the model under the new procedure.
+    await withdraw((path, init) => updated.asOwner(path, init));
+    expect(await r.tasks()).toContain(waiting);
   });
 
   it('offers a task whose last lease ran out, which nobody could claim again', async () => {

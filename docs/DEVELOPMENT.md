@@ -7133,7 +7133,7 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   back), `marked-questions.test.ts` (no partner asked for under a mark, the card a mark keeps),
   `auto-accept-evaluate.test.ts` and `auto-accept-preview.test.ts` (`human-involved`; the replay
   from the answer to the mark's withdrawal) and `recompute-trust.test.ts` (an import's dry run);
-  integration `answers-to-agents.test.ts` (30 tests on real PostgreSQL over REST, with
+  integration `answers-to-agents.test.ts` (32 tests on real PostgreSQL over REST, with
   `test/support/pair-fixture.ts`, which it shares with `answers-rejudged.test.ts`: exactly the
   touched pairs judged again, then rest; a sheet; an answer during a lease; marks taken back, and
   what keeps the task they had queued; gaps that end and return; a mark a link silences and a
@@ -7159,8 +7159,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   the procedure), integration `judge-once.test.ts` (an objection outlasts a release until its pair
   is judged again; a relation found on a `compatible` pair survives the partner's first analysis),
   `release-offer.test.ts` (every live model and the chain once, a second start nothing; a claimed
-  task's one follow-up; a last lease that ran out; a project that fails) and `demo-mode.test.ts`
-  (`main.ts` itself: the read-only demo leaves the step alone, a server that writes runs it once).
+  task's one follow-up; a last lease that ran out; the offer a mark taken back leaves; a project
+  that fails) and `demo-mode.test.ts` (`main.ts` itself: the read-only demo leaves the step alone, a
+  server that writes runs it once).
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when

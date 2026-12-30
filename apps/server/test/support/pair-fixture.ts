@@ -61,6 +61,13 @@ export const RECEIVER_XML = process('Process_Receive', 'Empfang', [
   { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
 ]);
 
+/** A third model whose one message has no partner, so its analysis has no pair to judge. */
+export const LONELY = 'c/lonely';
+export const LONELY_EVENT = `${LONELY}#Event_Lost`;
+export const LONELY_XML = process('Process_Cancel', 'Storno', [
+  { kind: 'msg_throw', id: 'Event_Lost', name: 'Rechnung storniert', ref: 'Storno' },
+]);
+
 /** The app and database of a test file. */
 export interface PairApp {
   t: TestApp;
@@ -146,8 +153,15 @@ export class PairFixture {
     await json(await post(this.owner, `${this.base}/open-questions/${id}/answers`, { text }), 201);
   }
 
-  /** The mark „Liegt außerhalb der Landschaft“ on an open question; returns how to take it back. */
-  async mark(kind: OpenQuestionKind, subject: string, note?: string): Promise<() => Promise<void>> {
+  /**
+   * The mark „Liegt außerhalb der Landschaft“ on an open question; returns how to take it back
+   * (`by` through another server on the same database).
+   */
+  async mark(
+    kind: OpenQuestionKind,
+    subject: string,
+    note?: string,
+  ): Promise<(by?: Caller) => Promise<void>> {
     const { id } = await this.asked(kind, subject);
     const path = `${this.base}/open-questions/${id}`;
     const { answer } = await json<OpenQuestionActionResult>(
@@ -158,8 +172,8 @@ export class PairFixture {
       201,
     );
     if (answer === null) throw new Error(`no mark on ${kind} about ${subject}`);
-    return async () => {
-      await json(await post(this.owner, `${path}/answers/${answer.id}/withdrawal`, {}), 201);
+    return async (by = this.owner) => {
+      await json(await post(by, `${path}/answers/${answer.id}/withdrawal`, {}), 201);
     };
   }
 

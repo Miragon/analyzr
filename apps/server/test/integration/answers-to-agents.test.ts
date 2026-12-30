@@ -25,6 +25,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import {
+  LONELY,
+  LONELY_EVENT,
+  LONELY_XML,
   MESSAGE,
   PairFixture,
   RECEIVER,
@@ -296,6 +299,25 @@ describe('an answer while an agent works', () => {
     expect(await f.assignment(await f.claim(agent, RECEIVER))).toEqual([]);
   });
 
+  it('brings one for the pairs it touches that the agent leaves out, too', async () => {
+    const f = await create('lease-left-out');
+    const agent = await f.agent();
+    const c = await f.claim(agent, SENDER);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    expect(await f.open()).toEqual({ [SENDER]: 'claimed' });
+    const left = await f.submit(agent, c, []);
+    expect(left.uncovered?.count).toBe(2);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.queuedBy()).toEqual([`${SENDER}: human note`]);
+    // Shown the answer and left out again, nothing is said that an agent has not read.
+    const next = await f.claim(agent, SENDER);
+    expect(answersOf(next.input)).toEqual([`${P_SEND} Versandlager.`]);
+    expect(await f.assignment(next)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    await f.submit(agent, next, []);
+    expect(await f.open()).toEqual({});
+  });
+
   it('lets another model’s claim take the pairs, and then no follow-up is needed', async () => {
     const f = await create('lease-partner');
     const a = await f.agent();
@@ -455,6 +477,24 @@ describe('an outside mark', () => {
       expect(await f.open(), key).toHaveProperty([SENDER]);
       expect(await cancelled(f), key).toEqual([]);
     }
+  });
+
+  it('keeps a task of a model without pairs while a note waits at its gap', async () => {
+    const f = await create('mark-gap-noted');
+    const agent = await f.agent();
+    expect((await t.putModel(f.key, LONELY, LONELY_XML)).status).toBe(201);
+    const c = await f.claim(agent, LONELY);
+    expect(await f.assignment(c)).toEqual([]);
+    await f.submit(agent, c, [], [], [gap(LONELY_EVENT)]);
+    expect(await f.open()).not.toHaveProperty([LONELY]);
+    await f.answer('message-partner-missing', LONELY_EVENT, 'Liest die Buchhaltung mit.');
+    const withdraw = await f.mark('message-partner-missing', LONELY_EVENT);
+    expect(await f.open()).toHaveProperty([LONELY], 'queued');
+    await withdraw();
+    expect(await f.open()).toHaveProperty([LONELY], 'queued');
+    const next = await f.claim(agent, LONELY);
+    expect(await f.assignment(next)).toEqual([]);
+    expect(answersOf(next.input)).toEqual([`${LONELY_EVENT} Liest die Buchhaltung mit.`]);
   });
 
   it('withdraws what another agent proposed under it once the pair is denied without it', async () => {
