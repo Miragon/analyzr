@@ -342,6 +342,49 @@ export function currentlyJudged(
 }
 
 /**
+ * The live pipeline proposals on `relations` that a current, later no-link on
+ * their pair leaves nothing of: outdated ones, and those of the same agent
+ * from an analysis of the same model. The submission that stores a no-link withdraws
+ * them, except on a pair people spoke about during its lease, which is left
+ * to its follow-up (M6 S7). Once that word is taken back the no-link holds,
+ * and no claim is assigned the pair: the model's next submission withdraws
+ * them. Arguments as {@link linkJudgements}.
+ *
+ * @param noLinks the live no-links on the pairs of `relations`
+ */
+export function overruledProposals<T extends AssertionRecord>(
+  relations: readonly RelationRecord[],
+  noLinks: readonly StoredNoLink[],
+  histories: ReadonlyMap<string, readonly T[]>,
+  origins: ReadonlyMap<string, SubmissionOrigin>,
+  heads: ReadonlyMap<string, string>,
+  procedure: DeclaredProcedure,
+  answers: SubjectAnswers,
+): { relation: RelationRecord; stance: T }[] {
+  const notes = lastHumanNotes(relations, histories);
+  const denied = new Map<string, StoredNoLink[]>();
+  for (const n of noLinks) {
+    const j = noLinkJudgement(n, origins, notes, answers);
+    if (j.current) denied.set(pairKey(j), [...(denied.get(pairKey(j)) ?? []), n]);
+  }
+  if (denied.size === 0) return [];
+  return linkBases(
+    relations.filter((r) => denied.has(relationKey(r))),
+    histories,
+    origins,
+    heads,
+    procedure,
+    answers,
+  ).filter(({ relation, stance, origin, current }) =>
+    (denied.get(relationKey(relation)) ?? []).some(
+      (n) =>
+        n.seq > stance.seq &&
+        (!current || (n.principalId === stance.principalId && n.origin === origin?.modelKey)),
+    ),
+  );
+}
+
+/**
  * A live no-link as a judgement. `StoredNoLink.current` is the facts and the
  * procedure; the notes and the answers come on top here.
  *

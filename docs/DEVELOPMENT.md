@@ -1222,6 +1222,9 @@ caller's own proposal stays where the submission repeats it word for word (`dupl
 a claim before the release does: the follow-up judges it again, with the notes on it.
 Before S7 the first analysis after a release withdrew them all, also on pairs a partner was
 assigned: a relation found on a `compatible` pair turned obsolete before anybody judged it again.
+A pair people spoke about during the lease keeps its proposals for the follow-up; where that no
+longer judges it (a mark was withdrawn), it withdraws those a later no-link that holds overruled:
+outdated ones, and the same agent's from the same model.
 Judgements stale only on the partner's side are left to the partner's analysis, and current ones
 stay, so a requeue with unchanged facts and procedure withdraws nothing. Proposals are withdrawn
 under their proposer with the new submission as reason, no-links by a withdrawal row stamped with
@@ -1381,8 +1384,10 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   model that reported a gap there. A model with a queued task keeps it; a claimed one gets a
   follow-up only if its own submission still misses the answer when it comes. A withdrawn mark also
   cancels the queued tasks it had caused where neither a pair nor a gap is left (`takeBackQueued`,
-  reason `nothing left to judge`), never the first analysis of a head, nor one that something else
-  needs by now: a requeue by hand or a lost judgement that finds the task queued sets its
+  reason `nothing left to judge`), never the first analysis of a head, nor one that still has to
+  withdraw a proposal: an agent denied a link while the mark came, the proposal was left to the
+  follow-up, and without the mark the no-link holds (`overruledProposals`). Nor one that something
+  else needs by now: a requeue by hand or a lost judgement that finds the task queued sets its
   `requeue_after`, which the next claim clears; since nobody knows after a claim why the task was
   there, giving it back sets the flag. Both include the chain's placement task, by the processes the
   answers are about. A decision that takes a relation out of `accepted`, or a revoked

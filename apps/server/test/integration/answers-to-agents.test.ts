@@ -560,20 +560,44 @@ describe('an outside mark', () => {
     expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
   });
 
-  describe('whose partner is in the landscape after all', () => {
-    const OTHER = { ...TRIGGER, to: `${RECEIVER}#Start_Other` } as unknown as Pair;
-    const TWO_STARTS = process('Process_Receive', 'Empfang', [
-      {
-        kind: 'msg_catch',
-        id: 'Start_Received',
-        name: 'Ware versandt',
-        ref: 'WareVersandt',
-        elementType: 'bpmn:StartEvent',
-      },
-      { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
-      { kind: 'evt_start', id: 'Start_Other', name: 'Auftrag erledigt' },
-    ]);
+  const OTHER = { ...TRIGGER, to: `${RECEIVER}#Start_Other` } as unknown as Pair;
+  const TWO_STARTS = process('Process_Receive', 'Empfang', [
+    {
+      kind: 'msg_catch',
+      id: 'Start_Received',
+      name: 'Ware versandt',
+      ref: 'WareVersandt',
+      elementType: 'bpmn:StartEvent',
+    },
+    { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
+    { kind: 'evt_start', id: 'Start_Other', name: 'Auftrag erledigt' },
+  ]);
 
+  it('leaves no proposal its agent denied under it, once it is withdrawn', async () => {
+    const f = await create('mark-denied', TWO_STARTS);
+    const agent = await f.agent();
+    const first = await f.claim(agent, SENDER);
+    const external = noLink(OTHER, 'collaboration: Das macht ein Dienstleister.');
+    await f.submit(agent, first, [link(MESSAGE), link(TRIGGER)], [external]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    const c = await f.claim(agent, SENDER);
+    const withdraw = await f.mark('external-partner', TRIGGER.from);
+    // The mark came meanwhile: the proposal stays for the follow-up, which would judge with it.
+    const denied = await f.submit(agent, c, [], [noLink(TRIGGER)]);
+    expect(denied).toMatchObject({ withdrawn: 0, noLinks: { counts: { stored: 1 } } });
+    await withdraw();
+    expect(await f.open()).toHaveProperty([SENDER]);
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([]);
+    expect(await f.submit(agent, again, [])).toMatchObject({ withdrawn: 1, withdrawnNoLinks: 0 });
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+    expect((await f.relation(MESSAGE))?.status).toBe('proposed');
+    expect(await f.open()).toEqual({});
+    expect(await f.pairsToJudge()).toBe(0);
+  });
+
+  describe('whose partner is in the landscape after all', () => {
     /** Marked, then linked by a person: an agent judged without the mark, which speaks no more. */
     async function linked(key: string): Promise<{ f: PairFixture; agent: Caller }> {
       const f = await create(key, TWO_STARTS);

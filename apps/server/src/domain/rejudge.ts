@@ -23,6 +23,7 @@ import {
   missingHumanInput,
   modelOf,
   noLinkJudgement,
+  overruledProposals,
   pairKey,
   pairsToJudge,
   relationPair,
@@ -240,12 +241,14 @@ export async function requeueAnswered(
  * Cancels the queued work the withdrawn marks `changed` caused: of the models
  * whose pairs or gaps they touch, a queued relations task that was queued for
  * what somebody said and has nothing left to judge, neither a pair nor a gap
- * an answer waits at. Not one something else needs, too: a person queued it
- * by hand, or a judgement was lost meanwhile (`requeue_after`). Nor one that is
- * the first analysis of its head: it is the model's only offer. Likewise the
- * value chain's queued task, with no process left to judge
- * (`takeBackPlacementTask`). A follow-up a running claim already owes stays;
- * it may have other causes and may then find nothing.
+ * an answer waits at, nor a proposal to withdraw that an agent denied while
+ * the mark came ({@link overruledProposals}). Not one something else needs,
+ * too: a person queued it by hand, or a judgement was lost meanwhile
+ * (`requeue_after`). Nor one that is the first analysis of its head: it is
+ * the model's only offer. Likewise the value chain's queued task, with no
+ * process left to judge (`takeBackPlacementTask`). A follow-up a running
+ * claim already owes stays; it may have other causes and may then find
+ * nothing.
  */
 export async function takeBackQueued(
   tx: Tx,
@@ -259,7 +262,8 @@ export async function takeBackQueued(
   await takeBackPlacementTask(tx, actor, projectId, answers, changed, procedures.placements);
   if (named === null) return;
   const procedure = procedures.relations;
-  const judgements = judgementsOn(on, headHashes(on), procedure);
+  const heads = headHashes(on);
+  const judgements = judgementsOn(on, heads, procedure);
   const touched = new Set([
     ...[...changed].flatMap((id) => [...answers.touches(id)].map(modelOf)),
     ...touchedBy(on, changed, () => judgements).flatMap((j) => [
@@ -269,6 +273,15 @@ export async function takeBackQueued(
     ]),
   ]);
   const judged = new Set(judgements.filter((j) => j.current).map(pairKey));
+  const overruled = overruledProposals(
+    on.relations,
+    on.noLinks,
+    on.histories,
+    on.origins,
+    heads,
+    procedure,
+    answers,
+  ).map(({ relation }) => relation);
   for (const key of [...touched].filter((k) => on.analysed.has(k)).sort()) {
     const model = await tx.models.findByKey(projectId, key);
     const task = model === null ? null : await tx.tasks.latest(projectId, model.id, ['queued']);
@@ -279,6 +292,7 @@ export async function takeBackQueued(
     if (on.gaps.some((g) => g.modelKey === key && answers.unseenAtGap(g.view, g))) continue;
     const left = pairsToJudge({ models: [key], namedOf: named, relations: on.relations, judged });
     if (left.size > 0) continue;
+    if (overruled.some((r) => modelOf(r.fromRef) === key || modelOf(r.toRef) === key)) continue;
     await cancelTask(tx, actor, projectId, model, task, 'nothing left to judge');
   }
 }

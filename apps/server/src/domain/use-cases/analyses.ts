@@ -64,6 +64,7 @@ import {
   modelOf,
   noLinkJudgement,
   notedSince,
+  overruledProposals,
   pairKey,
   planClaim,
   relationPair,
@@ -1228,6 +1229,24 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const assigned = new Set((task.assignment ?? []).map(pairKey));
         const stale = (j: Parameters<typeof staleFor>[3]) =>
           staleFor(task.modelKey, task.factsHash, procedure, j);
+        const touching = await tx.noLinks.listLive(
+          project.id,
+          { touchingModelKey: task.modelKey },
+          procedure,
+        );
+        // Those a no-link has overruled that an earlier submission left to its follow-up, for an
+        // answer taken back since: the no-link holds, and no claim is assigned the pair any more.
+        const overruled = new Set(
+          overruledProposals(
+            [...relations.values()].filter((r) => touches(r, task.modelKey)),
+            touching,
+            histories,
+            origins,
+            heads,
+            procedure,
+            answers,
+          ).map(({ stance }) => stance.id),
+        );
         let withdrawn = 0;
         for (const relation of [...relations.values()]) {
           if (relation.type === 'manual' || !touches(relation, task.modelKey)) continue;
@@ -1263,7 +1282,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
               stance.submissionId !== null &&
               origins.get(stance.submissionId)?.modelKey === task.modelKey &&
               judgedNoLinks.has(key);
-            if (!superseded && !replaced) continue;
+            const settledSince = !answered(key) && overruled.has(stance.id);
+            if (!superseded && !replaced && !settledSince) continue;
             if (heardSince(relation)) {
               deferred = true;
               continue;
@@ -1272,7 +1292,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
               notes.has(key) &&
               relation.status === 'proposed' &&
               isAssignedRelation(relation) &&
-              !answered(key)
+              !answered(key) &&
+              !settledSince
             ) {
               continue;
             }
@@ -1280,19 +1301,14 @@ export function analysisUseCases(deps: UseCaseDeps) {
               ctx,
               current,
               stance,
-              superseded
-                ? `superseded by submission ${body.submissionId}`
-                : `replaced by a no-link of submission ${body.submissionId}`,
+              replaced && !superseded
+                ? `replaced by a no-link of submission ${body.submissionId}`
+                : `superseded by submission ${body.submissionId}`,
               by,
             );
             withdrawn++;
           }
         }
-        const touching = await tx.noLinks.listLive(
-          project.id,
-          { touchingModelKey: task.modelKey },
-          procedure,
-        );
         const supersededNoLinks: StoredNoLink[] = [];
         const replacedNoLinks: StoredNoLink[] = [];
         for (const n of touching) {

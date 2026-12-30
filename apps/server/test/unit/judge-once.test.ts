@@ -33,6 +33,7 @@ import {
   missingHumanInput,
   noLinkJudgement,
   notedSince,
+  overruledProposals,
   pairKey,
   planClaim,
   sawNotes,
@@ -316,6 +317,56 @@ describe('the answers to open questions in the basis (M6 S7)', () => {
         partnerCandidates: () => new Set(),
       }).judged,
     ).toEqual([]);
+  });
+
+  it('leave no proposal beside a no-link that holds without them: outdated or its agent’s own', () => {
+    const relation = {
+      id: 'rel_1',
+      type: 'message',
+      fromRef: typed.from,
+      toRef: typed.to,
+      status: 'proposed',
+      endpointState: 'ok',
+    } as unknown as RelationRecord;
+    const denied = (
+      src: { by?: PrincipalId; from?: string; procedure?: DeclaredProcedure; seq?: number },
+      answers = NO_ANSWERS,
+    ) => {
+      const proposal = {
+        id: 'ast_1',
+        kind: 'proposal',
+        seq: src.seq ?? 1,
+        verdict: null,
+        sourceKind: 'agent',
+        principalId: src.by ?? ME,
+        submissionId: 'sbm_0',
+        fromHash: 'hx2',
+        toHash: 'hy1',
+        declared: { procedure: src.procedure ?? V1, llmModel: null },
+      } as unknown as AssertionRecord;
+      const view = { claimedSeq: 1, shownAnswers: null };
+      return overruledProposals(
+        [relation],
+        [{ ...noLink, principalId: ME, seq: 5 }],
+        new Map([['rel_1', [proposal]]]),
+        new Map([
+          ['sbm_0', { modelKey: src.from ?? 'a/x', ...view }],
+          ['sbm_1', { modelKey: 'a/x', ...view }],
+        ]),
+        HEADS,
+        V1,
+        answers,
+      ).map(({ stance }) => stance.id);
+    };
+    expect(denied({})).toEqual(['ast_1']);
+    expect(denied({ by: YOU, procedure: V2 })).toEqual(['ast_1']);
+    // A current one of another agent, or from the partner's analysis, is a disagreement.
+    expect(denied({ by: YOU })).toEqual([]);
+    expect(denied({ from: 'b/y' })).toEqual([]);
+    // So is one made after the no-link, whatever it is outdated by.
+    expect(denied({ by: YOU, procedure: V2, seq: 9 })).toEqual([]);
+    // The no-link missed an answer: the pair is judged again first.
+    expect(denied({}, answersAt({ id: 'oqa_1', ref: typed.from }))).toEqual([]);
   });
 });
 
