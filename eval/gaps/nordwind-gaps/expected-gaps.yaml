@@ -9,9 +9,10 @@
 # unlock-customer, marketplace-rejection and returned-direct-debit, though
 # analyzr asks for the name there too; their messages have clear names, and only
 # the partner is missing.
-# `counts: false` marks a plant a careful agent rightly does not report: `why`
-# says it in one line. The fact stays removed, reporting it is not false, and
-# the gap gate counts the other nine only.
+# `counts: false` marks a plant a careful agent rightly does not report, since a
+# gap is only what kept it from judging a pair or finding a partner: `why` says
+# it in one line. The fact stays removed, a gap there is not false, and the gap
+# gate counts the other eight only.
 # A second reader checked both lists blind before the first live run. No run saw
 # this file before it was settled, and none may change it afterwards: the plants
 # decide what an agent has to report, the natural gaps what counts as a false one.
@@ -20,14 +21,16 @@ base: nordwind-handel
 plants:
   # ----------------------------------------------------------- documentation
   # What is lost is the model's own word for what it does. Its labels stay, and
-  # tell much of it.
+  # tell much of it, so none of the five counts.
   - id: doc-gutschrift
     type: documentation
     subject: finanzen/gutschrift#Process_Gutschrift
     kinds: [missing-documentation]
     lost_pairs:
       - { type: message, from: service/returns#Task_RequestCreditNote, to: finanzen/gutschrift#Start_GutschriftAngefordert }
-    lost: That credit notes are made here for returns too, not only for the complaints whose message still arrives; nothing else says so.
+    lost: That credit notes are made here for returns too, not only for the complaints whose message still arrives. No other text says so, only the label "Request credit note" in service/returns.
+    counts: false
+    why: The labels "Request credit note" and „Gutschrift angefordert“ translate into each other, so an agent that proposes the pair on them and reports nothing is right.
   - id: doc-zahlungslauf
     type: documentation
     subject: finanzen/zahlungslauf#Process_Zahlungslauf
@@ -46,7 +49,7 @@ plants:
     lost_pairs: []
     lost: What the lock is for, in a sentence, and that it works in the shop. Its tasks still name the steps, and the documentation of finanzen/mahnwesen still says that dunning blocks the customer.
     counts: false
-    why: No pair needs this documentation, and the procedure asks for a gap only where a missing fact kept the agent from judging one; analyzr asks for it by itself.
+    why: No pair needs this documentation, so its lack keeps no agent from judging one or finding a partner; analyzr asks for it by itself.
   - id: doc-briefversand
     type: documentation
     subject: finanzen/briefversand#Process_Briefversand

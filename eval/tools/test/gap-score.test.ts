@@ -89,16 +89,16 @@ test('a plant that does not count is no hit when reported, and no false gap eith
     'message-shipment-dispatched gap',
     'call-ship-order gap',
   ]);
-  assert.deepEqual([s.plantsReported, s.plantsCounted, s.notCounted, s.false], [1, 9, { listed: 5, reported: 3 }, []]);
-  assert.match(gapScoreLine(s), /: planted reported 1\/9, also 3\/5 not counted; 3 gaps, 0 false /);
+  assert.deepEqual([s.plantsReported, s.plantsCounted, s.notCounted, s.false], [1, 8, { listed: 6, reported: 3 }, []]);
+  assert.match(gapScoreLine(s), /: planted reported 1\/8, also 3\/6 not counted; 3 gaps, 0 false /);
 
   const [gate] = gapGates([s, onGaps([[ORDER, {}]]), onBase([[ORDER, {}]])]);
-  assert.deepEqual([gate?.plantsReported.count, gate?.plantsReported.of], [1, 18]);
-  assert.deepEqual(gate?.notCounted, { listed: 10, reported: 3 });
+  assert.deepEqual([gate?.plantsReported.count, gate?.plantsReported.of], [1, 16]);
+  assert.deepEqual(gate?.notCounted, { listed: 12, reported: 3 });
   const md = renderGapSections({ scores: [s], gate: gate ? [gate] : [] }).join('\n');
   assert.match(md, /- doc-briefversand \(documentation\) .*: reported, does not count\n/);
   assert.match(md, /- doc-wareneingang \(documentation\) .*: not reported, does not count\n/);
-  assert.match(md, /- doc-gutschrift \(documentation\) .*: missed\n/);
+  assert.match(md, /- message-ruecksendung \(message-name\) .*: missed\n/);
 
   // The base has the documentation, so there the same gap is false.
   const base = onBase([[BRIEF, { gaps: [['missing-documentation', `${BRIEF}#Process_Briefversand`]] }]]);
@@ -349,8 +349,8 @@ const CONFIRMED: GapThresholds = { ...GAP_THRESHOLDS, confirmed: true };
 
 /** A synthetic score with what the gate reads. */
 function score(side: 'gaps' | 'base', agent: string, over: Partial<GapScore> = {}): GapScore {
-  // Nine plants that count, eight of them reported, and five that do not, two reported.
-  const [counted, notCounted] = side === 'gaps' ? [9, 5] : [0, 0];
+  // Eight plants that count, seven of them reported, and six that do not, two reported.
+  const [counted, notCounted] = side === 'gaps' ? [8, 6] : [0, 0];
   const where = side === 'gaps' ? GAPS : BASE;
   return {
     file: `p@1.0.0/${agent}/m/${where}.jsonl`,
@@ -374,7 +374,7 @@ function score(side: 'gaps' | 'base', agent: string, over: Partial<GapScore> = {
       otherKind: null,
     })),
     plantsCounted: counted,
-    plantsReported: counted === 0 ? 0 : 8,
+    plantsReported: counted === 0 ? 0 : 7,
     notCounted: { listed: notCounted, reported: notCounted === 0 ? 0 : 2 },
     natural: { listed: 15, reported: 0 },
     neutral: 0,
@@ -405,15 +405,15 @@ test('with open thresholds a gate neither passes nor fails, whatever the runs sa
   }
   // What a confirmed gate would complain about is shown all the same.
   const [gate] = gapGates([...three('gaps', { plantsReported: 0 }), ...three('base')]);
-  assert.deepEqual(gate?.missed, ['planted gaps reported 0/27 (0.0 %), at least 80 % wanted']);
+  assert.deepEqual(gate?.missed, ['planted gaps reported 0/24 (0.0 %), at least 80 % wanted']);
 });
 
 test('once confirmed: passes at three runs on each landscape, incomplete below, fails on a missed limit', () => {
   const [pass] = gapGates([...three('gaps'), ...three('base')], CONFIRMED);
   assert.deepEqual([pass?.status, pass?.runs, pass?.missed, pass?.incomplete], ['pass', { gaps: 3, base: 3 }, [], []]);
-  // Three times 8 of the 9 plants that count; the others are shown apart.
-  assert.deepEqual(pass?.plantsReported, { count: 24, of: 27, ratio: 24 / 27 });
-  assert.deepEqual(pass?.notCounted, { listed: 15, reported: 6 });
+  // Three times 7 of the 8 plants that count; the others are shown apart.
+  assert.deepEqual(pass?.plantsReported, { count: 21, of: 24, ratio: 21 / 24 });
+  assert.deepEqual(pass?.notCounted, { listed: 18, reported: 6 });
   assert.equal(pass?.files.length, 6);
 
   const [two] = gapGates([...three('gaps').slice(1), ...three('base')], CONFIRMED);
@@ -422,9 +422,9 @@ test('once confirmed: passes at three runs on each landscape, incomplete below, 
   assert.deepEqual([none?.status, none?.plantsReported.ratio, none?.recall.drop], ['incomplete', null, null]);
 
   // Reporting every plant that does not count makes up for none that does.
-  const seven = { plantsReported: 7, notCounted: { listed: 5, reported: 5 } };
-  const [fail] = gapGates([...three('gaps', seven), ...three('base')], CONFIRMED);
-  assert.deepEqual([fail?.status, fail?.missed], ['fail', ['planted gaps reported 21/27 (77.8 %), at least 80 % wanted']]);
+  const six = { plantsReported: 6, notCounted: { listed: 6, reported: 6 } };
+  const [fail] = gapGates([...three('gaps', six), ...three('base')], CONFIRMED);
+  assert.deepEqual([fail?.status, fail?.missed], ['fail', ['planted gaps reported 18/24 (75.0 %), at least 80 % wanted']]);
 });
 
 test('each limit holds at its bound, over the counts of all runs', () => {
@@ -497,7 +497,7 @@ test('eval:replay scores a recording of nordwind-gaps, with the gap sections and
   const [gate] = report.gaps.gate;
   assert.deepEqual(
     [gate?.status, gate?.plantsReported.count, gate?.plantsReported.of, gate?.falseGaps.count, gate?.falseGaps.of],
-    ['open', 3, 27, 3, 6],
+    ['open', 3, 24, 3, 6],
   );
   // The derived landscape says nothing about auto-accept rules; its ordinary score and live gate stay.
   assert.deepEqual(new Set(report.autoAcceptWhatIf?.relations.map((w) => w.landscape)), new Set([BASE]));
@@ -506,17 +506,17 @@ test('eval:replay scores a recording of nordwind-gaps, with the gap sections and
   const md = renderReplayMarkdown(report);
   assert.equal(renderReplayMarkdown(await replay(dir)), md);
   assert.match(md, /\n## Gaps\n/);
-  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ cc-1 \/ claude-model-a \/ nordwind-gaps \| 1\/9 \(11\.1 %\) \| 1\/5 \| 3 \| 0 \| 0\/15 \| 0 \| 1\/3 \(33\.3 %\) \| 0 \| 0\/0 \(–\) \| 0\/31 \(0\.0 %\) \|/);
+  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ cc-1 \/ claude-model-a \/ nordwind-gaps \| 1\/8 \(12\.5 %\) \| 1\/6 \| 3 \| 0 \| 0\/15 \| 0 \| 1\/3 \(33\.3 %\) \| 0 \| 0\/0 \(–\) \| 0\/31 \(0\.0 %\) \|/);
   assert.match(md, /\n## Gap gate\n\n.*\*\*open\*\*: the thresholds are proposed and wait for the owner, so no gate passes or fails\.\n/);
-  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ nordwind-gaps and nordwind-handel \/ claude-model-a \| thresholds open \| 3 \+ 3 \| 3\/27 \(11\.1 %\) \| 3\/15 \|/);
+  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ nordwind-gaps and nordwind-handel \/ claude-model-a \| thresholds open \| 3 \+ 3 \| 3\/24 \(12\.5 %\) \| 3\/18 \|/);
   assert.match(md, /- call-ship-order \(call-target\) vertrieb\/order-handling#Call_ShipOrder: reported\n/);
-  assert.match(md, /- doc-gutschrift \(documentation\) finanzen\/gutschrift#Process_Gutschrift: missed\n/);
+  assert.match(md, /- message-ruecksendung \(message-name\) service\/reklamation#Task_RuecksendungVeranlassen: missed\n/);
 
   const out: string[] = [];
   const io = { stdout: (t: string) => void out.push(t), stderr: (t: string) => void out.push(t), cwd: tmp };
   assert.equal(await runReplay(['--recordings', 'rec', '--out', 'out'], io), 0, out.join(''));
-  assert.match(out.join(''), /^gaps analyzr-relations@9\.0\.0\/cc-1\/claude-model-a\/nordwind-gaps\.jsonl: planted reported 1\/9, also 1\/5 not counted; 3 gaps, 1 false/m);
-  assert.match(out.join(''), /^gap gate .*: thresholds open; 3 and 3 runs; planted reported 3\/27 \(11\.1 %\), also 3\/15 not counted, false 3\/6 \(50\.0 %\)/m);
+  assert.match(out.join(''), /^gaps analyzr-relations@9\.0\.0\/cc-1\/claude-model-a\/nordwind-gaps\.jsonl: planted reported 1\/8, also 1\/6 not counted; 3 gaps, 1 false/m);
+  assert.match(out.join(''), /^gap gate .*: thresholds open; 3 and 3 runs; planted reported 3\/24 \(12\.5 %\), also 3\/18 not counted, false 3\/6 \(50\.0 %\)/m);
   const json = JSON.parse(await readFile(path.join(tmp, 'out/replay.json'), 'utf8')) as { gaps?: { gate: { status: string }[] } };
   assert.deepEqual(json.gaps?.gate.map((g) => g.status), ['open']);
 });

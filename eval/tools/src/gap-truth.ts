@@ -40,8 +40,9 @@ const plant = {
   /** What is lost, in words. */
   lost: Text,
   /**
-   * `false` where a careful agent rightly reports nothing. The fact stays
-   * removed; reporting it is right too, but neither demanded nor measured.
+   * `false` where a careful agent rightly reports nothing: it can judge
+   * without the fact. The fact stays removed, so a gap there is not false, but
+   * neither demanded nor measured.
    */
   counts: z.boolean().default(true),
   /** Why it does not count, in one line; only with `counts: false`. */
@@ -101,7 +102,7 @@ export const GapTruth = z
       const refuse = (message: string) => ctx.addIssue({ code: 'custom', message: `${p.id}: ${message}` });
       if (!p.counts && p.why === undefined) refuse('counts: false needs a why');
       if (p.counts && p.why !== undefined) refuse('a why is for counts: false only');
-      // The procedure asks for a gap where the missing fact kept the agent from judging a pair.
+      // A gap is only what kept the agent from judging a pair or finding a partner.
       if (p.counts && p.type === 'documentation' && p.lost_pairs.length === 0) {
         refuse('a documentation that costs no pair cannot count');
       }

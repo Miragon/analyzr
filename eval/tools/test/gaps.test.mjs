@@ -95,16 +95,23 @@ test('the 14 plants: five documentations, three message names, two call targets,
   assert.equal(truth.plants.length, 14);
 });
 
-test('nine plants count; the other five say in one line why a careful agent rightly reports nothing there', () => {
+test('eight plants count, no documentation among them; the other six say in one line why a careful agent rightly reports nothing', () => {
   const uncounted = truth.plants.filter((p) => !p.counts);
   assert.deepEqual(
     uncounted.map((p) => p.id).sort(),
-    ['doc-briefversand', 'doc-customer-account-lock', 'doc-wareneingang', 'doc-zahlungslauf', 'message-shipment-dispatched'],
+    [
+      'doc-briefversand',
+      'doc-customer-account-lock',
+      'doc-gutschrift',
+      'doc-wareneingang',
+      'doc-zahlungslauf',
+      'message-shipment-dispatched',
+    ],
   );
-  assert.equal(truth.plants.length - uncounted.length, 9);
+  assert.equal(truth.plants.length - uncounted.length, 8);
   for (const p of uncounted) assert.ok(p.why, p.id);
   // Their pairs stay neutral all the same: what was removed is gone.
-  assert.equal(uncounted.flatMap((p) => p.lost_pairs).length, 2);
+  assert.equal(uncounted.flatMap((p) => p.lost_pairs).length, 3);
 });
 
 test('doc-zahlungslauf does not count since a gateway still names the urgent payment, in the XML but in no fact', async () => {
@@ -228,15 +235,15 @@ test('a call without a target is accepted where a plant emptied it, and nowhere 
   });
 });
 
-test('without its message name a pair is no proposal by its labels, but for the one plant that does not count', async () => {
+test('no plant counts whose pair is still a proposal by its labels', async () => {
   const { candidates } = await runLandscape(DIR);
   // What the simulation agent proposes without a question (apps/agent-sim/src/policy.ts).
   const proposeAt = 0.65;
-  const proposed = plantsOf('message-name').filter((p) =>
+  const proposed = truth.plants.filter((p) =>
     p.lost_pairs.some((l) => candidates.some((c) => c.from === l.from && c.to === l.to && c.score >= proposeAt)),
   );
-  assert.deepEqual(proposed.map((p) => p.id), ['message-shipment-dispatched']);
-  assert.deepEqual(plantsOf('message-name').filter((p) => !p.counts), proposed);
+  assert.deepEqual(proposed.map((p) => p.id), ['doc-gutschrift', 'doc-zahlungslauf', 'message-shipment-dispatched']);
+  assert.ok(proposed.every((p) => !p.counts));
 });
 
 test('no text an agent reads tells that something was removed', async () => {

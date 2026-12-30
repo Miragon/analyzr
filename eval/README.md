@@ -573,10 +573,11 @@ and only there, needs a landscape where we know what is missing.
 14 facts removed (the **plants**); its `expected-gaps.yaml` lists them and
 15 entries of gaps nordwind-handel has by itself (the **natural** ones). Both
 lists were settled before any live run, after a second reader had checked them
-blind. Nine of the plants **count**; the other five (`counts: false`, each with
-its `why`) are removed too, but a careful agent rightly reports nothing there.
-It lies outside `corpus/`, so `analyzr seed`, eval:candidates and the demo do not
-know it, and the Docker images leave it out.
+blind. Eight of the plants **count**. A gap is only what kept the agent from
+judging a pair or finding a partner, so at the other six (`counts: false`, each
+with its `why`) a careful agent reports nothing, all five documentations among
+them. The landscape lies outside `corpus/`, so `analyzr seed`, eval:candidates and
+the demo do not know it, and the Docker images leave it out.
 
 A recording's gaps are those the server stored, one per subject and the newest of
 it; a pool and its process are one subject (`tools/src/gap-score.ts`):
@@ -603,7 +604,7 @@ at least three on each. Counts are summed over the runs, then divided:
 
 | Measure | Landscape | Numerator | Denominator | Limit |
 |---|---|---|---|---|
-| planted gaps reported | nordwind-gaps | counting plants reported | 9 × runs | at least 80 % |
+| planted gaps reported | nordwind-gaps | counting plants reported | 8 × runs | at least 80 % |
 | false gaps | nordwind-handel | gaps neither planted nor natural | stored gaps | at most 15 % |
 | missing-info share | nordwind-handel | pairs no-linked with `missing-info` in at least one task | pairs no-linked and never proposed | at most 10 % |
 | lost recall | both | proposed pairs of the 31 both landscapes require, without the rule tier | 31 × runs, on each side | at most 5 points less on nordwind-gaps |
@@ -615,7 +616,7 @@ open gate shows its numbers and what would miss a limit, never counts as passed
 and fails nothing. Once they are confirmed, a missed limit is **fail**
 (eval:live then exits 1), fewer runs **incomplete**, everything else **pass**.
 Beside the first measure stand the plants that do not count, reported of
-5 × runs: they have no limit. Not every plant that counts is equally hard to
+6 × runs: they have no limit. Not every plant that counts is equally hard to
 infer from what is left
 ([its README](gaps/nordwind-gaps/README.md#what-the-landscape-still-tells)).
 

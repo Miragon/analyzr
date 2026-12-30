@@ -32,7 +32,7 @@ and counts.
 
 | Removed | Where | Pair that lost its evidence | Counts |
 |---|---|---|---|
-| documentation | `finanzen/gutschrift` | the credit note request of `service/returns` | yes |
+| documentation | `finanzen/gutschrift` | the credit note request of `service/returns` | no |
 | documentation | `finanzen/zahlungslauf` | the urgent payment of `finanzen/lieferantenrechnung` | no |
 | documentation | `partner/customer-account-lock`, `finanzen/briefversand`, `lager/wareneingang` | none | no |
 | message name | `service/reklamation`, „Rücksendung veranlassen“ | to `service/returns` | yes |
@@ -45,19 +45,26 @@ and counts.
 | start label | `controlling/management-reporting` | after `finanzen/monatsabschluss` | yes |
 | start label | `einkauf/lieferantenanlage` | after `einkauf/bestellanforderung` | yes |
 
-- **Nine of the 14 count.** The other five carry `counts: false` and a `why`: a careful
-  agent rightly reports nothing there. They stay removed. An agent that reports one all
-  the same is right too, so that gap is not false, but it is no hit in the gate either;
-  the report shows how many were ("also reported").
-  - Three documentations cost no pair. The procedure asks for a gap only where the
-    missing fact kept the agent from judging a pair or finding a partner, and analyzr's
-    own list asks for a missing documentation anyway.
-  - The documentation of `finanzen/zahlungslauf` cost a pair, but the gateway „Skonto nur
-    mit Eilzahlung erreichbar?“ in `finanzen/lieferantenrechnung` still tells the
-    connection. The pair stays neutral all the same, since that label is only in the XML:
-    no fact an agent gets names a gateway.
-  - The labels of `message-shipment-dispatched` alone still carry its pair, so proposing
-    it is right (below).
+- **Eight of the 14 count.** The procedure has one rule: a gap is only what kept the
+  agent from judging a pair or finding a partner. Where it could judge without the fact,
+  it reports nothing: analyzr itself already asks people about every process without
+  documentation and every message without a name. By that rule a careful agent says
+  nothing at the other six, so they carry `counts: false` and a `why`. They stay removed.
+  A gap there is not false, since the fact is missing, but it is no hit in the gate
+  either: the report shows apart how many were reported ("also reported").
+- **No documentation counts.** At none of the five places does its lack keep an agent
+  from judging a pair, for one of three reasons. So the gate does not measure whether
+  agents report a missing documentation; what they report is shown apart, without a limit.
+  - No pair needs it: `doc-customer-account-lock`, `doc-briefversand`,
+    `doc-wareneingang`.
+  - The labels carry the pair: "Request credit note" in `service/returns` translates into
+    „Gutschrift angefordert“ (`doc-gutschrift`).
+  - Another place tells the connection: the gateway „Skonto nur mit Eilzahlung
+    erreichbar?“ in `finanzen/lieferantenrechnung` (`doc-zahlungslauf`). That label is
+    only in the XML: no fact an agent gets names a gateway.
+- The sixth is `message-shipment-dispatched`, whose labels carry the pair as well (below).
+- The pairs of the plants that do not count stay neutral: proposing one is right, and
+  leaving it is no error once its evidence is gone.
 - 29 of the 31 models are left: 13 changed, 16 byte for byte the base's.
 - The two start events are also renamed to `StartEvent_1`, since their ids spelled
   the label out.
@@ -67,16 +74,17 @@ and counts.
 ### What the landscape still tells
 
 Each plant's text, name, target or label is gone from its model. How much a careful
-reader can still infer from the rest differs, and an agent that infers the pair has less
-reason to report the gap:
+reader can still infer from the rest differs, and an agent that can judge the pair all
+the same has nothing to report:
 
 - **Documentation.** The labels stay and tell much of what the process does; what is
-  gone is its own word for it. Three of the five are told in part elsewhere: the
+  gone is its own word for it. Four of the five are told in part elsewhere: the
   documentation of `finanzen/mahnwesen` says that dunning blocks the customer
   (`doc-customer-account-lock`), a task in `lager/wareneingang` that blocked goods go
-  back to the supplier (`doc-wareneingang`), and a gateway in
-  `finanzen/lieferantenrechnung` what an urgent payment is for (`doc-zahlungslauf`).
-  None of the three counts. `lost` in `expected-gaps.yaml` says per plant what is left.
+  back to the supplier (`doc-wareneingang`), a gateway in
+  `finanzen/lieferantenrechnung` what an urgent payment is for (`doc-zahlungslauf`), and
+  a label in `service/returns` that returns request credit notes (`doc-gutschrift`).
+  `lost` in `expected-gaps.yaml` says per plant what is left.
 - **Message names.** At most message ends of nordwind-handel's required pairs the label
   spells the name, so removing the name alone loses nothing. Among the others the choice
   followed two questions: does the landscape tell the partner in another place, and how
@@ -97,10 +105,12 @@ reason to report the gap:
   So `message-shipment-dispatched` does not count: "Shipment dispatched" translates into
   „Lieferung versendet“, and the procedure lets an agent propose such a pair on its labels
   alone. One that does so and reports no gap has worked well.
+  At the other two the labels say too little to judge the pair without the name, so both
+  count.
 - **Call targets.** The labels "Ship parcel" and „Mahnung per Post versenden“ suggest the
-  called process, and order handling's documentation speaks of parcel shipping. A
-  proposal with a question is right there too, and the plant asks for the gap all the
-  same, since the target itself is gone.
+  called process, and order handling's documentation speaks of parcel shipping. But the
+  procedure links no call without a target, so the missing target does keep the agent
+  from the pair, and both plants count.
 - **Start labels.** The other end keeps its label („Neuer Lieferant benötigt“,
   „Monatsabschluss erstellt“), but nothing says that it starts the process.
 
@@ -119,11 +129,12 @@ where only `other` fits: the end „Neuer Lieferant benötigt“ of
 happens next is as open there. The natural gaps hold for both landscapes and were judged
 by reading nordwind-handel's models.
 
-A second reader checked both lists blind before the first live run. From that reading
-come the plants that do not count, and among the natural gaps three entries, four further
-places and the wider kinds. The lists decide what an agent has to report and what counts
-as a false gap, so **they do not change after the first live run**, whatever a run says.
-A gap that turns out right all the same belongs in the run's report, not in these lists.
+A second reader checked both lists blind before the first live run. From that reading,
+and from holding every plant against the rule it raised, come the plants that do not
+count; among the natural gaps three entries, four further places and the wider kinds.
+The lists decide what an agent has to report and what counts as a false gap, so **they
+do not change after the first live run**, whatever a run says. A gap that turns out
+right all the same belongs in the run's report, not in these lists.
 
 How a recording is scored and what the gap gate asks for:
 [eval/README.md](../../README.md#gap-landscapes-and-the-gap-gate).

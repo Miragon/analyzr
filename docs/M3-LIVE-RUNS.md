@@ -631,7 +631,7 @@ pnpm eval:replay                        # commit the recording with the reports
 
 For a relations procedure that lets agents say what a model lacks (`gaps`, `missing-info`; from
 `analyzr-relations@0.3.0` on, M6 S7). [`nordwind-gaps`](../eval/gaps/nordwind-gaps/README.md) is
-`nordwind-handel` with 14 facts removed, nine of which the gate asks for: 29 models, so 29 tasks. A
+`nordwind-handel` with 14 facts removed, eight of which the gate asks for: 29 models, so 29 tasks. A
 run works like one on `nordwind-handel`, with the same client, model, steps and script; only the
 seeding differs, for two reasons:
 
@@ -669,7 +669,7 @@ Then go on with [step 3a](#3a-claude-code-recommended-first), [step 4](#4-watch-
 `eval:live` adds two lines for runs on `nordwind-gaps` and `nordwind-handel`, counts only:
 
 ```text
-gaps <recording>: planted reported …/9, also …/5 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
+gaps <recording>: planted reported …/8, also …/6 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
 gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
 ```
 

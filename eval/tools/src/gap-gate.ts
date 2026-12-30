@@ -94,10 +94,10 @@ const sum = <T>(items: readonly T[], value: (item: T) => number): number => item
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const percent = (x: number): string => `${Math.round(x * 100)} %`;
 
-/** `8/9 (88.9 %)`; `0/0 (–)` for an empty denominator. */
+/** `7/8 (87.5 %)`; `0/0 (–)` for an empty denominator. */
 export const formatMeasure = (m: GapMeasure): string => `${m.count}/${m.of} (${m.ratio === null ? '–' : formatRatio(m.ratio)})`;
 
-/** `also 2/5 not counted`: the plants that do not count, reported of listed; without a ratio, since it is no measure. */
+/** `also 2/6 not counted`: the plants that do not count, reported of listed; without a ratio, since it is no measure. */
 export const formatNotCounted = (n: GapScore['notCounted']): string => `also ${n.reported}/${n.listed} not counted`;
 
 /** `3.2 points`, negative when the gap landscape's recall is higher; `–` without runs on both. */

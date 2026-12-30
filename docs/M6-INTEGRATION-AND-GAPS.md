@@ -8467,16 +8467,18 @@ what agents judge changes, and no recording exists yet; the reports are byte for
   elsewhere, and a required pair at a removed model, message name, call target or start label that
   no plant lists; which pairs a removed documentation costs only a reader can tell. CI checks the
   landscape with the corpus (`pnpm --filter @analyzr/eval-tools check`).
-- **Nine of the 14 plants count** (2026-12-30, after a second reader had checked the plants and the
-  natural gaps blind, before the first live run). A plant with `counts: false` and a one-line `why`
-  stays removed, but a careful agent rightly reports nothing there: three documentations that cost
-  no pair (the procedure asks for a gap only where the missing fact kept the agent from judging a
-  pair or finding a partner, and analyzr asks for the documentation by itself), `doc-zahlungslauf`,
-  whose connection a gateway label in the XML of `finanzen/lieferantenrechnung` still tells, and
-  `message-shipment-dispatched`, whose labels alone carry the pair. A gap there is no hit in the
-  gate and not false; report and gate show such plants apart ("also reported"). The generator
-  refuses `counts: false` without a `why` and a documentation without a lost pair that counts. The
-  derived truth did not change.
+- **Eight of the 14 plants count** (2026-12-30, after a second reader had checked the plants and the
+  natural gaps blind, before the first live run). The procedure has one rule: a gap is only what
+  kept the agent from judging a pair or finding a partner; where it could judge without the fact, it
+  reports nothing, since analyzr itself asks about every process without documentation and every
+  message without a name. A plant with `counts: false` and a one-line `why` stays removed, but by
+  that rule a careful agent says nothing there: three documentations that no pair needs;
+  `doc-gutschrift` and `message-shipment-dispatched`, whose labels alone carry the pair; and
+  `doc-zahlungslauf`, whose connection a gateway label in the XML of `finanzen/lieferantenrechnung`
+  still tells. So no removed documentation counts, and the gate does not measure whether agents
+  report one. A gap on such a plant is no hit in the gate and not false; report and gate show them
+  apart ("also reported"), without a limit. The generator refuses `counts: false` without a `why`
+  and a documentation without a lost pair that counts. The derived truth did not change.
 - **Two message names replaced** the first choice, since the models tell the partner elsewhere: the
   order import's documentation („forwards them to the shop“) and the credit check's (the dealers it
   checks). Removed instead: `service/returns#Task_AwaitCreditNote` and
@@ -8501,7 +8503,7 @@ what agents judge changes, and no recording exists yet; the reports are byte for
 
   | Measure | Numerator / denominator | Proposed limit |
   |---|---|---|
-  | planted gaps reported (`nordwind-gaps`) | counting plants with a fitting gap or a `missing-info` no-link / 9 × runs | at least 80 % |
+  | planted gaps reported (`nordwind-gaps`) | counting plants with a fitting gap or a `missing-info` no-link / 8 × runs | at least 80 % |
   | false gaps (`nordwind-handel`) | gaps neither planted nor natural / gaps stored | at most 15 % |
   | `missing-info` share (`nordwind-handel`) | pairs no-linked with it in at least one task / pairs no-linked and never proposed | at most 10 % |
   | lost recall (both) | proposed pairs among the 31 both require / 31 × runs, the difference | at most 5 points |
