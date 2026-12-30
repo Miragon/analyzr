@@ -15692,7 +15692,10 @@ function resolvedBy(project, q) {
 	const primary = q.actions.find((a) => a.primary);
 	if (q.state === "answered" || primary === void 0 || primary.type === "note") return null;
 	const how = actionCommand(project, q, primary);
-	return `${q.kind === "agent-question" ? "the question stays open until an agent judged again (what it asks then may be a new question) or you decide" : "a note leaves the question open"}; its action „${oneLine(primary.label)}“: ${how === "the web UI" ? "in the web UI" : how}`;
+	let until = "a note leaves the question open";
+	if (q.kind === "agent-question") until = "the question stays open until an agent judged again (what it asks then may be a new question) or you decide";
+	else if ((q.kind === "placement-unsure" || q.source === "no-link" && q.kind !== "missing-info") && q.agentsNever !== true) until = "the question stays open until an agent judged again with the note and no longer asks it, or you act";
+	return `${until}; its action „${oneLine(primary.label)}“: ${how === "the web UI" ? "in the web UI" : how}`;
 }
 function formatAnswer(project, r) {
 	const { answer, question } = r;
