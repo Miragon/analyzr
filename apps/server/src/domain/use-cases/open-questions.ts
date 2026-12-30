@@ -133,7 +133,7 @@ import {
 import { liveChain, loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { acceptManualPlacement, addPlacementNote } from '../value-chain/placements.ts';
-import { loadPipelineInputs, queueNotedPlacements } from '../value-chain/queue.ts';
+import { loadPipelineInputs, queueNotedPlacements, type KnownHead } from '../value-chain/queue.ts';
 import { placementViews } from '../value-chain/views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
 import { headPass, withPasses, type PassLookup } from './head-passes.ts';
@@ -160,12 +160,12 @@ async function loadChain(
   tx: Tx,
   deps: UseCaseDeps,
   projectId: ProjectId,
-  answers: SubjectAnswers,
+  head: KnownHead,
 ): Promise<{ chain: ChainInput; id: ValueChainId; head: ValueChainRevisionId } | null> {
   const record = await tx.valueChains.findByKey(projectId, VALUE_CHAIN_KEY);
   if (!record || record.deletedSeq !== null || record.headRevisionId === null) return null;
   const state = await loadChainState(tx, record);
-  const inputs = await loadPipelineInputs(tx, state, deps.expectedPlacementProcedure(), answers);
+  const inputs = await loadPipelineInputs(tx, state, deps.expectedPlacementProcedure(), head);
   const unsure: UnsureVerdict[] = [];
   for (const process of inputs.open) {
     const row = inputs.rows.get(process);
@@ -375,7 +375,11 @@ export async function loadOpenQuestionInput(
   const judged = new Set(
     judgements.filter((j) => isCurrent(j, j.procedure, hashes, procedure)).map(pairKey),
   );
-  const chain = await loadChain(tx, deps, projectId, onSubjects);
+  const chain = await loadChain(tx, deps, projectId, {
+    projectFacts,
+    relations,
+    answers: onSubjects,
+  });
   const amendments = await readModelAmendments(tx, projectId);
   const pass = outcome.ok ? outcome.pass : null;
   const pairs = claimPairs(projectFacts, outcome, relations);

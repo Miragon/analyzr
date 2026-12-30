@@ -33,8 +33,8 @@ import { describe, expect, it } from 'vitest';
 import type { PlacementRecord, StoredPlacementAssertion } from '../../src/domain/ports.ts';
 import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
 import { prepareRevision } from '../../src/domain/value-chain/document.ts';
+import { headFactOrder } from '../../src/domain/fact-order.ts';
 import {
-  headFactOrder,
   placementImpact,
   type ChainRead,
   type ChainSide,

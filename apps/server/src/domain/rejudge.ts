@@ -10,7 +10,7 @@
  * chain's task with the models' (`queueAnsweredProcesses`); for a note on a
  * placement that is `queueNotedPlacements` (`value-chain/queue.ts`).
  */
-import type { DeclaredProcedure, ProjectId, TypedPair } from '@analyzr/contracts';
+import type { DeclaredProcedure, ProjectFacts, ProjectId, TypedPair } from '@analyzr/contracts';
 
 import type { Actor } from './actor.ts';
 import { claimPairs } from './claim-pairs.ts';
@@ -45,7 +45,11 @@ import {
 } from './ports.ts';
 import { byRelation, naturalKey } from './relation-state.ts';
 import { loadSubjectAnswers, subjectAnswers, type SubjectAnswers } from './subject-answers.ts';
-import { queueAnsweredProcesses, takeBackPlacementTask } from './value-chain/queue.ts';
+import {
+  queueAnsweredProcesses,
+  takeBackPlacementTask,
+  type KnownHead,
+} from './value-chain/queue.ts';
 
 /**
  * From this many relations on, their histories are read with the project's:
@@ -136,6 +140,7 @@ export interface JudgingProcedures {
 
 /** What {@link requeueAnswered} reads of a project, as the write leaves it. */
 export interface AnsweredLandscape {
+  projectFacts: ProjectFacts;
   /** Every live model with its head's facts hash. */
   models: ReadonlyMap<string, { factsHash: string }>;
   /** The relations that are not obsolete. */
@@ -249,6 +254,12 @@ export function modelsToAsk(
   return out;
 }
 
+const headOf = ({ projectFacts, relations, subjectAnswers }: AnsweredLandscape): KnownHead => ({
+  projectFacts,
+  relations,
+  answers: subjectAnswers,
+});
+
 const headHashes = (on: AnsweredLandscape): Map<string, string> =>
   new Map([...on.models].map(([key, m]) => [key, m.factsHash]));
 
@@ -270,8 +281,7 @@ export async function requeueAnswered(
 ): Promise<void> {
   const models = modelsToAsk(on, changed, procedures.relations);
   if (models.size > 0) await requeueAfterLoss(tx, actor, projectId, models, 'human note');
-  const { subjectAnswers: answers } = on;
-  await queueAnsweredProcesses(tx, actor, projectId, answers, changed, procedures.placements);
+  await queueAnsweredProcesses(tx, actor, projectId, headOf(on), changed, procedures.placements);
 }
 
 /**
@@ -296,7 +306,7 @@ export async function takeBackQueued(
   procedures: JudgingProcedures,
 ): Promise<void> {
   const { subjectAnswers: answers } = on;
-  await takeBackPlacementTask(tx, actor, projectId, answers, changed, procedures.placements);
+  await takeBackPlacementTask(tx, actor, projectId, headOf(on), changed, procedures.placements);
   const procedure = procedures.relations;
   const heads = headHashes(on);
   const judgements = judgementsOn(on, heads, procedure);
@@ -474,6 +484,7 @@ export async function requeueMarksBack(
     actor,
     projectId,
     {
+      projectFacts,
       models: new Map([...heads].map(([key, factsHash]) => [key, { factsHash }])),
       relations,
       histories: byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId)),

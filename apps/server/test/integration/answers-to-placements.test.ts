@@ -15,6 +15,7 @@ import {
   type AnswerSheetResult,
   type AutoAcceptPreview,
   type ClaimedPlacementAnalysis,
+  type OpenQuestionActionResult,
   type PlacementPage,
   type PutModelDryRunResult,
   type SaveAutoAcceptRuleResult,
@@ -25,6 +26,11 @@ import {
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { placementsProcedure, relationsProcedure } from '../../src/app.ts';
+import { createStore } from '../../src/db/store.ts';
+import type { Actor } from '../../src/domain/actor.ts';
+import type { Store } from '../../src/domain/ports.ts';
+import { openQuestionUseCases } from '../../src/domain/use-cases/open-questions.ts';
 import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import {
@@ -348,6 +354,93 @@ describe('an ad-hoc proposal', () => {
     // Judged with it, the process is settled, and a further proposal leaves it so.
     await json(await propose());
     expect(await c.detail()).toMatchObject({ due: 0 });
+  });
+});
+
+describe('what an answer reads', () => {
+  it('is the project’s facts and relations once, for the questions, the models and the chain', async () => {
+    const c = await ChainFixture.create('reads');
+    const reads = { facts: 0, relations: 0 };
+    const base = createStore(database.db);
+    const store: Store = {
+      read: (fn) => base.read(fn),
+      write: (fn) =>
+        base.write((tx) =>
+          fn({
+            ...tx,
+            facts: {
+              ...tx.facts,
+              head: (id, filter) => {
+                // One kind of facts is no read of the whole project.
+                if (filter === undefined) reads.facts++;
+                return tx.facts.head(id, filter);
+              },
+              headProjectFacts: (id) => {
+                reads.facts++;
+                return tx.facts.headProjectFacts(id);
+              },
+            },
+            relations: {
+              ...tx.relations,
+              all: (id) => {
+                reads.relations++;
+                return tx.relations.all(id);
+              },
+            },
+          }),
+        ),
+    };
+    const { analysis } = t;
+    const counted = openQuestionUseCases({
+      store,
+      analysis,
+      clock,
+      notifier: database.notifier,
+      expectedProcedure: relationsProcedure,
+      expectedPlacementProcedure: placementsProcedure,
+    });
+    const { rows } = await database.db.execute(sql`
+      SELECT m.principal_id AS id FROM membership m JOIN project p ON p.id = m.project_id
+      WHERE p.key = 'reads' AND m.role = 'owner'`);
+    const actor = {
+      principalId: (rows[0] as { id: string }).id,
+      kind: 'user',
+      handle: 'owner',
+      clientId: 'analyzr-web',
+      interactive: true,
+      scopes: ['analyzr:read', 'analyzr:review'],
+      binding: null,
+    } as Actor;
+    const taken = async (write: () => Promise<unknown>) => {
+      Object.assign(reads, { facts: 0, relations: 0 });
+      await write();
+      return { ...reads };
+    };
+    const once = { facts: 1, relations: 1 };
+
+    // Reading the questions computes the candidate pass the writes then find kept.
+    const doubt = await c.f.question('placement-unsure', P_SEND);
+    const gap = await c.f.question('missing-info', TRIGGER.from);
+    if (!doubt || !gap) throw new Error('a question is missing');
+    const text = 'Eher Vertrieb.';
+    expect(
+      await taken(() => counted.answerOpenQuestion(actor, 'reads', doubt.id, { text })),
+    ).toEqual(once);
+    expect(await c.detail()).toMatchObject({ due: 1, task: { state: 'queued' } });
+
+    let mark: OpenQuestionActionResult | undefined;
+    expect(
+      await taken(async () => {
+        mark = await counted.actOnOpenQuestion(actor, 'reads', gap.id, { type: 'outside' });
+      }),
+    ).toEqual(once);
+    expect(await c.f.open()).toEqual({ [SENDER]: 'queued' });
+    const answer = mark?.answer;
+    if (!answer) throw new Error('no mark');
+    expect(
+      await taken(() => counted.withdrawOpenQuestionAnswer(actor, 'reads', gap.id, answer.id)),
+    ).toEqual(once);
+    expect(await c.f.open()).toEqual({});
   });
 });
 

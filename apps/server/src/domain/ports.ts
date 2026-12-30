@@ -978,6 +978,14 @@ export interface AssertionRepo {
   listForRelations(projectId: ProjectId, ids: readonly RelationId[]): Promise<StoredAssertion[]>;
 }
 
+/** A live model with what queueing a `relations` task for it reads ({@link TaskRepo.offers}). */
+export interface ModelOffer {
+  model: Pick<ModelRecord, 'id' | 'key'>;
+  head: Pick<RevisionRecord, 'id' | 'factsHash'>;
+  /** Its queued or claimed task: at most one (`analysis_task_open_unique`). */
+  open: { id: AnalysisTaskId; state: TaskState } | null;
+}
+
 export interface TaskRepo {
   /** The model's latest `relations` task (by seq) among `states`. */
   latest(
@@ -991,7 +999,11 @@ export interface TaskRepo {
     valueChainId: ValueChainId,
     states: readonly TaskState[],
   ): Promise<ChainTaskRecord | null>;
+  /** The live models among `modelKeys`, by key in code unit order, in one read. */
+  offers(projectId: ProjectId, modelKeys: Iterable<string>): Promise<ModelOffer[]>;
   insert(t: TaskRecord): Promise<void>;
+  /** Inserts the rows as {@link insert} does, a multi-row INSERT per chunk. */
+  insertMany(rows: readonly TaskRecord[]): Promise<void>;
   /** `cancelled` also clears the assignment and the placement claim. */
   setState(
     projectId: ProjectId,
@@ -1076,7 +1088,7 @@ export interface TaskRepo {
     id: AnalysisTaskId,
     answers: readonly string[],
   ): Promise<void>;
-  setRequeueAfter(projectId: ProjectId, id: AnalysisTaskId): Promise<void>;
+  setRequeueAfter(projectId: ProjectId, ...ids: readonly AnalysisTaskId[]): Promise<void>;
   /**
    * Back to `queued`; the attempt is given back, assignment, placement claim
    * and shown answers are cleared. `requeueAfter` is set until the next claim:

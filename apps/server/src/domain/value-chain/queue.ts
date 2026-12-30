@@ -16,13 +16,14 @@ import {
   type DeclaredProcedure,
   type Fact,
   type PlacementId,
+  type ProjectFacts,
   type ProjectId,
 } from '@analyzr/contracts';
 
 import type { Actor } from '../actor.ts';
+import { headFactOrder } from '../fact-order.ts';
 import type {
   ChainTaskRecord,
-  HeadFact,
   PlacementRecord,
   RelationRecord,
   StoredPlacementAssertion,
@@ -97,15 +98,15 @@ export interface DueInputs<F> {
 }
 
 /** What the pipeline needs to know about a live chain to tell which processes are due. */
-export interface PipelineInputs extends DueInputs<HeadFact> {
+export interface PipelineInputs extends DueInputs<Fact> {
   state: ChainState;
   /** Every placement of the chain, obsolete ones included. */
   placements: PlacementRecord[];
   histories: Map<PlacementId, StoredPlacementAssertion[]>;
-  /** Every head fact of the project. */
-  facts: HeadFact[];
-  /** Every relation of the project. */
-  relations: RelationRecord[];
+  /** Every head fact of the project, as `facts.head` lists them. */
+  facts: Fact[];
+  /** The project's relations; obsolete ones are missing where the caller had read the others. */
+  relations: readonly RelationRecord[];
   /** What people answered to open questions, on the head (M6 S7). */
   answers: SubjectAnswers;
   /** The agent's last verdict per process. */
@@ -202,29 +203,44 @@ export function pipelineInputs<F extends Pick<Fact, 'ref' | 'modelKey' | 'proces
 }
 
 /**
+ * What a caller has read of the project's head, as its transaction leaves it:
+ * on a landscape of hundreds of models the facts and relations are what a read
+ * costs.
+ */
+export interface KnownHead {
+  projectFacts: ProjectFacts;
+  /** All that are not obsolete at least. */
+  relations: readonly RelationRecord[];
+  /** What people answered to open questions, on the head. */
+  answers: SubjectAnswers;
+}
+
+/**
  * Loads what the input hashes rest on and computes the open and due
  * processes of a live chain ({@link pipelineInputs}).
  *
  * @param procedure the procedure placement claims name
- * @param known the answers to open questions on the head, where the caller has them
+ * @param known what the caller has read already
  */
 export async function loadPipelineInputs(
   tx: Tx,
   state: ChainState,
   procedure: DeclaredProcedure,
-  known?: SubjectAnswers,
+  known?: KnownHead,
 ): Promise<PipelineInputs> {
   const projectId = state.chain.projectId;
   const placements = await tx.placements.forChain(projectId, state.chain.id);
   const histories = byPlacement(
     await tx.placementAssertions.listForChain(projectId, state.chain.id),
   );
-  const facts = await tx.facts.head(projectId);
-  const relations = await tx.relations.all(projectId);
+  const projectFacts = known?.projectFacts ?? (await tx.facts.headProjectFacts(projectId));
+  const facts = headFactOrder(projectFacts);
+  const relations = known?.relations ?? (await tx.relations.all(projectId));
   const rows = new Map(
     (await tx.placementInputs.forChain(projectId, state.chain.id)).map((r) => [r.processRef, r]),
   );
-  const answers = known ?? (await loadSubjectAnswers(tx, projectId, { relations }));
+  const answers =
+    known?.answers ?? (await loadSubjectAnswers(tx, projectId, { projectFacts, relations }));
   return {
     state,
     placements,
@@ -391,22 +407,22 @@ export async function queueNotedPlacements(
  * it makes nothing due yet either: its submission brings the follow-up
  * (`submitPlacementAnalysis`).
  *
- * @param answers every answer on the head, as the write leaves it
+ * @param on the head with every answer on it, as the write leaves them
  */
 export async function queueAnsweredProcesses(
   tx: Tx,
   actor: Actor,
   projectId: ProjectId,
-  answers: SubjectAnswers,
+  on: KnownHead,
   changed: ReadonlySet<string>,
   procedure: DeclaredProcedure,
 ): Promise<void> {
-  const touched = answers.processesOf(changed);
+  const touched = on.answers.processesOf(changed);
   if (touched.size === 0) return;
   for (const chain of await tx.valueChains.list(projectId)) {
     if (chain.headRevisionId === null) continue;
     const state = await loadChainState(tx, chain);
-    const inputs = await loadPipelineInputs(tx, state, procedure, answers);
+    const inputs = await loadPipelineInputs(tx, state, procedure, on);
     if (!inputs.due.some((d) => touched.has(d.process))) continue;
     await queuePlacementTask(tx, actor, chain, 'human note', procedure, inputs);
   }
@@ -416,22 +432,24 @@ export async function queueAnsweredProcesses(
  * Cancels a queued placement task that the withdrawn marks `changed` leave
  * with nothing due (M6 S7), whatever queued it: its claim would cancel it as
  * well, but until then the chain would wait for an agent without need.
+ *
+ * @param on the head with every answer on it, as the write leaves them
  */
 export async function takeBackPlacementTask(
   tx: Tx,
   actor: Actor,
   projectId: ProjectId,
-  answers: SubjectAnswers,
+  on: KnownHead,
   changed: ReadonlySet<string>,
   procedure: DeclaredProcedure,
 ): Promise<void> {
-  if (answers.processesOf(changed).size === 0) return;
+  if (on.answers.processesOf(changed).size === 0) return;
   for (const chain of await tx.valueChains.list(projectId)) {
     if (chain.headRevisionId === null) continue;
     const queued = await tx.tasks.latestForChain(projectId, chain.id, ['queued']);
     if (!queued) continue;
     const state = await loadChainState(tx, chain);
-    const { due } = await loadPipelineInputs(tx, state, procedure, answers);
+    const { due } = await loadPipelineInputs(tx, state, procedure, on);
     if (due.length > 0) continue;
     await cancelPlacementTask(tx, actor, chain, queued, 'nothing left to judge');
   }

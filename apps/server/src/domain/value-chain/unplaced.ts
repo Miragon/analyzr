@@ -82,9 +82,9 @@ export function processOwnFields(
 /** The head state an unplaced process is described from. */
 export interface UnplacedContext {
   /** Every head fact of the project. */
-  facts: readonly HeadFact[];
+  facts: readonly Fact[];
   /** {@link factsByProcess} of `facts` (built from them when left out). */
-  byProcess?: ReadonlyMap<string, readonly HeadFact[]>;
+  byProcess?: ReadonlyMap<string, readonly Fact[]>;
   /** The process of a head fact ref (`processOfRefs`). */
   processOf: ReadonlyMap<string, string>;
   /** The relations neighbours and calls come from (live, not rejected). */

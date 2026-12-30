@@ -35,7 +35,7 @@ import { FactsIndex } from '../../src/domain/facts-index.ts';
 import { NO_ANSWERS, subjectVersion, type AnswerRow } from '../../src/domain/subject-answers.ts';
 import { trustRationale, type ModelTrust } from '../../src/domain/trust.ts';
 import { prepareRevision } from '../../src/domain/value-chain/document.ts';
-import { headFactOrder } from '../../src/domain/value-chain/model-impact.ts';
+import { headFactOrder } from '../../src/domain/fact-order.ts';
 import { pipelineInputs } from '../../src/domain/value-chain/queue.ts';
 import { OUTSIDE } from '../../src/domain/value-chain/steps.ts';
 import { AUFTRAG_KEY, RECHNUNG_KEY, auftrag, rechnung } from '../support/amend-fixtures.ts';

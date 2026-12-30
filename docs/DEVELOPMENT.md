@@ -1397,6 +1397,18 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   answers are about. A decision that takes a relation out of `accepted`, or a revoked
   auto-acceptance, brings back the marks it had silenced (`requeueMarksBack`). An accepted relation
   silences only a mark that stands: what was judged under one withdrawn before is judged again.
+  **What an answer reads.** The facts and relations of the whole project are what it costs on
+  hundreds of models, so a write reads each once and hands them on: the open questions are computed
+  from them, and so are the models to ask again and the chain's due processes (`KnownHead` in
+  `value-chain/queue.ts`, which `loadPipelineInputs` takes in place of its own reads; the facts
+  brought into the order of `facts.head` by `headFactOrder`). `requeueAfterLoss` reads all models it
+  is given with their open tasks in one query (`TaskRepo.offers`) and writes the tasks and their
+  events in multi-row statements, so a revoked token or a release costs the same number of
+  statements for one model and for a thousand. Measured on a synthetic project of 300 models with
+  2,300 relations (2026-12-30, before → after): a note on an element 505 → 349 ms and 34,800 →
+  16,500 rows read, a mark withdrawn 599 → 397 ms and 45,200 → 17,700 rows, a token revoked 1.9 →
+  1.2 s and 1,849 → 57 statements. The same 200 random sequences of uploads, claims, answers,
+  marks, decisions and revocations left the same events, tasks and relations with both versions.
   A judgement on a pair no claim names (a `compatible` one without a relation, one found with a
   tool) stays judged and queues nothing, except a no-link that lost its ground (`reopenedPairs`):
   one whose code raised a question (`ASKING_CODES`: `missing-info`, `collaboration`, `call-target`)
@@ -1924,12 +1936,12 @@ chain's open processes on steps (or `@outside`), or says it is unsure; humans de
 page as for ad-hoc proposals. Code: `src/domain/value-chain/{pipeline,queue,unplaced}.ts`,
 `src/domain/use-cases/placement-tasks.ts`, the claim dispatch in `use-cases/analyses.ts`;
 migration `0008_placement_pipeline.sql`. Since M6 S2b's follow-up step 2 `queue.ts`'s
-`loadPipelineInputs` is its reads (placements, histories, `facts.head`, relations, the verdict
-rows, in the same order) plus the pure `pipelineInputs` (`byProcess`, `hashContext`, `hashOf`,
-`open`, `due`), which the write and claim paths and the dry runs share (`claim-golden.test.ts`
-unchanged); `unplaced.ts`'s `factsByProcess` and `processOwnFields` take fact-shaped input, so a
-dry run runs them over the would-be facts ([The placements in the dry
-runs](#provenance-and-the-import-manifest-m6-s2a)).
+`loadPipelineInputs` is its reads (placements, histories, the head facts, relations, the verdict
+rows; facts and relations from the caller where it has them, `KnownHead`) plus the pure
+`pipelineInputs` (`byProcess`, `hashContext`, `hashOf`, `open`, `due`), which the write and claim
+paths and the dry runs share (`claim-golden.test.ts` unchanged); `unplaced.ts`'s `factsByProcess`
+and `processOwnFields` take fact-shaped input, so a dry run runs them over the would-be facts ([The
+placements in the dry runs](#provenance-and-the-import-manifest-m6-s2a)).
 
 **Kinds everywhere.** `claim_analysis`/`POST /analyses/claim` take `kinds` (default
 `["relations"]`; `modelKey` narrows to relations tasks), `GET /analyses/pending?kinds=relations&kinds=placement`
@@ -7260,16 +7272,18 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `auto-accept-preview.test.ts`; integration `answers-to-placements.test.ts` (the chain's task
   alone, the doubt that stays listed, no loop while the agent stays unsure, one follow-up, an ad-hoc
   proposal, an owner's rule, marks taken back, also while an agent holds the claim that showed one
-  or before its late submission, and marks that speak again), `claim-golden.test.ts` and
-  `claim-input-size.test.ts`.
+  or before its late submission, and marks that speak again; a note, a mark and its withdrawal read
+  the project's facts and relations once), `claim-golden.test.ts` and `claim-input-size.test.ts`.
 - M6 S7 step 7, the release, the update: server unit `judge-once.test.ts` (stale by the facts or by
   the procedure), integration `judge-once.test.ts` (an objection outlasts a release until its pair
   is judged again; a relation found on a `compatible` pair survives the partner's first analysis),
   `release-offer.test.ts` (every live model and the chain once, a second start nothing; a claimed
   task's one follow-up, and a verdict it repeats word for word; a last lease that ran out; the offer
-  a mark taken back leaves; rules that leave alone what was open before; a project that fails) and
-  `demo-mode.test.ts` (`main.ts` itself: the read-only demo leaves the step alone, a server that
-  writes runs it once).
+  a mark taken back leaves; rules that leave alone what was open before; a project that fails),
+  `requeue-models.test.ts` (`requeueAfterLoss`: the tasks and events of one write per model, for
+  models without a task, with a queued and a claimed one, deleted and unknown ones; no more
+  statements for twelve models than for one) and `demo-mode.test.ts` (`main.ts` itself: the
+  read-only demo leaves the step alone, a server that writes runs it once).
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when
