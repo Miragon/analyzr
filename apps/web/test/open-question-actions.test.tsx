@@ -1447,6 +1447,129 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
   });
 });
 
+// ------------------------------------------------------------------ the focus after a mark is taken back
+
+describe('the focus after „Markierung zurücknehmen“ (M6 S7)', () => {
+  const [FIRST, MIDDLE, LAST] = [
+    'q-00000000000000b2',
+    'q-00000000000000b3',
+    'q-00000000000000b6',
+  ] as const;
+  const TAB = { path: '/projects/demo/open-questions', group: 'open-questions-done' };
+  const VIEW = { path: '/projects/demo/models/a/order', group: 'model-questions-done' };
+  const withdrawal = (id: string) => `POST ${BASE}/${id}/answers/oqa_01MARK/withdrawal`;
+
+  /** Opens „Erledigte zeigen“ with these marks; with `held`, an answer waits for `release`. */
+  async function open(
+    { path, group }: typeof TAB,
+    ids: readonly string[],
+    held?: { id: string; status?: number },
+  ) {
+    const list = fixtures().map((q) =>
+      ids.includes(q.id)
+        ? {
+            ...q,
+            state: 'answered' as const,
+            answers: [
+              openQuestionAnswer({
+                id: 'oqa_01MARK',
+                questionId: q.id,
+                kind: 'outside-landscape',
+                role: 'outside-mark',
+                text: null,
+              }),
+            ],
+          }
+        : q,
+    );
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const { user } = setup(path, {
+      list,
+      routes: held
+        ? {
+            [withdrawal(held.id)]: async (call) => {
+              await released;
+              return held.status
+                ? json({ title: 'Conflict', status: held.status, code: 'conflict' }, held.status)
+                : actionRoutes(list)[withdrawal(held.id)]!(call);
+            },
+          }
+        : {},
+    });
+    const summary = (await screen.findByTestId(group)).querySelector('summary')!;
+    await user.click(summary);
+    const button = (id: string) =>
+      screen
+        .queryByTestId(group)
+        ?.querySelector<HTMLButtonElement>(
+          `[data-question-id="${id}"] [data-testid="question-withdraw-mark"]`,
+        ) ?? null;
+    /** With the keyboard, as somebody who has no mouse to find the next line with. */
+    const withdraw = async (id: string) => {
+      button(id)!.focus();
+      await user.keyboard('{Enter}');
+    };
+    return { summary, button, withdraw, release: () => release() };
+  }
+
+  for (const [where, at, emptied] of [
+    ['the tab, at last to its count', TAB, 'oq-count'],
+    ['the model view, at last to the heading of its questions', VIEW, 'model-open-questions'],
+  ] as const) {
+    it(`moves to the next line's button, else to the one before, in ${where}`, async () => {
+      const { button, withdraw } = await open(at, [FIRST, MIDDLE, LAST]);
+      await withdraw(MIDDLE);
+      await waitFor(() => expect(button(MIDDLE)).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(button(LAST)));
+      await withdraw(LAST);
+      await waitFor(() => expect(button(LAST)).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(button(FIRST)));
+      await withdraw(FIRST);
+      await waitFor(() => expect(screen.queryByTestId(at.group)).toBeNull());
+      await waitFor(() => expect(document.activeElement?.id).toBe(emptied));
+    });
+  }
+
+  it('stays on the button of a withdrawal that failed', async () => {
+    const { button, withdraw, release } = await open(TAB, [FIRST, LAST], {
+      id: FIRST,
+      status: 409,
+    });
+    const before = button(FIRST)!;
+    await withdraw(FIRST);
+    // What a browser does with a disabled button, and jsdom does not.
+    before.blur();
+    release();
+    await findToast('Markierung nicht zurückgenommen');
+    await waitFor(() => expect(document.activeElement).toBe(before));
+    expect(button(FIRST)).toBe(before);
+  });
+
+  it('is left where somebody took it meanwhile', async () => {
+    const { button, withdraw, release } = await open(TAB, [FIRST, LAST], { id: FIRST });
+    await withdraw(FIRST);
+    const kind = screen.getByLabelText('Art');
+    kind.focus();
+    release();
+    await waitFor(() => expect(button(FIRST)).toBeNull());
+    // (three frames: the move would have come)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.activeElement).toBe(kind);
+  });
+
+  it('moves to the group’s summary where the group was closed meanwhile', async () => {
+    const { summary, button, withdraw, release } = await open(TAB, [FIRST, LAST], { id: FIRST });
+    await withdraw(FIRST);
+    summary.click();
+    await waitFor(() => expect(button(FIRST)).toBeNull());
+    expect(document.activeElement).toBe(document.body);
+    release();
+    await waitFor(() => expect(document.activeElement).toBe(summary));
+    expect(summary.textContent).toBe('Erledigte zeigen (1)');
+  });
+});
+
 // ------------------------------------------------------------------ the model view
 
 describe('actions in the model view’s section (M6 S5c-1)', () => {

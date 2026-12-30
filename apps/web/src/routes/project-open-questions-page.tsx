@@ -20,7 +20,7 @@ import { NoteDialog } from '@/components/open-questions/note-dialog';
 import type { QuestionActor } from '@/components/open-questions/question-actions';
 import {
   ClosedGroup,
-  DoneItem,
+  DoneGroup,
   InfoItem,
   QuestionItem,
 } from '@/components/open-questions/question-item';
@@ -446,18 +446,14 @@ export function OpenQuestionsPage() {
           </ClosedGroup>
         ) : null}
         {view.done.length > 0 ? (
-          <ClosedGroup
-            title="Erledigte zeigen"
-            count={view.done.length}
+          <DoneGroup
+            items={view.done}
+            project={project}
+            canWithdraw={canReview}
             testId="open-questions-done"
             defaultOpen={filters.state === 'answered'}
-          >
-            <ul className="flex flex-col gap-1.5" aria-label="Erledigt">
-              {view.done.map((q) => (
-                <DoneItem key={q.id} q={q} project={project} canWithdraw={canReview} />
-              ))}
-            </ul>
-          </ClosedGroup>
+            emptiedFocusId="oq-count"
+          />
         ) : null}
         {findingsLink}
       </div>

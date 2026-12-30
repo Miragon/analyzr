@@ -1603,7 +1603,9 @@ Where the plan left room:
 - „Erledigte zeigen (n)“ counts the marked items of the card group under the filters (since M6 S7
   the agents' „Angabe fehlt“, too, unless „Art“ says otherwise; the toast after „Markierung
   zurücknehmen“ says that such a question comes back under „Art“, „Angabe fehlt“); a link with
-  `?state=answered` opens it, `?state=open` is the default.
+  `?state=answered` opens it, `?state=open` is the default. A mark taken back moves the focus to
+  the next line's button, else the one before, and with the last to the count (in the model view to
+  the heading of its questions).
 - „Betrifft auch“ is not shown: on both stacks every ref beyond the subject is named by the
   question or its reason already (a pool's flow ends, the other copy, a relation's ends); the
   export and the API keep the refs.

@@ -13,7 +13,7 @@ import type { RefResolver } from '@/lib/refs';
 
 import { NoteDialog } from './note-dialog';
 import type { QuestionActor } from './question-actions';
-import { ClosedGroup, DoneItem, InfoItem, QuestionItem } from './question-item';
+import { ClosedGroup, DoneGroup, InfoItem, QuestionItem } from './question-item';
 import { useActionFocus } from './use-action-focus';
 import { useNoteDialog } from './use-note-dialog';
 
@@ -183,19 +183,14 @@ export default function ModelQuestions({
             </ClosedGroup>
           ) : null}
           {done.length > 0 ? (
-            <ClosedGroup title="Erledigte zeigen" count={done.length} testId="model-questions-done">
-              <ul className="flex flex-col gap-1.5" aria-label="Erledigt">
-                {done.map((q) => (
-                  <DoneItem
-                    key={q.id}
-                    q={q}
-                    project={project}
-                    canWithdraw={canReview}
-                    currentModel={modelKey}
-                  />
-                ))}
-              </ul>
-            </ClosedGroup>
+            <DoneGroup
+              items={done}
+              project={project}
+              canWithdraw={canReview}
+              currentModel={modelKey}
+              testId="model-questions-done"
+              emptiedFocusId="model-open-questions"
+            />
           ) : null}
         </div>
       ) : null}
