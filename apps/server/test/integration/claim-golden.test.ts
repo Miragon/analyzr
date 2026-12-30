@@ -10,7 +10,7 @@
  *
  * A second project, seeded the same way, first gets a note and an outside
  * mark on every open question whose subject is neither a relation nor a
- * placement (S5a, S5c-1: those reach no agent before S7), the mark through
+ * placement (S5a, S5c-1: no claim carries those before S7's release), the mark through
  * the actions route where the item offers it and through the sheet's
  * „Liegt außerhalb der Landschaft“ elsewhere: its claims must equal the
  * first project's.

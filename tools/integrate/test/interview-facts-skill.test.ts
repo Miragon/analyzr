@@ -222,6 +222,9 @@ describe('the skill interview-facts', () => {
         'find_unlinked_events',
         'get_value_chain',
         'get_landscape',
+        'impact_of',
+        'trace_landscape_path',
+        'list_open_questions',
       ]),
     );
     for (const t of named) expect(tools.get(t), t).toBe(true);

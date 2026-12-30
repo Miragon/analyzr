@@ -23,6 +23,7 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { fakeAnalysis, fakeBpmn } from '../support/fake-analysis.ts';
 import { bandFanOut, RECEIVER, SENDER } from '../support/fan-out.ts';
+import { mcpCaller } from '../support/mcp.ts';
 
 const P = 'busy';
 const API = `/api/v1/projects/${P}`;
@@ -100,6 +101,25 @@ describe('reads and writes while the server is too busy for the candidates (blin
       reason: 'server-busy',
     });
     expect(summary.headers.get('cache-control')).toBe('no-store');
+  });
+
+  it('says so over MCP too (M6 S7 step 5)', async () => {
+    const mcp = await mcpCaller(t, (await t.createToken(P, ['analyzr:read'])).secret);
+    try {
+      for (const now of [false, true]) {
+        busy = now;
+        const rest = (await page()).page;
+        const out = await mcp.call('list_open_questions', { projectId: P });
+        expect(out.isError, out.text).toBe(false);
+        expect(out.data?.['candidatesUnavailable']).toBe(now ? 'server-busy' : undefined);
+        expect((out.data as unknown as OpenQuestionPage).items.map((q) => q.id)).toEqual(
+          rest.items.map((q) => q.id),
+        );
+      }
+    } finally {
+      busy = false;
+      await mcp.close();
+    }
   });
 
   it('says that claim-bound is missing, without an ETag a later read could match', async () => {

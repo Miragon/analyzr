@@ -1291,8 +1291,10 @@ export const autoAcceptRuleRevision = pgTable(
  * answered relation or placement. Since M6 S7 (0026) a row keeps what it
  * answered: the item's kind and question and its subject's version. Null
  * means recorded before that, when the dialog promised that a note stays with
- * its question and the export: such an answer reaches no agent, so the
- * columns stay empty even where the item's id would still tell its question.
+ * its question and the export: no claim ever carries such an answer and no
+ * judgement uses it, so the columns stay empty even where the item's id would
+ * still tell its question. Who may read the questions reads it with them, an
+ * agent too (REST, the export, the MCP tool `list_open_questions`).
  */
 export const openQuestionAnswer = pgTable(
   'open_question_answer',

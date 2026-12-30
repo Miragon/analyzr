@@ -207,7 +207,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     );
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], step.io)).toBe(0);
     expect(step.out()).toContain(
-      '  no agent sees it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
+      '  no analysis uses it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
     );
 
     const text = 'Liegt bei der Bank, Kontakt max.muster@example.org oder +49 30 1234567.';
@@ -229,7 +229,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, kept with the question`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  no agent sees it yet; to change the analysis, change the model (e.g. its documentation) and import it again',
+        '  no analysis uses it yet; to change the analysis, change the model (e.g. its documentation) and import it again',
         `  a note leaves the question open; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
         '  warning: the note probably contains an e-mail address (characters 29–50) and a phone number (characters 57–70)',
         '  notes take no names or other personal data, and a recorded note cannot be deleted',

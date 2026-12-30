@@ -319,8 +319,8 @@ holds in every filtered list and in the export. `OpenQuestionPage` gains `totals
 number>` over the whole filtered set, so the badge and the tab's count line come from one
 computation instead of one `limit=1` call per number, and `askByModel: Record<ModelKey, number>`,
 the `ask` items per model whose subject is neither a relation nor a placement (for „Offene
-Punkte“, §2.5). Both are REST only; MCP has no open-questions tool before S7, and S7 decides what
-its output carries.
+Punkte“, §2.5). Both were REST only; since M6 S7 the MCP tool `list_open_questions` carries
+`totals`, never `askByModel`.
 
 One rule of M6 §4.8 a extends: „one question per process“, which drops `process-without-step` for
 held placements, also drops it when an `agent-question` on a placement of the same process or a

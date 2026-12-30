@@ -272,8 +272,8 @@ export function normalizeAnswerText(text: string): string {
  * case: on an agent's question the process becomes due and the chain's task
  * is queued (S5b); a held placement keeps homing its process, so it is not
  * due and no agent gets it until a human decides the hold), else the answer itself
- * (`answer`: shown and exported; it reaches agents only with S7). A note
- * holds the text only, never the kind.
+ * (`answer`: shown and exported with its question, for every reader; no claim
+ * carries it before S7's release). A note holds the text only, never the kind.
  */
 export const OpenQuestionAnswerTarget = z
   .enum(['relation-note', 'placement-note', 'answer'])

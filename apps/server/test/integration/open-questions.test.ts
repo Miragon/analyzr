@@ -8,8 +8,10 @@
  * every relation and value chain finding is an item; ids stay stable across
  * reads and change exactly when what they ask about changes (M6 S5c-1);
  * filters and pages agree; the CSV and Markdown exports round trip, the CSV
- * with its empty answer column and its formula protection. Prints the counts per kind and
- * per gap signal (M6 §8 "S4 as delivered").
+ * with its empty answer column and its formula protection; the MCP tool
+ * `list_open_questions` returns REST's pages without what serves the web, 50 items below
+ * 100 KB (M6 S7 step 5). Prints the counts per kind and per gap signal (M6 §8 "S4 as
+ * delivered") and the tool's sizes.
  */
 import { readFile } from 'node:fs/promises';
 
@@ -31,6 +33,7 @@ import {
   type ValueChainDetail,
   type ValueChainFindingList,
 } from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
@@ -39,6 +42,7 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { listen } from '../support/http.ts';
+import { mcpCaller } from '../support/mcp.ts';
 import { asAgent, claim, post, submission, submit } from '../support/pipeline.ts';
 import { NORDWIND_CHAIN, chainPath } from '../support/value-chain.ts';
 
@@ -50,6 +54,8 @@ const ORDER = 'vertrieb/order-handling';
 const FRAUD_CHECK = `${ORDER}#Call_FraudCheck`;
 const SEND_CONFIRMATION = `${ORDER}#Task_SendConfirmation`;
 const CARRIER = 'logistik/shipping#Participant_Carrier';
+/** What a page of an MCP tool holds at most (CONCEPT §6). */
+const TOOL_PAGE_BYTES = 100_000;
 
 let database: TestDatabase;
 let t: TestApp;
@@ -717,4 +723,113 @@ describe('open questions on nordwind-handel', () => {
       after.filter((q) => q.subject.id !== target.id).map((q) => q.id),
     );
   }, 180_000);
+
+  it('answers list_open_questions over MCP as REST does, without actions and askByModel (M6 S7)', async () => {
+    // On top of the state above: a note on one question, an outside mark on another.
+    const open = await listAll('&state=open&group=ask');
+    const offers = (q: OpenQuestion, type: string) => q.actions.some((a) => a.type === type);
+    const marked = open.find((q) => offers(q, 'outside') && q.subject.type !== 'relation');
+    const noted = open.find((q) => q.kind === 'step-without-process' && offers(q, 'note'));
+    if (!marked || !noted) throw new Error('no question to note or to mark');
+    const NOTE = 'Den Schritt macht die Zentrale in Wien.';
+    const MARK = 'Macht der Dienstleister.';
+    expect((await post(owner, `${BASE}/${noted.id}/answers`, { text: NOTE })).status).toBe(201);
+    expect(
+      (await post(owner, `${BASE}/${marked.id}/actions`, { type: 'outside', note: MARK })).status,
+    ).toBe(201);
+    // And a note as from before migration 0026, without its question: no claim ever carries one, but
+    // who may read the questions reads it with them, over MCP as over REST.
+    const OLD = 'Notiz von vor 0026.';
+    await database.db.execute(
+      sql`INSERT INTO open_question_answer (id, project_id, question_id, subject_type, subject_id,
+                                            kind, text, principal_id, source_kind, seq)
+          SELECT 'oqa_01J9Z3N4X5Q6R7S8T9V0W1X2A1', project_id, question_id, subject_type, subject_id,
+                 kind, ${OLD}, principal_id, source_kind, seq - 1
+          FROM open_question_answer WHERE question_id = ${noted.id}`,
+    );
+
+    // A read token is enough, and gives REST's own page.
+    const asViewer: Call = (path, init) => t.asToken(viewer.secret, path, init);
+    const mcp = await mcpCaller(t, viewer.secret);
+    try {
+      /** Every page of the tool, each equal to REST's: its items and the bytes per page. */
+      const same = async (
+        args: Record<string, string | string[]>,
+        query: string,
+        limit: number,
+      ): Promise<{ items: OpenQuestion[]; bytes: number[] }> => {
+        const out = { items: [] as OpenQuestion[], bytes: [] as number[] };
+        let cursor: string | null = null;
+        do {
+          const after: string = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+          const { askByModel: _counts, ...rest } = await getJson<OpenQuestionPage>(
+            asViewer,
+            `${BASE}?limit=${limit}${query}${after}`,
+          );
+          const answer = await mcp.call('list_open_questions', {
+            projectId: P,
+            ...args,
+            ...(limit === 50 ? {} : { limit }),
+            ...(cursor === null ? {} : { cursor }),
+          });
+          expect(answer.isError, answer.text).toBe(false);
+          const expected = { ...rest, items: rest.items.map(({ actions: _a, ...q }) => q) };
+          expect(answer.data, `${query}${after}`).toEqual(expected);
+          expect(JSON.parse(answer.text), `${query}${after}`).toEqual(expected);
+          out.items.push(...rest.items);
+          out.bytes.push(Buffer.byteLength(answer.text, 'utf8'));
+          cursor = rest.nextCursor;
+        } while (cursor !== null);
+        return out;
+      };
+
+      const all = await same({}, '', 50);
+      expect(all.items).toEqual(await listAll());
+      expect(all.bytes.length).toBeGreaterThan(2);
+      for (const bytes of all.bytes) expect(bytes).toBeLessThan(TOOL_PAGE_BYTES);
+      const [whole] = (await same({}, '', 200)).bytes;
+      console.log(
+        `list_open_questions after the simulation agent: ${all.items.length} items, ` +
+          `pages of 50 with ${all.bytes.join(', ')} bytes, one of 200 with ${whole} bytes`,
+      );
+      expect((await same({}, '', 20)).items).toEqual(all.items);
+      for (const [args, query] of [
+        [{ state: 'open', group: ['ask'] }, '&state=open&group=ask'],
+        [{ group: ['agent', 'info'] }, '&group=agent&group=info'],
+        [{ modelKey: 'vertrieb' }, '&modelKey=vertrieb'],
+        [{ modelKey: ORDER, state: 'open' }, `&modelKey=${encodeURIComponent(ORDER)}&state=open`],
+        [{ kind: 'held' }, '&kind=held'],
+        [{ source: 'signal' }, '&source=signal'],
+        [{ askWho: 'logistik' }, '&askWho=logistik'],
+        [{ state: 'answered' }, '&state=answered'],
+      ] as [Record<string, string | string[]>, string][]) {
+        expect((await same(args, query, 10)).items.length, query).toBeGreaterThan(0);
+      }
+
+      // The notes and marks come along.
+      const answersOf = (id: string) =>
+        all.items.find((q) => q.id === id)?.answers.map((a) => [a.role, a.text]);
+      expect(answersOf(noted.id)).toEqual([
+        ['note', OLD],
+        ['note', NOTE],
+      ]);
+      expect(answersOf(marked.id)).toEqual([['outside-mark', MARK]]);
+    } finally {
+      await mcp.close();
+    }
+
+    // Another project's token learns nothing of this one.
+    await t.createProject('elsewhere');
+    const other = await mcpCaller(t, (await t.createToken('elsewhere', ['analyzr:read'])).secret);
+    try {
+      const refused = await other.call('list_open_questions', { projectId: P });
+      expect(refused.isError).toBe(true);
+      expect(refused.data).toBeUndefined();
+      expect(JSON.parse(refused.text)).toMatchObject({ code: 'not-found', status: 404 });
+      const empty = await other.call('list_open_questions', { projectId: 'elsewhere' });
+      expect(empty.data).toMatchObject({ items: [], nextCursor: null, total: 0 });
+    } finally {
+      await other.close();
+    }
+  }, 120_000);
 });

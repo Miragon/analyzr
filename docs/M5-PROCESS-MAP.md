@@ -3660,7 +3660,8 @@ are REST's body.
   accepted relations only). The descriptions now say each.
 - **Handed on.** The integrate plugin's interview skills list the read tools they may use
   (`tools/integrate/skills/_shared/mcp-read-tools.md`); adding the two is a plugin release and is
-  left for the next one. `list_open_questions` stays M6 S7's.
+  left for the next one. `list_open_questions` stays M6 S7's. (All three since 0.1.20, M6 S7
+  step 5.)
 
 ## 10. Out of scope
 

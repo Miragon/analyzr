@@ -49,6 +49,7 @@ const READ_TOOLS = [
   'get_value_chain',
   'get_value_chain_document',
   'impact_of',
+  'list_open_questions',
   'list_processes',
   'list_projects',
   'list_unplaced_processes',
@@ -678,6 +679,43 @@ describe.each<Negotiation>(['default', 'auto'])('every tool (%s negotiation)', (
     await expectInvalid(c, 'list_unplaced_processes', { projectId: 'contract', limit: 0 });
   });
 
+  it('list_open_questions: the questions without their actions, filtered and paged', async () => {
+    // Not „closes“: a withdrawn proposal does take its question off the list (withdraw_proposal below).
+    const { tools } = await c.listTools();
+    const description = tools.find((x) => x.name === 'list_open_questions')?.description;
+    expect(description).toContain('People answer in that tab; no tool answers a question.');
+    const out = await call(c, 'list_open_questions', { projectId: 'contract' });
+    expect(out.isError, out.text).toBe(false);
+    expect(items(out).length).toBeGreaterThan(1);
+    // The output schema allows neither: they serve the web.
+    expect(out.data).not.toHaveProperty('askByModel');
+    for (const q of items(out)) expect(q).not.toHaveProperty('actions');
+    const { ask } = out.data['totals'] as { ask: number };
+    const asked = await call(c, 'list_open_questions', {
+      projectId: 'contract',
+      state: 'open',
+      group: ['ask'],
+      limit: 1,
+    });
+    expect(asked.data).toMatchObject({ total: ask, items: [{ group: 'ask', state: 'open' }] });
+    expect(asked.data['nextCursor']).toEqual(expect.any(String));
+    for (const bad of [
+      { kind: 'nope' },
+      { source: 'nope' },
+      { state: 'closed' },
+      { group: 'ask' },
+      { group: [] },
+      { group: ['ask', 'nope'] },
+      { modelKey: 'No Key' },
+      { askWho: '' },
+      { limit: 0 },
+      { limit: 201 },
+      { limit: '5' },
+    ]) {
+      await expectInvalid(c, 'list_open_questions', { projectId: 'contract', ...bad });
+    }
+  });
+
   it('answers 404 for another project (key or id) and unknown projects, for every project tool', async () => {
     const calls: [string, Record<string, unknown>][] = [
       ['list_processes', {}],
@@ -691,6 +729,7 @@ describe.each<Negotiation>(['default', 'auto'])('every tool (%s negotiation)', (
       ['get_value_chain', {}],
       ['get_value_chain_document', {}],
       ['list_unplaced_processes', {}],
+      ['list_open_questions', {}],
     ];
     for (const [name, args] of calls) {
       for (const projectId of ['foreign', foreign.id, 'nope', 'prj_01J9Z3N4X5Q6R7S8T9V0W1X2Y3']) {
@@ -1105,16 +1144,27 @@ describe.each<Negotiation>(['default', 'auto'])(
         to: own?.['to'],
         confidence: 0.9,
         rationale: `contract ${negotiation}`,
+        question: 'Gilt das noch?',
       });
       expect(proposed.isError, proposed.text).toBe(false);
       expect(['applied', 'duplicate']).toContain(proposed.data['result']);
       const relation = proposed.data['relation'] as { id: string };
+      // Its question goes with it: agents do take questions off the list, but answer none.
+      const asked = async () =>
+        items(
+          await call(reader, 'list_open_questions', {
+            projectId: 'contract',
+            kind: 'agent-question',
+          }),
+        ).map((q) => (q['subject'] as { id: string }).id);
+      expect(await asked()).toContain(relation.id);
       const withdrawn = await call(agent, 'withdraw_proposal', {
         projectId: 'contract',
         relationId: relation.id,
       });
       expect(withdrawn.isError, withdrawn.text).toBe(false);
       expect(withdrawn.data['id']).toBe(relation.id);
+      expect(await asked()).not.toContain(relation.id);
       expect(
         await problem(agent, 'withdraw_proposal', {
           projectId: 'contract',

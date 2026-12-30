@@ -11,8 +11,10 @@ import { describe, expect, it } from 'vitest';
 
 import { startPromptFile } from '../scripts/texts.ts';
 import { readFacts } from '../src/interview/facts.ts';
+import { guideSkeleton, renderGuide } from '../src/interview/guide.ts';
 import { checkNotes } from '../src/interview/notes.ts';
-import { readQuestionsJson } from '../src/interview/questions.ts';
+import { groupsOf, readQuestionsJson } from '../src/interview/questions.ts';
+import { TECHNICAL_KINDS } from '../src/interview/texts.ts';
 import { scanSpecs } from '../src/spec/bundle.ts';
 import { renderSpec } from '../src/spec/render.ts';
 import type { SpecOrigin } from '../src/spec/types.ts';
@@ -256,6 +258,12 @@ const RELEASES: Readonly<Record<string, string>> = {
   // questions („Angabe fehlt“), its skill says so; analyzr.mjs and analyzr-interview.mjs bundle the
   // contracts of `gaps`.
   '0.1.19': 'b8e43f9446cd06e6cb247179a34da4f638639e8014e198e3e1b7dc7c868a8df8',
+  // M6 S7 step 5: the interview skills may also use impact_of, trace_landscape_path and
+  // list_open_questions; where neither a file nor the CLI gives the questions, interview-guide reads
+  // them with it and writes the guide itself, unchecked and without a record. Of the scripts only
+  // analyzr.mjs changed: a note no claim carries says that no analysis uses it, not that no agent
+  // sees it.
+  '0.1.20': 'a013136bf028d2a795e9d0f48d1238b9a2caf05dcdfdcd42a5962c4296530a8a',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -939,11 +947,94 @@ describe('the skill interview-guide', () => {
         'find_unlinked_events',
         'get_value_chain',
         'get_landscape',
+        'impact_of',
+        'trace_landscape_path',
+        'list_open_questions',
       ]),
     );
     for (const t of named) expect(tools.get(t), t).toBe(true);
     // the write tools only as the never-list's patterns
     for (const [t, readOnly] of tools) if (!readOnly) expect(body, t).not.toContain(t);
+  });
+
+  it('reads the questions over MCP only without a file and the CLI, and says what that costs', async () => {
+    const { body } = await skill('interview-guide');
+    const step1 = sections(body).get('Step 1: The open questions') ?? '';
+    const [sources = '', without = ''] = step1.split('### Without a questions file');
+    // a named file, the CLI's list, the tool, the web's export: in this order
+    const order = [
+      'A file the consultant names',
+      'questions list -p <project>',
+      'read them with `list_open_questions`',
+      'Exportier die offenen Fragen bitte im Web',
+    ].map((s) => sources.replace(/\s+/g, ' ').indexOf(s));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // its arguments and the fields the guide takes are the tool's
+    const file = path.join(REPO_ROOT, 'apps/server/test/integration/__snapshots__/mcp-tools.json');
+    type Schema = { properties: Record<string, Schema>; items: Schema };
+    const { tools } = JSON.parse(await readFile(file, 'utf8')) as {
+      tools: { name: string; inputSchema: Schema; outputSchema: Schema }[];
+    };
+    const tool = tools.find((t) => t.name === 'list_open_questions');
+    for (const arg of ['projectId', 'state', 'group', 'cursor']) {
+      expect(sources).toContain(`\`${arg}\``);
+      expect(tool?.inputSchema.properties, arg).toHaveProperty(arg);
+    }
+    expect(sources).toContain('`nextCursor`');
+    const item = tool?.outputSchema.properties['items']?.items.properties;
+    for (const field of ['text', 'detail', 'subjectLabel', 'context', 'label', 'answers']) {
+      expect(without, field).toContain(`\`${field}\``);
+      expect(item, field).toHaveProperty(field);
+    }
+    // the same questions left out as by the script, the same guide
+    for (const kind of TECHNICAL_KINDS) expect(without, kind).toContain(`\`${kind}\``);
+    const indented = guideSkeleton()
+      .trimEnd()
+      .replace(/^(?=.)/gm, '   ');
+    expect(without).toContain(`\`\`\`\`markdown\n${indented}\n   \`\`\`\``);
+    const flat = without.replace(/\s+/g, ' ');
+    // no script checks this guide: no file for one, no words of the agent's own, no answer sheet
+    expect(flat).toContain('you never write one into `interviews/questions/`');
+    expect(flat).toContain('your own words go into a guide only through the checks of step 4');
+    expect(flat).toContain(
+      'Kein Skript prüft ihn dann, und `/analyzr-integrate:interview-facts` kann die Antworten nicht den Fragen zuordnen, du trägst sie später von Hand ein.',
+    );
+    // the hand-over drops what needs a record: both passages stand in step 5 as named here
+    const byHand = 'Ohne diese Auswertung trägst du die Antworten selbst in analyzr ein: In ';
+    const handOver = body.replace(/\s+/g, ' ').split('## Step 5: Hand over')[1] ?? '';
+    expect(handOver).toContain(` und die Antworten als CSV. ${byHand}`);
+    expect(flat).toContain('without „und die Antworten als CSV“');
+    expect(flat).toContain(
+      '„Die Antworten trägst du in jedem Fall selbst in analyzr ein: …“ in place of „Ohne diese Auswertung trägst du die Antworten selbst in analyzr ein: …“',
+    );
+  });
+
+  it('says what the skeleton, one group from a file, leaves open in a guide without a file', async () => {
+    const { body } = await skill('interview-guide');
+    const without = (body.split('### Without a questions file')[1] ?? '').split('\n## ')[0] ?? '';
+    const flat = without.replace(/\s+/g, ' ');
+    // what the script writes for several groups and a cut …
+    const { items } = readQuestionsJson(await readFile(questionsFixture('json'), 'utf8'));
+    const guide = renderGuide({
+      project: { key: 'p', name: 'P' },
+      date: '2026-10-27',
+      input: 'json',
+      groups: groupsOf(items),
+      items: items.slice(0, 5),
+      total: items.length,
+      notes: null,
+    });
+    const [title = ''] = guide.split('\n');
+    expect(title.split('; ')).toHaveLength(groupsOf(items).length);
+    expect(guide).toContain(` vom 27.10.2026 · die ersten 5 von ${items.length} Fragen `);
+    expect(guide.match(/\n- Betrifft: .*\n- Ansprechpartner: /g)?.length).toBeGreaterThan(1);
+    // … the text says for the guide the agent writes
+    expect(flat).toContain('its date is today, as `<TT.MM.JJJJ>`');
+    expect(flat).toContain('„die ersten 15 von <n> Fragen“ after a cut');
+    expect(flat).toContain('the title joins their labels with „; “');
+    expect(flat).toContain('a line „- Ansprechpartner: …“ after „Betrifft“');
+    expect(flat).toContain('`askWho.stepOwners`, then `askWho.lanes`, each name once');
   });
 
   it('speaks German with „…“ quotes and „du“, to the consultant and in the guide', async () => {

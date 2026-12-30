@@ -1,6 +1,6 @@
 ---
 name: interview-guide
-description: "Turn analyzr's open questions into a German interview guide per contact group: read the open questions from the consultant's workspace (the CLI's JSON list, else the web's Markdown or CSV export), group them by whom to ask (step owners, else lanes) in analyzr's order (the most open decisions first), optionally add what the landscape already says from analyzr's read-only MCP tools, and write the guide with every question verbatim and its id (q-…), so every answer maps back to its question. The guide addresses the interviewees with „du“ and opens with a consent checklist. Never writes to analyzr."
+description: "Turn analyzr's open questions into a German interview guide per contact group: read the open questions from the consultant's workspace (the CLI's JSON list, else the web's Markdown or CSV export) or, without such a file, over analyzr's read-only MCP tools, group them by whom to ask (step owners, else lanes) in analyzr's order (the most open decisions first), optionally add what the landscape already says from analyzr's read-only MCP tools, and write the guide with every question verbatim and its id (q-…), so every answer maps back to its question. The guide addresses the interviewees with „du“ and opens with a consent checklist. Never writes to analyzr."
 argument-hint: "[<questions file>] [--workspace <dir>]"
 disable-model-invocation: true
 ---
@@ -80,7 +80,7 @@ analyzr checkout:
 The guide is made from a file in `interviews/questions/`, best the CLI's JSON list (every field:
 the models, how much each question unlocks, the next action), else the web's Markdown export
 (the server's groups, question and reason apart), else its CSV (question and reason in one cell,
-step owners and lanes joined into one contact).
+step owners and lanes joined into one contact). Without a file, the questions come over MCP.
 
 - A file the consultant names (the argument, or in the chat): never one below `transcripts/`
   (say „Das liegt unter `transcripts/`; den Ordner öffne ich nie.“ and stop). Unless it already
@@ -111,10 +111,56 @@ step owners and lanes joined into one contact).
     "node <S>/analyzr.mjs --url \"<analyzrUrl>\" questions list *"
   ]
   ```
-- When it fails, or with `cli` `null`: „Exportier die offenen Fragen bitte im Web:
+- When it fails, or with `cli` `null`, and the `analyzr-lesen` tools are connected in this session
+  ("Landscape over MCP" in step 3): read them with `list_open_questions` (`projectId` the project
+  key, `state` `"open"`, `group` `["ask", "agent"]`), page after page with `cursor` until
+  `nextCursor` is `null`, and go on with "Without a questions file" below instead of steps 2 to 4.
+- When that is not possible either: „Exportier die offenen Fragen bitte im Web:
   {{text:web-markdown-export}},
   und leg die Datei im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.md` ab, mit dem
   Tag des Exports im Namen. Dann mache ich weiter.“ End the turn.
+
+### Without a questions file
+
+The scripts read only a file, and you never write one into `interviews/questions/`: so you group
+the questions and write the guide yourself, from what `list_open_questions` returned.
+
+1. **Who the guide is for.** Ask as step 2 does, with its additions that apply. A question's group
+   is its `askWho.stepOwners` („Organisationseinheit Lager“), else its `askWho.lanes` („Lanes
+   Disposition, Versand“), else „Ohne Ansprechpartner“ (never its `folder`); the groups stand in
+   the order of their first question, that one last. The questions with `group` `agent` count apart
+   (`leftOut.agent`), and those of the kinds `extractor-loss`, `unjudged` and `amendment-conflict`
+   are the technical ones no guide asks. Add in the same message: „Ich lese die Fragen direkt aus
+   analyzr und schreibe den Leitfaden selbst. Kein Skript prüft ihn dann, und
+   `/analyzr-integrate:interview-facts` kann die Antworten nicht den Fragen zuordnen, du trägst sie
+   später von Hand ein. Willst du beides, exportier die Fragen im Web:
+   {{text:web-markdown-export}},
+   und leg die Datei im Workspace als `interviews/questions/<YYYY-MM-DD>.questions.md` ab, mit dem
+   Tag des Exports im Namen.“ End the turn; with the file, go on with step 2.
+2. **The guide.** Write it to `<workspace>/interviews/guides/<YYYY-MM-DD>-<slug>.md` (today; the
+   first group's label in lowercase ASCII letters, digits and `-`), never over a file that exists
+   (`-2`, `-3` …), in exactly this structure:
+
+   ````markdown
+   {{text:guide-skeleton}}
+   ````
+
+   There is no file, so its date is today, as `<TT.MM.JJJJ>`, and the count reads „die ersten 15 von
+   <n> Fragen“ after a cut. With several groups the title joins their labels with „; “, and each
+   question gets a line „- Ansprechpartner: …“ after „Betrifft“ (`askWho.stepOwners`, then
+   `askWho.lanes`, each name once, with commas; no line without a name).
+
+   It holds the questions of the chosen groups in the tool's order (the first 15 where step 2 says
+   so), every text verbatim, every id unchanged: `text` is the question, `detail` „Warum wir fragen“
+   (after „Laut Agent: “ when `source` is `unsure`, `no-link` or `gap`), `subjectLabel` „Betrifft“,
+   `context` „Notiz zur Vormerkung“, `label` „Vormerkung“, the last of `answers` with `role` `note`
+   „Bisher notiert“. Leave out a line without a value, „<Art>“ (the tool names kinds by id only),
+   „Was die Landkarte schon sagt“, „Nachfragen“ and „Die Landkarte kennt in diesem Bereich“: your own
+   words go into a guide only through the checks of step 4.
+3. **Hand over** as step 5 says, from what you wrote, but without „und die Antworten als CSV“, and
+   with „Die Antworten trägst du in jedem Fall selbst in analyzr ein: …“ in place of „Ohne diese
+   Auswertung trägst du die Antworten selbst in analyzr ein: …“. Name each question whose text holds
+   an e-mail address, a phone number or an IBAN (`F<n>`), never the value.
 
 ## Step 2: Who the guide is for (confirmation 1)
 
