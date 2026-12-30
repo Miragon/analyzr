@@ -58,6 +58,39 @@ import {
 import { currentStances, type StanceView } from '../status.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 
+export const isAgentProposal = (a: { sourceKind: string; kind: string }): boolean =>
+  a.sourceKind === 'agent' && a.kind === 'proposal';
+
+/**
+ * Whether a submission's proposal takes the place of one that an agent had
+ * open from a submission on the same facts: judged once more after a release,
+ * an answer or a mark taken back (M6 S7). Rules act on new proposals; what was
+ * open before stays open for "apply", whatever confidence and wording it comes
+ * back with. One that a submission withdrew in between, such as the no-link
+ * made under a mark that was taken back since, counts as open; one that went
+ * with its token does not.
+ *
+ * @param history the subject's assertions, also those after the trigger
+ */
+export function wasOpen<T extends StanceView & { submissionId: string | null }>(
+  history: readonly T[],
+  trigger: T,
+  sameFacts: (earlier: T) => boolean,
+): boolean {
+  if (trigger.submissionId === null) return false;
+  const before = history.filter((a) => a.seq < trigger.seq);
+  const open = before.filter((a) => isAgentProposal(a) && a.submissionId !== null && sameFacts(a));
+  if (open.length === 0) return false;
+  const live = new Set(currentStances(before));
+  return open.some((a) => {
+    if (live.has(a)) return true;
+    const next = before
+      .filter((b) => b.principalId === a.principalId && b.kind !== 'note' && b.seq > a.seq)
+      .reduce<T | null>((first, b) => (first && first.seq < b.seq ? first : b), null);
+    return next?.kind === 'withdrawal' && next.submissionId !== null;
+  });
+}
+
 /** A rule (its head revision) as the evaluator applies it. */
 export interface AutoAcceptRuleRev {
   ruleId: AutoAcceptRuleId;

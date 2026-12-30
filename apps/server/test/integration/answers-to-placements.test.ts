@@ -391,6 +391,35 @@ describe('an owner’s auto-accept rule', () => {
     await json(await apply('', { expectedCount: count, revision: rule.revision }));
     expect(await statuses()).toEqual({ [P_SEND]: 'proposed', [P_RECEIVE]: 'accepted' });
   });
+
+  it('accepts a process judged again since its neighbour was placed, not one since a mark went', async () => {
+    const c = await ChainFixture.create('rule-neighbour');
+    const placed = async (ref: string) => {
+      const res = await c.f.owner(chainPath(c.f.key, '/placements?limit=50'));
+      return (await json<PlacementPage>(res)).items.find((p) => p.process === ref);
+    };
+    const withdraw = await c.f.mark('missing-info', TRIGGER.from);
+    await c.submit(await c.claim(), [place('step-vertrieb', P_SEND)]);
+    await json(await post(c.f.owner, `${c.f.base}/auto-accept-rules`, RULE), 201);
+    await withdraw();
+    // The same chain and process: what stood open before the rule stays open.
+    const sure = { ...place('step-vertrieb', P_SEND), confidence: 0.9 };
+    await c.submit(await c.claim(), [sure]);
+    expect((await placed(P_SEND))?.status).toBe('proposed');
+
+    // The receiver’s step is new evidence about the sender.
+    await c.f.decide(MESSAGE, { verdict: 'accept' });
+    const receiver = `/placements/${(await placed(P_RECEIVE))?.id}/decision`;
+    await json(await post(c.f.owner, chainPath(c.f.key, receiver), { verdict: 'accept' }));
+    expect(await c.detail()).toMatchObject({ due: 1 });
+    // A decision starts no task; a new model does, and brings what is due along.
+    const other = process('Process_Other', 'Inventur', [{ kind: 'evt_start', id: 'S', name: 'x' }]);
+    expect((await t.putModel(c.f.key, 'c/other', other)).status).toBe(201);
+    const again = await c.claim();
+    expect(again.input.processes.map((p) => p.process)).toContain(P_SEND);
+    await c.submit(again, [{ ...sure, confidence: 0.95 }]);
+    expect((await placed(P_SEND))?.status).toBe('accepted');
+  });
 });
 
 describe('an outside mark', () => {

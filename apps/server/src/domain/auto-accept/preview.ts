@@ -17,7 +17,9 @@
  * process fires. Pipeline proposals count as current when made, and endpoint
  * changes in between are not reconstructed; the placements' other-agent-unsure
  * safeguard cannot be rebuilt either (`placement_input` is mutable memory):
- * documented approximations. An answer to an open question about an end, or
+ * documented approximations, as is a placement judged again since a neighbour
+ * of its process was placed: a rule may accept it, the replay takes it for one
+ * that was open before. An answer to an open question about an end, or
  * about a placement's process, is human input from its seq until its
  * withdrawal (M6 S7); of those, only the ones that hold for the elements as
  * they are now. A rule for derived calls (M6 S2c-3) fires at
@@ -74,6 +76,7 @@ import {
   isDerivedCallProposal,
   ruleMatches,
   triggerOf,
+  wasOpen,
   type AutoAcceptRuleRev,
   type AutoAcceptVerdict,
   type CallerTrust,
@@ -583,6 +586,8 @@ function replayRelations(
       // Nor where somebody had answered a question about an end (M6 S7).
       if (side.answers.touchedAt({ from: relation.fromRef, to: relation.toRef }, p.seq)) continue;
       if (rule.proposedBy === 'rule' && derived?.amendmentConflict) continue;
+      // Nor one that takes the place of an open one on the same facts (M6 S7).
+      if (wasOpen(history, p, (e) => e.fromHash === p.fromHash && e.toHash === p.toHash)) continue;
       const prefix = upTo(history, p.seq);
       if (recomputeStatus(prefix).status !== 'proposed') continue;
       if (others.some((id) => takenInReality(id, p.seq))) continue;
@@ -690,6 +695,12 @@ function replayPlacements(side: PlacementSide, rule: AutoAcceptRuleRev): Replaye
         if (deletedSeq !== null && deletedSeq <= p.seq) continue;
         // Nor where somebody had answered a question about the process (M6 S7).
         if (side.answers.processTouchedAt(processRef, p.seq)) continue;
+        // Nor one that takes the place of an open one on the same chain and process.
+        if (
+          wasOpen(history, p, (e) => e.stepHash === p.stepHash && e.processHash === p.processHash)
+        ) {
+          continue;
+        }
         if (recomputePlacementStatus(upTo(history, p.seq)).status !== 'proposed') continue;
         let ok = true;
         for (const q of process) {

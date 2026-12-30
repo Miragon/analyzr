@@ -1085,6 +1085,12 @@ describe('a pair that is only search space', () => {
     await f.submit(agent, marked, [], [noLink(MESSAGE, outside), noLink(far, outside)]);
     expect((await f.relation(far))?.status).toBe('obsolete');
     expect(await f.open()).toEqual({});
+    // A rule made since accepts what is new, not what had stood open before the mark.
+    const rule = { kind: 'relation', tier: 'semantic', minConfidence: 0.5, enabled: true };
+    await json(
+      await post(f.owner, `${f.base}/auto-accept-rules`, { ...rule, name: 'Gleicher Sinn' }),
+      201,
+    );
 
     await withdraw();
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });

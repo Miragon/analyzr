@@ -42,7 +42,7 @@ import type {
 import type { ProposalContext } from '../proposals.ts';
 import type { DerivedProposal } from '../recompute.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
-import { currentStances, sameProcedure, type StanceView } from '../status.ts';
+import { currentStances, sameProcedure } from '../status.ts';
 import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { placementKey } from '../value-chain/placement-state.ts';
 import type { PlacementContext } from '../value-chain/placements.ts';
@@ -55,7 +55,9 @@ import {
   evaluateRelationAutoAccept,
   hasReconstructedEndpoint,
   isDerivedCallProposal,
+  isAgentProposal,
   triggerOf,
+  wasOpen,
   type AutoAcceptRuleRev,
 } from './evaluate.ts';
 import { recordPlacementAutoAccept, recordRelationAutoAccept, type Cause } from './record.ts';
@@ -155,29 +157,6 @@ export interface AutoAcceptedCall {
 export interface RelationTrigger {
   relation: RelationRecord;
   assertion: AssertionRecord;
-}
-
-const isAgentProposal = (a: { sourceKind: string; kind: string }) =>
-  a.sourceKind === 'agent' && a.kind === 'proposal';
-
-/**
- * Whether a submission's proposal takes the place of one that an agent had
- * open from a submission on the same facts: judged once more after a release,
- * an answer or a mark taken back (M6 S7). Rules act on new proposals; what was
- * open before stays open for "apply", whatever confidence and wording it comes
- * back with.
- *
- * @param history the subject's assertions, also those after the trigger
- */
-function wasOpen<T extends StanceView & { submissionId: string | null }>(
-  history: readonly T[],
-  trigger: T,
-  sameFacts: (earlier: T) => boolean,
-): boolean {
-  if (trigger.submissionId === null) return false;
-  return currentStances(history.filter((a) => a.seq < trigger.seq)).some(
-    (a) => isAgentProposal(a) && a.submissionId !== null && sameFacts(a),
-  );
 }
 
 const byNaturalKey = (a: RelationRecord, b: RelationRecord): number =>
@@ -391,6 +370,8 @@ export interface PlacementAutoAcceptInputs {
   hashOf(processRef: string): string;
   /** The `placement_input` rows before this write, by process. */
   priorRows: ReadonlyMap<string, { principalId: PrincipalId; outcome: string; inputHash: string }>;
+  /** Whether a process's row before this write still stands but for the answers given since. */
+  priorStands(processRef: string): boolean;
   /** The live generation of each step element. */
   live: ReadonlyMap<string, number>;
   /** What people answered to open questions (M6 S7). */
@@ -437,7 +418,20 @@ export async function autoAcceptPlacements(
     const placement = ctx.placements.get(key) ?? t.placement;
     const history = ctx.histories.get(placement.id) ?? [];
     const a = t.assertion;
-    if (wasOpen(history, a, (e) => e.stepHash === a.stepHash && e.processHash === a.processHash)) {
+    // The digests know nothing of the neighbours: a verdict that no longer stands although the
+    // procedure is the same was asked for by new evidence, which rules act on as ever.
+    const standing = inputs.priorStands(placement.processRef);
+    const procedure = a.declared?.procedure ?? null;
+    if (
+      wasOpen(
+        history,
+        a,
+        (e) =>
+          e.stepHash === a.stepHash &&
+          e.processHash === a.processHash &&
+          (standing || !sameProcedure(e.declared?.procedure ?? null, procedure)),
+      )
+    ) {
       continue;
     }
     const live = currentStances(history).some((s) => s.id === a.id);

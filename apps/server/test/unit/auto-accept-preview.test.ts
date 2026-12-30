@@ -212,6 +212,30 @@ describe('history replay (relations)', () => {
     expect(history).toMatchObject({ autoUnreviewed: 1, rejected: 1, accepted: 0, precision: 0 });
   });
 
+  it('leaves one that takes the place of an open one on the same facts, as the rule does (M6 S7)', () => {
+    const fires = (between: StoredAssertion[], over: Partial<StoredAssertion> = {}) => {
+      const first = ra('r1', AGENT, 'proposal', { confidence: 0.6 });
+      const rest = between.map((a) => ({ ...a, seq: ++seq }));
+      const history = [
+        first,
+        ...rest,
+        ra('r1', AGENT, 'proposal', over),
+        ra('r1', OWNER, 'decision'),
+      ];
+      const side = relationSide([{ id: 'r1', history }]);
+      return replayHistory({ kind: 'relation', relations: side }, rule()).history.wouldAccept;
+    };
+    const withdrawn = (submissionId: string | null) => [
+      ra('r1', AGENT, 'withdrawal', { submissionId } as Partial<StoredAssertion>),
+    ];
+    expect(fires([])).toBe(0);
+    // A submission withdrew it in between, as under a mark taken back since; or its token went.
+    expect(fires(withdrawn('sbm_2'))).toBe(0);
+    expect(fires(withdrawn(null))).toBe(1);
+    // Another version of the model is new.
+    expect(fires([], { fromHash: 'h-a2' })).toBe(1);
+  });
+
   it('ignores proposals after the first human assertion, and blocked ones', () => {
     const side = relationSide([
       {
