@@ -8655,7 +8655,12 @@ the plan left open, the texts settle so:
 - **An answer on an element without a pair** sends the agent into its partner search again, also
   over `compatible` pairs whose no-links are older than the answer; the fact is reported again only
   if it is still missing. An answer about a process or a pool is read at every pair it touches, not
-  only at the ends it names.
+  only at the ends it names. No claim shows which element a partner's pool talks to, so the
+  text sends the agent to that file's collaboration.
+- **What a left-out pair costs** (§3, §10, §11): an agent's proposal made under an earlier
+  procedure goes when its pair was assigned and is left out, and after the update every agent's
+  proposal is one. So an agent that runs out of calls or room judges those first, the rule tier's
+  proposals last.
 - **A suspected modelling gap** is reported, never asked: the question on a valid pair that 0.2.1
   allowed for it is gone, so no agent reads the rule with two meanings. What is a gap stands in §11
   alone, and it is one rule: the lack kept the agent from judging a pair or finding a partner.
@@ -8675,13 +8680,14 @@ the plan left open, the texts settle so:
   unsure do not make more processes unsure; `several-steps` is only for a process nothing decides
   about, since one that fits a step better is placed with a question. An `outside` mark on an
   element never puts its process on `@outside`. The gaps of a placement submission stay postponed
-  (decision 62 (4)); the text says never to send them.
+  (decision 62 (4)); the text says never to send them. Without a task (§13) the list of processes
+  shows no answers, so the text has the agent read them with `list_open_questions` first.
 - **Personal data**: both texts forbid names of people, e-mail addresses, phone numbers and IBANs in
   everything an agent writes. The hint of step 4 stays the only check.
 - **Pinned by tests**: the limits, the gap and unsure kinds, the no-link codes, the refusal reasons
   and the values of `derived.kind`, each against the contracts, and the fields of `model`, of its
   processes and of `answers`.
-- **Cost**: the relations text grew from 39 to 46 KB, the placements text from 23 to 24 KB,
+- **Cost**: the relations text grew from 39 to 47 KB, the placements text from 23 to 25 KB,
   both in the agent's context for a whole run.
 
 **S7 step 7: the first look** (2026-12-30, Claude Sonnet 5.6, on a stack of its own; nothing of it is

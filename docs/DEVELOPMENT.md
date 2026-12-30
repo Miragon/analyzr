@@ -1438,16 +1438,17 @@ The simulation agent is bound by it only where its words stand alone in „Offen
 `missing-info` reasons and unsure reasons are German, its rationales, questions and the summary
 still English.
 
-**Judge each pair once (0.2.0).** The rule "repeat every pair you still support" of `0.1.0` is
-gone: a submission withdraws only judgements made on another version of its model or under another
-procedure, and current ones stay without repetition ([Submissions](#analysis-pipeline-and-review-m2),
-[judge each pair once](#judge-each-pair-once)). The procedure has agents judge their pairs (the
-`rule`, `key` and `lexical` candidates and the relations listed in neither `judged` nor `skip`,
-except those a decision settles), give every pair they examine a verdict, `compatible` candidates
-and partner-search hits included, so a no-link for each one they reject (`type` required), leave
-`judged` and `skip` pairs alone, contradict a `judged` verdict only with concrete evidence by a
-judgement of their own, and keep `uncovered` at 0. A pair that fails the endpoint rules gets no
-no-link (the code `invalid-endpoint` is gone); reviewers now see no-links on the relation.
+**Judge each pair once (0.2.0).** The rule "repeat every pair you still support" of `0.1.0` is gone:
+a submission withdraws only judgements made on another version of its model or, where it judges
+their pair, under another procedure, and current ones stay without repetition
+([Submissions](#analysis-pipeline-and-review-m2), [judge each pair once](#judge-each-pair-once)).
+The procedure has agents judge their pairs (the `rule`, `key` and `lexical` candidates and the
+relations listed in neither `judged` nor `skip`, except those a decision settles), give every pair
+they examine a verdict, `compatible` candidates and partner-search hits included, so a no-link for
+each one they reject (`type` required), leave `judged` and `skip` pairs alone, contradict a `judged`
+verdict only with concrete evidence by a judgement of their own, and keep `uncovered` at 0. A pair
+that fails the endpoint rules gets no no-link (the code `invalid-endpoint` is gone); reviewers now
+see no-links on the relation.
 
 **Delivery.** One text, three ways:
 
@@ -3638,7 +3639,8 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   `analyzr questions` ([The `analyzr` CLI](#the-analyzr-cli)). The German labels of kinds and
   sources are the zod-free `@analyzr/contracts/open-question-labels`, shared by the export and the
   web. Agents read them with the MCP tool `list_open_questions` since M6 S7 step 5 ([MCP](#mcp));
-  no claim input carries them yet.
+  since step 7 claims carry what people answered to them (`answers`, each with its question), never
+  the open questions themselves.
 - **Answers (S5a):** `POST …/open-questions/{q}/answers` (`{text, kind}`; 201 `recorded`, 200
   `unchanged` when the item's latest answer has the same kind and text, 404 for an id that names
   no current item) and `POST …/open-questions/answers?dryRun=true|false` (the rows of a filled-in

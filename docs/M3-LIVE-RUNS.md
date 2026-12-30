@@ -8,7 +8,7 @@ Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agen
 Reference: [DEVELOPMENT.md](DEVELOPMENT.md)
 
 The owner's guide to the live runs of the relations procedure `analyzr-relations@0.2.1`
-(and, since M4 S5, of the placements procedure `analyzr-placements@0.1.0`: [step 6a](#6a-placements-m4b-analyzr-placements010))
+(and, since M4 S5, of the placements procedure `analyzr-placements@0.1.0`: [step 6a](#6a-placements-m4b-analyzr-placements020))
 ([`packages/procedures/relations.md`](../packages/procedures/relations.md)): an LLM agent
 (Claude Code or Claude Desktop on your Claude subscription) works a fresh project seeded from the
 eval corpus, `pnpm eval:live` records what it submitted and scores it, and the live gate decides
@@ -496,15 +496,16 @@ live gate analyzr-relations@0.2.1 / nordwind-handel / claude-sonnet-5-6 (dev): I
 | `INCOMPLETE` | fewer than 3 runs, or no baseline | 0 |
 | `pass` | at least 3 runs, a baseline, no failure | 0 |
 
-The baseline is the mean recall of the live runs of the highest earlier version of the procedure
-on that landscape with the same `llmModel`, else the `agent-sim` recording of the same version
-(whatever its model). No earlier version of the procedure has live runs (`0.1.0` and `0.2.0` never had one),
-so the baseline of every model is the simulation agent's 78.6 % on `nordwind-handel`: the mean
-recall of a model's live runs must stay at 73.6 % or above. Recall and precision are those of the
-proposals, without the rule tier. Exit 1 also for a runtime error (analyzr unreachable, 401, 404, no
-done analyses, invalid data); exit 2 for a usage error (unknown option, no `--project` or token, a
-landscape not in the corpus, analyses of models the landscape does not have), which prints the usage
-and writes nothing.
+The baseline is the mean recall of the live runs of the highest earlier version of the procedure on
+that landscape with the same `llmModel`, else the `agent-sim` recording of the same version
+(whatever its model). For `0.3.0` that is, with `claude-sonnet-5-6`, the three live runs of `0.2.1`
+on that landscape, with every other model the simulation agent under `0.3.0`. On `nordwind-handel`
+both are at 78.6 %, so the mean recall of a model's live runs must stay at 73.6 % or above.
+`nordwind-gaps` has no live run of an earlier version, so there every model is measured against the
+simulation agent. Recall and precision are those of the proposals, without the rule tier. Exit 1
+also for a runtime error (analyzr unreachable, 401, 404, no done analyses, invalid data); exit 2 for
+a usage error (unknown option, no `--project` or token, a landscape not in the corpus, analyses of
+models the landscape does not have), which prints the usage and writes nothing.
 
 A warning `eval:live: warning: the run declared analyzr-relations@…; the current procedure is
 analyzr-relations@0.3.0` means the container served another procedure than the checkout: rebuild
@@ -572,7 +573,7 @@ Holdout rules:
   no counts; [holdout headline view](../eval/README.md#holdout-headline-view)). Tune nothing
   against those ranges either.
 
-## 6a. Placements (M4b): `analyzr-placements@0.1.0`
+## 6a. Placements (M4b): `analyzr-placements@0.2.0`
 
 The value chain's placement pipeline (M4 S5, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §3.2) has
 its own procedure, skill and live gate; a placement run is a run of its own, in its own fresh
@@ -617,7 +618,7 @@ pnpm eval:replay                        # commit the recording with the reports
   chain, and `eval:live` refuses a run whose task saw another chain content ("not comparable
   (edited chain)"). Reviewing placements is fine afterwards; it does not change the recording.
 - The recording lands at
-  `eval/recordings/analyzr-placements@0.1.0/<agent>/<llmModel>/<landscape>.jsonl`; `eval:live`
+  `eval/recordings/analyzr-placements@0.2.0/<agent>/<llmModel>/<landscape>.jsonl`; `eval:live`
   prints the placement score line (precision, recall, recall@1 next to `baseline-prefix/1`,
   traps at ≥ 0.8, unsure, skipped) and the **placement live gate**: per procedure, landscape and
   model, **fail** if a run places a process on a must_not step at confidence ≥ 0.8 or the mean
@@ -682,8 +683,8 @@ gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: threshold
 The gap gate needs three runs on each of the two landscapes with one model. What it measures, and
 over what, is in [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). Its limits are
 proposals until you confirm them: **thresholds open** is neither a pass nor a failure, and the exit
-code stays that of the live gate. The live gate of `nordwind-gaps` itself is `INCOMPLETE` while no
-earlier version and no simulation agent has a recording there.
+code stays that of the live gate, which takes the simulation agent as its baseline there
+([step 5](#5-record-and-score)).
 
 Never change `eval/gaps/nordwind-gaps/expected-gaps.yaml` after a run, whatever the run says: its
 plants decide what an agent has to report, its natural gaps what counts as a false one. A second

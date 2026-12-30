@@ -425,8 +425,11 @@ texts"); its live runs are open. What an agent does differently from `0.2.1`:
    open. A call without a target stays unlinked, as in `0.2.1` (§8.9 item 5), also where its label
    equals a process name. How a file came about (`derived.kind`) changes no confidence band (M6
    decision 30 (2)).
-6. **No personal data** in any text it submits (§1), and what a verdict after a note or an answer
-   withdraws (§10).
+6. **What a submission withdraws** (§10): a judgement of an earlier procedure only where its pair is
+   judged, a proposal also where the pair was assigned and left out; and what a verdict after a note
+   or an answer withdraws. So an agent that runs out of calls (§3) or supports more than 200 pairs
+   (§11) judges first the relations an agent had proposed, which would be gone otherwise.
+7. **No personal data** in any text it submits (§1).
 
 ## Out of scope
 
