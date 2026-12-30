@@ -8542,12 +8542,18 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   as a rule no `compatible` pair without a relation, which nobody would take up again. An answer
   that touches only such pairs is shown in the next claim and queues nothing.
 - **A no-link that lost its ground is judged again, also on a `compatible` pair without a
-  relation:** one coded `missing-info` once somebody answers at one of its ends, since that answer
-  is what the agent had asked for; and one whose claim showed an outside mark there that was
+  relation:** one whose code raised an open question (`missing-info`, `collaboration`,
+  `call-target`) once somebody answers at one of its ends, since that answer is what the agent had
+  asked for; and one whose claim showed an outside mark there that was
   withdrawn since, since the mark may be all it rests on, and a link it had ended would stay lost.
   The pair goes to the model whose agent wrote the no-link, in the same transaction, and to no
   other; its claim lists it as `again` with that no-link's reason, since nothing else in the claim
-  would tell the agent, least of all after a mark is taken back. A mark set and withdrawn before an agent judged with it leaves nothing behind.
+  would tell the agent, least of all after a mark is taken back. A mark set and withdrawn before an
+  agent judged with it leaves nothing behind.
+- **A pair a person linked by hand is no agent's to judge.** „Verknüpfen“ writes a `manual` relation
+  where no proposal exists, and it settled only itself: a claim showed the link as accepted and
+  still assigned the pair. Now it settles every pair of its two ends. Taken back, the pair goes to
+  the agents that never judged it.
 - **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
   first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
   relation notes they are not cut, since people write the decisive word at the end. Only where they
@@ -8600,7 +8606,9 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   an answer about a process with more pairs than one claim names (500, or 400 KB), what is left out
   waits as a finding, like every pair beyond the bound. On a `compatible` pair that is no relation
   only the two kinds of no-links above are reopened: one with another code stays, whatever is said
-  about its ends, and so does what exceeds the 500 pairs of its model's claim.
+  about its ends, and so does what exceeds the 500 pairs of its model's claim. Such a no-link that
+  an upload makes current again (the partner's old version comes back) after somebody answered waits
+  for the next task of the model whose agent wrote it, since the upload queues only its own model.
 
 **Placements: the same answers reach the agent that places processes.** No migration of its own.
 
@@ -8662,6 +8670,7 @@ under a new version no verdict is current; that alone queues nothing.
   since the procedure is part of its basis, and to a rule each would be new. So one that an agent
   had open on the same facts stays open, also with another confidence or wording, and waits for
   "apply" as the rules page promises; a pair or a step proposed only now goes to the rules as ever.
+  The same holds later, whenever an answer or a mark taken back has an open proposal judged again.
 
 **S7 step 7: the texts** (2026-12-29, part of the release): `analyzr-relations@0.3.0`,
 `analyzr-placements@0.2.0` and the plugin `analyzr` 0.4.0. What an agent does differently is listed

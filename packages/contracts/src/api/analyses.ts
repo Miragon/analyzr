@@ -430,10 +430,10 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
 
 /**
  * A pair no basis and no relation assigns, whose no-link this model's agent
- * judges again since people overtook it: it was coded `missing-info` and
- * somebody answered since, or its claim showed an outside mark that was
- * withdrawn since. `reason` is that no-link's, cut to
- * {@link CLAIM_REASON_CHARS} characters.
+ * judges again since people overtook it: its code had raised a question
+ * (`missing-info`, `collaboration`, `call-target`) and somebody answered
+ * since, or its claim showed an outside mark that was withdrawn since.
+ * `reason` is that no-link's, cut to {@link CLAIM_REASON_CHARS} characters.
  */
 export const ClaimAgain = z
   .object({ type: JudgedType, from: Ref, to: Ref, reason: z.string() })

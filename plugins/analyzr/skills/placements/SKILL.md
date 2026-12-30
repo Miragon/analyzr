@@ -153,7 +153,7 @@ Steering, planning, reporting and controlling go on the management steps; financ
 
 ### 8.7 One home, rarely two
 
-Propose a second step only for a genuinely shared process whose documentation says it serves two steps in equal measure; ask a question then and stay below 0.75 on both. Never spread one process over neighbouring steps to raise the chance of a hit: every extra proposal counts.
+Propose a second step only for a genuinely shared process whose documentation says it serves two steps in equal measure; stay below 0.75 on both then, and ask a question unless a note or an answer already says so. Never spread one process over neighbouring steps to raise the chance of a hit: every extra proposal counts.
 
 ### 8.8 Rule-tier proposals
 
@@ -170,7 +170,7 @@ Confidence is the probability that a reviewer accepts exactly this `(step, proce
 | 0.5–0.74 | The step fits, but another step is plausible, or the evidence is a shared word alone | required |
 | below 0.5 | Do not propose; write an unsure item | |
 
-Hard caps: never 0.75 or more for a placement resting on a folder or a shared word alone, for a second home step, or with a question. Ask only when the answer lies outside the models: „Gehört „Zulassung prüfen“ zu „Zulassung“ oder zu „Bewerbung“?“ Never ask what `notes` or `answers` already say.
+Hard caps: never 0.75 or more for a placement resting on a folder or a shared word alone, for a second home step, or with a question. Ask only when the answer lies outside the models: „Gehört „Zulassung prüfen“ zu „Zulassung“ oder zu „Bewerbung“?“ Never ask what `notes` or `answers` already say; what they settle counts as documented and needs no question.
 
 ## 10. Unsure
 

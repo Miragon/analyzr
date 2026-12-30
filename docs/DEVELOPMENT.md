@@ -1103,12 +1103,12 @@ input, shared out the same way (`claimPairs` in `domain/claim-pairs.ts`, `claimP
 `renderClaimInput` writes them), the rest named by the model's finding `claim-bound`; the optional
 `bounds` says how many it left out (`compatibleOmitted`, `pairsOmitted`) and what the candidate
 pass's partner bound left out of the model (`candidates`: `bounded` with the endpoints and partners,
-or `unavailable` with its reason and no candidates at all)), the partner endpoints they name (keyed
-by ref), and the non-obsolete relations touching the model with the human decision (reason, hold
-note, question, label), an agent's open question and the notes, sorted by type, `from` and `to`
-since owner decision 27 (before, they came in the database's physical row order, which updates and
-vacuum move). M3 added four optional parts, judge each pair once two more and M6 S7 three, so older
-inputs still parse and the format stays `analyzr-claim/1`:
+or `unavailable` with its reason and no candidates but the pairs of `again`)), the partner endpoints
+they name (keyed by ref), and the non-obsolete relations touching the model with the human decision
+(reason, hold note, question, label), an agent's open question and the notes, sorted by type, `from`
+and `to` since owner decision 27 (before, they came in the database's physical row order, which
+updates and vacuum move). M3 added four optional parts, judge each pair once two more and M6 S7
+four, so older inputs still parse and the format stays `analyzr-claim/1`:
 
 - `message_flow` facts carry `from` and `to`: the refs of the element or pool (participant) at
   each end inside the file (`attrs.sourceRef`/`targetRef`). Such a pair is never a relation
@@ -1131,6 +1131,10 @@ inputs still parse and the format stays `analyzr-claim/1`:
   claimant's own. Sorted by pair, then kind, origin, handle and id; left out when empty.
 - `skip` (0.2.0): `{type, from, to, model, reason}`, the candidate pairs a partner model's task
   judges (`claimed` or `queued`); sorted by pair; left out when empty.
+- `again` (M6 S7): `{type, from, to, reason}`, the pairs of the search space this model's agent
+  judges again since people overtook its no-link (`reopenedPairs`, [below](#judge-each-pair-once)),
+  with that no-link's reason cut to 120 characters; sorted by pair, listed among the `candidates` as
+  well; left out when empty.
 - `answers` (M6 S7): what people answered to open questions, `{subject, question, text?, outside?,
   at}`, oldest first (of two that contradict each other the later holds): every answer that counts
   ([below](#judge-each-pair-once)) on an element, process or pool of the model, on the ends of its
@@ -1391,22 +1395,28 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   `requeue_after`, which the next claim clears; since nobody knows after a claim why the task was
   there, giving it back sets the flag. Both include the chain's placement task, by the processes the
   answers are about. A decision that takes a relation out of `accepted`, or a revoked
-  auto-acceptance, brings back the marks it had silenced (`requeueMarksBack`).
+  auto-acceptance, brings back the marks it had silenced (`requeueMarksBack`). An accepted relation
+  silences only a mark that stands: what was judged under one withdrawn before is judged again.
   A judgement on a pair no claim names (a `compatible` one without a relation, one found with a
   tool) stays judged and queues nothing, except a no-link that lost its ground (`reopenedPairs`):
-  one coded `missing-info` when an answer it missed touches the pair, and one whose claim showed an
+  one whose code raised a question (`ASKING_CODES`: `missing-info`, `collaboration`, `call-target`)
+  when an answer it missed touches the pair, and one whose claim showed an
   outside mark there that was withdrawn since. The model whose agent wrote it is assigned the pair,
   at most as many as fit beside the pairs its claim names (`CLAIM_PAIRS`), and the claim lists it as
   `again` with the no-link's reason, and among its `candidates` whatever bound left it out, with
   score 0 where it is none. The other
   model's claim is never assigned it and skips it while that task is open. Claims, whom an answer
   queues, what a withdrawn mark cancels, the counts of pairs to judge and the dry runs all read this
-  one function.
+  one function. An upload that makes such a no-link current again (a revert, a revive) queues only
+  the uploaded model: the pair waits for the next task of the model whose agent wrote it.
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
   relation touching the model whatever its pair's basis (`isAssignedRelation`: not `manual`, not
   obsolete, no missing end; a `compatible` candidate or no candidate at all), without a current
   judgement and without a settling decision (accepted, or rejected with unchanged endpoints; held
-  pairs are judged, and a confirmation is recorded as a judgement while the hold stays) goes to
+  pairs are judged, and a confirmation is recorded as a judgement while the hold stays; an accepted
+  `manual` relation settles every pair of its two ends, whatever type and direction,
+  `settledPairs`, and taking it back queues the models whose claims name one that no agent had
+  judged, `requeueUnlinked`) goes to
   exactly one analysis: (1) the partner model's claimed task, if its lease is live, its stored
   assignment holds the pair and its claim saw this model as it is now: `skip` `claimed` (also for a
   pair that is `compatible` here); (2) else the partner's queued task, if its model key sorts first
@@ -2250,9 +2260,9 @@ revision also says whose proposals it accepts (`proposedBy`: `agent`, every rule
 
 **When a rule accepts.** Only agent proposals newly recorded by a write (outcome `applied` or
 `reopened`; since M6 S7 not one of a submission that replaces an agent's open one from a submission
-on the same facts under another procedure, `wasOpen` in `auto-accept/apply.ts`: a release has every
-pair and process judged again, and what stood open waits for apply, whatever confidence it comes
-back with), at the end of the write's transaction under the project lock, after the result was
+on the same facts, `wasOpen` in `auto-accept/apply.ts`: a release, an answer or a mark taken back
+has a pair or a process judged again, and what stood open waits for apply, whatever confidence it
+comes back with), at the end of the write's transaction under the project lock, after the result was
 computed: relations submissions (after `touchRelations`, before the follow-up), placement
 submissions (after the `placement_input` upsert), `propose_relation` and `propose_placement`
 (since M6 S2c-3 a rule for derived calls in a fifth path instead, "Rules for derived calls" below).
@@ -2550,7 +2560,7 @@ keeps `Usage: analyzr …` with a description that says to run it as
 | `analyzr models external-ids -p <key> [--system <system>] [--json]` (M6 S2a) | agent token or owner key | `GET …/external-ids`: per live model with a declared identity its key, tool id (`-` when the manifest named none) and tool folder, as the newest import declared them (since M6 S2b's follow-up step 5 the model's newest identity row, also for unchanged bytes; a head stored without a manifest keeps the newest row; before, the head's uploaded revision, else the newest revision a manifest declared), the count per system, and a line per tool id several keys carry (`signavio id sid-… on 2 keys: …`, one model twice after `external-id-moved`); `--system` (a lowercase slug, checked before any request) keeps one; the JSON is the response, from which a lost workspace's `keymap.json` is rebuilt |
 | `analyzr questions [list] -p <key> [--model <key or folder>] [--kind <kind>] [--source <source>] [--ask-who <name>] [--state open\|answered] [--group <group>…] [--format text\|md\|csv\|json] [-o <file>]` (M6 S4; `--group` since UX2a) | agent token (`analyzr:read`) or owner key | the open questions ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §4.2); `list` is the default subcommand of `questions` (M6 S5a), so `analyzr questions -p …` lists: `text` (default) and `json` page through `GET …/open-questions` (questions first, then the value chain's findings, then the informational items, each by `unlocks` descending): a header, one line per question (id, unlocks, kind, the first model key with `+N` for more or `-` for steps and the chain, `subject: question` as the server returns them, line breaks folded into one space, `  [answered: outside the landscape]` after a marked item; since S5c-1 also the primary action, and under a question the suggested targets as `„Name“ (ref)` with the proposals a link to each accepts) and `<project> (<filters>): N open questions (kind n, …)` with `, N answered (outside the landscape)` when marks are recorded and, since UX2a, `; groups: ask n, agent n, …` (`no open questions in …` when none match), or every item as one JSON array; `md` (also `markdown`) and `csv` write `GET …/open-questions/export`'s bytes verbatim (the CSV with its byte order mark and the `Antwort` column, empty or holding the item's latest note, without the informational items; both only the `ask` items unless `--group`, `--kind` or `--source` says otherwise); `--group` (`ask`, `agent`, `proposal`, `info`) repeats or takes a comma-separated list, and the list shows every group without it; every flag is checked before any request (`--ask-who`: a lane, one step owner or the folder, exactly, ≤ 200 characters); `-o` writes to a file; since M6 S7 step 4 `md` and `csv` then read the exported items from the list and warn on stderr how many carry an agent's text with likely contact data, with their ids, never the data (`contactWarning`; a list that cannot be read is said and leaves the export standing) |
 | `analyzr questions answer <id> -p <key> --text <text> [--json]`, `analyzr questions answer -p <key> --from <csv> [--dry-run] [--json]` (M6 S5a; notes without kinds since S5c-1) | owner key only (an agent token is refused before any request: only humans answer) | one note (`POST …/open-questions/{q}/answers`; the text normalized as the server stores it, ≤ 2,000 characters; `--kind` is refused since S5c-1 with a hint at `questions outside`; no dry run, the single route has none): what was recorded, where the text landed and what it does by the item's subject and kind (a note never ends the item; its action does, named with where to run it), the personal-data warning; or a filled-in sheet (UTF-8 only; only the rows with an `Antwort` are sent, in one call to `POST …/open-questions/answers`, `--dry-run` previews; an S5a sheet's `Antwortart` still reads, „Liegt außerhalb der Landschaft“ as the outside mark except on a relation or placement item): one line per sent row under its spreadsheet row (blank rows and the header counted), the counts, what agents do with the recorded rows (M6 S7), exit 1 when a filled row is (or would be) left out |
-| `analyzr questions outside <id> -p <key> [--note <text>] [--json]`, `… --undo <answer id>` (M6 S5c-1) | owner key only (an agent token is refused before any request) | the outside mark „Liegt außerhalb der Landschaft“ (`POST …/open-questions/{q}/actions` `{type: 'outside'}`; the item turns `answered`, a second mark is `unchanged`) with the line to undo it; `--undo` withdraws the mark (`POST …/answers/{a}/withdrawal`), the item is open again, where agents judged with the mark at the latest once one has judged without it (M6 S7) |
+| `analyzr questions outside <id> -p <key> [--note <text>] [--json]`, `… --undo <answer id>` (M6 S5c-1) | owner key only (an agent token is refused before any request) | the outside mark „Liegt außerhalb der Landschaft“ (`POST …/open-questions/{q}/actions` `{type: 'outside'}`; the item turns `answered`, a second mark is `unchanged`) with the line to undo it; `--undo` withdraws the mark (`POST …/answers/{a}/withdrawal`), the item is open again if it still arises, where agents judged with the mark at the latest once one has judged without it (M6 S7) |
 | `analyzr questions link <id> -p <key> --to <target>… \| --pair <from> <to> [--note <text>] [--json]` (M6 S5c-1) | owner key only | links the item's anchor to each target (a ref, the key of a model with one process, or a unique process name; an ambiguous or unknown one lists the candidates and sends nothing; `--to` repeats for a dynamic call's possible targets, ≤ 10); an `unjudged` item and a `missing-info` item of no-links (M6 S7) link one of their listed pairs with `--pair`: per relation `wrote the accepted manual relation …` or `accepted the <type> proposal …`, what became of the item, and the web UI's review screen for each relation (to reject a manual one, „Rückgängig“; to change a decision) |
 | `analyzr questions place <id> -p <key> --step <element id>\|@outside \| --process <target> [--note <text>] [--json]` (M6 S5c-1) | owner key only | places the item's process on the step (a manual placement, accepted at once); a step item (`step-without-process`) takes the process with `--process`: where it is placed, what became of the item, and the value chain page of the placement (`?placement=`) to reject it, or to change it when the placement decided an agent's proposal on that step |
 | `analyzr models amend <key> -p <key> --element <id> (--call-target <target> \| --message-name <name> \| --name <label> \| --documentation <text>) [--partner <ref>] [--dry-run] [--yes] [--json]` (M6 S5c-2) | owner key only (an agent token is refused before any request: amendments are human decisions about content, `review` and `write`) | sets one field of one element as an amendment (M6 §4.8 c): reads the element's amendable fields (`GET …/elements/{id}/amendable`, its ETag sent as `If-Match`), resolves a call target as `questions link` does, dry-runs (`POST …/amendments?dryRun=true`) and prints the effect and the cost (the pairs judged again); stops there with `--dry-run`, for a field that is not applicable (exit 1), when nothing changes, and when an agent holds the model's relations task unless `--yes`; else saves with the same `If-Match` and prints the recorded amendment and the new head, computed from the uploaded revision |
@@ -3710,7 +3720,9 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   nothing. Named again it stays, and a withdrawn mark or a revoked token brings it back. A note on
   the card „Was startet …, und womit endet er?“ counts for the gaps that joined it, too
   (`unknown-trigger` or `ambiguous-name` at a nameless start or end): the agents are asked again,
-  and „Laut Agent: …“ leaves the card once they miss nothing more. Nobody is asked for the partner
+  and „Laut Agent: …“ leaves the card once they miss nothing more. So does one on the card of a pool
+  without a process for `missing-partner` and `external-party-unclear` at the process one of its
+  flows joins. Nobody is asked for the partner
   of an element, process or pool a live outside mark names, whichever question the mark answered
   (`partnerNamed`). A mark agents judge on keeps its card when nothing raises its question any more
   (`keptMarks`), so it can still be withdrawn; it is `answered`, so in the web it stands under

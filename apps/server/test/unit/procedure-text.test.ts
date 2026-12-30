@@ -55,6 +55,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { CANDIDATE_WAIT_MS } from '../../src/candidate-passes.ts';
+import { ASKING_CODES } from '../../src/domain/judgements.ts';
 import { GAP_NO_LINK_CODES } from '../../src/domain/open-questions/sources.ts';
 import { CLAIM_COMPATIBLE_CANDIDATES } from '../../src/domain/use-cases/analyses.ts';
 
@@ -282,6 +283,19 @@ describe('the relations procedure text', () => {
     );
   });
 
+  // as `settledPairs` keeps them from every claim
+  it('says that a link a person drew settles the pairs of its two ends (M6 S7)', () => {
+    expect(section('The claim input')).toContain(
+      'an `accepted` one of type `manual`, a link a person drew, settles every pair of its two ends, whatever the type)',
+    );
+    expect(section('Work order for one task')).toContain(
+      '(your proposal, a link in `judged` or an `accepted` relation, a `manual` one included)',
+    );
+    expect(section('Human decisions, existing proposals and supersession')).toContain(
+      'neither propose it nor no-link it, nor, where its type is `manual`, any pair of its two ends.',
+    );
+  });
+
   it('names exactly the finding kinds the server lists', () => {
     const start = '- `findings` with a ref in the model';
     const from = text.indexOf(start);
@@ -379,6 +393,8 @@ describe('the relations procedure text', () => {
 
   it('gives a pair an `outside` mark rules out a code that asks nobody again', () => {
     const asking = [...GAP_NO_LINK_CODES.keys(), 'missing-info'].sort();
+    // an answer to one of these has the pair judged again (`reopenedPairs`)
+    expect([...ASKING_CODES].sort()).toEqual(asking);
     const code = [...noLinkCodes()].filter(([, meaning]) => meaning.includes('`outside` mark'));
     expect(code.map(([name]) => name)).toEqual(['other-context']);
     expect(asking).not.toContain('other-context');

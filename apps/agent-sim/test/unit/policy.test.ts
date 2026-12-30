@@ -6,9 +6,11 @@ import {
   MAX_SUMMARY_CHARS,
   ClaimAgain,
   ClaimAnswer,
+  ClaimFact,
   SubmitAnalysisBody,
   type ClaimCandidate,
   type ClaimInput,
+  type ClaimRelation,
 } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +121,52 @@ describe('decide (sim-policy-1)', () => {
     expect(marked.counts['not-judged']).toBe(d.counts['not-judged']);
     // A note alone rules nothing out.
     expect(decide({ ...claimInput(), answers: [answer(false)] }).relations).toEqual(d.relations);
+  });
+
+  it('reads a mark on a pool as one on the element its flow joins (M6 S7)', () => {
+    const pool = 'vertrieb/orders#Participant_Customer';
+    const input = claimInput();
+    const flow = (from: string, to: string) =>
+      ClaimFact.parse({ ref: 'vertrieb/orders#Flow_1', kind: 'message_flow', label: '', from, to });
+    const answers = [
+      ClaimAnswer.parse({
+        subject: pool,
+        question: 'Wer ist „Kunde“?',
+        outside: true,
+        at: '2026-10-01T10:00:00.000Z',
+      }),
+    ];
+    const left = d.relations.filter((r) => r.from !== ORDERS.shipped);
+    for (const [from, to] of [
+      [ORDERS.shipped, pool],
+      [pool, ORDERS.shipped],
+    ] as const) {
+      const facts = [...input.facts, flow(from, to)];
+      expect(decide({ ...input, facts, answers }).relations).toEqual(left);
+    }
+    // Without the flow the mark speaks about nothing here.
+    expect(decide({ ...input, answers }).relations).toEqual(d.relations);
+  });
+
+  it('leaves the pairs of two ends a person linked by hand alone (M6 S7)', () => {
+    const input = claimInput();
+    const [accepted] = input.relations.filter((r) => r.status === 'accepted');
+    if (!accepted) throw new Error('no accepted relation');
+    const link = (extra: Partial<ClaimRelation>): ClaimRelation => ({
+      ...accepted,
+      id: 'rel_01jz0000000000000000000009',
+      type: 'manual',
+      from: BILLING.shipped,
+      to: ORDERS.shipped,
+      ...extra,
+    });
+    const drawn = decide({ ...input, relations: [...input.relations, link({})] });
+    expect(drawn.counts['skip-accepted']).toBe(d.counts['skip-accepted'] + 1);
+    expect(drawn.relations.map(key)).not.toContain(`${ORDERS.shipped} -> ${BILLING.shipped}`);
+    const taken = link({ status: 'rejected' });
+    expect(decide({ ...input, relations: [...input.relations, taken] }).relations).toEqual(
+      d.relations,
+    );
   });
 
   it('judges a pair of the search space the claim asks about again (M6 S7)', () => {

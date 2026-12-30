@@ -9,8 +9,8 @@
  * - **outside:** `analyzr questions outside <id> -p <project> [--note]`
  *   records the outside mark „Liegt außerhalb der Landschaft“ (the item
  *   turns `answered`; a second mark is `unchanged`); `--undo <answer id>`
- *   withdraws a mark, and the item is open again (where agents judged with
- *   the mark, at the latest once one has judged without it).
+ *   withdraws a mark, and the item is open again if it still arises (where
+ *   agents judged with the mark, at the latest once one has judged without it).
  * - **link:** `analyzr questions link <id> -p <project> --to <target>…
  *   [--note]` links the item's anchor to each target: a live typed proposal
  *   between them is accepted as the human's decision, else an accepted

@@ -244,6 +244,21 @@ function questionFor(type: LinkType, score: number, from: EndpointInfo, to: Endp
 }
 
 /**
+ * The refs a person's outside mark speaks about: its subject and, where that
+ * is a pool, the element at the other end of each of the pool's flows.
+ */
+function markedOutside(input: ClaimInput): Set<string> {
+  const marked = new Set<string>(
+    (input.answers ?? []).filter((a) => a.outside).map((a) => a.subject),
+  );
+  const joined = input.facts.flatMap((f) => {
+    if (f.kind !== 'message_flow' || f.from === undefined || f.to === undefined) return [];
+    return [marked.has(f.from) ? f.to : null, marked.has(f.to) ? f.from : null];
+  });
+  return new Set([...marked, ...joined.filter((ref) => ref !== null)]);
+}
+
+/**
  * Decides on a claim input: proposals (some with questions), no-links, gaps and
  * a summary, ready for `submit_analysis`. Pure and deterministic.
  */
@@ -256,11 +271,15 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
   }
   const endpoint = endpointIndex(input);
   const lacks = missingFacts(input, askAt / 2);
-  const outside = new Set<string>(
-    (input.answers ?? []).filter((a) => a.outside).map((a) => a.subject),
-  );
+  const outside = markedOutside(input);
   const existing = new Map<string, ClaimRelation>(
     input.relations.map((r) => [pairKey(r.type, r.from, r.to), r]),
+  );
+  // A link a person drew settles every pair of its two ends.
+  const byHand = new Set(
+    input.relations
+      .filter((r) => r.type === 'manual' && r.status === 'accepted')
+      .flatMap((r) => [`${r.from}\0${r.to}`, `${r.to}\0${r.from}`]),
   );
   const again = new Set((input.again ?? []).map((a) => pairKey(a.type, a.from, a.to)));
   const counts: Record<Verdict, number> = {
@@ -283,7 +302,7 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
     seen.add(key);
     const rel = existing.get(key);
     let verdict: Verdict;
-    if (rel?.status === 'accepted') verdict = 'skip-accepted';
+    if (rel?.status === 'accepted' || byHand.has(`${from}\0${to}`)) verdict = 'skip-accepted';
     else if (rel?.status === 'held') verdict = 'skip-held';
     else if (rel?.status === 'rejected' && rel.endpointState !== 'changed')
       verdict = 'skip-rejected';

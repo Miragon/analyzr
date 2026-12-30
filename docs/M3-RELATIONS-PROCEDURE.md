@@ -415,7 +415,10 @@ texts"); its live runs are open. What an agent does differently from `0.2.1`:
    the partner ends of its pairs with their processes and pools, as data that weighs like
    documentation, the latest counting where two contradict. After an `outside` mark it searches no
    partner and rules a pair out with `other-context`, the code that raises no open question
-   (`collaboration`, `call-target` and `missing-info` would ask the same again).
+   (`collaboration`, `call-target` and `missing-info` would ask the same again). It judges the pairs
+   in `again` afresh: no-links of its own that people overtook. Where an answer settles which copy
+   of a process holds, it proposes only that one and asks nothing (§8.9). A link a person drew
+   (`manual`) settles every pair of its two ends and counts as their partner in the search.
 4. **Pools** (§8.3): only one named as an outside party is a `collaboration`; one that may be a
    department is judged by the other rules and, if nothing links, reported as
    `external-party-unclear`, as is a message or signal end nothing says the partner of. No fact
