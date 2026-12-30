@@ -7,10 +7,12 @@
  * An agent judgement is a live pipeline proposal stance (a proposal from a
  * submission) or a live no-link. Its basis is the `facts_hash` of both
  * endpoint models as the judging agent saw them plus the declared procedure,
- * and the pair's human notes its claim showed (M6 S5b, owner decision 17):
- * it is current while both hashes equal the heads, the procedure is the one
- * claims name now, and the claim whose submission made it showed the last
- * human note on the pair's relation ({@link sawNotes}).
+ * the pair's human notes its claim showed (M6 S5b, owner decision 17) and the
+ * answers to open questions it showed about the pair's ends (M6 S7): it is
+ * current while both hashes equal the heads, the procedure is the one claims
+ * name now, and the claim whose submission made it showed the last human note
+ * on the pair's relation ({@link sawNotes}) and the answers that touch the
+ * pair as they are now (`SubjectAnswers.missed`).
  */
 import {
   parseRef,
@@ -26,6 +28,7 @@ import {
 
 import type {
   AssertionRecord,
+  ClaimView,
   RelationRecord,
   StoredAssertion,
   StoredNoLink,
@@ -33,6 +36,7 @@ import type {
 } from './ports.ts';
 import { naturalKey } from './relation-state.ts';
 import { currentStances, recomputeStatus, sameProcedure } from './status.ts';
+import type { SubjectAnswers } from './subject-answers.ts';
 
 export type LinkType = TypedPair['type'];
 
@@ -66,9 +70,19 @@ export interface Judgement {
   fromHash: string | null;
   toHash: string | null;
   procedure: DeclaredProcedure | null;
+  /** What people had said that the claim behind it showed; none without a stored submission. */
+  view: ClaimView | undefined;
   /** The claim behind it did not show the pair's last human note ({@link sawNotes}). */
   unseenNote: boolean;
-  /** Current on the facts and the procedure ({@link isCurrent}), without an unseen note. */
+  /**
+   * Current but for the answers to open questions: its claim did not show
+   * those that touch the pair now (`SubjectAnswers.missed`).
+   */
+  unseenAnswer: boolean;
+  /**
+   * Current on the facts and the procedure ({@link isCurrent}) and on what
+   * people said: neither an unseen note nor an unseen answer.
+   */
   current: boolean;
 }
 
@@ -78,9 +92,10 @@ export const modelOf = (ref: string): string => parseRef(ref).modelKey;
 /**
  * Current on the facts and the procedure: both basis hashes equal the head
  * `facts_hash` of their model (a deleted model has no head) and the
- * procedure is the one claims name. The human notes are the other half of
- * the basis ({@link sawNotes}), kept apart: a no-link a note outdated stays
- * listed as an objection until the pair is judged again.
+ * procedure is the one claims name. What people said is the other half of the
+ * basis ({@link sawNotes}, `SubjectAnswers.missed`), kept apart: a no-link a
+ * note or an answer outdated stays listed as an objection until the pair is
+ * judged again.
  */
 export function isCurrent(
   j: { from: string; to: string; fromHash: string | null; toHash: string | null },
@@ -215,6 +230,7 @@ interface LinkBasis<T extends AssertionRecord> {
   stance: T;
   origin: SubmissionOrigin | undefined;
   unseenNote: boolean;
+  unseenAnswer: boolean;
   current: boolean;
 }
 
@@ -227,28 +243,33 @@ function linkBases<T extends AssertionRecord>(
   origins: ReadonlyMap<string, SubmissionOrigin>,
   heads: ReadonlyMap<string, string>,
   procedure: DeclaredProcedure,
+  answers: SubjectAnswers,
 ): LinkBasis<T>[] {
   const notes = lastHumanNotes(relations, histories);
-  return relations.filter(isTyped).flatMap((relation) =>
-    livePipelineProposals(histories.get(relation.id) ?? []).map((stance) => {
+  return relations.filter(isTyped).flatMap((relation) => {
+    const pair = { from: relation.fromRef, to: relation.toRef };
+    return livePipelineProposals(histories.get(relation.id) ?? []).map((stance) => {
       const origin = stance.submissionId === null ? undefined : origins.get(stance.submissionId);
       const unseenNote = !sawNotes(origin?.claimedSeq ?? null, notes.get(relationKey(relation)));
-      const current =
+      const butAnswers =
         !unseenNote &&
         isCurrent(
-          {
-            from: relation.fromRef,
-            to: relation.toRef,
-            fromHash: stance.fromHash,
-            toHash: stance.toHash,
-          },
+          { ...pair, fromHash: stance.fromHash, toHash: stance.toHash },
           stance.declared?.procedure ?? null,
           heads,
           procedure,
         );
-      return { relation, stance, origin, unseenNote, current };
-    }),
-  );
+      const unseenAnswer = butAnswers && answers.missed(origin, pair);
+      return {
+        relation,
+        stance,
+        origin,
+        unseenNote,
+        unseenAnswer,
+        current: butAnswers && !unseenAnswer,
+      };
+    });
+  });
 }
 
 /**
@@ -256,6 +277,7 @@ function linkBases<T extends AssertionRecord>(
  * the origin (the analysed model of the submission) and currency.
  *
  * @param origins the origin of every stored submission (`submissions.origins`)
+ * @param answers what people answered to open questions, on the same landscape as `heads`
  */
 export function linkJudgements(
   relations: readonly RelationRecord[],
@@ -263,9 +285,10 @@ export function linkJudgements(
   origins: ReadonlyMap<string, SubmissionOrigin>,
   heads: ReadonlyMap<string, string>,
   procedure: DeclaredProcedure,
+  answers: SubjectAnswers,
 ): Judgement[] {
-  return linkBases(relations, histories, origins, heads, procedure).map(
-    ({ relation: r, stance: a, origin, unseenNote, current }) => ({
+  return linkBases(relations, histories, origins, heads, procedure, answers).map(
+    ({ relation: r, stance: a, origin, unseenNote, unseenAnswer, current }) => ({
       kind: 'link',
       id: a.id,
       relationId: r.id,
@@ -279,7 +302,9 @@ export function linkJudgements(
       fromHash: a.fromHash,
       toHash: a.toHash,
       procedure: a.declared?.procedure ?? null,
+      view: origin,
       unseenNote,
+      unseenAnswer,
       current,
     }),
   );
@@ -299,14 +324,15 @@ export function currentlyJudged(
   origins: ReadonlyMap<string, SubmissionOrigin>,
   heads: ReadonlyMap<string, string>,
   procedure: DeclaredProcedure,
+  answers: SubjectAnswers,
 ): Set<string> {
   const notes = lastHumanNotes(relations, histories);
   return new Set([
-    ...linkBases(relations, histories, origins, heads, procedure)
+    ...linkBases(relations, histories, origins, heads, procedure, answers)
       .filter((l) => l.current)
       .map((l) => relationKey(l.relation)),
     ...noLinks
-      .map((n) => noLinkJudgement(n, origins, notes))
+      .map((n) => noLinkJudgement(n, origins, notes, answers))
       .filter((j) => j.current)
       .map(pairKey),
   ]);
@@ -314,7 +340,7 @@ export function currentlyJudged(
 
 /**
  * A live no-link as a judgement. `StoredNoLink.current` is the facts and the
- * procedure; the notes come on top here.
+ * procedure; the notes and the answers come on top here.
  *
  * @param notes the last human note per pair ({@link lastHumanNotes})
  */
@@ -322,12 +348,13 @@ export function noLinkJudgement(
   n: StoredNoLink,
   origins: ReadonlyMap<string, SubmissionOrigin>,
   notes: ReadonlyMap<string, HumanNote>,
+  answers: SubjectAnswers,
 ): Judgement {
   const pair = { type: n.type, from: n.fromRef, to: n.toRef };
-  const unseenNote = !sawNotes(
-    origins.get(n.submissionId)?.claimedSeq ?? null,
-    notes.get(pairKey(pair)),
-  );
+  const view = origins.get(n.submissionId);
+  const unseenNote = !sawNotes(view?.claimedSeq ?? null, notes.get(pairKey(pair)));
+  const butAnswers = n.current && !unseenNote;
+  const unseenAnswer = butAnswers && answers.missed(view, pair);
   return {
     kind: 'no-link',
     id: n.id,
@@ -342,8 +369,10 @@ export function noLinkJudgement(
     fromHash: n.fromHash,
     toHash: n.toHash,
     procedure: n.declared.procedure,
+    view,
     unseenNote,
-    current: n.current && !unseenNote,
+    unseenAnswer,
+    current: butAnswers && !unseenAnswer,
   };
 }
 
@@ -426,16 +455,18 @@ export const isAssigned = (c: Pick<Candidate, 'basis'>): boolean => ASSIGNED_BAS
 
 /**
  * The pairs of a claim's assignment it will judge on what is known now
- * (M6 S5b): without those a human noted since the claim, whose judgement
- * will miss the note, so another claim takes them ({@link planClaim}'s rule
- * 1, {@link heldPairs}).
+ * (M6 S5b): without those a human noted, or an answer to an open question
+ * touched (M6 S7), since the claim, whose judgement will miss it, so another
+ * claim takes them ({@link planClaim}'s rule 1, {@link heldPairs}).
  */
 export function heldAssignment(
-  assignment: readonly TypedPair[] | null,
-  claimedSeq: number | null,
+  claim: ClaimView & { assignment: readonly TypedPair[] | null },
   notes: ReadonlyMap<string, HumanNote>,
+  answers: SubjectAnswers,
 ): TypedPair[] {
-  return (assignment ?? []).filter((p) => sawNotes(claimedSeq, notes.get(pairKey(p))));
+  return (claim.assignment ?? []).filter(
+    (p) => sawNotes(claim.claimedSeq, notes.get(pairKey(p))) && !answers.missed(claim, p),
+  );
 }
 
 /** An open task of another model, as a claim sees it. */
@@ -454,7 +485,10 @@ export interface PartnerTask {
 }
 
 export interface ClaimPlan {
-  /** Every current judgement on a pair touching the model. */
+  /**
+   * Every current judgement on a pair touching the model, and those only an
+   * answer to an open question outdated on a pair no claim assigns.
+   */
   judged: Judgement[];
   /** Candidate and relation pairs a partner analysis judges. */
   skip: ClaimSkip[];
@@ -487,7 +521,9 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  * A `compatible` pair that is no assigned relation and that rule 1 does not
  * skip is nobody's assignment: it stays among the candidates as the search
  * space (a basis is per focus model, so the partner may assign the pair at
- * its own claim).
+ * its own claim). So a judgement on a pair no claim assigns stays judged when
+ * an answer to an open question touches it (M6 S7): nobody would judge it
+ * again, and the search space would lose what an agent already found out.
  *
  * @param relations the pairs of the assigned relations touching the model
  * @param judgements the live judgements on pairs touching the model
@@ -496,7 +532,7 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  * @param partnerCandidates pair keys a partner's claim would assign: the
  *   assigned candidates of `generateCandidates(facts, partner)` within the
  *   partner's pair bound (`claimPairs`) and the assigned relations touching
- *   the partner
+ *   the partner; of the model itself, those this claim would assign
  */
 export function planClaim(src: {
   modelKey: string;
@@ -507,7 +543,12 @@ export function planClaim(src: {
   partners: ReadonlyMap<string, PartnerTask>;
   partnerCandidates: (modelKey: string) => ReadonlySet<string>;
 }): ClaimPlan {
-  const judged = sortJudgements(src.judgements.filter((j) => j.current));
+  const isAsked = (key: string, pair: { from: string; to: string }) =>
+    !src.settled.has(key) &&
+    [modelOf(pair.from), modelOf(pair.to)].some((m) => src.partnerCandidates(m).has(key));
+  const judged = sortJudgements(
+    src.judgements.filter((j) => j.current || (j.unseenAnswer && !isAsked(pairKey(j), j))),
+  );
   const judgedKeys = new Set(judged.map(pairKey));
   const relationKeys = new Set(src.relations.map(pairKey));
   const seen = new Set<string>();
@@ -550,34 +591,56 @@ export function planClaim(src: {
 /** What currency reads of a judgement: its pair and its basis. */
 export type JudgementBasis = Pick<
   Judgement,
-  'type' | 'from' | 'to' | 'fromHash' | 'toHash' | 'procedure' | 'unseenNote'
+  'type' | 'from' | 'to' | 'fromHash' | 'toHash' | 'procedure' | 'view' | 'unseenNote'
 >;
 
-/** The pair keys ({@link pairKey}) with a judgement that is current with `heads`. */
+/**
+ * The pair keys ({@link pairKey}) with a judgement that is current with `heads`.
+ *
+ * @param answers what people answered to open questions, on the landscape of `heads`
+ */
 export function currentPairs(
   judgements: readonly JudgementBasis[],
   heads: ReadonlyMap<string, string>,
   procedure: DeclaredProcedure,
+  answers: SubjectAnswers,
 ): Set<string> {
   const out = new Set<string>();
   for (const j of judgements) {
-    if (!j.unseenNote && isCurrent(j, j.procedure, heads, procedure)) out.add(pairKey(j));
+    if (
+      !j.unseenNote &&
+      isCurrent(j, j.procedure, heads, procedure) &&
+      !answers.missed(j.view, j)
+    ) {
+      out.add(pairKey(j));
+    }
   }
   return out;
 }
 
 /**
- * The judgements a human note outdated (M6 S5b): current on the facts and
- * the procedure, but made by a claim that did not show the pair's last note.
- * Their origin models judge the pair again; a judgement stale for another
- * reason has its own trigger (a new head, a procedure's requeue).
+ * The judgements people outdated: current on the facts and the procedure, but
+ * made by a claim that did not show the pair's last note (M6 S5b) or the
+ * answers to open questions that touch the pair now (M6 S7). Their origin
+ * models judge the pair again; a judgement stale for another reason has its
+ * own trigger (a new head, a procedure's requeue).
  */
-export function missingNote<T extends JudgementBasis>(
+export function missingHumanInput<T extends JudgementBasis>(
   judgements: readonly T[],
   heads: ReadonlyMap<string, string>,
   procedure: DeclaredProcedure,
+  answers: SubjectAnswers,
 ): T[] {
-  return judgements.filter((j) => j.unseenNote && isCurrent(j, j.procedure, heads, procedure));
+  return judgements.filter(
+    (j) =>
+      (j.unseenNote || answers.missed(j.view, j)) && isCurrent(j, j.procedure, heads, procedure),
+  );
+}
+
+/** Something about the landscape as it is and as a write would leave it. */
+export interface Sides<T> {
+  before: T;
+  after: T;
 }
 
 /**
@@ -586,16 +649,20 @@ export function missingNote<T extends JudgementBasis>(
  * current with `before` (the head hashes now) and none current with `after`
  * (the would-be head hashes; a deleted model has none). A judgement under
  * another procedure is never current, so never lost; a revert that makes a
- * stale judgement current again loses nothing on its pair. Pair keys.
+ * stale judgement current again loses nothing on its pair. An answer to an
+ * open question may hold on one side only (its element changes), so each side
+ * has its own. Pair keys.
  */
 export function judgementShift(src: {
   judgements: readonly JudgementBasis[];
   before: ReadonlyMap<string, string>;
   after: ReadonlyMap<string, string>;
   procedure: DeclaredProcedure;
+  answers: Sides<SubjectAnswers>;
 }): Set<string> {
-  const before = currentPairs(src.judgements, src.before, src.procedure);
-  const after = currentPairs(src.judgements, src.after, src.procedure);
+  const { judgements, procedure, answers } = src;
+  const before = currentPairs(judgements, src.before, procedure, answers.before);
+  const after = currentPairs(judgements, src.after, procedure, answers.after);
   return new Set([...before].filter((key) => !after.has(key)));
 }
 

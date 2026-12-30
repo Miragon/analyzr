@@ -1,10 +1,13 @@
 /**
  * Judge each pair once, the pure parts (CONCEPT §3): currency and staleness
- * of a judgement's basis, the human notes in it (M6 S5b), who judges a
- * candidate or relation pair at a claim, the no-link item checks, and how
- * `judged` and `skip` render in the claim input.
+ * of a judgement's basis, the human notes (M6 S5b) and the answers to open
+ * questions (S7) in it, who judges a candidate or relation pair at a claim,
+ * the no-link item checks, and how `judged`, `skip` and `answers` render in
+ * the claim input.
  */
 import {
+  CLAIM_ANSWER_BYTES,
+  CLAIM_ANSWER_MIN_CHARS,
   ClaimInput,
   NO_LINK_INVALID_REASONS,
   type Candidate,
@@ -15,13 +18,19 @@ import {
 } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { renderClaimInput } from '../../src/domain/claim-input.ts';
 import {
+  claimAnswers,
+  claimInputBytes,
+  renderClaimInput,
+  withAnswers,
+} from '../../src/domain/claim-input.ts';
+import {
+  currentPairs,
   heldAssignment,
   isAssignedRelation,
   isCurrent,
   lastHumanNotes,
-  missingNote,
+  missingHumanInput,
   noLinkJudgement,
   notedSince,
   pairKey,
@@ -40,6 +49,8 @@ import type {
   RelationRecord,
   StoredNoLink,
 } from '../../src/domain/ports.ts';
+import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
+import { answersAt } from '../support/subject-answers.ts';
 
 const V1: DeclaredProcedure = { id: 'analyzr-relations', version: '0.2.0' };
 const V2: DeclaredProcedure = { id: 'analyzr-relations', version: '0.3.0' };
@@ -166,9 +177,11 @@ describe('the human notes in the basis (M6 S5b)', () => {
   it('leave a claim the pairs it still judges on everything known', () => {
     const notes = lastHumanNotes(relations, histories);
     const assignment = [at('noted'), at('plain')];
-    expect(heldAssignment(assignment, 5, notes)).toEqual(assignment);
-    expect(heldAssignment(assignment, 4, notes)).toEqual([at('plain')]);
-    expect(heldAssignment(null, 4, notes)).toEqual([]);
+    const held = (list: typeof assignment | null, claimedSeq: number) =>
+      heldAssignment({ assignment: list, claimedSeq, shownAnswers: null }, notes, NO_ANSWERS);
+    expect(held(assignment, 5)).toEqual(assignment);
+    expect(held(assignment, 4)).toEqual([at('plain')]);
+    expect(held(null, 4)).toEqual([]);
   });
 
   it('name the relations noted since a claim that agents still judge', () => {
@@ -193,18 +206,112 @@ describe('the human notes in the basis (M6 S5b)', () => {
     const notes = lastHumanNotes(relations, histories);
     const by = (claimedSeq: number) =>
       new Map([['sbm_1', { modelKey: 'a/x', claimedSeq, shownAnswers: null }]]);
-    const outdated = noLinkJudgement(noLink, by(4), notes);
+    const outdated = noLinkJudgement(noLink, by(4), notes, NO_ANSWERS);
     expect(outdated).toMatchObject({ unseenNote: true, current: false });
-    expect(noLinkJudgement(noLink, by(5), notes)).toMatchObject({
+    expect(noLinkJudgement(noLink, by(5), notes, NO_ANSWERS)).toMatchObject({
       unseenNote: false,
       current: true,
     });
     // Only such a judgement is queued for a note: one stale on the facts or under another
     // procedure has its own trigger.
-    expect(missingNote([outdated], HEADS, V1)).toEqual([outdated]);
-    expect(missingNote([{ ...outdated, fromHash: 'hx1' }], HEADS, V1)).toEqual([]);
-    expect(missingNote([outdated], HEADS, V2)).toEqual([]);
-    expect(missingNote([noLinkJudgement(noLink, by(5), notes)], HEADS, V1)).toEqual([]);
+    const missing = (j: Judgement, procedure = V1) =>
+      missingHumanInput([j], HEADS, procedure, NO_ANSWERS);
+    expect(missing(outdated)).toEqual([outdated]);
+    expect(missing({ ...outdated, fromHash: 'hx1' })).toEqual([]);
+    expect(missing(outdated, V2)).toEqual([]);
+    expect(missing(noLinkJudgement(noLink, by(5), notes, NO_ANSWERS))).toEqual([]);
+  });
+});
+
+describe('the answers to open questions in the basis (M6 S7)', () => {
+  const noLink = {
+    id: 'nlk_1',
+    type: 'message',
+    fromRef: 'a/x#E',
+    toRef: 'b/y#C',
+    origin: 'a/x',
+    submissionId: 'sbm_1',
+    fromHash: 'hx2',
+    toHash: 'hy1',
+    declared: { procedure: V1, llmModel: null },
+    current: true,
+  } as unknown as StoredNoLink;
+  const typed = { type: 'message' as const, from: 'a/x#E' as Ref, to: 'b/y#C' as Ref };
+  /** The no-link of a claim that showed these answers, on the answers there are now. */
+  const judged = (shownAnswers: string[] | null, answers = answersAt()) =>
+    noLinkJudgement(
+      noLink,
+      new Map([['sbm_1', { modelKey: 'a/x', claimedSeq: 20, shownAnswers }]]),
+      new Map(),
+      answers,
+    );
+
+  it('outdate a judgement whose claim did not show them, at either end', () => {
+    for (const ref of [typed.from, typed.to]) {
+      const answers = answersAt({ id: 'oqa_1', ref });
+      const missed = judged(null, answers);
+      expect(missed).toMatchObject({ unseenNote: false, unseenAnswer: true, current: false });
+      expect(judged(['oqa_1'], answers)).toMatchObject({ unseenAnswer: false, current: true });
+      // Its origin model judges again, unless the facts or the procedure have their own trigger.
+      expect(missingHumanInput([missed], HEADS, V1, answers)).toEqual([missed]);
+      expect(missingHumanInput([missed], HEADS, V2, answers)).toEqual([]);
+      expect(currentPairs([missed], HEADS, V1, answers)).toEqual(new Set());
+      expect(currentPairs([missed], HEADS, V1, NO_ANSWERS)).toEqual(new Set([pairKey(typed)]));
+    }
+    expect(judged(null, answersAt({ id: 'oqa_1', ref: 'a/x#Other' })).current).toBe(true);
+  });
+
+  it('outdate one again when a mark its claim showed is taken back, and only then', () => {
+    const live = answersAt({ id: 'oqa_1', ref: typed.from, outside: {} });
+    const gone = answersAt({ id: 'oqa_1', ref: typed.from, outside: { withdrawn: 30 } });
+    expect(judged(['oqa_1'], live).current).toBe(true);
+    expect(judged(['oqa_1'], gone).unseenAnswer).toBe(true);
+    // Nobody judged on it: as if it had never been said.
+    expect(judged(null, gone).current).toBe(true);
+  });
+
+  it('leave a claim the pairs it still judges on everything said', () => {
+    const answers = answersAt({ id: 'oqa_1', ref: typed.from });
+    const other = { ...typed, from: 'a/x#Other' as Ref };
+    const held = (shownAnswers: string[] | null) =>
+      heldAssignment(
+        { assignment: [typed, other], claimedSeq: 1, shownAnswers },
+        new Map(),
+        answers,
+      );
+    expect(held(['oqa_1'])).toEqual([typed, other]);
+    expect(held(null)).toEqual([other]);
+  });
+
+  it('leave a judgement listed where no claim would judge the pair again', () => {
+    const answers = answersAt({ id: 'oqa_1', ref: typed.from });
+    const missed = judged(null, answers);
+    const plan = (basis: Candidate['basis'], settled: string[] = []) =>
+      planClaim({
+        modelKey: 'a/x',
+        candidates: [{ ...typed, basis, score: 0.5, signals: {} }],
+        relations: [],
+        judgements: [missed],
+        settled: new Set(settled),
+        partners: new Map(),
+        partnerCandidates: () => new Set(basis === 'compatible' ? [] : [pairKey(typed)]),
+      });
+    expect(plan('key')).toEqual({ judged: [], skip: [], assignment: [typed] });
+    expect(plan('compatible')).toEqual({ judged: [missed], skip: [], assignment: [] });
+    expect(plan('key', [pairKey(typed)])).toEqual({ judged: [missed], skip: [], assignment: [] });
+    // One a note outdated, too, is not: the note is on a relation, which a claim lists.
+    const noted = { ...missed, unseenNote: true, unseenAnswer: false };
+    expect(
+      planClaim({
+        modelKey: 'a/x',
+        candidates: [],
+        relations: [],
+        judgements: [noted],
+        settled: new Set(),
+        partners: new Map(),
+        partnerCandidates: () => new Set(),
+      }).judged,
+    ).toEqual([]);
   });
 });
 
@@ -236,7 +343,9 @@ describe('planClaim: who judges a candidate pair', () => {
     fromHash: 'h',
     toHash: 'h',
     procedure: V1,
+    view: undefined,
     unseenNote: false,
+    unseenAnswer: false,
     current: true,
     ...j,
   });
@@ -496,7 +605,9 @@ describe('judged and skip in the claim input', () => {
     fromHash: null,
     toHash: null,
     procedure: V1,
+    view: undefined,
     unseenNote: false,
+    unseenAnswer: false,
     current: true,
     ...x,
   });
@@ -543,5 +654,66 @@ describe('judged and skip in the claim input', () => {
     const bare = renderClaimInput(base);
     expect(bare).not.toHaveProperty('judged');
     expect(bare).not.toHaveProperty('skip');
+  });
+
+  const input = renderClaimInput({
+    ...base,
+    findings: [{ kind: 'dangling-throw', refs: ['b/y#E'], detail: 'x' }],
+    bounds: { pairsOmitted: 1 },
+  });
+
+  it('renders the answers to open questions before the findings, nothing without one', () => {
+    const { counting } = answersAt(
+      { id: 'oqa_2', ref: 'b/y#C', seq: 9, outside: {} },
+      { id: 'oqa_1', ref: 'b/y#E', seq: 7, text: 'Das macht DHL.', question: 'Wer holt ab?' },
+    );
+    const answered = withAnswers(input, counting);
+    expect(answered.answers).toEqual([
+      {
+        subject: 'b/y#E',
+        question: 'Wer holt ab?',
+        text: 'Das macht DHL.',
+        at: '2026-11-01T10:00:00.000Z',
+      },
+      {
+        subject: 'b/y#C',
+        question: 'Wer nimmt die Nachricht an?',
+        outside: true,
+        at: '2026-11-01T10:00:00.000Z',
+      },
+    ]);
+    expect(Object.keys(answered).slice(-3)).toEqual(['answers', 'findings', 'bounds']);
+    expect(ClaimInput.parse(answered)).toEqual(answered);
+    expect(withAnswers(input, [])).toBe(input);
+  });
+
+  it('cuts the longest answers first and to one length, and leaves none out', () => {
+    const many = (n: number, chars: number) =>
+      answersAt(
+        ...Array.from({ length: n }, (_, i) => ({
+          id: `oqa_${i}`,
+          ref: `b/y#E${i}`,
+          text: i % 2 === 0 ? 'ä'.repeat(chars) : 'Kurz und knapp.',
+        })),
+      ).counting;
+    const bytes = (list: unknown) => Buffer.byteLength(JSON.stringify(list), 'utf8');
+    const lengths = (list: ReturnType<typeof claimAnswers>) =>
+      new Set(list.map((a) => a.text?.length));
+    // Whole while they fit, whatever the rest of the claim takes.
+    expect(claimAnswers(many(10, 2000))[0]?.text).toHaveLength(2000);
+    const cut = claimAnswers(many(40, 2000));
+    expect(cut).toHaveLength(40);
+    expect(bytes(cut)).toBeLessThanOrEqual(CLAIM_ANSWER_BYTES);
+    expect(bytes(cut)).toBeGreaterThan(CLAIM_ANSWER_BYTES - 100);
+    expect(cut[0]?.text?.endsWith('ä…')).toBe(true);
+    expect(cut[1]?.text).toBe('Kurz und knapp.');
+    expect(lengths(cut).size).toBe(2);
+    // Too many for the budget: all of them, at the shortest.
+    const all = claimAnswers(many(400, 2000));
+    expect(all).toHaveLength(400);
+    expect(lengths(all)).toEqual(new Set([CLAIM_ANSWER_MIN_CHARS, 'Kurz und knapp.'.length]));
+    expect(claimInputBytes(withAnswers(input, many(400, 2000)))).toBeGreaterThan(
+      CLAIM_ANSWER_BYTES,
+    );
   });
 });

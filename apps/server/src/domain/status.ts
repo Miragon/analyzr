@@ -337,11 +337,12 @@ export interface RelationBasis {
   toHash: string;
   procedure: DeclaredProcedure;
   /**
-   * Whether the claim behind an earlier submission missed a human note on
-   * the pair that this proposal's claim showed (M6 S5b): the same verdict is
-   * then a judgement on a new basis, no repetition. Absent: no such note.
+   * Whether the claim behind an earlier submission missed what this
+   * proposal's claim showed of what people said about the pair, a note (M6
+   * S5b) or an answer to an open question (S7): the same verdict is then a
+   * judgement on a new basis, no repetition. Absent: nothing of the kind.
    */
-  missedNote?: (submissionId: string) => boolean;
+  missedInput?: (submissionId: string) => boolean;
 }
 
 export interface NewProposal extends Fingerprints {
@@ -446,7 +447,7 @@ export function classifyProposalOf<
   return { effect: reopened ? 'reopened' : 'applied', record: true };
 }
 
-/** The own-basis clause for relations: a pipeline proposal on the same hashes, procedure and human notes. */
+/** The own-basis clause for relations: a pipeline proposal on the same hashes, procedure and human input. */
 function sameRelationBasis(own: ClassifiedAssertion, basis: RelationBasis): boolean {
   const submissionId = own.submissionId ?? null;
   return (
@@ -454,7 +455,7 @@ function sameRelationBasis(own: ClassifiedAssertion, basis: RelationBasis): bool
     own.fromHash === basis.fromHash &&
     own.toHash === basis.toHash &&
     sameProcedure(own.declared?.procedure, basis.procedure) &&
-    basis.missedNote?.(submissionId) !== true
+    basis.missedInput?.(submissionId) !== true
   );
 }
 

@@ -113,7 +113,12 @@ import type {
 import { requeueNotedRelations } from '../rejudge.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
-import { askedText, subjectVersion } from '../subject-answers.ts';
+import {
+  askedText,
+  subjectAnswers,
+  subjectVersion,
+  type SubjectAnswers,
+} from '../subject-answers.ts';
 import { liveChain, loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { acceptManualPlacement, addPlacementNote } from '../value-chain/placements.ts';
@@ -279,11 +284,14 @@ const BUSY_REFUSED = { busy: 'refuse' } as const;
 export interface LoadedOpenQuestionInput extends OpenQuestionInput {
   /**
    * Pair keys with a current agent judgement as a claim reads them: `judged`
-   * without the pairs a human noted since their judgement (M6 S5b).
+   * without the pairs a human noted, or an answer to an open question touched,
+   * since their judgement (M6 S5b, S7).
    */
   current: ReadonlySet<string>;
   /** The last human note per pair ({@link lastHumanNotes}). */
   notes: ReadonlyMap<string, HumanNote>;
+  /** Of `answers`, those agents judge on, on the head (M6 S7). */
+  subjectAnswers: SubjectAnswers;
   /** The origin of every stored submission. */
   origins: ReadonlyMap<SubmissionId, SubmissionOrigin>;
   named: (modelKey: string) => readonly TypedPair[];
@@ -331,13 +339,16 @@ export async function loadOpenQuestionInput(
   const histories = byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId));
   const hashes = new Map([...models].map(([k, m]) => [k, m.factsHash]));
   const noLinks = (await tx.noLinks.listLive(projectId, {}, procedure)).filter((n) => n.current);
-  // What agents judged on the facts as they are: a human note since (M6 S5b) has the pair judged
-  // again (`current` below), but takes no item off the list and puts none on it.
+  // What agents judged on the facts as they are: a human note since (M6 S5b), or an answer about
+  // one of the ends (S7), has the pair judged again (`current` below), but takes no item off the
+  // list and puts none on it.
   const origins = await tx.submissions.origins(projectId);
   const notes = lastHumanNotes(relations, histories);
+  const answers = await tx.openQuestionAnswers.list(projectId);
+  const onSubjects = subjectAnswers(projectFacts, answers, relations);
   const judgements = [
-    ...linkJudgements(relations, histories, origins, hashes, procedure),
-    ...noLinks.map((n) => noLinkJudgement(n, origins, notes)),
+    ...linkJudgements(relations, histories, origins, hashes, procedure, onSubjects),
+    ...noLinks.map((n) => noLinkJudgement(n, origins, notes, onSubjects)),
   ];
   const judged = new Set(
     judgements.filter((j) => isCurrent(j, j.procedure, hashes, procedure)).map(pairKey),
@@ -363,8 +374,12 @@ export async function loadOpenQuestionInput(
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
-    gaps: reportedGaps(await tx.submissions.currentAnalyses(projectId, procedure), projectFacts.models),
-    answers: await tx.openQuestionAnswers.list(projectId),
+    gaps: reportedGaps(
+      await tx.submissions.currentAnalyses(projectId, procedure),
+      projectFacts.models,
+    ),
+    answers,
+    subjectAnswers: onSubjects,
     ...(amendments.size > 0 ? { amendments } : {}),
   };
 }

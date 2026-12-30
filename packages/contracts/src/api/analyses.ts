@@ -512,9 +512,11 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   no-link whose basis equals both models' heads and the procedure claims
  *   name, whose claim showed what people have said about the pair since: the
  *   notes on its relation and the `answers` that touch it) on a pair touching
- *   the model, any origin and principal, the claimant's own included ({@link ClaimJudged}); sorted by pair, then
- *   link before no-link, then origin, handle and id; left out when there is
- *   none;
+ *   the model, any origin and principal, the claimant's own included
+ *   ({@link ClaimJudged}), and one that only missed such an answer where no
+ *   claim is assigned the pair (nobody would judge it again); sorted by pair,
+ *   then link before no-link, then origin, handle and id; left out when there
+ *   is none;
  * - `skip`: the candidate and relation pairs without a current judgement
  *   that a partner model's analysis judges ({@link ClaimSkip}); left out
  *   when there is none. The remaining `rule`, `key` and `lexical`

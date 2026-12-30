@@ -54,11 +54,13 @@ import {
   pairsToJudge,
   type JudgementBasis,
   type RelationState,
+  type Sides,
 } from './judgements.ts';
 import type { CandidatesUnavailable, ModelTaskDetail, RelationRecord } from './ports.ts';
 import { planQueue } from './queue-plan.ts';
 import { planRecompute, type RecomputeInput, type RecomputePlan } from './recompute.ts';
 import { naturalKey } from './relation-state.ts';
+import type { SubjectAnswers } from './subject-answers.ts';
 import { placementImpact, type ChainRead } from './value-chain/model-impact.ts';
 
 /** The first {@link MAX_IMPACT_ITEMS} with their count. */
@@ -458,6 +460,14 @@ export interface TaskInput {
   judgements: readonly JudgementBasis[];
   /** The head `facts_hash` of every live model now (`headHashes`). */
   before: ReadonlyMap<string, string>;
+  /**
+   * What people answered to open questions (M6 S7) on the head as it is and,
+   * given the relations after the write, on the head it leaves: a changed
+   * element takes its answers out, a reverted one brings them back.
+   */
+  answers: Pick<Sides<SubjectAnswers>, 'before'> & {
+    after: (relations: Iterable<RelationState>) => SubjectAnswers;
+  };
   /** The procedure relations claims name. */
   procedure: DeclaredProcedure;
   /** The open (queued or claimed) relations task of each model, by key. */
@@ -525,17 +535,19 @@ function relationsTasks(
   }
   const gone = tasks.deleted === undefined ? undefined : tasks.open.get(tasks.deleted);
   if (tasks.deleted !== undefined && gone) cancelled.push(cancelledTask(tasks.deleted, gone));
+  const answers = { before: tasks.answers.before, after: tasks.answers.after(relations.values()) };
   const pairs = pairsToJudge({
     models: queued,
     namedOf: queued.length === 0 ? () => [] : tasks.namedAfter(relations.values()),
     relations: relations.values(),
-    judged: currentPairs(tasks.judgements, after, tasks.procedure),
+    judged: currentPairs(tasks.judgements, after, tasks.procedure, answers.after),
   });
   const lost = judgementShift({
     judgements: tasks.judgements,
     before: tasks.before,
     after,
     procedure: tasks.procedure,
+    answers,
   });
   const rejudged = [...pairs]
     .filter(([key]) => lost.has(key))

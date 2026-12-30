@@ -19,17 +19,23 @@ import type { RelationRecord } from './ports.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** What the rules read of a relation, a stored one or one as a write would leave it. */
+export type LinkRelation = Pick<
+  RelationRecord,
+  'type' | 'fromRef' | 'toRef' | 'status' | 'endpointState'
+>;
+
 /** What the rules read; the open-questions index is one. */
 export interface LinkFacts extends Pick<
   FactsIndex,
   'factsAt' | 'processOf' | 'boxFlows' | 'processes'
 > {
   /** Every relation that is not obsolete, at each of its two refs. */
-  readonly relationsAt: ReadonlyMap<string, readonly RelationRecord[]>;
+  readonly relationsAt: ReadonlyMap<string, readonly LinkRelation[]>;
 }
 
 /** {@link LinkFacts} of a landscape: its head facts and relations. */
-export const linkFacts = (ix: FactsIndex, relations: Iterable<RelationRecord>): LinkFacts => ({
+export const linkFacts = (ix: FactsIndex, relations: Iterable<LinkRelation>): LinkFacts => ({
   factsAt: (ref) => ix.factsAt(ref),
   processOf: (ref) => ix.processOf(ref),
   boxFlows: (box) => ix.boxFlows(box),
@@ -38,8 +44,8 @@ export const linkFacts = (ix: FactsIndex, relations: Iterable<RelationRecord>): 
 });
 
 /** The relations at each of their two refs. */
-export function relationsByEnd(relations: Iterable<RelationRecord>): Map<string, RelationRecord[]> {
-  const out = new Map<string, RelationRecord[]>();
+export function relationsByEnd<T extends LinkRelation>(relations: Iterable<T>): Map<string, T[]> {
+  const out = new Map<string, T[]>();
   for (const r of relations) {
     for (const ref of new Set([r.fromRef, r.toRef])) {
       const list = out.get(ref);
@@ -89,7 +95,7 @@ const PARTNER_KINDS: ReadonlySet<LinkKind> = new Set([
  * `call` or a `manual` link for a gap's call target. R1, the end of a gap,
  * the suggestions and `link` all go by it.
  */
-export function answersAt(kind: LinkKind, anchor: DirectedAnchor, r: RelationRecord): boolean {
+export function answersAt(kind: LinkKind, anchor: DirectedAnchor, r: LinkRelation): boolean {
   if (PARTNER_KINDS.has(kind) && r.type === 'call') return false;
   if (kind === 'unknown-call-target' && r.type !== 'call' && r.type !== 'manual') return false;
   if (r.fromRef === r.toRef) return false;
@@ -97,7 +103,7 @@ export function answersAt(kind: LinkKind, anchor: DirectedAnchor, r: RelationRec
 }
 
 /** The end of a relation away from the anchor. */
-export const otherEnd = (anchor: DirectedAnchor, r: RelationRecord): string =>
+export const otherEnd = (anchor: DirectedAnchor, r: LinkRelation): string =>
   anchor.outgoing ? r.toRef : r.fromRef;
 
 const THROWS = new Set(['msg_throw', 'sig_throw']);
@@ -226,7 +232,7 @@ function answersElsewhere(
   ix: LinkFacts,
   kind: LinkKind,
   anchor: DirectedAnchor,
-  r: RelationRecord,
+  r: LinkRelation,
 ): boolean {
   return (
     r.endpointState !== 'missing' &&

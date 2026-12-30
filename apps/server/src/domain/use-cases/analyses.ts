@@ -40,11 +40,12 @@ import {
   type SubmissionItemResult,
   type SubmissionResult,
   type SubmitAnalysisBody,
+  type TypedPair,
 } from '@analyzr/contracts';
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { autoAcceptRelations, type RelationTrigger } from '../auto-accept/apply.ts';
-import { renderClaimInput, type ClaimModel } from '../claim-input.ts';
+import { renderClaimInput, withAnswers, type ClaimModel } from '../claim-input.ts';
 import { claimPairs } from '../claim-pairs.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
@@ -98,6 +99,7 @@ import {
   type ProposalContext,
 } from '../proposals.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
+import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { trustByModel } from '../trust.ts';
 import {
   cancelPlacementTask,
@@ -170,8 +172,47 @@ const touches = (r: RelationRecord, modelKey: string) =>
 const touchesPair = (p: { from: string; to: string }, modelKey: string) =>
   p.from.startsWith(`${modelKey}#`) || p.to.startsWith(`${modelKey}#`);
 
-const noLinkKey = (n: Pick<StoredNoLink, 'type' | 'fromRef' | 'toRef'>) =>
-  pairKey({ type: n.type, from: n.fromRef, to: n.toRef });
+type NoLinkEnds = Pick<StoredNoLink, 'type' | 'fromRef' | 'toRef'>;
+
+const noLinkPair = (n: NoLinkEnds): TypedPair => ({ type: n.type, from: n.fromRef, to: n.toRef });
+
+const noLinkKey = (n: NoLinkEnds) => pairKey(noLinkPair(n));
+
+const relationKey = (r: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>) =>
+  naturalKey(r.type, r.fromRef, r.toRef);
+
+/**
+ * The pairs of a claim, by key, that people spoke about without its
+ * submission knowing, so that a follow-up judges them: its assignment and the
+ * assigned relations touching its model that no decision settled since. Of
+ * those it judged (`answered`), every one with something it did not show; of
+ * those it left out only what came during its lease, since a pair beyond a
+ * claim's bound is in no claim of the model and would bring a follow-up each
+ * time.
+ *
+ * @param noted the relations a human noted since the claim ({@link notedSince})
+ */
+function missedPairs(
+  task: ModelTaskDetail,
+  relations: Iterable<RelationRecord>,
+  noted: ReadonlyMap<string, unknown>,
+  answers: SubjectAnswers,
+  answered: (key: string) => boolean,
+): Map<string, TypedPair> {
+  const own = new Map((task.assignment ?? []).map((p) => [pairKey(p), p]));
+  for (const r of relations) {
+    if (r.type === 'manual' || r.status === 'obsolete' || !touches(r, task.modelKey)) continue;
+    if (isAssignedRelation(r)) own.set(relationKey(r), relationPair(r));
+    else own.delete(relationKey(r));
+  }
+  return new Map(
+    [...own].filter(([key, pair]) =>
+      answered(key)
+        ? noted.has(key) || answers.missed(task, pair)
+        : answers.missedSince(task, pair),
+    ),
+  );
+}
 
 /** A claimed task of this call, with its lease token. */
 interface Claimed<T extends TaskDetail = TaskDetail> {
@@ -288,8 +329,10 @@ function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
  * under the project lock (judge each pair once): the state at the claim's
  * `claimed_seq` is exactly what the input shows. Per task it lists the
  * current judgements and the skipped pairs, and stores the assignment, so a
- * later claim of a partner reads what this claim was told. Tasks of one
- * call are planned in order: a later one sees the earlier ones' assignments.
+ * later claim of a partner reads what this claim was told. The answers to
+ * open questions it shows (M6 S7) are stored with the task, too: its
+ * judgements rest on them. Tasks of one call are planned in order: a later
+ * one sees the earlier ones' assignments and what they were shown.
  * A model's assigned relations and candidates of an assigned basis beyond
  * its pair bound (`claimPairs`, „Kappen, Rest als Befund“, the relations
  * first) are no candidates here and no relations it lists (unless judged),
@@ -322,7 +365,8 @@ async function renderClaims(
     // What the upload behind each head declared: an amended head's own source does not say.
     const trust = trustByModel(await tx.revisions.headTrustRows(projectId));
     const notes = lastHumanNotes(relations, histories);
-    const links = linkJudgements(relations, histories, origins, heads, procedure);
+    const answers = await loadSubjectAnswers(tx, projectId, { projectFacts, relations });
+    const links = linkJudgements(relations, histories, origins, heads, procedure, answers);
     const settled = new Set(
       relations.filter(settles).map((r) => naturalKey(r.type, r.fromRef, r.toRef)),
     );
@@ -380,7 +424,7 @@ async function renderClaims(
           });
           continue;
         }
-        const assignment = new Set(heldAssignment(t.assignment, t.claimedSeq, notes).map(pairKey));
+        const assignment = new Set(heldAssignment(t, notes, answers).map(pairKey));
         const live = t.leaseUntil !== null && t.leaseUntil > now;
         partners.set(t.modelKey, {
           state: 'claimed',
@@ -402,14 +446,13 @@ async function renderClaims(
         relations: pairs.relations(task.modelKey),
         judgements: [
           ...links.filter((j) => touchesPair(j, task.modelKey)),
-          ...noLinks.map((n) => noLinkJudgement(n, origins, notes)),
+          ...noLinks.map((n) => noLinkJudgement(n, origins, notes, answers)),
         ],
         settled,
         partners,
         partnerCandidates: candidatesOf,
       });
       await tx.tasks.setAssignment(projectId, task.id, plan.assignment);
-      open.set(task.modelKey, { ...task, assignment: plan.assignment });
       // Each pair is listed once: a judged or skipped pair only in `judged` or `skip`,
       // so `candidates` holds what is left to judge (the assignment, the `compatible`
       // search space, bounded, and settled pairs) and a late claim stays small.
@@ -458,6 +501,16 @@ async function renderClaims(
           f.kind === 'claim-bound' ? capFindingRefs(f) : f,
         );
       }
+      // The partners' ends include the `compatible` candidates': a link found there would be
+      // judged again for an answer this claim did not show.
+      const shown = answers.forClaim(task.modelKey, [
+        ...Object.keys(input.partners),
+        ...[...plan.judged, ...plan.skip].flatMap((p) => [p.from, p.to]),
+      ]);
+      const shownAnswers = shown.map((a) => a.id);
+      if (shown.length > 0) await tx.tasks.setShownAnswers(projectId, task.id, shownAnswers);
+      // Before the next task of this call is planned: it leaves this one's pairs to it.
+      open.set(task.modelKey, { ...task, assignment: plan.assignment, shownAnswers });
       result.push({
         kind: 'relations',
         taskId: task.id,
@@ -470,7 +523,7 @@ async function renderClaims(
         leaseToken: token,
         leaseUntil: leaseUntil.toISOString(),
         procedure,
-        input,
+        input: withAnswers(input, shown),
       });
     }
   }
@@ -1003,17 +1056,26 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const histories = byRelation<AssertionRecord>(
           await tx.assertions.listForProject(project.id),
         );
-        // The human notes this claim showed, by pair (M6 S5b): a judgement whose own claim
-        // missed one rests on less than this submission's.
-        const origins: ReadonlyMap<string, SubmissionOrigin> = await tx.submissions.origins(
-          project.id,
-        );
+        // What this claim showed of what people said, the notes by pair (M6 S5b) and the answers
+        // to open questions (S7): a judgement whose own claim missed some of it rests on less
+        // than this submission's.
+        const { modelKey, claimedSeq, shownAnswers } = task;
+        const origins = new Map<string, SubmissionOrigin>([
+          ...(await tx.submissions.origins(project.id)),
+          [submissionId, { modelKey, claimedSeq, shownAnswers }],
+        ]);
+        const answers = await loadSubjectAnswers(tx, project.id, {
+          projectFacts,
+          relations: relations.values(),
+        });
         const shown = shownHumanNotes(relations.values(), histories, task.claimedSeq);
-        const missedNote = (id: string | null, key: string): boolean =>
-          !sawNotes(
-            (id === null ? undefined : origins.get(id))?.claimedSeq ?? null,
-            shown.get(key),
+        const missedInput = (id: string | null, pair: TypedPair): boolean => {
+          const view = id === null ? undefined : origins.get(id);
+          return (
+            !sawNotes(view?.claimedSeq ?? null, shown.get(pairKey(pair))) ||
+            answers.missed(view, pair, task)
           );
+        };
         const ctx: ProposalContext = {
           tx,
           projectId: project.id,
@@ -1024,7 +1086,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
           declared: { procedure: body.procedure, llmModel: body.llmModel },
           submissionId,
           basisOf: (from, to) => ({ fromHash: hashOf(from), toHash: hashOf(to) }),
-          missedNote,
+          missedInput,
         };
         const by = { principalId: actor.principalId, clientId: actor.clientId };
 
@@ -1075,10 +1137,10 @@ export function analysisUseCases(deps: UseCaseDeps) {
         }
 
         // 2. No-links: `duplicate` against the caller's live, current no-link on the typed pair,
-        //    unless its claim missed a note this one showed.
+        //    unless its claim missed a note or an answer this one showed.
         const ownCurrent = new Set(
           (await tx.noLinks.listLive(project.id, { principalId: actor.principalId }, procedure))
-            .filter((n) => n.current && !missedNote(n.submissionId, noLinkKey(n)))
+            .filter((n) => n.current && !missedInput(n.submissionId, noLinkPair(n)))
             .map(noLinkKey),
         );
         const noLinkItems: { index: number; result: NoLinkOutcome }[] = [];
@@ -1138,14 +1200,22 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    caller's own judgement from an analysis of this model that a judgement of
         //    this submission replaces: its proposal by a valid no-link item (stored or
         //    duplicate), its no-link by a valid proposal item or a stored no-link.
-        //    A judgement on a pair this submission judged on a note it missed is stale, too
-        //    (M6 S5b). A relation noted since this claim keeps its proposals: the verdict missed
-        //    the note, and without them the relation would leave the review list with it; the
-        //    follow-up below judges the pair with the note. So does a noted relation this
-        //    submission did not judge (a partner has the pair, or the agent left it out):
-        //    obsolete, its note would reach no claim. Whoever judges the pair then withdraws
-        //    what is not current on it. A relation with a missing end goes: no claim gets it.
+        //    A judgement on a pair this submission judged on something it missed of what people
+        //    said (a note, M6 S5b; an answer to an open question, S7) is stale, too. A relation
+        //    noted since this claim keeps its proposals: the verdict missed the note, and without
+        //    them the relation would leave the review list with it; the follow-up below judges
+        //    the pair with the note. So does one an answer touches that was given or taken back
+        //    since this claim: with a no-link the relation would be gone, and no claim would be
+        //    assigned a `compatible` pair again. And so does a noted relation this submission did
+        //    not judge (a partner has the pair, or the agent left it out): obsolete, its note
+        //    would reach no claim, while an answer lives at its element. Whoever judges the pair
+        //    then withdraws what is not current on it. A relation with a missing end goes: no
+        //    claim gets it.
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
+        const heardSince = (relation: RelationRecord): boolean =>
+          isAssignedRelation(relation) &&
+          (noted.has(pairKey(relationPair(relation))) ||
+            answers.missedSince(task, relationPair(relation)));
         const notes = lastHumanNotes(relations.values(), histories);
         let deferred = false;
         const answered = (key: string): boolean => judgedLinks.has(key) || judgedNoLinks.has(key);
@@ -1154,7 +1224,9 @@ export function analysisUseCases(deps: UseCaseDeps) {
         let withdrawn = 0;
         for (const relation of [...relations.values()]) {
           if (relation.type === 'manual' || !touches(relation, task.modelKey)) continue;
-          const key = naturalKey(relation.type, relation.fromRef, relation.toRef);
+          const pair = relationPair(relation);
+          const key = pairKey(pair);
+          const spokenOf = notes.has(key) || answers.ofPair(pair).length > 0;
           let current = relation;
           for (const stance of livePipelineProposals(histories.get(relation.id) ?? [])) {
             if (stance.submissionId === submissionId) continue;
@@ -1167,17 +1239,16 @@ export function analysisUseCases(deps: UseCaseDeps) {
             };
             const superseded =
               stale(basis) ||
-              (notes.has(key) &&
-                (missedNote(stance.submissionId, key) ||
-                  !isCurrent(basis, basis.procedure, heads, procedure)) &&
-                answered(key));
+              (answered(key) &&
+                (missedInput(stance.submissionId, pair) ||
+                  (spokenOf && !isCurrent(basis, basis.procedure, heads, procedure))));
             const replaced =
               stance.principalId === actor.principalId &&
               stance.submissionId !== null &&
               origins.get(stance.submissionId)?.modelKey === task.modelKey &&
               judgedNoLinks.has(key);
             if (!superseded && !replaced) continue;
-            if (noted.has(key)) {
+            if (heardSince(relation)) {
               deferred = true;
               continue;
             }
@@ -1218,7 +1289,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
               toHash: n.toHash,
               procedure: n.declared.procedure,
             }) ||
-            (missedNote(n.submissionId, key) && answered(key))
+            (missedInput(n.submissionId, noLinkPair(n)) && answered(key))
           ) {
             supersededNoLinks.push(n);
           } else if (
@@ -1241,6 +1312,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
             origins,
             heads,
             procedure,
+            answers,
           ),
         ]);
         const unjudged = (task.assignment ?? []).filter((p) => !covered.has(pairKey(p)));
@@ -1343,23 +1415,27 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    the result above reports the state before them.
         await autoAcceptRelations(ctx, recorded, { procedure, heads });
         // 6. A follow-up where this claim relied on a judgement lost or outdated meanwhile
-        //    (`requeue_after`), or judged a pair a human noted since, with no judgement that saw
-        //    the note: its claim shows it.
-        const missed = [...notedSince(relations.values(), histories, task.claimedSeq)]
-          .filter(([key]) => answered(key))
-          .map(([, relation]) => relation);
+        //    (`requeue_after`), or missed what people said about a pair of its own that nobody
+        //    judged with it since: its claim shows it.
+        const missed = missedPairs(
+          task,
+          relations.values(),
+          notedSince(relations.values(), histories, task.claimedSeq),
+          answers,
+          answered,
+        );
         const judgedSince = currentlyJudged(
-          missed,
-          missed.length === 0
+          [...relations.values()].filter((r) => missed.has(relationKey(r))),
+          missed.size === 0
             ? []
-            : await tx.noLinks.listLive(project.id, { pairs: missed.map(relationPair) }, procedure),
+            : await tx.noLinks.listLive(project.id, { pairs: [...missed.values()] }, procedure),
           histories,
           origins,
           heads,
           procedure,
+          answers,
         );
-        const late =
-          deferred || missed.some((relation) => !judgedSince.has(pairKey(relationPair(relation))));
+        const late = deferred || [...missed.keys()].some((key) => !judgedSince.has(key));
         if (task.requeueAfter || late) {
           await queueFollowUp(
             tx,

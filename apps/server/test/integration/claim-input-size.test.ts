@@ -6,16 +6,21 @@
  * as the agent receives it (UTF-8 JSON). A third run seeds LLM-sized
  * judgements (judge each pair once): the partners of the largest model
  * judge every key and lexical pair and some compatible ones with long
- * texts, and the largest model's claim lists them in `judged`. Prints only
- * sizes and counts, never the content of a model's input.
+ * texts, and the largest model's claim lists them in `judged`. A fourth run
+ * answers every open question at the longest an answer may be (M6 S7).
+ * Prints only sizes and counts, never the content of a model's input.
  */
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 import {
+  CLAIM_ANSWER_BYTES,
+  CLAIM_ANSWER_MIN_CHARS,
   ClaimInput,
   ClaimedRelationsAnalysis,
+  MAX_ANSWER_CHARS,
   PlacementClaimInput,
+  type OpenQuestionPage,
   type SubmitAnalysisInput,
 } from '@analyzr/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -32,6 +37,7 @@ import {
   claim,
   claimPlacement,
   placementSubmission,
+  post,
   submit,
   submitPlacement,
 } from '../support/pipeline.ts';
@@ -130,6 +136,57 @@ describe('claim input after LLM-sized judgements', () => {
     expect(judged.length).toBeGreaterThan(20);
     expect(bytes).toBeLessThan(LIMIT_BYTES);
   }, 180_000);
+});
+
+describe('claim input with an answer on every open question', () => {
+  it(`gives the answers ${CLAIM_ANSWER_BYTES / 1024} KB of their own and leaves none out`, async () => {
+    const owner = (path: string, init?: RequestInit) => t.asOwner(path, init);
+    const landscape = 'nordwind-handel';
+    const claims = async (project: string, chars: number) => {
+      await t.createProject(project);
+      const files = await corpusFiles(landscape);
+      await importAll(owner, project, files);
+      const base = `/api/v1/projects/${project}/open-questions`;
+      const page = (await (await owner(`${base}?limit=200`)).json()) as OpenQuestionPage;
+      const rows = page.items
+        .filter((q) => q.subject.type === 'ref' || q.subject.type === 'process')
+        .map((q) => ({ id: q.id, text: 'Das weiß der Fachbereich. '.repeat(80).slice(0, chars) }));
+      expect(rows.length).toBeGreaterThanOrEqual(20);
+      const sent = await post(owner, `${base}/answers`, { rows });
+      expect(sent.status, await sent.clone().text()).toBe(200);
+      const items: ClaimedRelationsAnalysis[] = [];
+      for (;;) {
+        const batch = await claim(owner, { projectId: project, max: 5 });
+        if (batch.length === 0) return items;
+        items.push(...batch);
+      }
+    };
+    const short = await claims('short', 60);
+    const long = await claims('long', MAX_ANSWER_CHARS);
+    const listed = (items: ClaimedRelationsAnalysis[]) =>
+      items.map((i) => (i.input.answers ?? []).map((a) => a.subject));
+    expect(listed(long)).toEqual(listed(short));
+    const cut = long.filter((i) => i.input.answers?.some((a) => a.text?.endsWith('…')));
+    for (const { input } of long) {
+      const answers = input.answers ?? [];
+      const lengths = answers.map((a) => a.text?.length ?? 0);
+      // Whole unless its answers alone pass their budget; then as long as it allows.
+      if (!lengths.some((n) => n < MAX_ANSWER_CHARS)) continue;
+      expect(jsonBytes(answers)).toBeLessThanOrEqual(CLAIM_ANSWER_BYTES);
+      expect(jsonBytes(answers)).toBeGreaterThan(CLAIM_ANSWER_BYTES * 0.99);
+      expect(Math.min(...lengths)).toBeGreaterThan(CLAIM_ANSWER_MIN_CHARS);
+    }
+    expect(cut.length).toBeGreaterThan(0);
+    const sizes = (items: ClaimedRelationsAnalysis[]) =>
+      items.map((i) => (i.input.answers === undefined ? 0 : jsonBytes(i.input.answers)));
+    const most = Math.max(...long.map((i) => i.input.answers?.length ?? 0));
+    console.log(
+      `answers on every question of ${landscape}: at most ${most} per claim, ` +
+        `${(Math.max(...sizes(short)) / 1024).toFixed(1)} KB with short texts, ` +
+        `${(Math.max(...sizes(long)) / 1024).toFixed(1)} KB with the longest, ` +
+        `${cut.length} of ${long.length} claims cut`,
+    );
+  }, 240_000);
 });
 
 describe.each(LANDSCAPES)('claim input of every model of %s', (landscape) => {

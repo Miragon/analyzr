@@ -31,6 +31,7 @@ import { importImpact, relationImpact, relationsAfter } from '../../src/domain/i
 import type { AssertionRecord, RelationRecord, Tx } from '../../src/domain/ports.ts';
 import { planRecompute, writeRecompute, type RecomputeInput } from '../../src/domain/recompute.ts';
 import { naturalKey } from '../../src/domain/relation-state.ts';
+import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
 import { trustRationale, type ModelTrust } from '../../src/domain/trust.ts';
 import { prepareRevision } from '../../src/domain/value-chain/document.ts';
 import { headFactOrder } from '../../src/domain/value-chain/model-impact.ts';
@@ -600,6 +601,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
         {
           judgements: [],
           before: new Map(),
+          answers: { before: NO_ANSWERS, after: () => NO_ANSWERS },
           procedure: { id: 'analyzr-relations', version: '0.2.0' },
           open: new Map(),
           doneFactsHash: () => null,
@@ -661,6 +663,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
         {
           judgements: [],
           before: new Map(),
+          answers: { before: NO_ANSWERS, after: () => NO_ANSWERS },
           procedure: { id: 'analyzr-relations', version: '0.2.0' },
           open: new Map(),
           doneFactsHash: () => null,

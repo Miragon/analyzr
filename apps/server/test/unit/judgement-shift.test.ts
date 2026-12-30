@@ -17,7 +17,9 @@ import {
   type JudgementBasis,
   type RelationState,
 } from '../../src/domain/judgements.ts';
+import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
 import { unboundedNamed } from '../support/named.ts';
+import { answersAt } from '../support/subject-answers.ts';
 
 const V1: DeclaredProcedure = { id: 'analyzr-relations', version: '0.2.0' };
 const V0: DeclaredProcedure = { id: 'analyzr-relations', version: '0.1.0' };
@@ -42,11 +44,13 @@ const judgement = (
   fromHash,
   toHash,
   procedure,
+  view: undefined,
   unseenNote: false,
 });
 
-const shift = (judgements: JudgementBasis[], after: Map<string, string>) =>
-  [...judgementShift({ judgements, before: BEFORE, after, procedure: V1 })].sort();
+const SILENT = { before: NO_ANSWERS, after: NO_ANSWERS };
+const shift = (judgements: JudgementBasis[], after: Map<string, string>, answers = SILENT) =>
+  [...judgementShift({ judgements, before: BEFORE, after, procedure: V1, answers })].sort();
 
 const key = (from: string, to: string, type = 'message') => pairKey({ type, from, to });
 
@@ -102,7 +106,21 @@ describe('judgementShift', () => {
     expect(shift([now, earlier], back)).toEqual([]);
     // a stale judgement made current is no loss on a pair without another
     expect(shift([earlier], back)).toEqual([]);
-    expect(currentPairs([earlier], back, V1)).toEqual(new Set([key('a#E', 'b#S')]));
+    expect(currentPairs([earlier], back, V1, NO_ANSWERS)).toEqual(new Set([key('a#E', 'b#S')]));
+  });
+
+  it('reads the answers to open questions on each side as they hold there (M6 S7)', () => {
+    // b's judgement on a pair with a's element, about which somebody said something: the change
+    // of c leaves the answer; a revert of a brings an answer back that holds for a's old facts.
+    const j = judgement('a#E', 'b#S', 'ha1', 'hb1');
+    const said = answersAt({ id: 'oqa_1', ref: 'a#E' });
+    const after = new Map(BEFORE).set('c', 'hc2');
+    // Outdated already: nothing to lose.
+    expect(shift([j], after, { before: said, after: said })).toEqual([]);
+    expect(shift([j], after, { before: NO_ANSWERS, after: said })).toEqual([key('a#E', 'b#S')]);
+    const showed = { ...j, view: { claimedSeq: 1, shownAnswers: ['oqa_1'] } };
+    expect(shift([showed], after, { before: said, after: said })).toEqual([]);
+    expect(shift([showed], after, { before: NO_ANSWERS, after: said })).toEqual([]);
   });
 });
 

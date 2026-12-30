@@ -6,11 +6,14 @@
  */
 import {
   type ClaimBounds,
+  CLAIM_ANSWER_BYTES,
+  CLAIM_ANSWER_MIN_CHARS,
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
   CLAIM_REASON_CHARS,
   RELATION_ENDPOINT_KINDS,
   type Candidate,
+  type ClaimAnswer,
   type ClaimCandidate,
   type ClaimDecision,
   type ClaimEndpoint,
@@ -35,7 +38,9 @@ import type { ClaimPair, PairCost } from '@analyzr/relations';
 import { sortJudgements, type Judgement } from './judgements.ts';
 import type { RelationRecord, StoredAssertion } from './ports.ts';
 import { currentStances, decisionsInForce } from './status.ts';
+import type { CountingAnswer } from './subject-answers.ts';
 import { basisOf } from './views.ts';
+import { cutText } from './warnings.ts';
 
 export interface ClaimModel {
   key: string;
@@ -365,6 +370,51 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
     ...(src.bounds !== undefined && Object.keys(src.bounds).length > 0
       ? { bounds: src.bounds }
       : {}),
+  };
+}
+
+const compactAnswer = (a: CountingAnswer, max: number): ClaimAnswer => ({
+  subject: a.subject,
+  question: cutText(a.question, max),
+  ...(a.text === null ? {} : { text: cutText(a.text, max) }),
+  ...(a.outside ? { outside: true as const } : {}),
+  at: a.at.toISOString(),
+});
+
+/**
+ * A claim's `answers`: whole, unless together they take more than `budget`
+ * bytes. Then the longest texts and questions are cut first, all to one
+ * length, the largest with which they fit, but never below
+ * {@link CLAIM_ANSWER_MIN_CHARS}: every answer is listed, since one a claim
+ * does not show would have its pairs judged again.
+ */
+export function claimAnswers(
+  answers: readonly CountingAnswer[],
+  budget: number = CLAIM_ANSWER_BYTES,
+): ClaimAnswer[] {
+  const cut = (max: number) => answers.map((a) => compactAnswer(a, max));
+  const fits = (list: readonly ClaimAnswer[]) => jsonBytes(list) <= budget;
+  let over = Math.max(0, ...answers.map((a) => Math.max(a.question.length, a.text?.length ?? 0)));
+  const whole = cut(over);
+  if (fits(whole) || over <= CLAIM_ANSWER_MIN_CHARS) return whole;
+  let max = CLAIM_ANSWER_MIN_CHARS;
+  while (over - max > 1) {
+    const middle = Math.floor((max + over) / 2);
+    if (fits(cut(middle))) max = middle;
+    else over = middle;
+  }
+  return cut(max);
+}
+
+/** A rendered input with what people answered to open questions, in the contract's place. */
+export function withAnswers(input: ClaimInput, answers: readonly CountingAnswer[]): ClaimInput {
+  if (answers.length === 0) return input;
+  const { findings, bounds, ...before } = input;
+  return {
+    ...before,
+    answers: claimAnswers(answers),
+    ...(findings === undefined ? {} : { findings }),
+    ...(bounds === undefined ? {} : { bounds }),
   };
 }
 

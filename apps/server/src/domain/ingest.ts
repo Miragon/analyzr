@@ -106,6 +106,7 @@ import {
   type Tx,
 } from './ports.ts';
 import { recomputeProject } from './recompute.ts';
+import { subjectAnswers } from './subject-answers.ts';
 import { callTargets, storedTrust, trustByModel, trustOf, type ModelTrust } from './trust.ts';
 import { headRevision, revisionStructure } from './value-chain/chain-state.ts';
 import type { ChainRead } from './value-chain/model-impact.ts';
@@ -946,6 +947,8 @@ async function readHead(tx: Tx, projectId: ProjectId) {
     history,
     findings: await tx.findings.list(projectId),
     rulesPrincipalId: rulesPrincipalOf(history),
+    /** What people answered to open questions (M6 S7), read on both sides of the write. */
+    answers: await tx.openQuestionAnswers.list(projectId),
   };
 }
 
@@ -1046,10 +1049,13 @@ async function readChain(
  * the models it may change), the head hashes, the open tasks, and the
  * candidates over the would-be head (the landscape indexed once, when a
  * task is queued) that the queued models' claims name (`claimPairs`).
+ *
+ * @param projectFacts the head facts after the write
  */
 function taskInput(
   deps: Pick<IngestDeps, 'expectedProcedure'>,
   head: Awaited<ReturnType<typeof readHead>>,
+  projectFacts: ProjectFacts,
   tasks: TaskReads | null,
   pass: {
     outcome: CandidatePassOutcome;
@@ -1059,18 +1065,24 @@ function taskInput(
   deleted?: string,
 ): TaskInput {
   const procedure = deps.expectedProcedure();
+  const answers = {
+    before: subjectAnswers(head.projectFacts, head.answers, head.relations),
+    after: (relations: Iterable<RelationState>) =>
+      subjectAnswers(projectFacts, head.answers, relations),
+  };
   const judgements = (t: TaskReads) => {
     const relations = head.relations.filter((r) => r.status !== 'obsolete');
     const histories = byRelation<StoredAssertion>(head.history);
     const notes = lastHumanNotes(relations, histories);
     return [
-      ...linkJudgements(relations, histories, t.origins, t.heads, procedure),
-      ...t.noLinks.map((n) => noLinkJudgement(n, t.origins, notes)),
+      ...linkJudgements(relations, histories, t.origins, t.heads, procedure, answers.before),
+      ...t.noLinks.map((n) => noLinkJudgement(n, t.origins, notes, answers.before)),
     ];
   };
   return {
     judgements: tasks ? judgements(tasks) : [],
     before: tasks?.heads ?? new Map(),
+    answers,
     procedure,
     open: tasks?.open ?? new Map(),
     doneFactsHash: (key) => done.get(key) ?? null,
@@ -1297,6 +1309,7 @@ export async function previewIngest(
     taskInput(
       deps,
       read.head,
+      projectFacts,
       read.tasks,
       pass === null
         ? null
@@ -1366,7 +1379,7 @@ export async function deletionImpact(
     [],
     [],
     read.auto ?? undefined,
-    taskInput(deps, read.head, read.tasks, null, new Map(), read.model.key),
+    taskInput(deps, read.head, projectFacts, read.tasks, null, new Map(), read.model.key),
     // `deleteModel` syncs the chain, but never queues the placement task (M4 §3.2).
     chainInput(read.chain, read.head.projectFacts, { headChange: true, triggered: false }),
     // A finding above MAX_FINDING_REFS lists the deleted model's refs first.

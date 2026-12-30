@@ -38,6 +38,7 @@ import {
 } from '../../src/domain/judgements.ts';
 import { planRecompute, type RecomputeInput } from '../../src/domain/recompute.ts';
 import { naturalKey } from '../../src/domain/relation-state.ts';
+import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
 import {
   AUFTRAG_KEY,
   RECHNUNG_KEY,
@@ -181,6 +182,7 @@ const heads = (modelKey: string, previousFactsHash: string | null, hash: string)
 const tasksOf = (facts: ProjectFacts, extra: Partial<TaskInput> = {}): TaskInput => ({
   judgements: [],
   before: new Map(),
+  answers: { before: NO_ANSWERS, after: () => NO_ANSWERS },
   procedure: PROCEDURE,
   open: new Map(),
   doneFactsHash: () => null,
@@ -287,6 +289,7 @@ describe('the relations tasks of an impact (S2b follow-up)', () => {
       fromHash: (side === 'before' ? before : hashes).get(c.from.split('#')[0] ?? '') ?? null,
       toHash: (side === 'before' ? before : hashes).get(c.to.split('#')[0] ?? '') ?? null,
       procedure: PROCEDURE,
+      view: undefined,
       unseenNote: false,
     });
     const call = {

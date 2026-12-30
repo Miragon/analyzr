@@ -111,10 +111,11 @@ async function countPairsToJudge(
     }
     if (later.size > 0) at.set(t.id, await tx.revisions.hashesAt(projectId, [...later], since));
   }
-  // A pair noted since a live claim is held by nobody: another claim judges it with the note.
+  // A pair noted, or touched by an answer, since a live claim is held by nobody: another claim
+  // judges it with what was said.
   const holding = live.map((t) => ({
     ...t,
-    assignment: heldAssignment(t.assignment, t.claimedSeq, input.notes),
+    assignment: heldAssignment(t, input.notes, input.subjectAnswers),
   }));
   const held = heldPairs(holding, next, (t, modelKey) => {
     const head = input.models.get(modelKey);

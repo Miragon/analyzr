@@ -118,6 +118,7 @@ import type {
 } from '../ports.ts';
 import { planQueue } from '../queue-plan.ts';
 import { byNaturalKey, byRelation } from '../relation-state.ts';
+import { subjectAnswers } from '../subject-answers.ts';
 import { callTargets, trustByModel, type ModelTrust } from '../trust.ts';
 import { toModel, toRevision } from '../views.ts';
 import type { UseCaseDeps } from './deps.ts';
@@ -509,8 +510,15 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       procedure,
     );
     const judgements = [
-      ...linkJudgements(input.relations, input.histories, input.origins, before, procedure),
-      ...noLinks.map((n) => noLinkJudgement(n, input.origins, input.notes)),
+      ...linkJudgements(
+        input.relations,
+        input.histories,
+        input.origins,
+        before,
+        procedure,
+        input.subjectAnswers,
+      ),
+      ...noLinks.map((n) => noLinkJudgement(n, input.origins, input.notes, input.subjectAnswers)),
     ];
     const afterFacts = replaceModel(input.projectFacts, l.model.key, derivation.extracted);
     const history = await tx.assertions.listForProject(projectId);
@@ -527,7 +535,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       (await derivedCallRulesFor(tx, actor, project)) ?? undefined,
     );
     acceptPartners(relations, l.model.key, candidates);
-    const lost = judgementShift({ judgements, before, after, procedure });
+    const answers = {
+      before: input.subjectAnswers,
+      after: subjectAnswers(afterFacts, input.answers, relations.values()),
+    };
+    const lost = judgementShift({ judgements, before, after, procedure, answers });
     const finish = (pass: CandidatePassOutcome): AmendmentCost => {
       // What the model's next claim names („Kappen, Rest als Befund“), the relations after the
       // amendment first (blind review 14).
@@ -536,7 +548,7 @@ export function amendmentUseCases(deps: AmendmentDeps) {
         models: [l.model.key],
         namedOf: (key) => named.named(key),
         relations: relations.values(),
-        judged: currentPairs(judgements, after, procedure),
+        judged: currentPairs(judgements, after, procedure, answers.after),
       });
       return {
         factsChange,

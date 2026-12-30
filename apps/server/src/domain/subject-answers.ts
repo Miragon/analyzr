@@ -23,8 +23,8 @@ import {
 } from '@analyzr/contracts';
 
 import { FactsIndex } from './facts-index.ts';
-import { linkFacts, partnerThere, type LinkFacts } from './partner-links.ts';
-import type { ClaimView, RelationRecord, StoredOpenQuestionAnswer, Tx } from './ports.ts';
+import { linkFacts, partnerThere, type LinkFacts, type LinkRelation } from './partner-links.ts';
+import type { ClaimView, StoredOpenQuestionAnswer, Tx } from './ports.ts';
 import { cutText } from './warnings.ts';
 
 /** Longest stored question text: as long as an answer's (a pool's question names all its messages). */
@@ -158,7 +158,7 @@ export class SubjectAnswers {
   constructor(
     ix: FactsIndex | null,
     rows: readonly AnswerRow[],
-    relations: Iterable<RelationRecord>,
+    relations: Iterable<LinkRelation>,
   ) {
     this.ix = ix;
     let links: LinkFacts | undefined;
@@ -213,6 +213,16 @@ export class SubjectAnswers {
           [row.answer.subject, ...row.processes].some((ref) => modelOf(ref) === modelKey),
       ),
     );
+  }
+
+  /**
+   * What a claim of a model shows: {@link ofModel}, and what touches the ends
+   * its pairs name (`refs`), where the partner's people spoke.
+   */
+  forClaim(modelKey: string, refs: Iterable<string>): CountingAnswer[] {
+    const shown = new Set(this.ofModel(modelKey));
+    for (const ref of refs) for (const answer of this.at(ref)) shown.add(answer);
+    return [...shown].sort((a, b) => a.seq - b.seq);
   }
 
   /** The counting answers on a process, its elements and the pools it talks to, of every kind. */
@@ -364,6 +374,20 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
 export const NO_ANSWERS = new SubjectAnswers(null, [], []);
 
 /**
+ * The {@link SubjectAnswers} of these rows on a landscape, the head or what a
+ * write would leave; indexes its facts only when a row can count.
+ */
+export function subjectAnswers(
+  projectFacts: ProjectFacts,
+  rows: readonly AnswerRow[],
+  relations: Iterable<LinkRelation>,
+): SubjectAnswers {
+  const possible = rows.filter(canCount);
+  if (possible.length === 0) return NO_ANSWERS;
+  return new SubjectAnswers(new FactsIndex(projectFacts), possible, relations);
+}
+
+/**
  * The project's {@link SubjectAnswers} on its head. Reads the rows first, so a
  * project where none can count pays one query; the facts and relations only
  * where the caller has none.
@@ -371,11 +395,11 @@ export const NO_ANSWERS = new SubjectAnswers(null, [], []);
 export async function loadSubjectAnswers(
   tx: Tx,
   projectId: ProjectId,
-  known: { projectFacts?: ProjectFacts; relations?: Iterable<RelationRecord> } = {},
+  known: { projectFacts?: ProjectFacts; relations?: Iterable<LinkRelation> } = {},
 ): Promise<SubjectAnswers> {
   const rows = (await tx.openQuestionAnswers.list(projectId)).filter(canCount);
   if (rows.length === 0) return NO_ANSWERS;
   const projectFacts = known.projectFacts ?? (await tx.facts.headProjectFacts(projectId));
   const relations = known.relations ?? (await tx.relations.all(projectId));
-  return new SubjectAnswers(new FactsIndex(projectFacts), rows, relations);
+  return subjectAnswers(projectFacts, rows, relations);
 }
