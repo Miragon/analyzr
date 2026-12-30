@@ -100,8 +100,18 @@ describe('decide (sim-policy-1)', () => {
   it('summarizes what it did', () => {
     expect(d.summary).toBe(
       `${SIM_POLICY} (propose at ≥ 0.65, ask at ≥ 0.50): 4 proposed, 1 of them with a question; ` +
-        '1 no-links; 3 skipped (accepted, rejected or held); 1 compatible candidates not judged.',
+        '1 no-links, 0 of them for want of a fact; 1 gaps; 3 skipped (accepted, rejected or held); 1 compatible candidates not judged.',
     );
+  });
+
+  it('reports what kept it from judging a pair', () => {
+    expect(d.gaps).toEqual([
+      {
+        subject: 'vertrieb/orders#Process_Orders',
+        kind: 'missing-documentation',
+        text: '„Order handling“ hat keine Dokumentation; ob „Order shipped“ und „Shipment sent“ dasselbe Ereignis sind, entscheiden die Bezeichnungen allein nicht.',
+      },
+    ]);
   });
 
   it('builds a valid submission body', () => {
@@ -112,6 +122,7 @@ describe('decide (sim-policy-1)', () => {
       llmModel: SIM_POLICY,
       relations: d.relations,
       noLinks: d.noLinks,
+      gaps: d.gaps,
       summary: d.summary,
       costUsd: 0,
     });

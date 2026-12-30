@@ -32,6 +32,11 @@
  * evidence is both refs. No-links carry the relation type the pair was
  * judged for (the procedure requires it). The thresholds were set on the
  * dev landscape (`nordwind-handel`) only.
+ *
+ * Beside the verdicts it reports what the model lacks (`gap-policy.ts`): the
+ * `gaps`, and `missing-info` as the reason of a no-link one missing fact would
+ * decide. Neither changes a verdict or a confidence, so the policy keeps its
+ * id: under one id the same input always gives the same pairs.
  */
 import {
   MAX_QUESTION_CHARS,
@@ -46,6 +51,9 @@ import {
   type FactKind,
 } from '@analyzr/contracts';
 
+import { MISSING_INFO, missingFacts, type Gap, type GapInput } from './gap-policy.ts';
+import { clip, normalizeLabel } from './text.ts';
+
 /** Declared as `llmModel` by the simulation agent: the policy stands in for the model. */
 export const SIM_POLICY = 'sim-policy-1';
 
@@ -59,6 +67,7 @@ export interface PolicyOptions {
 export const DEFAULT_POLICY: Readonly<PolicyOptions> = { proposeAt: 0.65, askAt: 0.5 };
 
 export type LinkType = ClaimCandidate[0];
+export { normalizeLabel };
 
 /** A proposed relation, as sent in `submit_analysis`. */
 export interface Proposal {
@@ -94,6 +103,8 @@ export interface Judgement {
 export interface Decision {
   relations: Proposal[];
   noLinks: NoLink[];
+  /** The facts the model lacks; empty is a normal result. */
+  gaps: Gap[];
   summary: string;
   /** Every distinct candidate with its verdict, in input order. */
   judgements: Judgement[];
@@ -131,25 +142,8 @@ const pairKey = (type: string, from: string, to: string) => `${type}|${from}|${t
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const fmt = (n: number) => n.toFixed(2);
 
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** Lowercase, umlauts transliterated, punctuation and separators collapsed. */
-export function normalizeLabel(label: string): string {
-  return label
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
 }
 
 /** Looks up endpoints in the model's facts and the partners of the input. */
@@ -246,10 +240,10 @@ function questionFor(type: LinkType, score: number, from: EndpointInfo, to: Endp
 }
 
 /**
- * Decides on a claim input: proposals (some with questions), no-links and a
- * summary, ready for `submit_analysis`. Pure and deterministic.
+ * Decides on a claim input: proposals (some with questions), no-links, gaps and
+ * a summary, ready for `submit_analysis`. Pure and deterministic.
  */
-export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLICY): Decision {
+export function decide(input: GapInput, options: PolicyOptions = DEFAULT_POLICY): Decision {
   const { proposeAt, askAt } = options;
   if (!(askAt >= 0 && askAt <= proposeAt && proposeAt <= 1)) {
     throw new RangeError(
@@ -257,6 +251,7 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
     );
   }
   const endpoint = endpointIndex(input);
+  const lacks = missingFacts(input, askAt / 2);
   const existing = new Map<string, ClaimRelation>(
     input.relations.map((r) => [pairKey(r.type, r.from, r.to), r]),
   );
@@ -300,7 +295,9 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
         from,
         to,
         // Short: no-links are numerous (the endpoints are in the refs).
-        reason: `Score ${fmt(score)} below ${fmt(askAt)}: "${a.label}" and "${b.label}" share too little.`,
+        reason:
+          lacks.missingInfo({ type, from, to }, score) ??
+          `Score ${fmt(score)} below ${fmt(askAt)}: "${a.label}" and "${b.label}" share too little.`,
         score,
       });
       continue;
@@ -332,17 +329,20 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
   noLinks.sort(byScore);
   const kept = relations.slice(0, MAX_SUBMISSION_RELATIONS);
   const keptNoLinks = noLinks.slice(0, MAX_SUBMISSION_NO_LINKS);
+  const gaps = lacks.gaps(kept, keptNoLinks);
+  const undecided = keptNoLinks.filter((n) => n.reason.startsWith(`${MISSING_INFO}:`)).length;
   const skipped = counts['skip-accepted'] + counts['skip-rejected'] + counts['skip-held'];
   const summary = clip(
     `${SIM_POLICY} (propose at ≥ ${fmt(proposeAt)}, ask at ≥ ${fmt(askAt)}): ` +
       `${kept.length} proposed, ${kept.filter((r) => r.question !== null).length} of them with a question; ` +
-      `${keptNoLinks.length} no-links; ${skipped} skipped (accepted, rejected or held); ` +
+      `${keptNoLinks.length} no-links, ${undecided} of them for want of a fact; ${gaps.length} gaps; ${skipped} skipped (accepted, rejected or held); ` +
       `${counts['not-judged']} compatible candidates not judged.`,
     MAX_SUMMARY_CHARS,
   );
   return {
     relations: kept.map(({ score: _score, ...p }) => p),
     noLinks: keptNoLinks.map(({ score: _score, ...n }) => n),
+    gaps,
     summary,
     judgements,
     counts,

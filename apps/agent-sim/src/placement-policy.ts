@@ -19,11 +19,16 @@
  *   - **weak-hint**: a lower score (no name word on the step's own name, which
  *     alone scores 3; folder or parent-step words, neighbours' votes): propose
  *     it at {@link WEAK_HINT_CONFIDENCE} with a question;
- * - **unsure**: no hint left: "no lexical evidence for any step".
+ * - **unsure**: no hint left. Its `kind` (`analyzr-placements@0.2.0` §10) is
+ *   `process-unclear` for a process without documentation, else
+ *   `no-fitting-step` with the step it misses where the process's name gives
+ *   one ({@link suggestedStep}). Never `several-steps`: a tie is placed with a
+ *   question.
  *
  * One home step per process, never `@outside` (archived copies need meaning
  * the policy does not have). Evidence is the process ref and `step:<id>`.
- * Texts are English, as the relation part's. The bands were set on the dev
+ * Rationales and questions are English, as the relation part's, the unsure
+ * reasons German, as „Offene Fragen“ shows them. The bands were set on the dev
  * landscape (`nordwind-handel`) only.
  */
 import {
@@ -37,6 +42,7 @@ import {
 } from '@analyzr/contracts';
 
 import { SIM_POLICY } from './policy.ts';
+import { clip, normalizeLabel, plain, quoteDe } from './text.ts';
 
 /** Confidence of a proposal that confirms the rule tier's key proposal. */
 export const RULE_CONFIDENCE = 0.95;
@@ -50,8 +56,8 @@ export const STRONG_HINT_SCORE = 3;
 export const WEAK_HINT_CONFIDENCE = 0.5;
 /** Upper bound of a hint's confidence. */
 export const MAX_HINT_CONFIDENCE = 0.9;
-/** The unsure reason when no hint is left. */
-export const NO_EVIDENCE = 'no lexical evidence for any step';
+/** Characters of a suggested step at most: the names of a chain are short. */
+const SUGGESTED_STEP_CHARS = 40;
 
 export type PlacementVerdict = 'rule' | 'hint' | 'hint-tie' | 'weak-hint' | 'unsure';
 
@@ -69,9 +75,9 @@ export interface PlacementProposal {
 export interface UnsureVerdict {
   process: string;
   reason: string;
-  /** Why (`UNSURE_KINDS`, M6 S7); the policy names none yet. */
+  /** Why (`UNSURE_KINDS`, M6 S7); the policy always names one. */
   kind?: string;
-  /** Beside `no-fitting-step`: the step it misses. */
+  /** Beside `no-fitting-step`: the step it misses, where the process's name gives one. */
   suggestedStep?: string;
 }
 
@@ -96,15 +102,6 @@ export interface PlacementDecision {
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
-/** Control characters (tab and line breaks included) as spaces: rationales stay one line. */
-function plain(text: string): string {
-  return text.replace(/\p{Cc}/gu, ' ');
-}
-
-function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
-}
-
 function processName(p: ClaimPlacementProcess): string {
   return p.name ?? p.process.slice(p.process.indexOf('#') + 1);
 }
@@ -118,6 +115,64 @@ function stepText(steps: ReadonlyMap<string, ClaimPlacementStep>, id: string): s
 /** The hint confidence of a strong hint: 0.5 + 0.1 per score point, at most 0.9. */
 export function hintConfidence(score: number): number {
   return round2(Math.min(MAX_HINT_CONFIDENCE, 0.5 + 0.1 * score));
+}
+
+/** Words between the nouns of a German name. */
+const CONNECTORS: ReadonlySet<string> = new Set(
+  'am an auf aus bei der des die für im in mit nach über und von vor zu zum zur'.split(' '),
+);
+
+/** A German infinitive closing a name (`buchen`, `verbuchen`), not `application` or `open`. */
+const INFINITIVE = /^\p{Ll}{4,}en$|^\p{Ll}{3,}(?:er|el)n$/u;
+
+/**
+ * The step a process misses, named after it as the steps of a chain are: its
+ * name without a closing infinitive (`Gutschrift erstellen` → `Gutschrift`).
+ * `null` where that is no short German noun phrase, which shows in a word that
+ * is neither capitalized nor a connector (`Parcel shipping`), or where a step
+ * has the name already.
+ */
+export function suggestedStep(
+  name: string | null,
+  steps: readonly { name: string }[],
+): string | null {
+  const all = plain(name ?? '')
+    .split(/\s+/)
+    .filter((w) => w !== '');
+  const last = all.at(-1) ?? '';
+  const kept = all.length > 1 && INFINITIVE.test(last) ? all.slice(0, -1) : all;
+  const suggestion = kept.join(' ');
+  if (suggestion === '' || suggestion.length > SUGGESTED_STEP_CHARS) return null;
+  if (CONNECTORS.has(kept.at(-1) ?? '')) return null;
+  if (!kept.every((w) => /^[^\p{L}]*\p{Lu}/u.test(w) || CONNECTORS.has(w))) return null;
+  const same = normalizeLabel(suggestion);
+  return steps.some((s) => normalizeLabel(s.name) === same) ? null : suggestion;
+}
+
+/** The unsure item of a process without a hint left. */
+function unsureOf(p: ClaimPlacementProcess, steps: readonly ClaimPlacementStep[]): UnsureVerdict {
+  const name = quoteDe(processName(p));
+  const rejected = p.hints.length > 0;
+  const suggestion = suggestedStep(p.name, steps);
+  const [reason, why] =
+    p.doc === undefined
+      ? [
+          `Was ${name} leistet, sagt das Modell nicht: Der Prozess hat keine Dokumentation, und ` +
+            (rejected
+              ? 'die naheliegenden Schritte hat ein Mensch abgelehnt.'
+              : 'sein Name passt zu keinem Schritt.'),
+          { kind: 'process-unclear' },
+        ]
+      : [
+          rejected
+            ? `Die naheliegenden Schritte für ${name} hat ein Mensch abgelehnt, und auf einen anderen weist nichts hin.`
+            : `Kein Schritt der Kette passt zu ${name}: Weder Name und Ordner noch die Nachbarprozesse weisen auf einen hin.`,
+          {
+            kind: 'no-fitting-step',
+            ...(suggestion === null ? {} : { suggestedStep: suggestion }),
+          },
+        ];
+  return { process: p.process, reason: clip(reason, MAX_UNSURE_REASON_CHARS), ...why };
 }
 
 /**
@@ -180,9 +235,7 @@ export function decidePlacements(input: PlacementClaimInput): PlacementDecision 
     const hints = p.hints.filter((h) => !rejected.has(h.step) && steps.has(h.step));
     const [top, next] = hints;
     if (!top) {
-      const reason =
-        p.hints.length > 0 ? `${NO_EVIDENCE} (a reviewer rejected the hinted steps)` : NO_EVIDENCE;
-      unsure.push({ process: p.process, reason: clip(reason, MAX_UNSURE_REASON_CHARS) });
+      unsure.push(unsureOf(p, input.steps));
       judge({ process: p.process, verdict: 'unsure', step: null, score: null });
       continue;
     }

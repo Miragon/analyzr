@@ -79,6 +79,7 @@ describe('runAgent', () => {
         llmModel: SIM_POLICY,
         relations: expected.relations,
         noLinks: expected.noLinks,
+        gaps: expected.gaps,
         summary: expected.summary,
         costUsd: 0,
       });
@@ -92,12 +93,13 @@ describe('runAgent', () => {
       noLinks: 3,
       outcomes: { applied: 3 * expected.relations.length, invalid: 0 },
     });
+    expect(report.byKind.relations.gaps).toBe(3 * expected.gaps.length);
     expect(report.byKind.placement.tasks).toBe(0);
     expect(lines[0]).toBe('procedure analyzr-relations@0.0.1 (placeholder)');
     expect(lines[1]).toBe('procedure analyzr-placements@0.0.1 (placeholder)');
     expect(lines[2]).toMatch(/^prompt work_pipeline: \d+ characters$/);
     expect(lines[3]).toMatch(
-      /^demo vertrieb\/orders \(ana_\w+, attempt 1\): 4 proposed, 1 with a question, 1 no-links; applied 4/,
+      /^demo vertrieb\/orders \(ana_\w+, attempt 1\): 4 proposed, 1 with a question, 1 no-links, 1 gaps; applied 4/,
     );
   }, 10_000);
 
