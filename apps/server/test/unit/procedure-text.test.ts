@@ -7,7 +7,8 @@
  * 35 and 36), `deferred`, the finding kinds and the fields the text names, and (blind review 18)
  * the statements that tell an agent what to do with them, each in its own words: a changed rule
  * fails here, not only the release hash. Since 0.3.0 the gaps, the no-link codes, `missing-info`,
- * what an `outside` mark asks for and the models that are not executed. Not checked yet, as the
+ * what an `outside` mark asks for, the fields of `model` and `answers`, and the models that are
+ * not executed. Not checked yet, as the
  * contracts keep them inline: the `llmModel`, procedure id and version, and evidence entry limits.
  */
 import { readFileSync } from 'node:fs';
@@ -18,7 +19,9 @@ import {
   CLAIM_PAIR_BYTES,
   CLAIM_PAIRS,
   CandidatePassState,
+  ClaimAnswer,
   ClaimBounds,
+  ClaimInput,
   DERIVED_CALL_CONFIDENCE,
   DeferredClaim,
   DerivedKind,
@@ -272,6 +275,25 @@ describe('the relations procedure text', () => {
     expect(unavailable?.shape.state.value).toBe('unavailable');
     expect(unavailable?.shape.reason.options).toContain('too-complex');
     expect(text).toContain('`refCount` counts them all');
+  });
+
+  it('names exactly the fields of `model`, a process of it and `answers` (M6 S7)', () => {
+    const fields = (list: string) => [...list.matchAll(/`?(\w+)`?/g)].map((m) => m[1]).sort();
+    const { model, answers } = ClaimInput.shape;
+    const { derived, processes, ...always } = model.shape;
+    const bullet = /^- `model`: (.+) and, where the import declared it, `derived\.kind`/m.exec(
+      text,
+    );
+    const inner = /, `processes` \(([^)]*)\)$/.exec(bullet?.[1] ?? '');
+    expect(fields(inner?.[1] ?? '')).toEqual(Object.keys(processes.element.shape).sort());
+    const own = (bullet?.[1] ?? '').slice(0, inner?.index).replace(/ \([^)]*\)/g, '');
+    expect(fields(own)).toEqual(Object.keys(always).sort());
+    expect(Object.keys(derived.unwrap().shape)).toEqual(['kind']);
+
+    expect(answers.unwrap().element).toBe(ClaimAnswer);
+    const listed = /^- `answers`, absent when empty: .*?, `\{([^}]*)\}`: /m.exec(text);
+    expect(fields(listed?.[1] ?? '')).toEqual(Object.keys(ClaimAnswer.shape).sort());
+    expect(text).toContain('`outside: true` is a person');
   });
 
   it('names exactly the invalid reasons the server answers', () => {

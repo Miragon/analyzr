@@ -925,13 +925,12 @@ export const NoLinkItem = z
 
 /**
  * What a gap is about (M6 §4.6, S7): a fact the task's model lacks that kept
- * the agent from judging a pair or finding a partner, or that it had to judge
- * without (a process's documentation, the message name of a linked end).
+ * the agent from judging a pair or finding a partner.
  * - `missing-partner`: an exchange whose other side no model shows;
  * - `unknown-trigger`: a start whose name does not say what starts the process;
  * - `unknown-call-target`: a call without a target the agent can name;
  * - `external-party-unclear`: a partner that may be an outside party or a missing model;
- * - `missing-documentation`: a process or element judged on its label alone;
+ * - `missing-documentation`: a process or element whose label alone does not decide;
  * - `ambiguous-name`: a name that is missing or does not say what it is about;
  * - `possible-duplicate`: the process and another one seem to be the same;
  * - `other`.

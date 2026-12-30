@@ -18,7 +18,7 @@
  *   lacks nothing:
  *   1. `unknown-call-target`: a call with the finding `unresolved-call`, or
  *      `dynamic-call` without documentation. Not a call without a target in a
- *      model without an engine, where that is normal (§8.10);
+ *      model that is not executed, where that is normal (§8.10);
  *   2. `missing-partner`: a message or signal end with the finding
  *      `dangling-throw` or `unmatched-catch`, unless its label or name speaks
  *      of an outside party ({@link OUTSIDE_PARTIES}) or a `missing-info`
@@ -58,12 +58,6 @@ export interface Gap {
   kind: GapKind;
   text: string;
 }
-
-/**
- * The claim input with people's `answers`, which `analyzr-relations@0.3.0`
- * describes and a server may not send yet.
- */
-export type GapInput = ClaimInput & { answers?: readonly { subject: string }[] };
 
 interface Pair {
   type: string;
@@ -122,11 +116,13 @@ const speaksOfOutside = (...texts: (string | undefined)[]): boolean =>
   texts.some((t) => words(t ?? '').some((w) => OUTSIDE_PARTIES.has(w)));
 
 /** Reads the claim once for the rules above; a no-link is plausible from `plausibleAt` on. */
-export function missingFacts(input: GapInput, plausibleAt: number): MissingFacts {
+export function missingFacts(input: ClaimInput, plausibleAt: number): MissingFacts {
   const { model } = input;
   const own = new Map<string, ClaimFact>();
   for (const f of input.facts) if (!own.has(f.ref)) own.set(f.ref, f);
-  const answered = new Set((input.answers ?? []).map((a) => a.subject));
+  const answered = new Set<string>((input.answers ?? []).map((a) => a.subject));
+  /** No engine and no executable process: the model only describes the work (§8.10). */
+  const describesOnly = model.engine === null && !model.processes.some((p) => p.isExecutable);
   const flows = input.facts.filter((f) => f.kind === 'message_flow');
   const flowEnds = new Set<string | undefined>(flows.flatMap((f) => [f.from, f.to]));
 
@@ -230,7 +226,7 @@ export function missingFacts(input: GapInput, plausibleAt: number): MissingFacts
             );
           }
           // Absent, or equal to the label.
-          return model.engine === null
+          return describesOnly
             ? []
             : gap(
                 `${call} nennt keinen Prozess, den ein Modell enthält, und die Bezeichnung allein legt keinen fest.`,

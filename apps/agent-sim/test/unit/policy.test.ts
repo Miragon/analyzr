@@ -4,6 +4,7 @@ import {
   MAX_SUBMISSION_NO_LINKS,
   MAX_SUBMISSION_RELATIONS,
   MAX_SUMMARY_CHARS,
+  ClaimAnswer,
   SubmitAnalysisBody,
   type ClaimCandidate,
   type ClaimInput,
@@ -95,6 +96,28 @@ describe('decide (sim-policy-1)', () => {
         reason: 'Score 0.31 below 0.50: "Order shipped" and "Stock low" share too little.',
       },
     ]);
+  });
+
+  it('links no end a person marked as outside the landscape, whatever the score (M6 S7)', () => {
+    const answer = (outside: boolean) =>
+      ClaimAnswer.parse({
+        subject: ORDERS.shipped,
+        question: 'Welcher Prozess nimmt „Order shipped“ entgegen?',
+        at: '2026-10-01T10:00:00.000Z',
+        ...(outside ? { outside } : { text: 'Vermutlich das Lager.' }),
+      });
+    const ends = ({ from, to }: { from: string; to: string }) =>
+      from === ORDERS.shipped || to === ORDERS.shipped;
+    const marked = decide({ ...claimInput(), answers: [answer(true)] });
+    expect(d.relations.filter(ends)).not.toEqual([]);
+    expect(marked.relations).toEqual(d.relations.filter((r) => !ends(r)));
+    const reasons = new Set(marked.noLinks.filter(ends).map((n) => n.reason));
+    expect([...reasons]).toEqual([
+      'other-context: Den Partner von „Order shipped“ hat ein Mensch als außerhalb der Landschaft markiert.',
+    ]);
+    expect(marked.counts['not-judged']).toBe(d.counts['not-judged']);
+    // A note alone rules nothing out.
+    expect(decide({ ...claimInput(), answers: [answer(false)] }).relations).toEqual(d.relations);
   });
 
   it('summarizes what it did', () => {

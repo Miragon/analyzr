@@ -16,6 +16,9 @@
  *   as near-miss labels or a call target defined in two models (score 0.5);
  * - **no-link** for `key`, `rule` and `lexical` candidates below `askAt`:
  *   judged and found unrelated, recorded in `noLinks`;
+ * - **no-link** too, whatever the score, for a pair with an end a person
+ *   marked „Liegt außerhalb der Landschaft“ (`answers`, M6 S7), coded
+ *   `other-context` as the procedure asks (§7 step 3);
  * - **not judged** for `compatible` candidates below `askAt` (type-compatible
  *   endpoints without lexical evidence; semantic judgement is what an LLM
  *   agent adds). The claim assigns a `compatible` pair only when it is a
@@ -51,8 +54,8 @@ import {
   type FactKind,
 } from '@analyzr/contracts';
 
-import { MISSING_INFO, missingFacts, type Gap, type GapInput } from './gap-policy.ts';
-import { clip, normalizeLabel } from './text.ts';
+import { MISSING_INFO, missingFacts, type Gap } from './gap-policy.ts';
+import { clip, normalizeLabel, quoteDe } from './text.ts';
 
 /** Declared as `llmModel` by the simulation agent: the policy stands in for the model. */
 export const SIM_POLICY = 'sim-policy-1';
@@ -243,7 +246,7 @@ function questionFor(type: LinkType, score: number, from: EndpointInfo, to: Endp
  * Decides on a claim input: proposals (some with questions), no-links, gaps and
  * a summary, ready for `submit_analysis`. Pure and deterministic.
  */
-export function decide(input: GapInput, options: PolicyOptions = DEFAULT_POLICY): Decision {
+export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLICY): Decision {
   const { proposeAt, askAt } = options;
   if (!(askAt >= 0 && askAt <= proposeAt && proposeAt <= 1)) {
     throw new RangeError(
@@ -252,6 +255,9 @@ export function decide(input: GapInput, options: PolicyOptions = DEFAULT_POLICY)
   }
   const endpoint = endpointIndex(input);
   const lacks = missingFacts(input, askAt / 2);
+  const outside = new Set<string>(
+    (input.answers ?? []).filter((a) => a.outside).map((a) => a.subject),
+  );
   const existing = new Map<string, ClaimRelation>(
     input.relations.map((r) => [pairKey(r.type, r.from, r.to), r]),
   );
@@ -279,9 +285,9 @@ export function decide(input: GapInput, options: PolicyOptions = DEFAULT_POLICY)
     else if (rel?.status === 'held') verdict = 'skip-held';
     else if (rel?.status === 'rejected' && rel.endpointState !== 'changed')
       verdict = 'skip-rejected';
-    else if (score >= proposeAt) verdict = 'propose';
-    else if (score >= askAt) verdict = 'ask';
-    else verdict = basis === 'compatible' ? 'not-judged' : 'no-link';
+    else if (score < askAt && basis === 'compatible') verdict = 'not-judged';
+    else if (outside.has(from) || outside.has(to) || score < askAt) verdict = 'no-link';
+    else verdict = score >= proposeAt ? 'propose' : 'ask';
     counts[verdict]++;
     judgements.push({ type, from, to, basis, score, verdict });
 
@@ -290,14 +296,16 @@ export function decide(input: GapInput, options: PolicyOptions = DEFAULT_POLICY)
     const a = endpoint(from, kinds.from);
     const b = endpoint(to, kinds.to);
     if (verdict === 'no-link') {
+      const marked = [a, b].find((e) => outside.has(e.ref));
       noLinks.push({
         type,
         from,
         to,
         // Short: no-links are numerous (the endpoints are in the refs).
-        reason:
-          lacks.missingInfo({ type, from, to }, score) ??
-          `Score ${fmt(score)} below ${fmt(askAt)}: "${a.label}" and "${b.label}" share too little.`,
+        reason: marked
+          ? `other-context: Den Partner von ${quoteDe(marked.label.trim() || marked.ref.slice(marked.ref.indexOf('#') + 1))} hat ein Mensch als außerhalb der Landschaft markiert.`
+          : (lacks.missingInfo({ type, from, to }, score) ??
+            `Score ${fmt(score)} below ${fmt(askAt)}: "${a.label}" and "${b.label}" share too little.`),
         score,
       });
       continue;

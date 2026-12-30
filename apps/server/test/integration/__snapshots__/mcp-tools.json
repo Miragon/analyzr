@@ -5167,6 +5167,10 @@
                 "subject": {
                   "$ref": "#/$defs/OpenQuestionSubject"
                 },
+                "agentsNever": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "subjectLabel": {
                   "type": "string"
                 },
@@ -5513,6 +5517,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "beforeAgents": {
+                "type": "boolean",
+                "const": true
               }
             },
             "required": [

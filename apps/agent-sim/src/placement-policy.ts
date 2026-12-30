@@ -20,7 +20,8 @@
  *     alone scores 3; folder or parent-step words, neighbours' votes): propose
  *     it at {@link WEAK_HINT_CONFIDENCE} with a question;
  * - **unsure**: no hint left. Its `kind` (`analyzr-placements@0.2.0` §10) is
- *   `process-unclear` for a process without documentation, else
+ *   `process-unclear` for a process without documentation about which nobody
+ *   answered anything (`answers`, M6 S7), else
  *   `no-fitting-step` with the step it misses where the process's name gives
  *   one ({@link suggestedStep}). Never `several-steps`: a tie is placed with a
  *   question.
@@ -155,7 +156,7 @@ function unsureOf(p: ClaimPlacementProcess, steps: readonly ClaimPlacementStep[]
   const rejected = p.hints.length > 0;
   const suggestion = suggestedStep(p.name, steps);
   const [reason, why] =
-    p.doc === undefined
+    p.doc === undefined && !p.answers?.some((a) => a.subject === p.process && a.text)
       ? [
           `Was ${name} leistet, sagt das Modell nicht: Der Prozess hat keine Dokumentation, und ` +
             (rejected

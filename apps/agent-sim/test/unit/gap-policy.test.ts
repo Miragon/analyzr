@@ -5,6 +5,7 @@
  */
 import {
   CLAIM_INPUT_FORMAT,
+  ClaimAnswer,
   ClaimInput,
   GapItem,
   MAX_GAP_TEXT_CHARS,
@@ -13,7 +14,7 @@ import {
 } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { MISSING_INFO, receiverOf, type Gap, type GapInput } from '../../src/gap-policy.ts';
+import { MISSING_INFO, receiverOf, type Gap } from '../../src/gap-policy.ts';
 import { decide } from '../../src/policy.ts';
 
 const MODEL = 'pruefungsamt/abschlussarbeit';
@@ -81,8 +82,18 @@ function claim(facts: FactInput[], extra: Input = {}, model: Input = {}): ClaimI
   });
 }
 
-const gapsOf = (input: GapInput): Gap[] => decide(input).gaps;
-const kinds = (input: GapInput) =>
+const gapsOf = (input: ClaimInput): Gap[] => decide(input).gaps;
+/** People's answers to an open question about each subject. */
+const answersOn = (...subjects: string[]) =>
+  subjects.map((subject) =>
+    ClaimAnswer.parse({
+      subject,
+      question: 'Wer bekommt das?',
+      text: 'Das Archiv.',
+      at: '2026-10-01T10:00:00.000Z',
+    }),
+  );
+const kinds = (input: ClaimInput) =>
   gapsOf(input).map((g) => [g.kind, g.subject.slice(g.subject.indexOf('#') + 1)]);
 
 describe('gaps', () => {
@@ -125,6 +136,19 @@ describe('gaps', () => {
     expect(kinds(claim(facts, { findings }, { engine: null }))).toEqual([
       ['unknown-call-target', 'Call_Plagiat'],
     ]);
+    // An executable process of an unknown engine runs, so its call has to name a target.
+    const runs = {
+      engine: null,
+      processes: [
+        {
+          processId: 'Process_Abschlussarbeit',
+          name: 'Abschlussarbeit betreuen',
+          participantName: null,
+          isExecutable: true,
+        },
+      ],
+    };
+    expect(gapsOf(claim(facts, { findings }, runs))).toHaveLength(2);
     // Linked by hand meanwhile.
     const linked = relation('manual', own('Call_Plagiat'), PARTNER_PROCESS, { status: 'accepted' });
     expect(kinds(claim(facts, { findings, relations: [linked] }))).toEqual([
@@ -209,7 +233,7 @@ describe('gaps', () => {
     expect(kinds(live({ endpointState: 'missing' }))).toEqual([
       ['missing-partner', 'Event_Bescheid'],
     ]);
-    const answers = [{ subject: own('Event_Bescheid') }];
+    const answers = answersOn(own('Event_Bescheid'));
     expect(gapsOf({ ...claim(facts, base), answers })).toEqual([]);
   });
 
@@ -374,7 +398,7 @@ describe('gaps', () => {
     expect(gapsOf(asked({ notes: [{ text: 'Nein.', at: '2026-10-01T10:00:00.000Z' }] }))).toEqual(
       [],
     );
-    expect(gapsOf({ ...input(0.55), answers: [{ subject: PROCESS }] })).toEqual([]);
+    expect(gapsOf({ ...input(0.55), answers: answersOn(PROCESS) })).toEqual([]);
   });
 
   it('sends at most 20 gaps, one per subject, valid whatever the labels hold', () => {

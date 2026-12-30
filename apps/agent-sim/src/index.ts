@@ -47,7 +47,7 @@ export type {
 export { CHECKOUT_BRIDGE, bridgeCommand, connect, mcpUrl } from './connect.ts';
 export type { ClientInfo, Connection } from './connect.ts';
 export { MISSING_INFO, OUTSIDE_PARTIES } from './gap-policy.ts';
-export type { Gap, GapInput } from './gap-policy.ts';
+export type { Gap } from './gap-policy.ts';
 export { DEFAULT_POLICY, SIM_POLICY, decide, normalizeLabel } from './policy.ts';
 export type { Decision, Judgement, NoLink, PolicyOptions, Proposal, Verdict } from './policy.ts';
 export {

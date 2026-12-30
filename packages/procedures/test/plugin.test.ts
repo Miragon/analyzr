@@ -36,12 +36,12 @@ const RELEASED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     // derived caller's proposed call (HANDOFF §4 decision 40)
     '0.2.1': '6811639def79162759ef46c45934c1311ddc5128850dcfd886e70697a300daf5',
     // gaps, `missing-info`, people's answers in the claim and models that are not executed (M6 S7)
-    '0.3.0': '066af225325e5b4fa60d2669fabde5ef0f60b68b13855b72510e1698b2a05380',
+    '0.3.0': '4fa827ee2fc4bbfbb47534730f9b2249b64ff26b2b9aad051c12ea1cfa71ae82',
   },
   'analyzr-placements': {
     '0.1.0': '6fcb9822b2683eb9032eba93f3114854decdb948599791f0452ce65253e27ffb',
     // why an agent is unsure, the step it misses, and people's answers in the claim (M6 S7)
-    '0.2.0': '43b68b26f4ce19a8820a26c988a3fced26294a176cc819b8275f917ec332521c',
+    '0.2.0': 'c35168d4a8ec60bcbfd87caa937568121c0e4af2209971196cae375ac6e515a3',
   },
 };
 

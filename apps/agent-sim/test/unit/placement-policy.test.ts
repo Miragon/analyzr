@@ -1,4 +1,9 @@
-import { MAX_SUMMARY_CHARS, OUTSIDE_STEP, SubmitAnalysisBody } from '@analyzr/contracts';
+import {
+  ClaimAnswer,
+  MAX_SUMMARY_CHARS,
+  OUTSIDE_STEP,
+  SubmitAnalysisBody,
+} from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -132,6 +137,30 @@ describe('decidePlacements (sim-policy-1, placements)', () => {
       expect(u).not.toHaveProperty('suggestedStep');
       expect(u.kind).toBe('no-fitting-step');
     }
+  });
+
+  it('does not call a process unclear about which a person said something (M6 S7)', () => {
+    const kinds = (subject: string) =>
+      decidePlacements(
+        placementInput({
+          processes: placementProcesses()
+            .filter((p) => p.process === P.none)
+            .map((p) => ({
+              ...p,
+              answers: [
+                ClaimAnswer.parse({
+                  subject,
+                  question: 'Was macht „Fördermittelantrag“?',
+                  text: 'Beantragt Mittel beim Land.',
+                  at: '2026-10-01T10:00:00.000Z',
+                }),
+              ],
+            })),
+        }),
+      ).unsure.map((u) => u.kind);
+    expect(kinds(P.none)).toEqual(['no-fitting-step']);
+    // On an element it says nothing about the process as a whole.
+    expect(kinds(`${P.none.slice(0, P.none.indexOf('#'))}#Task_1`)).toEqual(['process-unclear']);
   });
 
   it('names a missing step only from a short German noun phrase no step has', () => {

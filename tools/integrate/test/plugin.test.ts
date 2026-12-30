@@ -264,6 +264,10 @@ const RELEASES: Readonly<Record<string, string>> = {
   // analyzr.mjs changed: a note no claim carries says that no analysis uses it, not that no agent
   // sees it.
   '0.1.20': 'a013136bf028d2a795e9d0f48d1238b9a2caf05dcdfdcd42a5962c4296530a8a',
+  // M6 S7 step 7: answers reach agents. analyzr.mjs says what they do with a note or a mark
+  // (`questions answer`, `outside`, `import-answers`), with the contracts' texts and fields it
+  // bundles. No command, skill or other script changed.
+  '0.1.21': '5fe7fa5e08240753aa442d65ea7478cc58075f9e23446cad63671ba9fbaf68ee',
 };
 
 async function pluginFiles(): Promise<string[]> {

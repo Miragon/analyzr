@@ -17,6 +17,8 @@ import {
   CLAIM_PLACEMENT_NOTE_CHARS,
   CLAIM_PLACEMENT_RATIONALE_CHARS,
   CLAIM_PLACEMENT_VIA,
+  ClaimAnswer,
+  ClaimPlacementProcess,
   LEASE_MINUTES,
   MAX_ATTEMPTS,
   MAX_CLAIM_PLACEMENT_PROCESSES,
@@ -115,6 +117,16 @@ describe('the placements procedure text', () => {
     expect(text).toMatch(phrase`up to ${CLAIM_PLACEMENT_EXAMPLES} accepted placements per step`);
     expect(text).toContain('`truncated`');
     expect(text).toMatch(phrase`documentation up to ${MAX_DOCUMENTATION_LENGTH} characters`);
+  });
+
+  it('names exactly the fields of `answers`, on the process, its elements and its pools (M6 S7)', () => {
+    expect(ClaimPlacementProcess.shape.answers.unwrap().element).toBe(ClaimAnswer);
+    const listed = /^ {2}- `answers`, absent when empty: (.*?), `\{([^}]*)\}`: (.*)$/m.exec(text);
+    expect(listed?.[1]).toBe(
+      'what people said about the process, an element of it or a pool it talks to',
+    );
+    expect(listed?.[2]?.split(', ').sort()).toEqual(Object.keys(ClaimAnswer.shape).sort());
+    expect(listed?.[3]).toMatch(phrase`both cut at ${CLAIM_PLACEMENT_NOTE_CHARS} characters`);
   });
 
   it('names exactly the pipeline placement reasons the server answers, in its order', () => {

@@ -61,7 +61,7 @@ Most of the loop exists. Four joints are missing:
 | Ingest | `PUT …/models/by-key/{key}`, `POST …/imports` (≤ 50 files, 25 MB), seed; one transaction per request; identical bytes are `unchanged` (no revision, no event); a `relations` task for a new model or a changed `facts_hash` (and after a failed task, also for a layout-only change); the server sets `RevisionSource` (`{kind: 'import', path}` for imports, `{kind: 'upload'}` for PUT; the enum value `seed` is unused, `analyzr seed` imports), a client cannot send provenance | `apps/server/src/domain/ingest.ts`, `use-cases/models.ts`, `packages/contracts/src/api/models.ts` | **1. typed provenance** on revisions (trust only with the owner's OK, §3.10); **4. an import-impact function** (no dry run for models exists) |
 | Facts | `@analyzr/bpmn-facts` parses any BPMN 2.0; `engine` is `null` when the file names neither Camunda 7 nor 8; `isExecutable` defaults to false and no rule reads it; unknown content becomes warnings, which the server drops (`apps/server/src/analysis.ts` passes facts, processes, message flows and the engine on, not `warnings`) | `packages/bpmn-facts/src/extract.ts` | (warnings: S1) |
 | Rule tier, findings | a static `calledElement` matching exactly one process id is accepted (decision 9); equal message or signal names are key-tier proposals; five finding kinds | `packages/relations/src/rules.ts`, `packages/contracts/src/findings.ts` | reads joint 1 only if the owner amends decision 9 (§3.10) |
-| Agents judge | judge each pair once (basis: both models' `facts_hash` plus the procedure) and each process once (`analyzr-placement-input/1`) | `apps/server/src/domain/judgements.ts`, `value-chain/pipeline.ts` | a structured gap channel (S7) |
+| Agents judge | judge each pair once (basis: both models' `facts_hash` plus the procedure) and each process once (`analyzr-placement-input/1`, `/2` since S7) | `apps/server/src/domain/judgements.ts`, `value-chain/pipeline.ts` | a structured gap channel (S7) |
 | Open questions | spread over holds, agent questions, unsure placement verdicts, coded no-links, findings, value chain findings, submission summaries (REST only) | §4.1 | **2. one open-questions read model** |
 | Answers | human notes on relations and placements | `use-cases/review.ts` `addRelationNote` | **3. answers that change analysis input**: a relation note queues nothing and is not part of the judgement basis; a placement note makes the process due but queues nothing |
 | Re-analysis | a new `facts_hash` re-queues the model; a human placement assertion changes the process's input hash (`lastNonAgentSeqs`) | `ingest.ts` `queueAnalysis`, `value-chain/pipeline.ts` | joint 3 |
@@ -8522,9 +8522,9 @@ what agents judge changes, and no recording exists yet; the reports are byte for
   auto-accept what-if; and of the 31 shared pairs seven are unique calls the rule tier accepts and
   agents leave alone, so 24 is what a run can reach on either side.
 
-**S7 step 7 as delivered** (the release, plan item 7). It is built in parts on one branch: the
-relations tasks, the placement tasks and the update, below; the procedures, the simulation agent and
-the live runs follow.
+**S7 step 7 as delivered** (the release, plan item 7), in one pull request: the relations tasks, the
+placement tasks and the update, below; then the procedure texts, the first look at them and the
+simulation agent.
 
 **Relations: answers reach the agents.** Migration 0028, the contracts and the server; a project
 without answers gets the claims it got, but for the declared `derived.kind` and `isExecutable`.
@@ -8573,11 +8573,11 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
 - **What people read** says it per subject and question kind („Sobald du den Agenten startest,
   beurteilt er mit ihr …“), conditional as with S5b, since the page does not know what agents
   judged; „Angabe fehlt“ no longer names the import as its end. „Die Analysen der Agenten
-  berücksichtigen sie nicht“ stands
-  on a model, a step, the chain and an element the facts do not know (`agentsNever`, from the
-  server: the `message` a name amendment writes). An answer from before 0026 given again is still
-  `unchanged`, and the dialog, the sheet and the CLI add how agents get it: reworded, a mark set
-  anew (`beforeAgents`).
+  berücksichtigen sie nicht“ stands on a model, a step, the chain and an element the facts do not
+  know (`agentsNever`, from the server: the `message` a name amendment writes). It does not say that
+  agents never see it, since `list_open_questions` shows every answer (step 5). An answer from
+  before 0026 given again is still `unchanged`, and the dialog, the sheet and the CLI add how agents
+  get it: reworded, a mark set anew (`beforeAgents`).
 - **Limits.** A model renamed at the answered element loses the answer with its question, also where
   the new name changes nothing about it. An upload or deletion that takes a linked partner away
   queues only the models it queues anyway; the mark that counts again is in the next claims. A
@@ -8679,8 +8679,8 @@ the plan left open, the texts settle so:
 - **Personal data**: both texts forbid names of people, e-mail addresses, phone numbers and IBANs in
   everything an agent writes. The hint of step 4 stays the only check.
 - **Pinned by tests**: the limits, the gap and unsure kinds, the no-link codes, the refusal reasons
-  and the values of `derived.kind`, each against the contracts. The claim's fields `answers`,
-  `derived` and `isExecutable` come with the server's part, and the tests of these names with it.
+  and the values of `derived.kind`, each against the contracts, and the fields of `model`, of its
+  processes and of `answers`.
 - **Cost**: the relations text grew from 39 to 46 KB, the placements text from 23 to 24 KB,
   both in the agent's context for a whole run.
 
@@ -8727,11 +8727,12 @@ codes no-links `missing-info` and says why it leaves a process unplaced. The rul
 - **Limits:** a claim holds a pool's id and not its name, so a pool whose id spells none is left out;
   the outside parties are a word list; `several-steps` is never used. On `nordwind-gaps`
   "Delivery delayed" is asked about with a wrong partner, and the missing one goes unreported.
-- **With the server's part** the claims change (`answers`, `model.derived`, `isExecutable`), so the
-  recordings are written once more, by the same command: `pnpm --filter @analyzr/server exec vitest
-  run test/integration/agent-sim.test.ts -u`, then `pnpm eval:replay`. The gap policy reads `answers`
-  where a claim has them. It does not read `derived` or `isExecutable` yet, and the placement policy
-  reads no answers.
+- **It reads the claim's new fields**: no gap where a person answered; no link at an end marked as
+  outside the landscape, coded `other-context`; a model counts as not executed only without an
+  executable process too; and a process about which a person said something is not
+  `process-unclear`. A note's words it cannot read, so a note changes no other verdict of it. The
+  committed recordings come from projects without answers and changed in the size of the claims
+  alone.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's
