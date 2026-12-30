@@ -217,6 +217,7 @@ export type {
   ClaimAnalysesResponse,
   ClaimAnalysesResponses,
   ClaimAnalysisBody,
+  ClaimAnswer,
   ClaimBounds,
   ClaimBoundUnavailable,
   ClaimCandidate,

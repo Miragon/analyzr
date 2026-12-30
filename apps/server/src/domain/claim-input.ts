@@ -20,6 +20,7 @@ import {
   type ClaimPartnerProcess,
   type ClaimRelation,
   type ClaimSkip,
+  type DerivedKind,
   type Engine,
   type Fact,
   type FactKind,
@@ -42,6 +43,8 @@ export interface ClaimModel {
   revisionId: RevisionId;
   rev: number;
   engine: Engine | null;
+  /** The derivation its uploaded revision declared (`ModelTrust`). */
+  derivedKind: DerivedKind | null;
   processes: readonly ProcessInfo[];
 }
 
@@ -343,10 +346,12 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
       revisionId: model.revisionId,
       rev: model.rev,
       engine: model.engine,
+      ...(model.derivedKind === null ? {} : { derived: { kind: model.derivedKind } }),
       processes: model.processes.map((p) => ({
         processId: p.processId,
         name: p.name,
         participantName: p.participantName,
+        isExecutable: p.isExecutable,
       })),
     },
     facts: (own?.facts ?? []).map(compactFact),

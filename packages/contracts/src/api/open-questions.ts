@@ -313,7 +313,10 @@ export type OpenQuestionAnswerWithdrawal = z.infer<typeof OpenQuestionAnswerWith
  * mark's optional note, `null` without one) and the note it was recorded
  * as, who gave it, the event seq, and for an outside mark its withdrawal.
  * `questionId` is the question it answers: the item's own id, or that of one
- * merged into the item that shows it.
+ * merged into the item that shows it. `beforeAgents` marks an answer from
+ * before agents got to see them (M6 S7 step 1): it stays with its question
+ * and the export, as people were told then, so only a new answer reaches
+ * agents, and an identical one is none.
  */
 export const OpenQuestionAnswer = z
   .object({
@@ -334,6 +337,8 @@ export const OpenQuestionAnswer = z
     at: Timestamp,
     /** An outside mark's withdrawal; `null` while it counts, and always for a note. */
     withdrawal: orNull(OpenQuestionAnswerWithdrawal),
+    /** Recorded before agents saw answers, so it reaches none; left out otherwise. */
+    beforeAgents: z.literal(true).optional(),
   })
   .meta({ id: 'OpenQuestionAnswer', description: 'An answer to an open question.' });
 export type OpenQuestionAnswer = z.infer<typeof OpenQuestionAnswer>;
@@ -562,6 +567,13 @@ export const OpenQuestion = z
     /** Where it is worked (UX2a): `ask`, `agent`, `proposal` or `info`. */
     group: OpenQuestionGroup,
     subject: OpenQuestionSubject,
+    /**
+     * An answer to it reaches no agent although its subject is a `ref` or
+     * `process`: the model's facts do not know the subject (a `message` a name
+     * amendment writes), so nothing tells whether the answer still holds. Left
+     * out otherwise.
+     */
+    agentsNever: z.literal(true).optional(),
     /**
      * Display name of the subject (German), e.g. `„Kreditprüfung“`, `„A“ → „B“`
      * or, for a pool without a process, `Pool in „Nordwind Handel – Einkauf“`.

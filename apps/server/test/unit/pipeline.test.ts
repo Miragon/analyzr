@@ -308,6 +308,7 @@ describe('renderClaimInput', () => {
       revisionId: 'rev_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
       rev: 2,
       engine: 'c8',
+      derivedKind: 'converted',
       processes: projectFacts.models[0]?.processes ?? [],
     },
     projectFacts,
@@ -391,7 +392,8 @@ describe('renderClaimInput', () => {
       revisionId: 'rev_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
       rev: 2,
       engine: 'c8',
-      processes: [{ processId: 'P', name: 'Alpha', participantName: null }],
+      derived: { kind: 'converted' },
+      processes: [{ processId: 'P', name: 'Alpha', participantName: null, isExecutable: true }],
     });
   });
 
@@ -451,6 +453,7 @@ describe('renderClaimInput', () => {
         revisionId: 'rev_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
         rev: 2,
         engine: 'c8',
+        derivedKind: null,
         processes: projectFacts.models[0]?.processes ?? [],
       },
       projectFacts,
@@ -476,6 +479,7 @@ describe('renderClaimInput', () => {
         revisionId: 'rev_01J9Z3N4X5Q6R7S8T9V0W1X2Y3',
         rev: 1,
         engine: null,
+        derivedKind: null,
         processes: projectFacts.models[2]?.processes ?? [],
       },
       projectFacts,
@@ -490,6 +494,8 @@ describe('renderClaimInput', () => {
     expect(bare.partners).toEqual({});
     expect(bare).not.toHaveProperty('partnerProcesses');
     expect(bare).not.toHaveProperty('findings');
+    expect(bare).not.toHaveProperty('answers');
+    expect(bare.model).not.toHaveProperty('derived');
     expect(ClaimInput.parse(bare)).toEqual(bare);
     expect(ClaimInput.parse(input)).toEqual(input);
   });

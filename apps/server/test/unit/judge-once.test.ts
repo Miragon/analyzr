@@ -473,6 +473,7 @@ describe('judged and skip in the claim input', () => {
       revisionId: 'rev_01J9Z3N4X5Q6R7S8T9V0W1X2Y3' as const,
       rev: 1,
       engine: null,
+      derivedKind: null,
       processes: [],
     },
     projectFacts,

@@ -1764,6 +1764,7 @@ export type OpenQuestion = {
   source: OpenQuestionSource;
   group: OpenQuestionGroup;
   subject: OpenQuestionSubject;
+  agentsNever?: true;
   subjectLabel: string;
   modelKeys: Array<ModelKey>;
   text: string;
@@ -1885,6 +1886,7 @@ export type OpenQuestionAnswer = {
   seq: number;
   at: Timestamp;
   withdrawal: OpenQuestionAnswerWithdrawal | null;
+  beforeAgents?: true;
 };
 
 /**
@@ -3079,10 +3081,14 @@ export type ClaimInput = {
     revisionId: RevisionId;
     rev: number;
     engine: Engine | null;
+    derived?: {
+      kind: DerivedKind;
+    };
     processes: Array<{
       processId: ElementId;
       name: string | null;
       participantName: string | null;
+      isExecutable?: boolean;
     }>;
   };
   facts: Array<ClaimFact>;
@@ -3096,6 +3102,7 @@ export type ClaimInput = {
   relations: Array<ClaimRelation>;
   judged?: Array<ClaimJudged>;
   skip?: Array<ClaimSkip>;
+  answers?: Array<ClaimAnswer>;
   findings?: Array<Finding>;
   bounds?: ClaimBounds;
 };
@@ -3218,6 +3225,17 @@ export type ClaimSkip = {
   to: Ref;
   model: ModelKey;
   reason: 'claimed' | 'queued';
+};
+
+/**
+ * A person's answer to an open question.
+ */
+export type ClaimAnswer = {
+  subject: Ref;
+  question: string;
+  text?: string;
+  outside?: true;
+  at: Timestamp;
 };
 
 /**

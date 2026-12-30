@@ -5032,6 +5032,12 @@
           "subject": {
             "$ref": "#/components/schemas/OpenQuestionSubject"
           },
+          "agentsNever": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
           "subjectLabel": {
             "type": "string"
           },
@@ -5325,6 +5331,12 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "beforeAgents": {
+            "type": "boolean",
+            "enum": [
+              true
             ]
           }
         },
@@ -9167,6 +9179,17 @@
                   }
                 ]
               },
+              "derived": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/DerivedKind"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
               "processes": {
                 "type": "array",
                 "items": {
@@ -9186,6 +9209,9 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "isExecutable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -9245,6 +9271,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ClaimSkip"
+            }
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClaimAnswer"
             }
           },
           "findings": {
@@ -9609,6 +9641,35 @@
           "reason"
         ],
         "description": "A candidate pair a partner analysis judges."
+      },
+      "ClaimAnswer": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "$ref": "#/components/schemas/Ref"
+          },
+          "question": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "outside": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "subject",
+          "question",
+          "at"
+        ],
+        "description": "A person's answer to an open question."
       },
       "ClaimBounds": {
         "type": "object",

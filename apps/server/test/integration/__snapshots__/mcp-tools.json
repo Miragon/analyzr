@@ -253,6 +253,18 @@
                       }
                     ]
                   },
+                  "derived": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "$ref": "#/$defs/DerivedKind"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  },
                   "processes": {
                     "type": "array",
                     "items": {
@@ -272,6 +284,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "isExecutable": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -341,6 +356,12 @@
                   "$ref": "#/$defs/ClaimSkip"
                 }
               },
+              "answers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ClaimAnswer"
+                }
+              },
               "findings": {
                 "type": "array",
                 "items": {
@@ -369,6 +390,16 @@
               "c8"
             ],
             "description": "Target engine: Camunda 7 (`c7`) or Camunda 8 (`c8`)."
+          },
+          "DerivedKind": {
+            "type": "string",
+            "enum": [
+              "export",
+              "converted",
+              "reconstructed",
+              "as-told"
+            ],
+            "description": "How a file was derived (declared)."
           },
           "ElementId": {
             "type": "string",
@@ -856,6 +887,34 @@
             ],
             "additionalProperties": false,
             "description": "A candidate pair a partner analysis judges."
+          },
+          "ClaimAnswer": {
+            "type": "object",
+            "properties": {
+              "subject": {
+                "$ref": "#/$defs/Ref"
+              },
+              "question": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "outside": {
+                "type": "boolean",
+                "const": true
+              },
+              "at": {
+                "$ref": "#/$defs/Timestamp"
+              }
+            },
+            "required": [
+              "subject",
+              "question",
+              "at"
+            ],
+            "additionalProperties": false,
+            "description": "A person's answer to an open question."
           },
           "Finding": {
             "type": "object",

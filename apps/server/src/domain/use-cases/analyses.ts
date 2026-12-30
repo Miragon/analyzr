@@ -98,6 +98,7 @@ import {
   type ProposalContext,
 } from '../proposals.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
+import { trustByModel } from '../trust.ts';
 import {
   cancelPlacementTask,
   loadPipelineInputs,
@@ -318,6 +319,8 @@ async function renderClaims(
     const findings = visibleFindings(await tx.findings.list(projectId), relations);
     const heads = await tx.revisions.headHashes(projectId);
     const origins = await tx.submissions.origins(projectId);
+    // What the upload behind each head declared: an amended head's own source does not say.
+    const trust = trustByModel(await tx.revisions.headTrustRows(projectId));
     const notes = lastHumanNotes(relations, histories);
     const links = linkJudgements(relations, histories, origins, heads, procedure);
     const settled = new Set(
@@ -363,7 +366,7 @@ async function renderClaims(
     };
 
     for (const { task, token, project } of group) {
-      const model = await claimModel(tx, task);
+      const model = await claimModel(tx, task, trust.get(task.modelKey)?.derivedKind ?? null);
       const head = await tx.revisions.findInProject(projectId, task.modelId, model.revisionId);
       const partners = new Map<string, PartnerTask>();
       for (const t of open.values()) {
@@ -1608,7 +1611,11 @@ async function queueFollowUp(
 }
 
 /** The model of a claimed task: its head, or (deleted meanwhile) the task's revision. */
-async function claimModel(tx: Tx, task: ModelTaskDetail): Promise<ClaimModel> {
+async function claimModel(
+  tx: Tx,
+  task: ModelTaskDetail,
+  derivedKind: ClaimModel['derivedKind'],
+): Promise<ClaimModel> {
   const view = await tx.models.view(task.projectId, task.modelId);
   if (view) {
     return {
@@ -1617,6 +1624,7 @@ async function claimModel(tx: Tx, task: ModelTaskDetail): Promise<ClaimModel> {
       revisionId: view.headRevisionId,
       rev: view.headRev,
       engine: view.engine,
+      derivedKind,
       processes: view.processes,
     };
   }
@@ -1628,6 +1636,7 @@ async function claimModel(tx: Tx, task: ModelTaskDetail): Promise<ClaimModel> {
     revisionId: task.revisionId,
     rev: revision?.rev ?? 1,
     engine: revision?.engine ?? null,
+    derivedKind,
     processes: facts?.processes ?? [],
   };
 }
