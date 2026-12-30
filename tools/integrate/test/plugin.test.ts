@@ -263,7 +263,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // them with it and writes the guide itself, unchecked and without a record. Of the scripts only
   // analyzr.mjs changed: a note no claim carries says that no analysis uses it, not that no agent
   // sees it.
-  '0.1.20': '5f6885fbbd3d22d6d7ebcfd541df5401bfa336f1eae0531c47d4071e1d9a9e5f',
+  '0.1.20': 'a013136bf028d2a795e9d0f48d1238b9a2caf05dcdfdcd42a5962c4296530a8a',
 };
 
 async function pluginFiles(): Promise<string[]> {

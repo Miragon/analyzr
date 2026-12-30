@@ -109,13 +109,13 @@ and code are in English.
   auf Prüfungen“** (M6 S5b, M6 §8 "S5b as delivered") and **„Abhängigkeiten prüfen“** (decision 61).
   Next: **„Offene Fragen für Agenten“** (M6 S7, decision 62, M6 §8 "S7's plan": six small pull
   requests, then one release with live runs). Of the six, none of which changes what agents judge,
-  four are done:
+  five are done:
   [#96 feat(server): an answer to an open question keeps its question (M6 S7 step 1)](https://github.com/Miragon/analyzr/pull/96),
   [#97 feat(web,cli): a hint on contact data in agents' texts before they are passed on (M6 S7 step 4)](https://github.com/Miragon/analyzr/pull/97),
   [#98 feat(server,web): why an agent was unsure about a placement, and the step it misses (M6 S7 step 3)](https://github.com/Miragon/analyzr/pull/98)
-  and step 2 (gaps from the submission, „Angabe fehlt“) with the pull request that wrote this line.
-  Open: step 5 (`list_open_questions` over MCP), step 6 (`nordwind-gaps`), then the release, whose
-  pull request the owner sees first.
+  [#99 feat: agents report what a model lacks, „Offene Fragen“ asks it as „Angabe fehlt“ (M6 S7 step 2)](https://github.com/Miragon/analyzr/pull/99)
+  and step 5 (`list_open_questions` over MCP) with the pull request that wrote this line. Open: step 6
+  (`nordwind-gaps`), then the release, whose pull request the owner sees first.
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
   [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
   (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once

@@ -7013,7 +7013,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when
   it stands on its own because that item is not listed; what ends it, for a process a relation at
   any element, for a start event one that arrives; its actions, and the direction of its link beside
-  a live proposal that answers something else; the `missing-info` no-links with their pairs) and
+  a live proposal that answers something else; the `missing-info` no-links with their pairs; the
+  question a note for a joined gap keeps, on the card and on the gap once the card is gone) and
   `test/integration/gaps.test.ts` (REST and MCP on real PostgreSQL: outcomes per item while the rest
   applies, the replay, counts only in the event, nothing of it without `gaps`, a follow-up that
   keeps earlier gaps, new facts, another procedure, a deleted model, a pool and its process with the
