@@ -1,0 +1,405 @@
+/**
+ * Answers to open questions reach the agents that place processes on the
+ * value chain (M6 S7, the release), against real PostgreSQL and over REST:
+ * an answer about an open process, its elements or a pool it talks to queues
+ * the chain's task in its own transaction, the claim shows it cut like a
+ * note, and the process is judged once with it, also when the agent stays
+ * unsure. The doubt a person answered stays listed until then, no ad-hoc
+ * proposal settles such a process, a mark taken back takes its work back, and
+ * an upload's dry run counts what an answer that goes with its element has
+ * judged again. The relations' side is in `answers-to-agents.test.ts`.
+ */
+import type {
+  AnswerSheetResult,
+  ClaimedPlacementAnalysis,
+  PutModelDryRunResult,
+  SubmitAnalysisInput,
+  UnplacedProcessPage,
+  ValueChainDetail,
+} from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { startTestApp, type TestApp } from '../support/app.ts';
+import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import {
+  MESSAGE,
+  PairFixture,
+  RECEIVER,
+  SENDER,
+  SENDER_XML,
+  TRIGGER,
+  json,
+  link,
+  noLink,
+  process,
+  type Pair,
+} from '../support/pair-fixture.ts';
+import {
+  claimPlacement,
+  placementSubmission,
+  post,
+  submitPlacement,
+  type Caller,
+} from '../support/pipeline.ts';
+import { chain, chainPath } from '../support/value-chain.ts';
+
+let database: TestDatabase;
+let t: TestApp;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  t = startTestApp(database);
+});
+
+afterAll(async () => {
+  await database.drop();
+});
+
+const P_SEND = `${SENDER}#Process_Send`;
+const P_RECEIVE = `${RECEIVER}#Process_Receive`;
+const STEPS = [
+  { id: 'step-lager', name: 'Lager' },
+  { id: 'step-vertrieb', name: 'Vertrieb' },
+];
+const DOUBT = 'Zwei Schritte passen gleich gut.';
+const TASK = `${SENDER}#Task_Pack`;
+/** The sender with a task, which no placement claim lists. */
+const packing = (label: string) =>
+  process('Process_Send', 'Versand', [
+    { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware versandt', ref: 'WareVersandt' },
+    { kind: 'evt_end', id: 'End_Done', name: 'Auftrag erledigt' },
+    { kind: 'task', id: 'Task_Pack', name: label },
+  ]);
+
+const place = (step: string, ref: string) => ({
+  step,
+  process: ref,
+  confidence: 0.8,
+  rationale: `Platzierung von ${ref}`,
+});
+const unsure = (reason = DOUBT, ref = P_SEND) => ({ unsure: [{ process: ref, reason }] });
+
+/** A project with a chain, whose agent judged everything: the receiver placed, the sender unsure. */
+class ChainFixture {
+  readonly f: PairFixture;
+  readonly agent: Caller;
+  constructor(f: PairFixture, agent: Caller) {
+    this.f = f;
+    this.agent = agent;
+  }
+
+  static async create(key: string, sender = SENDER_XML): Promise<ChainFixture> {
+    const f = await PairFixture.create({ t, database }, key);
+    if (sender !== SENDER_XML) expect((await t.putModel(key, SENDER, sender)).status).toBe(200);
+    const agent = await f.agent();
+    const saved = await f.owner(chainPath(key, '/content'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'if-none-match': '*' },
+      body: JSON.stringify(chain({ steps: STEPS })),
+    });
+    expect(saved.status).toBe(201);
+    const c = new ChainFixture(f, agent);
+    // The gap raises an open question about an element of the sender.
+    const first = await f.claim(agent, SENDER);
+    await f.submit(
+      agent,
+      first,
+      [link(MESSAGE)],
+      [noLink(TRIGGER)],
+      [
+        {
+          subject: sender === SENDER_XML ? TRIGGER.from : TASK,
+          kind: 'missing-partner',
+          text: 'Wer beginnt danach?',
+        },
+      ],
+    );
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    await c.submit(await c.claim(), [place('step-lager', P_RECEIVE)], unsure());
+    expect(await c.detail()).toMatchObject({ due: 0, unsure: 1, task: { state: 'done' } });
+    return c;
+  }
+
+  async claim(): Promise<ClaimedPlacementAnalysis> {
+    const [claimed] = await claimPlacement(this.agent, { projectId: this.f.key });
+    if (!claimed) throw new Error('no placement task');
+    return claimed;
+  }
+
+  submit(
+    c: ClaimedPlacementAnalysis,
+    placements: NonNullable<SubmitAnalysisInput['placements']>,
+    extra: Partial<SubmitAnalysisInput> = {},
+  ) {
+    return submitPlacement(this.agent, c.taskId, placementSubmission(c, placements, extra));
+  }
+
+  async detail(): Promise<ValueChainDetail['pipeline']> {
+    return (await json<ValueChainDetail>(await this.f.owner(chainPath(this.f.key)))).pipeline;
+  }
+
+  async lastSeq(): Promise<number> {
+    const { rows } = await database.db.execute(
+      sql`SELECT last_seq::int AS seq FROM project WHERE key = ${this.f.key}`,
+    );
+    return (rows[0] as { seq: number }).seq;
+  }
+
+  /** The chain task's events after a seq: `queued human note (1)`, `cancelled …`. */
+  async events(after: number): Promise<string[]> {
+    const { rows } = await database.db.execute(sql`
+      SELECT e.type, e.payload->>'reason' AS reason, e.payload->>'due' AS due FROM event e
+      JOIN project p ON p.id = e.project_id
+      WHERE p.key = ${this.f.key} AND e.payload->>'kind' = 'placement'
+        AND e.type IN ('analysis.queued', 'analysis.cancelled') AND e.seq > ${after}
+      ORDER BY e.seq`);
+    return (rows as { type: string; reason: string; due: string | null }[]).map(
+      (r) => `${r.type.replace('analysis.', '')} ${r.reason}${r.due === null ? '' : ` (${r.due})`}`,
+    );
+  }
+}
+
+/** What a claim lists: per process its answers, `subject text`. */
+const answersOf = (c: ClaimedPlacementAnalysis) =>
+  Object.fromEntries(
+    c.input.processes.map((p) => [
+      p.process,
+      (p.answers ?? []).map((a) => `${a.subject} ${a.outside ? 'außerhalb' : (a.text ?? '')}`),
+    ]),
+  );
+
+describe('an answer about where a process belongs', () => {
+  it('queues the chain’s task alone, whose claim shows it cut like a note', async () => {
+    const c = await ChainFixture.create('where');
+    const before = await c.lastSeq();
+    const text = `Gehört zum Vertrieb. ${'x'.repeat(400)}`;
+    await c.f.answer('placement-unsure', P_SEND, text);
+    expect(await c.events(before)).toEqual(['queued human note (1)']);
+    expect(await c.detail()).toMatchObject({ due: 1, task: { state: 'queued' } });
+    // It says nothing about the relations.
+    expect(await c.f.open()).toEqual({});
+    expect(await c.f.pairsToJudge()).toBe(0);
+
+    const { input } = await c.claim();
+    expect(input.processes.map((p) => p.process)).toEqual([P_SEND]);
+    expect(input.processes[0]?.answers).toEqual([
+      {
+        subject: P_SEND,
+        question: expect.stringContaining('Versand') as unknown,
+        text: `${text.slice(0, 299)}…`,
+        at: expect.any(String) as unknown,
+      },
+    ]);
+    expect(input.processes[0]?.unsure?.reason).toBe(DOUBT);
+  });
+
+  it('keeps the doubt listed until an agent judged with it, and asks no second time', async () => {
+    const c = await ChainFixture.create('doubt');
+    const card = async () => {
+      const q = await c.f.question('placement-unsure', P_SEND);
+      return q && { id: q.id, answers: q.answers.map((a) => a.text), detail: q.detail };
+    };
+    const asked = await card();
+    await c.f.answer('placement-unsure', P_SEND, 'Weiß nur der Vertrieb.');
+    expect(await card()).toEqual({ ...asked, answers: ['Weiß nur der Vertrieb.'] });
+    expect(await c.detail()).toMatchObject({ due: 1, unsure: 1 });
+    // For an agent working without a task the process is not judged any more.
+    const unplaced = await json<UnplacedProcessPage>(
+      await c.f.owner(chainPath(c.f.key, '/unplaced-processes')),
+    );
+    expect(unplaced.items.map((p) => [p.process, p.judged])).toEqual([[P_SEND, undefined]]);
+
+    const claimed = await c.claim();
+    expect((await card())?.id).toBe(asked?.id);
+    const result = await c.submit(claimed, [], unsure('Auch damit nicht zu entscheiden.'));
+    expect(result.followUp).toBe(false);
+    expect(await c.detail()).toMatchObject({ due: 0, unsure: 1, task: { state: 'done' } });
+    expect((await card())?.detail).toContain('Auch damit nicht zu entscheiden.');
+    expect(await claimPlacement(c.agent, { projectId: c.f.key })).toEqual([]);
+  });
+
+  it('starts nothing for a placed process, nor for others that wait for a reviewer', async () => {
+    const c = await ChainFixture.create('homed');
+    const question = await c.f.question('undocumented-process', P_RECEIVE);
+    const manual = { kind: 'manual', step: 'step-lager', process: P_RECEIVE, rationale: 'Ja.' };
+    await json(await post(c.f.owner, chainPath(c.f.key, '/placements'), manual));
+    // The sender’s step is gone from its input: due, but a person’s change queues nothing.
+    const other = { kind: 'manual', step: 'step-vertrieb', process: P_SEND, rationale: 'Ja.' };
+    const { placement } = await json<{ placement: { id: string } }>(
+      await post(c.f.owner, chainPath(c.f.key, '/placements'), other),
+    );
+    const reject = { verdict: 'reject', reason: 'Doch nicht.' };
+    await json(
+      await post(c.f.owner, chainPath(c.f.key, `/placements/${placement.id}/decision`), reject),
+    );
+    expect(await c.detail()).toMatchObject({ due: 1, task: { state: 'done' } });
+    const before = await c.lastSeq();
+    await json(
+      await post(c.f.owner, `${c.f.base}/open-questions/${question?.id ?? ''}/answers`, {
+        text: 'Wareneingang im Lager Nord.',
+      }),
+      201,
+    );
+    expect(await c.events(before)).toEqual([]);
+  });
+
+  it('queues the task once for a whole sheet', async () => {
+    const c = await ChainFixture.create('sheet');
+    const before = await c.lastSeq();
+    const rows = [];
+    for (const [kind, ref] of [
+      ['placement-unsure', P_SEND],
+      ['undocumented-process', P_SEND],
+      ['undocumented-process', P_RECEIVE],
+    ] as const) {
+      rows.push({ id: (await c.f.question(kind, ref))?.id, text: `Zu ${ref}.` });
+    }
+    const sent = await json<AnswerSheetResult>(
+      await post(c.f.owner, `${c.f.base}/open-questions/answers`, { rows }),
+    );
+    expect(sent.counts.recorded).toBe(3);
+    // The receiver only has a proposal: it is open, so it is judged with its answer, too.
+    expect(await c.events(before)).toEqual(['queued human note (2)']);
+    expect(answersOf(await c.claim())).toEqual({
+      [P_SEND]: [`${P_SEND} Zu ${P_SEND}.`, `${P_SEND} Zu ${P_SEND}.`],
+      [P_RECEIVE]: [`${P_RECEIVE} Zu ${P_RECEIVE}.`],
+    });
+  });
+});
+
+describe('an answer about an element of a process', () => {
+  it('has its placement judged again beside the relations', async () => {
+    const c = await ChainFixture.create('element');
+    const before = await c.lastSeq();
+    await c.f.answer('missing-info', TRIGGER.from, 'Der Vertrieb meldet ab.');
+    expect(await c.f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await c.events(before)).toEqual(['queued human note (1)']);
+    expect(answersOf(await c.claim())).toEqual({
+      [P_SEND]: [`${TRIGGER.from} Der Vertrieb meldet ab.`],
+    });
+  });
+
+  it('goes with its element: the dry run of the upload counts the process, as the upload does', async () => {
+    const c = await ChainFixture.create('goes', packing('Ware packen'));
+    await c.f.answer('missing-info', TASK, 'Der Vertrieb packt selbst.');
+    await c.submit(await c.claim(), [], unsure());
+    expect(await c.detail()).toMatchObject({ due: 0 });
+    const put = (query = '') =>
+      c.f.owner(`${c.f.base}/models/by-key/${encodeURIComponent(SENDER)}${query}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/xml' },
+        body: packing('Ware verpacken'),
+      });
+    // A claim does not list the task, so without the answer nothing would be due.
+    const { impact } = await json<PutModelDryRunResult>(await put('?dryRun=true'));
+    expect(impact.placementTask).toEqual({ outcome: 'queued', due: 1, newlyDue: 1, again: 1 });
+    const before = await c.lastSeq();
+    expect((await put()).status).toBe(200);
+    expect(await c.events(before)).toEqual(['queued models changed (1)']);
+    expect(answersOf(await c.claim())).toEqual({ [P_SEND]: [] });
+  });
+});
+
+describe('an answer while an agent holds the task', () => {
+  it('brings one follow-up that shows it, then rests', async () => {
+    const c = await ChainFixture.create('lease');
+    await c.f.answer('placement-unsure', P_SEND, 'Eher Vertrieb.');
+    const held = await c.claim();
+    const before = await c.lastSeq();
+    await c.f.answer('undocumented-process', P_SEND, 'Schickt Ware an Kunden.');
+    expect(await c.events(before)).toEqual([]);
+    const result = await c.submit(held, [place('step-vertrieb', P_SEND)]);
+    expect(result.followUp).toBe(true);
+    expect(await c.events(before)).toEqual(['queued follow-up (1)']);
+    const again = await c.claim();
+    expect(answersOf(again)).toEqual({
+      [P_SEND]: [`${P_SEND} Eher Vertrieb.`, `${P_SEND} Schickt Ware an Kunden.`],
+    });
+    expect(await c.submit(again, [place('step-vertrieb', P_SEND)])).toMatchObject({
+      followUp: false,
+    });
+    expect(await c.detail()).toMatchObject({ due: 0, task: { state: 'done' } });
+  });
+});
+
+describe('an ad-hoc proposal', () => {
+  it('does not settle a process whose answer no claim has shown', async () => {
+    const c = await ChainFixture.create('ad-hoc');
+    await c.f.answer('placement-unsure', P_SEND, 'Eher Vertrieb.');
+    const other = await c.f.agent();
+    const propose = () =>
+      post(other, chainPath(c.f.key, '/placements'), {
+        kind: 'propose',
+        placements: [place('step-lager', P_SEND)],
+      });
+    await json(await propose());
+    expect(await c.detail()).toMatchObject({ due: 1, task: { state: 'queued' } });
+    const claimed = await c.claim();
+    expect(answersOf(claimed)).toEqual({ [P_SEND]: [`${P_SEND} Eher Vertrieb.`] });
+    await c.submit(claimed, [place('step-vertrieb', P_SEND)]);
+    // Judged with it, the process is settled, and a further proposal leaves it so.
+    await json(await propose());
+    expect(await c.detail()).toMatchObject({ due: 0 });
+  });
+});
+
+describe('an outside mark', () => {
+  it('taken back before a claim showed it, takes the chain’s task back', async () => {
+    const c = await ChainFixture.create('mark');
+    const before = await c.lastSeq();
+    const withdraw = await c.f.mark('missing-info', TRIGGER.from);
+    expect(await c.detail()).toMatchObject({ due: 1, task: { state: 'queued' } });
+    await withdraw();
+    expect(await c.events(before)).toEqual([
+      'queued human note (1)',
+      'cancelled nothing left to judge',
+    ]);
+    expect(await c.detail()).toMatchObject({ due: 0, unsure: 1 });
+  });
+
+  it('taken back after an agent judged with it has the process judged once more', async () => {
+    const c = await ChainFixture.create('mark-shown');
+    const withdraw = await c.f.mark('missing-info', TRIGGER.from, 'Macht DHL.');
+    const shown = await c.claim();
+    expect(answersOf(shown)).toEqual({ [P_SEND]: [`${TRIGGER.from} außerhalb`] });
+    await c.submit(shown, [], unsure());
+    const before = await c.lastSeq();
+    await withdraw();
+    expect(await c.events(before)).toEqual(['queued human note (1)']);
+    // The doubt was judged with the mark: it stays listed until it is judged without it.
+    expect(await c.detail()).toMatchObject({ due: 1, unsure: 1 });
+    const again = await c.claim();
+    expect(again.input.processes[0]).not.toHaveProperty('answers');
+    await c.submit(again, [], unsure());
+    expect(await c.detail()).toMatchObject({ due: 0, unsure: 1 });
+  });
+
+  it('that speaks again once its link is rejected has the process judged with it', async () => {
+    const c = await ChainFixture.create('mark-back');
+    await c.f.mark('missing-info', TRIGGER.from);
+    // The partner is there after all: the mark is silent, and the agent judges without it.
+    const manual = { type: 'manual', from: TRIGGER.from, to: TRIGGER.to };
+    const made = await post(c.f.owner, `${c.f.base}/relations`, {
+      ...manual,
+      rationale: 'Gibt es doch.',
+      confidence: 1,
+    });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const claimed = await c.claim();
+    expect(answersOf(claimed)[P_SEND]).toEqual([]);
+    const rest = claimed.input.processes.filter((p) => p.process !== P_SEND);
+    await c.submit(
+      claimed,
+      rest.map((p) => place('step-lager', p.process)),
+      unsure(),
+    );
+    expect(await c.detail()).toMatchObject({ due: 0 });
+    const before = await c.lastSeq();
+    await c.f.decide(manual as unknown as Pair, { verdict: 'reject', reason: 'Doch nicht.' });
+    expect((await c.events(before)).map((e) => e.replace(/ \(\d\)$/, ''))).toEqual([
+      'queued human note',
+    ]);
+    expect(answersOf(await c.claim())[P_SEND]).toEqual([`${TRIGGER.from} außerhalb`]);
+  });
+});

@@ -1025,7 +1025,10 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
         await requeueNotedRelations(tx, actor, project.id, revoked, procedureOf('relation'));
         const ids = new Set<string>(revoked.map((r) => r.id));
         const accepted = relations.filter((r) => ids.has(r.id));
-        await requeueMarksBack(tx, deps, actor, project.id, accepted, procedureOf('relation'));
+        await requeueMarksBack(tx, deps, actor, project.id, accepted, {
+          relations: procedureOf('relation'),
+          placements: procedureOf('placement'),
+        });
         if (placementsRevoked) {
           await queuePlacementTasks(
             tx,

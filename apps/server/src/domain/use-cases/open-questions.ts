@@ -118,6 +118,7 @@ import {
   requeueNotedRelations,
   takeBackQueued,
   type AnsweredLandscape,
+  type JudgingProcedures,
 } from '../rejudge.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
@@ -157,11 +158,12 @@ async function loadChain(
   tx: Tx,
   deps: UseCaseDeps,
   projectId: ProjectId,
+  answers: SubjectAnswers,
 ): Promise<{ chain: ChainInput; id: ValueChainId; head: ValueChainRevisionId } | null> {
   const record = await tx.valueChains.findByKey(projectId, VALUE_CHAIN_KEY);
   if (!record || record.deletedSeq !== null || record.headRevisionId === null) return null;
   const state = await loadChainState(tx, record);
-  const inputs = await loadPipelineInputs(tx, state, deps.expectedPlacementProcedure());
+  const inputs = await loadPipelineInputs(tx, state, deps.expectedPlacementProcedure(), answers);
   const unsure: UnsureVerdict[] = [];
   for (const process of inputs.open) {
     const row = inputs.rows.get(process);
@@ -369,7 +371,7 @@ export async function loadOpenQuestionInput(
   const judged = new Set(
     judgements.filter((j) => isCurrent(j, j.procedure, hashes, procedure)).map(pairKey),
   );
-  const chain = await loadChain(tx, deps, projectId);
+  const chain = await loadChain(tx, deps, projectId, onSubjects);
   const amendments = await readModelAmendments(tx, projectId);
   const pass = outcome.ok ? outcome.pass : null;
   const pairs = claimPairs(projectFacts, outcome, relations);
@@ -531,6 +533,11 @@ async function answeredLandscape(
   };
 }
 
+const judgingProcedures = (deps: UseCaseDeps): JudgingProcedures => ({
+  relations: deps.expectedProcedure(),
+  placements: deps.expectedPlacementProcedure(),
+});
+
 /**
  * {@link recordAnswers}, then what the answers have agents judge again, once
  * for all of them (one sheet, one round): for notes on relations the origin
@@ -538,7 +545,8 @@ async function answeredLandscape(
  * for those on placements the task of the chain whose open proposals were
  * noted ({@link queueNotedPlacements}), and for notes and outside marks on
  * elements, processes and pools the models that judged a pair, or reported a
- * gap, without them ({@link requeueAnswered}, S7).
+ * gap, without them, and the chain's task for the open processes they are
+ * about ({@link requeueAnswered}, S7).
  *
  * @param decided relations the same write decided before
  */
@@ -559,7 +567,7 @@ async function recordNotes(
       projectId,
       await answeredLandscape(tx, projectId, input, decided),
       new Set(answers.map((a) => a.id)),
-      deps.expectedProcedure(),
+      judgingProcedures(deps),
     );
   }
   const noted = (type: 'relation' | 'placement'): Set<string> =>
@@ -1289,9 +1297,9 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
           // Who judged with the mark judges again; what only it had queued is taken back.
           const on = await answeredLandscape(tx, project.id, input);
           const changed = new Set([answer.id]);
-          const procedure = deps.expectedProcedure();
-          await requeueAnswered(tx, actor, project.id, on, changed, procedure);
-          await takeBackQueued(tx, actor, project.id, on, changed, procedure);
+          const procedures = judgingProcedures(deps);
+          await requeueAnswered(tx, actor, project.id, on, changed, procedures);
+          await takeBackQueued(tx, actor, project.id, on, changed, procedures);
           const withdrawn = toOpenQuestionAnswer(stored);
           const answers = question.answers.map((a) => (a.id === answer.id ? withdrawn : a));
           return {

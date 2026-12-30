@@ -304,7 +304,10 @@ export function reviewUseCases(deps: UseCaseDeps) {
   }
   /** What the end of an acceptance has agents judge again ({@link requeueMarksBack}). */
   const marksBack = (tx: Tx, actor: Actor, id: ProjectId, before: readonly RelationRecord[]) =>
-    requeueMarksBack(tx, deps, actor, id, before, deps.expectedProcedure());
+    requeueMarksBack(tx, deps, actor, id, before, {
+      relations: deps.expectedProcedure(),
+      placements: deps.expectedPlacementProcedure(),
+    });
 
   return {
     /**

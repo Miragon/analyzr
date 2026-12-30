@@ -5,8 +5,10 @@
  * (`judgements.ts`), so the models whose analyses judged the pair without it
  * are queued, in the transaction that stores it. Used by the note route, the
  * answers to open questions, the revocation of auto-acceptances and the
- * one-time step for notes written before S5b. The placement side is
- * `queueNotedPlacements` (`value-chain/queue.ts`).
+ * one-time step for notes written before S5b. An answer about a process is
+ * part of its placement's basis, too: {@link requeueAnswered} queues the
+ * chain's task with the models' (`queueAnsweredProcesses`); for a note on a
+ * placement that is `queueNotedPlacements` (`value-chain/queue.ts`).
  */
 import type { DeclaredProcedure, ProjectId, TypedPair } from '@analyzr/contracts';
 
@@ -39,6 +41,7 @@ import {
 } from './ports.ts';
 import { byRelation } from './relation-state.ts';
 import { loadSubjectAnswers, subjectAnswers, type SubjectAnswers } from './subject-answers.ts';
+import { queueAnsweredProcesses, takeBackPlacementTask } from './value-chain/queue.ts';
 
 /**
  * From this many relations on, their histories are read with the project's:
@@ -100,6 +103,12 @@ export async function requeueNotedRelations(
     outdated.map((j) => j.origin),
     reason,
   );
+}
+
+/** The procedures claims name, by what an answer to an open question has judged again. */
+export interface JudgingProcedures {
+  relations: DeclaredProcedure;
+  placements: DeclaredProcedure;
 }
 
 /** What {@link requeueAnswered} reads of a project, as the write leaves it. */
@@ -209,8 +218,9 @@ const headHashes = (on: AnsweredLandscape): Map<string, string> =>
  * Queues {@link modelsToAsk} in the transaction that stored or withdrew the
  * answers `changed`, once for all of them; a model with a queued task keeps
  * it, a claimed one gets a follow-up (its submission queues one more where its
- * own claim did not show the answer). `on` is the project as the write leaves
- * it.
+ * own claim did not show the answer). Then the value chain's task, for the
+ * open processes the answers are about (`queueAnsweredProcesses`), by the same
+ * rules. `on` is the project as the write leaves it.
  */
 export async function requeueAnswered(
   tx: Tx,
@@ -218,10 +228,12 @@ export async function requeueAnswered(
   projectId: ProjectId,
   on: AnsweredLandscape,
   changed: ReadonlySet<string>,
-  procedure: DeclaredProcedure,
+  procedures: JudgingProcedures,
 ): Promise<void> {
-  const models = modelsToAsk(on, changed, procedure);
+  const models = modelsToAsk(on, changed, procedures.relations);
   if (models.size > 0) await requeueAfterLoss(tx, actor, projectId, models, 'human note');
+  const { subjectAnswers: answers } = on;
+  await queueAnsweredProcesses(tx, actor, projectId, answers, changed, procedures.placements);
 }
 
 /**
@@ -229,8 +241,9 @@ export async function requeueAnswered(
  * whose pairs or gaps they touch, a queued relations task that was queued for
  * what somebody said and has nothing left to judge, neither a pair nor a gap
  * an answer waits at. Not one that is the first analysis of its head: it is
- * the model's only offer. A follow-up a running claim already owes stays; it
- * may have other causes and may then find nothing.
+ * the model's only offer. Likewise the value chain's queued task, with no
+ * process left to judge (`takeBackPlacementTask`). A follow-up a running claim
+ * already owes stays; it may have other causes and may then find nothing.
  */
 export async function takeBackQueued(
   tx: Tx,
@@ -238,10 +251,12 @@ export async function takeBackQueued(
   projectId: ProjectId,
   on: AnsweredLandscape,
   changed: ReadonlySet<string>,
-  procedure: DeclaredProcedure,
+  procedures: JudgingProcedures,
 ): Promise<void> {
   const { named, subjectAnswers: answers } = on;
+  await takeBackPlacementTask(tx, actor, projectId, answers, changed, procedures.placements);
   if (named === null) return;
+  const procedure = procedures.relations;
   const judgements = judgementsOn(on, headHashes(on), procedure);
   const touched = new Set([
     ...[...changed].flatMap((id) => [...answers.touches(id)].map(modelOf)),
@@ -270,8 +285,9 @@ export async function takeBackQueued(
  * a revocation took their partner away (M6 S7): while a relation at a marked
  * element was accepted, the mark spoke no more (`partnerThere`), and agents
  * judged the element's other pairs without it. For the write that takes
- * relations out of `accepted`, in its transaction. An upload or a deletion
- * that takes a relation away queues only the models it queues anyway.
+ * relations out of `accepted`, in its transaction; the processes at such an
+ * element, too, where their placement was judged meanwhile. An upload or a
+ * deletion that takes a relation away queues only the models it queues anyway.
  *
  * @param before the relations as they were, only the accepted ones matter
  */
@@ -281,8 +297,9 @@ export async function requeueMarksBack(
   actor: Actor,
   projectId: ProjectId,
   before: readonly RelationRecord[],
-  procedure: DeclaredProcedure,
+  procedures: JudgingProcedures,
 ): Promise<void> {
+  const procedure = procedures.relations;
   const was = new Map(before.filter((r) => r.status === 'accepted').map((r) => [r.id, r]));
   if (was.size === 0) return;
   const rows = await tx.openQuestionAnswers.list(projectId);
@@ -320,6 +337,6 @@ export async function requeueMarksBack(
       named: pairs === null ? null : (modelKey) => pairs.named(modelKey),
     },
     new Set(back),
-    procedure,
+    procedures,
   );
 }
