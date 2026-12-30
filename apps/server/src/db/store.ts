@@ -2221,12 +2221,54 @@ function repos(db: Conn): Tx {
       },
       findByTasks: storedSubmissions,
       async origins(projectId) {
+        const nl = s.noLink;
+        const a = s.relationAssertion;
+        const later = alias(a, 'later_stance');
+        const shown = s.analysisTask.shownAnswers;
+        const liveNoLinks = db
+          .selectDistinct({ id: nl.submissionId })
+          .from(nl)
+          .leftJoin(s.noLinkWithdrawal, eq(s.noLinkWithdrawal.noLinkId, nl.id))
+          .where(and(eq(nl.projectId, projectId), isNull(s.noLinkWithdrawal.noLinkId)));
+        // As `currentStances` reads them: those their principal followed by no other stance. A note
+        // is none, and a marked withdrawal ends a rule's acceptance only.
+        const liveProposals = db
+          .selectDistinct({ id: a.submissionId })
+          .from(a)
+          .where(
+            and(
+              eq(a.projectId, projectId),
+              eq(a.kind, 'proposal'),
+              isNotNull(a.submissionId),
+              notExists(
+                db
+                  .select({ id: later.id })
+                  .from(later)
+                  .where(
+                    and(
+                      eq(later.projectId, a.projectId),
+                      eq(later.relationId, a.relationId),
+                      eq(later.principalId, a.principalId),
+                      gt(later.seq, a.seq),
+                      ne(later.kind, 'note'),
+                      or(ne(later.kind, 'withdrawal'), isNull(later.autoAcceptRuleId)),
+                    ),
+                  ),
+              ),
+            ),
+          );
         const rows = await db
           .select({
             id: s.analysisSubmission.id,
             key: s.model.key,
             claimedSeq: s.analysisTask.claimedSeq,
-            shownAnswers: s.analysisTask.shownAnswers,
+            // Every claim stores its whole list again: only those a live judgement rests on are
+            // sent. A project without answers does not look for them.
+            shownAnswers: sql<string[] | null>`case
+              when ${shown} is null then null
+              when ${inArray(s.analysisSubmission.id, liveNoLinks)}
+                or ${inArray(s.analysisSubmission.id, liveProposals)} then ${shown}
+            end`,
           })
           .from(s.analysisSubmission)
           .innerJoin(

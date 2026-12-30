@@ -1113,7 +1113,10 @@ export interface SubmissionRepo {
   ): Promise<StoredSubmission[]>;
   /**
    * Where the judgements of every stored submission of a `relations` task
-   * come from ({@link SubmissionOrigin}).
+   * come from ({@link SubmissionOrigin}). `shownAnswers` only where a live
+   * no-link or a live pipeline proposal rests on the submission, as they are
+   * at this read; elsewhere it is `null` whatever the claim showed, so ask the
+   * view of live judgements only.
    */
   origins(projectId: ProjectId): Promise<Map<SubmissionId, SubmissionOrigin>>;
   /**
