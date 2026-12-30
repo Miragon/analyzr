@@ -1167,6 +1167,75 @@ dynamic, so a C8 FEEL target (`=expr`) moved into `calledElement` counts as stat
 (`engine-stripped`: `dynamic-call` 2 → 1, `unresolved-call` 2 → 3); `descriptive.test.ts` pins it
 until a facts version fixes it. The `get_landscape` size and the v1 limit are in §6.
 
+### 3.12 Facts v2: models without execution data
+
+Planned on 2026-12-30 (owner decisions 65 (1) and 66): the extractor, everything that reads facts,
+the storage and real tool exports read, a prototype measured, two designs drafted and checked
+against the code.
+
+**What real exports show.** Counted in the public BPMN MIWG suite (408 readable `*-export` files,
+some twenty diagrams drawn in each of its tools):
+
+| | Count | So |
+|---|---|---|
+| Call activities without a target | 79 of 163 (Signavio 5 of 8, ARIS 5 of 10, Camunda Modeler 7 of 7) | the most common loss; facts v1 have the call, only the procedure (`analyzr-relations` §8.9 item 5, §8.10) keeps agents from naming a target |
+| Subprocesses without content | 110 of 392 | exactly one stood for another diagram, by its equal name; an empty box alone says nothing |
+| Pools without a process | one diagram of the suite | facts v1 drop their name, only their id reaches a question |
+| Plain tasks with a message flow to such a pool | 0 | allowed by BPMN, not confirmed by the suite |
+
+**What the prototype shows** (`nordwind-handel`, must_link in rules ∪ candidates of 42):
+`descriptive` 33 → 42, `tasks` 9 → 42; within what agents must judge 40, and 37 with the calls' own
+labels instead of the callees' names. Too kind: the variants copy exact names, and the candidates of
+one endpoint cover nearly every process of a landscape of this size. No customer export was
+available (decision 66 (3)), so the gain on a real landscape is unproven.
+
+**The basis: beside the facts, not among them.** Pools without a process and subprocesses without
+content are stored as `emptyBoxes` of a revision, next to its facts. `facts_hash` does not cover
+them, and the rules, the candidates and the claims do not read them. So a stored model can be read
+again in place without moving a judgement, an answer, a question's id or an amendment; an older
+version ignores the column; and nothing reaches agents before the step that means it to. That step
+turns them into facts: a model that has some then gets another `facts_hash`, which costs nothing
+more, since its new procedure version has every open pair judged again anyway.
+
+**Steps**, each a pull request of its own (decision 66 (1)):
+
+1. **Names of empty pools and subprocesses**, for people (delivered, below).
+2. **Help without an agent:** a question where a subprocess or pool is named exactly like a process,
+   and a target of the same name offered first for a call without one. Never a relation by name
+   alone.
+3. **Honest test landscapes:** the calls' own labels, shortened and neutral pool names, boxes nobody
+   detailed.
+4. **Agents** (`analyzr-relations@0.4.0`, new claims, live runs): a target for a call or an empty
+   subprocess without one, at most 0.7 sure, always with a question and never accepted by an owner's
+   rule (decision 66 (2)); tasks that talk to a pool as message ends; pool names in claims. Partners
+   are ranked from the new end only (5 lexical and 5 compatible: 291 more pairs on `tasks`, 101 of
+   them to judge, against 1,115 with today's limits). The release is offered once, as S7's was, and
+   comes to the owner with the measurements first.
+
+Left out: data objects (generic names, no relation type), link events, the diagram's `isExpanded`,
+and the FEEL `dynamic` correction of §3.11 (it changes a fact of v1; with step 4 at the earliest).
+
+**Step 1 as delivered** (2026-12-30):
+
+- **`EmptyBox`** (`@analyzr/contracts`): `kind` (`pool`, `subprocess`), ref, name (sanitized like a
+  label), documentation, and for a subprocess its process and scope; only boxes with a name and a
+  valid id, without a warning for the others. A pool counts when it names no process of its file, a
+  subprocess when no flow node lies in it, whatever the diagram says (ADONIS writes
+  `isExpanded="true"` on empty ones). Event subprocesses never count, nor subprocesses of a file
+  `analyzr-spec` rendered (`exporter`), which draws every call so and reports it (§3.9).
+- **Storage:** `model_revision.empty_boxes` (migration 0029), null where nobody read the revision.
+  `GET …/revisions/{revision}/facts` returns them as `emptyBoxes`.
+- **Stored models** are read again when the server starts (`readEmptyBoxes`, not in the read-only
+  demo): the heads and the uploaded revisions behind amended heads. The files are parsed outside a
+  transaction, beside the requests; per project one transaction stores the boxes and appends one
+  event `project.empty_boxes_read`. The null is the list of what is left, so a crash repeats a
+  project, a file refused now is tried at the next start (and logged), and so is what an older
+  version stored in between.
+- **„Offene Fragen“** names the pool: „Pool „Kunde“ in „Vertrieb““, by messages only where two
+  would read alike; „Teilprozess „Packen“ in „Lager““ for an empty subprocess at the end of a
+  message flow. Only the label and names in the detail change; the question's `text`, which an
+  answer keeps and agents read, says „Pool“ as before, and so do ids and versions.
+
 ## 4. Part B: Gap analysis
 
 ### 4.1 Sources that exist today
@@ -1519,7 +1588,8 @@ Modell eintragen …“ for the empty and the named case alike, `decide` „Vors
 bestimmt“ (`call-target-dynamic`) and „Partner der Nachricht fehlt“ (`message-partner-missing`).
 The question comes first and short (`text`), its reason apart (`detail`, from code; an unsure
 verdict's and a coded no-link's agent words verbatim), never the frozen findings' `detail`; a
-pool without a process is named „Pool in „<the pool it talks to>““. UX4 joins `link` and
+pool without a process is named „Pool in „<the pool it talks to>““ (with its own name since facts
+v2's step 1, §3.12). UX4 joins `link` and
 `amend` into one entry in the web.
 
 **Anchors of a pool's flows.** The inside end of a message flow to or from a box is whatever the
@@ -2100,7 +2170,7 @@ draft (after the owner's rated draft run, M4b) are later work.
 | Inventory-first import | coverage against the customer's catalog from day one, without stub models. Needs a boundary entity: with placeholders. |
 | Instruction-like content signal | foreign exports and transcripts widen the injection surface; a cheap deterministic backstop as an extractor warning and gap signal. With S4 or S7. |
 | Run size and cost estimate | claim sizes against the 100 KB and 96 KB (`CLAIM_PLACEMENT_MAX_BYTES`) budgets, documentation cut by `CLAIM_DOC_CHARS`, CONCEPT §7's cost per revision. Before the first paid customer run; S2b's follow-up gives the pair count: since its step 1 per request (`relationsTasks.pairs`, the pairs an import sets agents to judge, against the head, so on a first import across batches a pair between two batches counts in neither; shown since its step 3 in the „Vorschau“ and `analyzr import --dry-run`, whose batch notes name that gap), and since its step 3b the backlog's, the first run's size (`ProjectSummary.pairsToJudge`, the pairs the next claims of the claimable relations tasks will be assigned, in „Als Nächstes“, after an import, in `analyzr import`'s waiting line and in `analyzr status`). |
-| Reindex with judgement carry-over, then facts v2 | no reindex exists (`packages/bpmn-facts/src/version.ts` named one until M6 S1); `facts_hash` includes `FACTS_VERSION`, so any fact change re-judges every pair. Carry-over first, then one bump with descriptive facts (collapsed subprocesses, data objects, black-box participants, task-to-pool messages), systems and tool identities; it must not read the collapsed subprocesses `analyzr-spec` renders for the calls of converted or reconstructed models as call endpoints, which would undo §3.9's rule. Only if `eval:descriptive` shows a large loss. |
+| Facts v2 | under way since 2026-12-30, without a reindex that rewrites facts: §3.12. |
 | Placeholders (external parties, phantom processes) | lifts CONCEPT §11's deferral; the computed boundary signals of §4.3 come first. Owner decision. |
 | MCP `put_model` or model drafts as proposals | shell-less agents (Claude Desktop) could submit models; only after the trust decision. Owner choice between the two. |
 | Vision pipeline | an automated pipeline from screenshots, PDFs and slides into specs, `reconstructed`, one review per diagram. Since decision 30 (1) the session agent reads pictures and PDFs itself with its own file reader and writes the `reconstructed` specs (S3c); a pipeline of its own stays later. |
@@ -5876,7 +5946,8 @@ Deviations from §4 and choices the spec left open:
   cannot tell a pool without a process from a collapsed subprocess or an intermediate none event
   outside every lane, so the question names the end („Ist „X“ in … ein externer Partner, …? „X“
   gehört zu keinem Prozess des Modells, ist also vermutlich ein Pool ohne Prozess.“) rather than
-  calling it a pool outright.
+  calling it a pool outright. (Since §3.12 its name and kind are known where it has a name; which
+  ends are asked about did not change.)
 - **Holds and agents' questions** are listed only where a decision can still reach them: a
   placement on the live generation of its step, a relation or placement whose ends are in the
   head facts (not `missing`). An agent's question counts only on a proposal newer than the latest

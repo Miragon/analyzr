@@ -63,11 +63,12 @@ function rule(ix: OpenQuestionIndex, modelKey: string) {
  * participant some process fact names (`OpenQuestionIndex.isBlackBox`). A
  * collapsed subprocess or an intermediate none event outside any lane still
  * lands here, so the question calls the end a pool only as the likely case.
- * One question per end, listing its flows. Since UX2a it is named by where
- * it is, never by its id (the pool's own name needs facts v2): „Pool in
- * „<the pool it talks to>““, or the model's name when it talks to several;
- * with the first partner element when the model has more than one such pool.
- * The question names its messages; the detail lists the flows.
+ * One question per end, listing its flows. It is named by its own name and
+ * where it is (M6 §3.12): „Pool „Kunde“ in „<the pool it talks to>““, or the
+ * model's name when it talks to several; never by its id, so one without a
+ * name is „Pool in „…““ (UX2a). Where two would read alike, the first
+ * partner element tells them apart. The question names its messages; the
+ * detail lists the flows.
  */
 function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
   const out: Draft[] = [];
@@ -107,15 +108,19 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
           return process === undefined ? [] : [process];
         }),
       );
-      const [only] = partners;
+      // A pool is named by the process it talks to, a subprocess by the one it lies in.
+      const own = ix.emptyBoxAt(box)?.processId ?? null;
+      const [only] = own === null ? partners : [`${model.modelKey}#${own}`];
       const where =
-        partners.length === 1 && only !== undefined
+        only !== undefined && (own !== null || partners.length === 1)
           ? ix.poolTitle(only)
           : ix.modelTitle(model.modelKey);
       const [firstInside] = inside;
+      const name = ix.boxName(box);
+      const alike = [...boxes.keys()].filter((other) => ix.boxName(other) === name).length > 1;
       const label =
-        `Pool in ${quoteDe(where)}` +
-        (boxes.size > 1 && firstInside !== undefined
+        `${name} in ${quoteDe(where)}` +
+        (alike && firstInside !== undefined
           ? ` (Nachrichten mit ${quoteDe(ix.elementName(firstInside))})`
           : '');
       const names = sorted(flows.flatMap((f) => (f.flow === null ? [] : [f.flow])));
@@ -134,8 +139,11 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
           'Externer Partner oder fehlendes Modell?' +
           (names.length === 0 ? '' : ` Nachrichten: ${names.map((n) => quoteDe(n)).join(', ')}.`),
         detail:
-          'Der Pool hat im Modell keinen Prozess: ein externer Partner, oder ein Prozess, dessen ' +
-          `Modell fehlt. Nachrichtenflüsse: ${listed.join('; ')}.`,
+          (ix.emptyBoxAt(box)?.kind === 'subprocess'
+            ? 'Der Teilprozess hat im Modell keinen Inhalt'
+            : 'Der Pool hat im Modell keinen Prozess') +
+          ': ein externer Partner, oder ein Prozess, dessen Modell fehlt. ' +
+          `Nachrichtenflüsse: ${listed.join('; ')}.`,
         refs: [box, ...inside],
         raisedBy: rule(ix, model.modelKey),
         anchors: { refs: inside },

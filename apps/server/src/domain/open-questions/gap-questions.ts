@@ -20,7 +20,12 @@ const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort
 
 // ------------------------------------------------------------------- gaps
 
-/** The question about a pool without a process; it has no name in the facts, only its model. */
+/**
+ * The question about a pool without a process. It says where the pool is and
+ * leaves its name to the card ({@link subjectLabel}): an answer keeps the
+ * question's text and agents read it there, and they do not see such names
+ * yet (M6 §3.12).
+ */
 function boxQuestion(kind: GapKind, model: string): string {
   switch (kind) {
     case 'missing-partner':
@@ -67,7 +72,7 @@ function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): str
 /** What an item about an element, process or pool names on its card. */
 export const subjectLabel = (ix: OpenQuestionIndex, ref: string): string =>
   ix.isBlackBox(ref)
-    ? `Pool in ${quoteDe(ix.modelTitle(ix.modelOf(ref)))}`
+    ? `${ix.boxName(ref)} in ${quoteDe(ix.modelTitle(ix.modelOf(ref)))}`
     : quoteDe(ix.elementName(ref));
 
 /** One question per reported gap; which of them an existing item asks already, the read model decides. */

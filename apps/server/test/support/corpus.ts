@@ -78,6 +78,7 @@ export async function libraryView(
       processes: r.processes,
       facts: r.facts,
       messageFlows: r.messageFlows,
+      emptyBoxes: r.emptyBoxes,
     });
   }
   const projectFacts = { models };

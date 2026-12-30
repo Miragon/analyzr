@@ -72,6 +72,7 @@ export type ModelFacts = {
   processes: Array<ProcessInfo>;
   facts: Array<Fact>;
   messageFlows: Array<MessageFlowInfo>;
+  emptyBoxes?: Array<EmptyBox> | null;
 };
 
 /**
@@ -190,6 +191,24 @@ export type MessageFlowInfo = {
   to: Ref;
   messageName: string | null;
 };
+
+/**
+ * A pool or subprocess a model names but leaves empty.
+ */
+export type EmptyBox = {
+  kind: EmptyBoxKind;
+  ref: Ref;
+  elementId: ElementId;
+  name: string;
+  processId: ElementId | null;
+  scope: FactScope | null;
+  documentation: string | null;
+};
+
+/**
+ * A pool without a process, or a subprocess without content.
+ */
+export type EmptyBoxKind = 'pool' | 'subprocess';
 
 /**
  * One reason a value chain is refused.
@@ -1008,6 +1027,7 @@ export type RevisionFacts = {
   processes: Array<ProcessInfo>;
   facts: Array<Fact>;
   messageFlows: Array<MessageFlowInfo>;
+  emptyBoxes: Array<EmptyBox> | null;
 };
 
 /**

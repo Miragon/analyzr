@@ -155,6 +155,7 @@ async function expectedSeed(landscape: string): Promise<SeedCounts> {
       processes: r.processes,
       facts: r.facts,
       messageFlows: r.messageFlows,
+      emptyBoxes: r.emptyBoxes,
     });
   }
   const rules = runRules({ models });
@@ -490,7 +491,7 @@ describe('analyzr questions (M6 S4)', () => {
     expect(md.code).toBe(0);
     expect(md.out).toMatch(/^# Offene Fragen: /);
     expect(md.out).toContain('Filter: Art „Pool ohne Prozess“.');
-    expect(md.out.match(/^### \d+\. Pool ohne Prozess: Pool in „/gm)).toHaveLength(6);
+    expect(md.out.match(/^### \d+\. Pool ohne Prozess: Pool „[^“]+“ in „/gm)).toHaveLength(6);
     // For the customer: a date, the id only as an HTML comment.
     expect(md.out).toMatch(/\nStand \d{2}\.\d{2}\.\d{4}: 6 offene Fragen/);
     expect(md.out.match(/^<!-- q-[0-9a-f]{16} -->$/gm)).toHaveLength(6);

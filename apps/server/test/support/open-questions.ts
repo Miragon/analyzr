@@ -76,6 +76,7 @@ export async function libraryInput(
       processes: r.processes,
       facts: r.facts,
       messageFlows: r.messageFlows,
+      emptyBoxes: r.emptyBoxes,
     });
     heads.set(f.key, {
       modelId: `mdl_${String(i).padStart(26, '0')}`,

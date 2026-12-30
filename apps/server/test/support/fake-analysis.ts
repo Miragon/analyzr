@@ -221,6 +221,7 @@ export function extractFake(xml: string, modelKey: string): Extracted {
     processes,
     facts,
     messageFlows: [],
+    emptyBoxes: [],
     warnings: [],
   };
 }

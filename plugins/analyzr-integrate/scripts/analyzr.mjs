@@ -6984,12 +6984,28 @@ const MessageFlowInfo = object({
 	id: "MessageFlowInfo",
 	description: "A message flow within one collaboration file."
 });
+const EmptyBox = object({
+	kind: _enum(["pool", "subprocess"]).meta({
+		id: "EmptyBoxKind",
+		description: "A pool without a process, or a subprocess without content."
+	}),
+	ref: Ref,
+	elementId: ElementId,
+	name: string().min(1).max(200),
+	processId: orNull(ElementId),
+	scope: orNull(FactScope),
+	documentation: string().max(2e3).nullable()
+}).meta({
+	id: "EmptyBox",
+	description: "A pool or subprocess a model names but leaves empty."
+});
 object({ models: array(object({
 	modelKey: ModelKey,
 	factsVersion: string(),
 	processes: array(ProcessInfo),
 	facts: array(Fact),
-	messageFlows: array(MessageFlowInfo)
+	messageFlows: array(MessageFlowInfo),
+	emptyBoxes: array(EmptyBox).nullable().optional()
 }).meta({
 	id: "ModelFacts",
 	description: "Facts of one model revision."
@@ -7852,7 +7868,8 @@ const RevisionFacts = object({
 	factsVersion: string(),
 	processes: array(ProcessInfo),
 	facts: array(Fact),
-	messageFlows: array(MessageFlowInfo)
+	messageFlows: array(MessageFlowInfo),
+	emptyBoxes: array(EmptyBox).nullable()
 }).meta({
 	id: "RevisionFacts",
 	description: "Facts extracted from one revision."

@@ -53,6 +53,8 @@ analyzr is a headless store for process landscapes. It holds BPMN models, the fa
 
 Each fact also carries `element_id`, `process_id`, `scope` (`process`, `subprocess` or `event_subprocess`), `event_def`, `label` and `key_norm` (NFKC, lowercase, ä/ö/ü/ß → ae/oe/ue/ss, punctuation → space). Rules match only on real refs, never on labels.
 
+Beside its facts a revision keeps its **empty boxes** (M6 §3.12): the pools without a process and the subprocesses without content that its file names. They are for people to read; `facts_hash`, rules, candidates and claims leave them out.
+
 **Relation types (v1):**
 
 | type | from → to | Rule (no LLM) |
@@ -89,13 +91,14 @@ agent_token(id, project_id, principal_id, name, prefix, secret_hash unique, scop
          revoked_at, created_by, last_used_at)
 model(id, project_id, key, name, head_revision_id, deleted_seq, unique(project_id, key))
 model_revision(id, project_id, model_id, rev, xml, content_hash, facts_hash, facts_version, source jsonb,
-         extract_warnings jsonb null, principal_id, seq,
+         extract_warnings jsonb null, empty_boxes jsonb null, principal_id, seq,
          unique(project_id, model_id, id))   -- xml: the uploaded bytes, or bytes computed from an uploaded
                                              -- revision by amendments (M6 S5c-2); the unique since 0015;
                                              -- source: since M6 S2a the uploaded revision's typed provenance
                                              -- (uploader, manifestSha256, the manifest's declared fields;
                                              -- since M6 S2c-1 trust {class, reasons});
-                                             -- extract_warnings: since M6 S2a (0017), null before
+                                             -- extract_warnings: since M6 S2a (0017), null before;
+                                             -- empty_boxes: since M6 §3.12 (0029), null until read
 fact(revision_id, project_id, kind, element_id, process_id, scope, event_def, label, key_raw, key_norm,
      fingerprint, attrs jsonb, pk(revision_id, kind, element_id))
 relation(id, project_id, type, from_ref, to_ref, status, endpoint_state, tier, confidence, version,

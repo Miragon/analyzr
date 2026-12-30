@@ -54,6 +54,7 @@ export function replaceModel(
             processes: extracted.processes,
             facts: extracted.facts,
             messageFlows: extracted.messageFlows,
+            emptyBoxes: extracted.emptyBoxes,
           }
         : m,
     ),

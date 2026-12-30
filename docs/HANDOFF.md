@@ -109,8 +109,9 @@ and code are in English.
   [#102 feat: people's answers reach the agents, and agents report what a model lacks (M6 S7, the release)](https://github.com/Miragon/analyzr/pull/102):
   all three things the owner ordered in decision 60 are done, and the dependencies with them. Of the
   three ordered next (decision 65), **„Tempo bei großen Projekten“** is done with #105 and **„Update
-  auf hono 5“** with the pull request that wrote this line; **„Fachliche Modelle“** (facts v2) is
-  planned and goes on in four steps (decision 66).
+  auf hono 5“** with the pull request that wrote this line; **„Fachliche Modelle“** (facts v2) goes
+  on in four steps (decision 66, M6 §3.12); step 1, the names of empty pools and subprocesses, is
+  the pull request that wrote this line.
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),

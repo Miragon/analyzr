@@ -356,11 +356,21 @@ export class OpenQuestionIndex extends FactsIndex {
     return entry.info.name ?? entry.info.participantName ?? entry.info.processId;
   }
 
-  /** Display name of an element: a process's name, else the first non-empty label, else its id. */
+  /**
+   * Display name of an element: a process's name, else the first non-empty
+   * label, else the name of the box it is ({@link emptyBoxAt}), else its id.
+   */
   elementName(ref: string): string {
     if (this.processes.has(ref)) return this.processName(ref);
     const labelled = this.factsAt(ref).find((f) => f.label !== '');
-    return labelled?.label ?? parseRef(ref).elementId;
+    return labelled?.label ?? this.emptyBoxAt(ref)?.name ?? parseRef(ref).elementId;
+  }
+
+  /** A black box by its kind and name: „Pool „Kunde““, or „Pool“ alone where its name is not known. */
+  boxName(ref: string): string {
+    const box = this.emptyBoxAt(ref);
+    if (box === undefined) return 'Pool';
+    return `${box.kind === 'pool' ? 'Pool' : 'Teilprozess'} ${quoteDe(box.name)}`;
   }
 
   /** `„Element“ in „Prozess“`, or just the element when it is a process or has none. */

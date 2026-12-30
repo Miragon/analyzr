@@ -155,9 +155,13 @@ describe('a gap as a question', () => {
     expect(texts(TASK, 'ambiguous-name')).toBe('Was ist mit „Anfrage prüfen“ gemeint?');
     expect(texts(A, 'possible-duplicate')).toBe('Ist „Auftragsabwicklung“ doppelt modelliert?');
     expect(texts(TASK, 'other')).toBe('Was fehlt bei „Anfrage prüfen“?');
-    // A pool without a process has no name in the facts: never its id.
+    // A pool without a process is named on the card; the text, which an answer keeps for the
+    // agents, says where it is, never its id.
     expect(texts(BANK, 'ambiguous-name')).toBe('Was ist mit dem Pool in „Notizen“ gemeint?');
     expect(texts(BANK, 'other')).toBe('Was fehlt beim Pool in „Notizen“?');
+    expect(missing({ ...input, gaps: [gap(BANK, 'other')] })[0]?.subjectLabel).toBe(
+      'Pool „Bank“ in „Notizen“',
+    );
 
     const [q] = missing({ ...input, gaps: [gap(TASK, 'other', 'Wer prüft hier was?')] });
     expect(OpenQuestion.parse(q)).toMatchObject({

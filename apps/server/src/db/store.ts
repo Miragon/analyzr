@@ -1469,6 +1469,7 @@ function repos(db: Conn): Tx {
             factsVersion: s.modelRevision.factsVersion,
             processes: s.modelRevision.processes,
             messageFlows: s.modelRevision.messageFlows,
+            emptyBoxes: s.modelRevision.emptyBoxes,
           })
           .from(s.modelRevision)
           .innerJoin(
@@ -1495,6 +1496,60 @@ function repos(db: Conn): Tx {
           ...head,
           facts: facts.map((f) => toFact(f, head.modelKey)).sort(compareStoredFacts),
         };
+      },
+      async unreadBoxes() {
+        const rows = await db
+          .select({
+            projectId: s.model.projectId,
+            modelId: s.model.id,
+            modelKey: s.model.key,
+            headId: s.modelRevision.id,
+            headBoxes: s.modelRevision.emptyBoxes,
+            upstreamId: uploadedRevision.id,
+            upstreamBoxes: uploadedRevision.emptyBoxes,
+          })
+          .from(s.model)
+          .innerJoin(s.modelRevision, liveHead)
+          .leftJoin(
+            uploadedRevision,
+            and(
+              eq(uploadedRevision.projectId, s.modelRevision.projectId),
+              eq(uploadedRevision.modelId, s.modelRevision.modelId),
+              sql`${uploadedRevision.id} = ${s.modelRevision.source}->'upstream'->>'revisionId'`,
+            ),
+          )
+          .where(
+            and(
+              isNull(s.model.deletedSeq),
+              or(
+                isNull(s.modelRevision.emptyBoxes),
+                and(isNotNull(uploadedRevision.id), isNull(uploadedRevision.emptyBoxes)),
+              ),
+            ),
+          )
+          .orderBy(asc(s.model.projectId), asc(s.model.key));
+        return rows.flatMap((r) => {
+          const of = {
+            projectId: r.projectId as ProjectId,
+            modelId: r.modelId as ModelId,
+            modelKey: r.modelKey,
+          };
+          return [
+            ...(r.headBoxes === null ? [{ ...of, revisionId: r.headId as RevisionId }] : []),
+            ...(r.upstreamId !== null && r.upstreamBoxes === null
+              ? [{ ...of, revisionId: r.upstreamId as RevisionId }]
+              : []),
+          ];
+        });
+      },
+      async setEmptyBoxes(projectId, id, emptyBoxes) {
+        const r = s.modelRevision;
+        const rows = await db
+          .update(r)
+          .set({ emptyBoxes: [...emptyBoxes] })
+          .where(and(eq(r.projectId, projectId), eq(r.id, id), isNull(r.emptyBoxes)))
+          .returning({ id: r.id });
+        return rows.length > 0;
       },
       async maxRev(projectId, modelId) {
         const rows = await db
@@ -1727,6 +1782,7 @@ function repos(db: Conn): Tx {
             factsVersion: s.modelRevision.factsVersion,
             processes: s.modelRevision.processes,
             messageFlows: s.modelRevision.messageFlows,
+            emptyBoxes: s.modelRevision.emptyBoxes,
           })
           .from(s.model)
           .innerJoin(s.modelRevision, liveHead)

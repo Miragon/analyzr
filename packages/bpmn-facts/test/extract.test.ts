@@ -867,6 +867,125 @@ describe('message_flow', () => {
   );
 });
 
+describe('empty boxes', () => {
+  const pool = (attrs: string, inner = ''): string =>
+    `<bpmn:participant ${attrs}>${inner}</bpmn:participant>`;
+  const doc = (text: string): string => `<bpmn:documentation>${text}</bpmn:documentation>`;
+  const withPools = (pools: string): string =>
+    definitions(
+      'none',
+      `<bpmn:collaboration id="Collaboration_1">${pools}</bpmn:collaboration>${process('')}`,
+    );
+  const boxes = async (xml: string): Promise<string[]> =>
+    (await extract(xml)).emptyBoxes.map((b) => `${b.kind} ${b.elementId} ${b.name}`);
+
+  it('lists a pool without a process in the file, with its name and documentation', async () => {
+    const r = await extract(
+      withPools(
+        pool('id="Pool_Shop" name="Shop" processRef="Process_1"') +
+          pool('id="Pool_Kunde" name="  Kunde\u202e&#10;(privat) "', doc('Bestellt online.')) +
+          pool('id="Pool_Bank" name="Bank" processRef="Process_Anderswo"') +
+          pool('id="Pool_Namenlos"') +
+          pool('id="Pool_Leer" name=" &#10; "'),
+      ),
+    );
+    expect(r.emptyBoxes).toEqual([
+      {
+        kind: 'pool',
+        ref: `${MODEL_KEY}#Pool_Bank`,
+        elementId: 'Pool_Bank',
+        name: 'Bank',
+        processId: null,
+        scope: null,
+        documentation: null,
+      },
+      {
+        kind: 'pool',
+        ref: `${MODEL_KEY}#Pool_Kunde`,
+        elementId: 'Pool_Kunde',
+        name: 'Kunde (privat)',
+        processId: null,
+        scope: null,
+        documentation: 'Bestellt online.',
+      },
+    ]);
+  });
+
+  it('lists a subprocess without a flow node, wherever it lies, by its content alone', async () => {
+    const r = await extract(
+      model(
+        'none',
+        `<bpmn:subProcess id="Sub_Mahnung" name="Mahnung">${doc('Siehe Mahnwesen.')}</bpmn:subProcess>
+         <bpmn:adHocSubProcess id="Sub_AdHoc" name="Klärung" />
+         <bpmn:transaction id="Sub_Transaktion" name="Buchung" />
+         <bpmn:subProcess id="Sub_Daten" name="Nur Daten"><bpmn:dataObject id="Data_1" /></bpmn:subProcess>
+         <bpmn:subProcess id="Sub_Voll" name="Voll">
+           <bpmn:subProcess id="Sub_Innen" name="Innen" />
+         </bpmn:subProcess>
+         <bpmn:subProcess id="Sub_Ereignis" name="Ereignis" triggeredByEvent="true">
+           <bpmn:startEvent id="Start_1" />
+           <bpmn:subProcess id="Sub_ImEreignis" name="Im Ereignis" />
+         </bpmn:subProcess>
+         <bpmn:subProcess id="Sub_EreignisLeer" name="Leer" triggeredByEvent="true" />
+         <bpmn:subProcess id="Sub_Namenlos" />`,
+      ),
+    );
+    expect(r.emptyBoxes.map((b) => [b.elementId, b.name, b.processId, b.scope])).toEqual([
+      ['Sub_AdHoc', 'Klärung', 'Process_1', 'process'],
+      ['Sub_Daten', 'Nur Daten', 'Process_1', 'process'],
+      ['Sub_ImEreignis', 'Im Ereignis', 'Process_1', 'event_subprocess'],
+      ['Sub_Innen', 'Innen', 'Process_1', 'subprocess'],
+      ['Sub_Mahnung', 'Mahnung', 'Process_1', 'process'],
+      ['Sub_Transaktion', 'Buchung', 'Process_1', 'process'],
+    ]);
+    expect(r.emptyBoxes.find((b) => b.elementId === 'Sub_Mahnung')).toMatchObject({
+      kind: 'subprocess',
+      ref: `${MODEL_KEY}#Sub_Mahnung`,
+      documentation: 'Siehe Mahnwesen.',
+    });
+  });
+
+  it('adds no fact and no warning, and changes no facts hash', async () => {
+    const long = 'x'.repeat(5_000);
+    const xml = (named: boolean): string =>
+      definitions(
+        'none',
+        `<bpmn:collaboration id="Collaboration_1">
+           ${pool(`id="Pool_A" ${named ? `name="${long}"` : ''}`, named ? doc(long) : '')}
+           ${pool('id="Pool_B" name="B" processRef="Process_1"')}
+           <bpmn:messageFlow id="Flow_1" name="Anfrage" sourceRef="Pool_A" targetRef="Task_1" />
+         </bpmn:collaboration>
+         ${process(
+           `<bpmn:task id="Task_1" name="Prüfen" />
+            <bpmn:subProcess ${named ? `id="Sub_1" name="${long}"` : ''} />`,
+         )}`,
+      );
+    const [named, bare] = [await extract(xml(true)), await extract(xml(false))];
+    expect(named.emptyBoxes.map((b) => [b.name.length, b.documentation?.length])).toEqual([
+      [200, 2_000],
+      [200, undefined],
+    ]);
+    expect(bare.emptyBoxes).toEqual([]);
+    expect({ ...named, emptyBoxes: [] }).toEqual(bare);
+    expect(named.warnings).toEqual([]);
+    expect(factsHash(named.facts)).toBe(factsHash(bare.facts));
+  });
+
+  it('leaves out the subprocesses of a render of analyzr-spec, not its pools', async () => {
+    const xml = (exporter: string): string =>
+      definitions(
+        'none',
+        `<bpmn:collaboration id="Collaboration_1">${pool('id="Pool_Kunde" name="Kunde"')}</bpmn:collaboration>
+         ${process('<bpmn:subProcess id="Sub_1" name="Mahnung" />')}`,
+      ).replace('id="Definitions_1"', `id="Definitions_1" exporter="${exporter}"`);
+    expect(await boxes(xml('Signavio'))).toEqual([
+      'pool Pool_Kunde Kunde',
+      'subprocess Sub_1 Mahnung',
+    ]);
+    expect(await boxes(xml(' Analyzr-Spec '))).toEqual(['pool Pool_Kunde Kunde']);
+  });
+});
+
 describe('lane', () => {
   it.each(['c7', 'c8'] as const)(
     '%s: lanes and child lanes with their flow nodes',

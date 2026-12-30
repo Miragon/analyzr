@@ -223,6 +223,7 @@ async function storedExtracted(
     processes: stored.processes,
     facts: stored.facts,
     messageFlows: stored.messageFlows,
+    emptyBoxes: stored.emptyBoxes,
     warnings: (await tx.revisions.warnings(projectId, modelId, revisionId)) ?? [],
   };
 }

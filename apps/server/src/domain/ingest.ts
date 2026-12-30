@@ -449,7 +449,7 @@ export async function storeHead(
   projectId: ProjectId,
   head: NewHead,
 ): Promise<RevisionRecord> {
-  const { facts, processes, messageFlows, factsVersion, engine } = head.extracted;
+  const { facts, processes, messageFlows, emptyBoxes, factsVersion, engine } = head.extracted;
   const revisionId = newId('revision');
   const factsHash = analysis.factsHash(facts);
   const seq = await tx.events.append(projectId, {
@@ -480,6 +480,7 @@ export async function storeHead(
     engine,
     processes,
     messageFlows,
+    emptyBoxes,
     source: head.source,
     extractWarnings: storedWarnings(head.extracted.warnings),
     principalId: actor.principalId,
@@ -1290,6 +1291,7 @@ export async function previewIngest(
       processes: head.processes,
       facts: head.facts,
       messageFlows: head.messageFlows,
+      emptyBoxes: head.emptyBoxes,
     });
     heads.push({
       modelKey: f.key,

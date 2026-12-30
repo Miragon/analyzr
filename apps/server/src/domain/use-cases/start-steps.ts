@@ -1,15 +1,16 @@
 /**
- * One-time steps a migration leaves to the server's next start
- * (`pending_start_step`): what needs the domain's code and must happen once
- * per project. Called by `main.ts` without a caller, so without a policy
+ * What an update leaves to the server's next start, since it needs the
+ * domain's code: one-time steps a migration lists per project
+ * (`pending_start_step`), and reading stored models for what an older
+ * version did not read (`readEmptyBoxes`). Called by `main.ts` without a caller, so without a policy
  * check, and not in the read-only demo; the rule tier's system principal
  * records the events.
  */
-import type { PrincipalId, ProjectId } from '@analyzr/contracts';
+import type { EmptyBox, PrincipalId, ProjectId, RevisionId } from '@analyzr/contracts';
 
 import { systemActor, type Actor } from '../actor.ts';
 import { requeueAfterLoss } from '../ingest.ts';
-import type { StartStep, Tx } from '../ports.ts';
+import type { StartStep, Tx, UnreadBoxes } from '../ports.ts';
 import { requeueNotedRelations } from '../rejudge.ts';
 import { queuePlacementTasks } from '../value-chain/queue.ts';
 import { failExpiredTasks } from './analyses.ts';
@@ -20,6 +21,17 @@ export interface StartStepOutcome {
   done: number;
   failed: { projectId: ProjectId; error: unknown }[];
 }
+
+/** What {@link startStepUseCases}' `readEmptyBoxes` did: revisions read, and what it could not read. */
+export interface EmptyBoxesOutcome {
+  revisions: number;
+  projects: number;
+  /** `modelKey`: the file of that model; without it the project's write failed. */
+  failed: { projectId: ProjectId; modelKey?: string; error: string }[];
+}
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promise<PrincipalId> }) {
   /**
@@ -53,7 +65,76 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
     return { done, failed };
   }
 
+  /** The empty boxes of a stored revision, read from its bytes; what keeps them unread as text. */
+  async function boxesOf(of: UnreadBoxes): Promise<EmptyBox[] | string> {
+    try {
+      const xml = await deps.store.read((tx) =>
+        tx.revisions.content(of.projectId, of.modelId, of.revisionId),
+      );
+      if (xml === null) return 'its revision is gone';
+      const read = await deps.analysis.extract(xml, of.modelKey);
+      return read.ok ? (read.value.emptyBoxes ?? []) : `${read.error.code}: ${read.error.message}`;
+    } catch (error) {
+      return messageOf(error);
+    }
+  }
+
   return {
+    /**
+     * Reads the models stored before the server knew empty boxes (M6 §3.12,
+     * migration 0029) once more for them: heads and the uploaded revisions
+     * behind amended heads. It adds the boxes and nothing else: no fact, no
+     * `facts_hash`, no task and no judgement changes. The files are parsed
+     * outside a transaction, one after the other, so that requests keep the
+     * other workers; each project's are then stored in one, with one event.
+     * There is no list to work off: a revision without boxes is what is
+     * left, so a crash loses at most a project's turn, a file that cannot be
+     * read now is tried at the next start, and so is what an older version
+     * stored in between.
+     */
+    async readEmptyBoxes(): Promise<EmptyBoxesOutcome> {
+      const outcome: EmptyBoxesOutcome = { revisions: 0, projects: 0, failed: [] };
+      const byProject = new Map<ProjectId, UnreadBoxes[]>();
+      for (const of of await deps.store.read((tx) => tx.revisions.unreadBoxes())) {
+        byProject.set(of.projectId, [...(byProject.get(of.projectId) ?? []), of]);
+      }
+      if (byProject.size === 0) return outcome;
+      const actor = systemActor(await deps.rulesPrincipal());
+      for (const [projectId, unread] of byProject) {
+        const read = new Map<RevisionId, EmptyBox[]>();
+        for (const of of unread) {
+          const boxes = await boxesOf(of);
+          if (typeof boxes !== 'string') read.set(of.revisionId, boxes);
+          else outcome.failed.push({ projectId, modelKey: of.modelKey, error: boxes });
+        }
+        if (read.size === 0) continue;
+        try {
+          const stored = await deps.store.write(async (tx) => {
+            await tx.projects.lockForWrite(projectId);
+            let count = 0;
+            for (const [id, boxes] of read) {
+              if (await tx.revisions.setEmptyBoxes(projectId, id, boxes)) count++;
+            }
+            if (count > 0) {
+              await tx.events.append(projectId, {
+                type: 'project.empty_boxes_read',
+                principalId: actor.principalId,
+                clientId: actor.clientId,
+                subjectRef: null,
+                payload: { revisions: count },
+              });
+            }
+            return count;
+          });
+          outcome.revisions += stored;
+          if (stored > 0) outcome.projects++;
+        } catch (error) {
+          outcome.failed.push({ projectId, error: messageOf(error) });
+        }
+      }
+      return outcome;
+    },
+
     /**
      * M6 S5b made a pair's human notes part of its judgements' basis
      * (migration 0025): the origin models of the judgements that earlier

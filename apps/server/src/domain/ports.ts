@@ -31,6 +31,7 @@ import type {
   Candidate,
   DeclaredProcedure,
   DerivedRelation,
+  EmptyBox,
   Engine,
   EndpointState,
   ExtractWarning,
@@ -228,8 +229,18 @@ export interface NewRevision extends Omit<RevisionRecord, 'createdAt'> {
   xml: Uint8Array;
   processes: ProcessInfo[];
   messageFlows: MessageFlowInfo[];
+  /** As {@link Extracted.emptyBoxes}. */
+  emptyBoxes: EmptyBox[] | null;
   /** The extractor's warnings for these bytes, as stored (M6 S2a: messages cut, `[]` for none). */
   extractWarnings: ExtractWarning[];
+}
+
+/** A revision to read for its empty boxes. */
+export interface UnreadBoxes {
+  projectId: ProjectId;
+  modelId: ModelId;
+  modelKey: string;
+  revisionId: RevisionId;
 }
 
 /** Facts of one revision, as stored. */
@@ -239,6 +250,8 @@ export interface RevisionFactsRecord {
   processes: ProcessInfo[];
   facts: Fact[];
   messageFlows: MessageFlowInfo[];
+  /** `null` for a revision nobody read for them ({@link RevisionRepo.unreadBoxes}). */
+  emptyBoxes: EmptyBox[] | null;
 }
 
 export interface RelationRecord {
@@ -835,6 +848,22 @@ export interface RevisionRepo {
     modelId: ModelId,
     id: RevisionId,
   ): Promise<RevisionFactsRecord | null>;
+  /**
+   * The revisions of all projects the server works with that were stored
+   * before it read their empty boxes (M6 §3.12): the heads of live models
+   * and, for an amended head, its uploaded revision. By project and model key.
+   */
+  unreadBoxes(): Promise<UnreadBoxes[]>;
+  /**
+   * Stores the empty boxes read from a revision's bytes; `false` where it has
+   * some already. The one write to a stored revision: it adds what the bytes
+   * say, and nothing hashed or judged rests on it.
+   */
+  setEmptyBoxes(
+    projectId: ProjectId,
+    id: RevisionId,
+    emptyBoxes: readonly EmptyBox[],
+  ): Promise<boolean>;
   maxRev(projectId: ProjectId, modelId: ModelId): Promise<number>;
   /**
    * The `content_hash` of every amended revision of the model (`source.kind`
@@ -1694,6 +1723,12 @@ export interface Extracted {
   processes: ProcessInfo[];
   facts: Fact[];
   messageFlows: MessageFlowInfo[];
+  /**
+   * Pools without a process and subprocesses without content (M6 §3.12);
+   * `null` only where stored facts stand for their bytes and were stored
+   * before the server read the boxes.
+   */
+  emptyBoxes: EmptyBox[] | null;
   /**
    * The extractor's non-fatal observations, in its order (at most 100 plus
    * `too-many-warnings`; messages up to 1,000 characters). The import and
