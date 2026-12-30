@@ -8684,6 +8684,26 @@ the plan left open, the texts settle so:
 - **Cost**: the relations text grew from 39 to 46 KB, the placements text from 23 to 24 KB,
   both in the agent's context for a whole run.
 
+**S7 step 7: the first look** (2026-12-30, Claude Sonnet 5.6, on a stack of its own; nothing of it is
+recorded in `eval/recordings`, and `expected-gaps.yaml` was settled before it and is unchanged since).
+Its server already took gaps but did not yet show answers, `derived` or `isExecutable`.
+
+- **Nothing got worse**: on `nordwind-handel` two relations runs reached precision 100 % and recall
+  78.6 % (all an agent can reach there), no trap; one placements run put 32 of 32 processes on an
+  expected step. A relations run cost $3.90 and nine and a half minutes.
+- **The text changed once because of it**: the first run on `nordwind-gaps` said nothing about the
+  two starts without a name. They are no endpoints, so the search for partners never met them; §7
+  step 4 of the text now names them. The sentence that analyzr asks about every message without a
+  name was wrong and is gone.
+- **After that**, two runs on `nordwind-gaps`: of the eight plants that count, five and six were
+  reported, and at the other three and two the agent proposed the right pair from what the models
+  still tell. None was missed, no gap was false. On `nordwind-handel` nine gaps, one of them false.
+- **What it means for the limits**: whoever finds the pair has no gap to report, so "80 % reported"
+  misses agents that did nothing wrong. The report shows such plants as "more linked"; whether the
+  gate counts them is the owner's decision, with the limits.
+- **`missing-info`** was not used at all, in 809 no-links. It costs nothing, but nothing shows yet
+  that agents use it where it fits.
+
 **S7 step 7: the simulation agent** (2026-12-30, part of the release): `sim-policy-1` reports gaps,
 codes no-links `missing-info` and says why it leaves a process unplaced. The rules stand in
 [DEVELOPMENT](DEVELOPMENT.md#simulation-agent-and-evalreplay-m2), the numbers in
