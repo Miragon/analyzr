@@ -58,7 +58,7 @@ export function answerRole(a: {
 
 /**
  * A stored answer as the API shows it. One on an element, process or pool
- * from before answers kept their question reaches no agent (M6 S7 step 1),
+ * from before answers kept their question enters no claim (M6 S7 step 1),
  * and says so: repeating it is `unchanged` and changes nothing about that.
  */
 export function toOpenQuestionAnswer(a: StoredOpenQuestionAnswer): OpenQuestionAnswer {

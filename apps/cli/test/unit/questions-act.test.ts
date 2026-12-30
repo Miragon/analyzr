@@ -326,7 +326,7 @@ describe('analyzr questions outside', () => {
     );
     expect(u.out()).not.toContain('agents');
 
-    // A mark from before agents saw answers (M6 S7): how they get it.
+    // A mark from before analyses used answers (M6 S7): how they get it.
     const old = result({
       result: 'unchanged',
       question: question(),
@@ -335,7 +335,7 @@ describe('analyzr questions outside', () => {
     const o = owner(api([question()], () => json(old)).fetch);
     expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], o.io)).toBe(0);
     expect(o.out()).toContain(
-      '  the mark is from before agents saw answers, so none gets it: withdraw it and mark again to have them see it\n',
+      '  the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it\n',
     );
 
     const warned = result({

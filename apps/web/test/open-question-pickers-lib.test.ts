@@ -400,7 +400,7 @@ describe('what an action writes', () => {
     const known = 'Die Frage ist schon als außerhalb der Landschaft markiert; nichts geändert.';
     expect(told('unchanged')).toBe(known);
     expect(told('unchanged', {}, { beforeAgents: true })).toBe(
-      `${known} Agenten bekommen sie erst, wenn du die Markierung zurücknimmst und neu setzt.`,
+      `${known} Die Analysen der Agenten berücksichtigen sie erst, wenn du die Markierung zurücknimmst und neu setzt.`,
     );
   });
 

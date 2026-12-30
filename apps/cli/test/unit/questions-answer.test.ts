@@ -208,7 +208,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     );
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], step.io)).toBe(0);
     expect(step.out()).toContain(
-      '  no agent sees it; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
+      '  no analysis uses it; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
     );
 
     const text = 'Liegt bei der Bank, Kontakt max.muster@example.org oder +49 30 1234567.';
@@ -264,13 +264,13 @@ describe('analyzr questions answer <id> (one answer)', () => {
     expect(effect('process-without-step', 'process')).toBe(
       'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note',
     );
-    const never = /^no agent sees it; .+ change the model/;
+    const never = /^no analysis uses it; .+ change the model/;
     expect(effect('extractor-loss', 'model')).toMatch(never);
     const gone = { kind: 'amendment-conflict', agentsNever: true } as const;
     expect(answerEffect({ ...gone, subject: { type: 'ref', id: 'm/x#Msg' } })).toMatch(never);
   });
 
-  it('says of an unchanged answer from before agents saw them how to reach them (M6 S7)', async () => {
+  it('says of an unchanged answer from before analyses used them how to reach them (M6 S7)', async () => {
     const old = answer({ target: 'answer', note: null, beforeAgents: true });
     const t = owner(
       fakeApi({
@@ -285,7 +285,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     );
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], t.io)).toBe(0);
     expect(t.out()).toContain(
-      '  the note is from before agents saw answers, so none gets it: word it differently to have them see it\n',
+      '  the note is from before analyses used answers, so none uses it: word it differently to have them use it\n',
     );
   });
 

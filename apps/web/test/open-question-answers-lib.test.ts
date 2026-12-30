@@ -127,7 +127,7 @@ describe('where an answer lands', () => {
     // What the facts do not know: the server says so, the page cannot tell.
     const unknown = { subject: { type: 'ref' }, agentsNever: true } as const;
     expect(agentsEffect({ kind: 'amendment-conflict', ...unknown })).toBe(
-      'Agenten bekommen sie nicht.',
+      'Die Analysen der Agenten berücksichtigen sie nicht.',
     );
     expect(noteEffectText({ kind: 'missing-info', ...unknown })).not.toContain('Sobald');
   });
@@ -135,10 +135,10 @@ describe('where an answer lands', () => {
   it('says of an answer from before agents saw them, given again, how to reach them (M6 S7)', () => {
     const question = { subject: { type: 'ref' } } as const;
     expect(repeatedBeforeAgents({ role: 'note', beforeAgents: true }, question)).toBe(
-      'Agenten bekommen sie erst, wenn du sie anders formulierst.',
+      'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.',
     );
     expect(repeatedBeforeAgents({ role: 'outside-mark', beforeAgents: true }, question)).toBe(
-      'Agenten bekommen sie erst, wenn du die Markierung zurücknimmst und neu setzt.',
+      'Die Analysen der Agenten berücksichtigen sie erst, wenn du die Markierung zurücknimmst und neu setzt.',
     );
     expect(repeatedBeforeAgents({ role: 'note' }, question)).toBeNull();
     expect(repeatedBeforeAgents(undefined, question)).toBeNull();

@@ -1364,7 +1364,7 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   its element; for a pool those at the inner ends of its flows; for a process those of the process
   and of all its elements (the owner's decision), for „Welche Kopie gilt?“ of every copy. Answers on
   „Prozess ohne Schritt“ and „Einordnung unsicher“ touch no pair, answers on a model, a step or the
-  chain reach no agent, and one on a relation or placement is the note above. The placement task
+  chain enter no claim, and one on a relation or placement is the note above. The placement task
   reads the same answers per process (below, "Judge each process once").
   A judgement is current only if the counting answers that touch its pair are among those its claim
   showed and none it showed was withdrawn since (`SubjectAnswers.missed`; the claim's set is
@@ -3608,10 +3608,10 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   text cut to 2,000 characters (`askedText`) and `subjectVersion` of its subject, which a later read
   computes again from the head facts and which changes exactly when a question about it that offers
   the outside mark gets a new id; null for a subject without facts of its own and on rows recorded
-  before migration 0026. With the release of S7 an answer on an element, process or pool reaches
-  agents ([Judge each pair once](#judge-each-pair-once)). `agentsNever` on an item says where it
+  before migration 0026. With the release of S7 an answer on an element, process or pool enters
+  the claims ([Judge each pair once](#judge-each-pair-once)). `agentsNever` on an item says where it
   cannot (its subject has no facts), `beforeAgents` on an answer that it is from before 0026: given
-  again it is `unchanged` and still reaches none, reworded it does, and both clients say so. Since
+  again it is `unchanged` and still enters none, reworded it does, and both clients say so. Since
   M6 S7 step 3 an answer to the id of an item merged into another one is recorded on that one
   (`places` of `buildOpenQuestions`, for `mergeCodedNoLinks` and `oneQuestionPerProcess` alike). The
   row keeps the question it answers (`recordedUnder`: kind, text and subject) under the id that

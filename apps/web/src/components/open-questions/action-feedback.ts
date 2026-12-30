@@ -128,7 +128,7 @@ export async function withdrawMark(
                 ? 'Die Frage ist wieder offen.'
                 : 'Eine andere Markierung gilt noch.') +
               (reachesAgents(result.question)
-                ? ' Agenten bekommen die Markierung nicht mehr.'
+                ? ' Die Analysen der Agenten berücksichtigen die Markierung nicht mehr.'
                 : ''),
           }
         : {

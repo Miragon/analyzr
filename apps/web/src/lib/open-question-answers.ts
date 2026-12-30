@@ -134,12 +134,15 @@ export const NOTE_UNTIL_JUDGED =
 export const NOTE_UNTIL_CHECKED =
   'Die Frage bleibt offen, bis die Angabe im Modell steht oder der Agent sie mit der Notiz nicht mehr vermisst.';
 
-/** An answer agents never get. */
-export const AGENTS_NEVER = 'Agenten bekommen sie nicht.';
+/**
+ * An answer no claim carries. Agents may read it with its question all the
+ * same (`list_open_questions`), so it does not say that they never see it.
+ */
+export const AGENTS_NEVER = 'Die Analysen der Agenten berücksichtigen sie nicht.';
 
 /**
- * Whether agents get to see the item's notes and outside marks that stay with
- * the question (M6 S7): those on an element, a process or a pool. The server
+ * Whether claims carry the item's notes and outside marks that stay with the
+ * question (M6 S7): those on an element, a process or a pool. The server
  * says where the facts do not know the subject (`agentsNever`).
  */
 export function reachesAgents(
@@ -188,7 +191,7 @@ export function agentsEffect(
 
 /**
  * Added where a client says that an answer was there already: one from before
- * agents got to see answers still reaches none (`beforeAgents`), so saying
+ * agents got to see answers still enters no claim (`beforeAgents`), so saying
  * the same again changes nothing for them; `null` for every other.
  */
 export function repeatedBeforeAgents(
@@ -197,8 +200,8 @@ export function repeatedBeforeAgents(
 ): string | null {
   if (answer?.beforeAgents !== true || !question || !reachesAgents(question)) return null;
   return answer.role === 'outside-mark'
-    ? 'Agenten bekommen sie erst, wenn du die Markierung zurücknimmst und neu setzt.'
-    : 'Agenten bekommen sie erst, wenn du sie anders formulierst.';
+    ? 'Die Analysen der Agenten berücksichtigen sie erst, wenn du die Markierung zurücknimmst und neu setzt.'
+    : 'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.';
 }
 
 /** Whether an item has an action besides the note that can end it (items without `actions` count as having one). */

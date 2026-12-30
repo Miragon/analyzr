@@ -276,8 +276,9 @@ export function normalizeAnswerText(text: string): string {
  * due and no agent gets it until a human decides the hold), else the answer itself
  * (`answer`: shown and exported; on an element, process or pool the claims
  * of the models it touches show it, and what agents judged without it is
- * judged again (S7); on a model, a step or the chain it reaches no agent). A
- * note holds the text only, never the kind.
+ * judged again (S7); on a model, a step or the chain no claim carries it). A
+ * note holds the text only, never the kind. Every reader sees it with its
+ * question, an agent's read token too.
  */
 export const OpenQuestionAnswerTarget = z
   .enum(['relation-note', 'placement-note', 'answer'])
@@ -318,9 +319,9 @@ export type OpenQuestionAnswerWithdrawal = z.infer<typeof OpenQuestionAnswerWith
  * as, who gave it, the event seq, and for an outside mark its withdrawal.
  * `questionId` is the question it answers: the item's own id, or that of one
  * merged into the item that shows it. `beforeAgents` marks an answer from
- * before agents got to see them (M6 S7 step 1): it stays with its question
- * and the export, as people were told then, so only a new answer reaches
- * agents, and an identical one is none.
+ * before answers kept their question (M6 S7 step 1): no claim carries it, as
+ * people were told then, so only a new answer gets into the claims, and an
+ * identical one is none.
  */
 export const OpenQuestionAnswer = z
   .object({
@@ -341,7 +342,7 @@ export const OpenQuestionAnswer = z
     at: Timestamp,
     /** An outside mark's withdrawal; `null` while it counts, and always for a note. */
     withdrawal: orNull(OpenQuestionAnswerWithdrawal),
-    /** Recorded before agents saw answers, so it reaches none; left out otherwise. */
+    /** Recorded before claims carried answers, so none carries it; left out otherwise. */
     beforeAgents: z.literal(true).optional(),
   })
   .meta({ id: 'OpenQuestionAnswer', description: 'An answer to an open question.' });
@@ -572,7 +573,7 @@ export const OpenQuestion = z
     group: OpenQuestionGroup,
     subject: OpenQuestionSubject,
     /**
-     * An answer to it reaches no agent although its subject is a `ref` or
+     * No claim carries an answer to it although its subject is a `ref` or
      * `process`: the model's facts do not know the subject (a `message` a name
      * amendment writes), so nothing tells whether the answer still holds. Left
      * out otherwise.

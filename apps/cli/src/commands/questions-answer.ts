@@ -150,8 +150,8 @@ function storedAs(target: OpenQuestionAnswerTarget, subjectId?: string): string 
 }
 
 /**
- * Whether agents get to see the item's answers that stay with the question
- * (M6 S7): those on an element, a process or a pool, unless the server says
+ * Whether claims carry the item's answers that stay with the question (M6 S7;
+ * agents may read every one with its question, `list_open_questions`): those on an element, a process or a pool, unless the server says
  * that the facts do not know the subject.
  */
 export function reachesAgents(question: Pick<OpenQuestion, 'subject' | 'agentsNever'>): boolean {
@@ -177,15 +177,15 @@ function agentsEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string 
   }
 }
 
-/** Added where an answer was there already and is from before agents saw answers: it reaches none. */
+/** Added where an answer was there already and is from before analyses used answers: none uses it. */
 export function beforeAgentsLine(
   answer: Pick<OpenQuestionAnswer, 'role' | 'beforeAgents'>,
   question: Pick<OpenQuestion, 'subject' | 'agentsNever'>,
 ): string | null {
   if (answer.beforeAgents !== true || !reachesAgents(question)) return null;
   return answer.role === 'outside-mark'
-    ? 'the mark is from before agents saw answers, so none gets it: withdraw it and mark again to have them see it'
-    : 'the note is from before agents saw answers, so none gets it: word it differently to have them see it';
+    ? 'the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it'
+    : 'the note is from before analyses used answers, so none uses it: word it differently to have them use it';
 }
 
 /**
@@ -213,13 +213,13 @@ export function answerEffect(
         : 'unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note';
     case 'step':
     case 'value-chain':
-      return 'no agent sees it; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
+      return 'no analysis uses it; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
     case 'ref':
     case 'process':
     case 'model':
       return reachesAgents(question)
         ? agentsEffect(question)
-        : 'no agent sees it; to change the analysis, change the model (e.g. its documentation) and import it again';
+        : 'no analysis uses it; to change the analysis, change the model (e.g. its documentation) and import it again';
   }
 }
 
@@ -457,7 +457,7 @@ function rowDetail(r: AnswerSheetRowResult, sheet: Sheet): string {
         ? 'outside mark (the Antwortart of an earlier sheet), kept with the question'
         : `note, ${storedAs(r.target ?? 'answer', r.answer?.note?.subjectId)}${
             r.outcome === 'unchanged' && r.answer?.beforeAgents
-              ? ' (from before agents saw answers: word it differently to have them see it)'
+              ? ' (from before analyses used answers: word it differently to have them use it)'
               : ''
           }`;
     case 'unknown':

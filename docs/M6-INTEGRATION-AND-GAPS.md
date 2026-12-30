@@ -8572,7 +8572,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   given until a mark's withdrawal, but knows only those that hold for the elements as they are now.
 - **What people read** says it per subject and question kind („Sobald du den Agenten startest,
   beurteilt er mit ihr …“), conditional as with S5b, since the page does not know what agents
-  judged; „Angabe fehlt“ no longer names the import as its end. „Agenten bekommen sie nicht“ stands
+  judged; „Angabe fehlt“ no longer names the import as its end. „Die Analysen der Agenten
+  berücksichtigen sie nicht“ stands
   on a model, a step, the chain and an element the facts do not know (`agentsNever`, from the
   server: the `message` a name amendment writes). An answer from before 0026 given again is still
   `unchanged`, and the dialog, the sheet and the CLI add how agents get it: reworded, a mark set

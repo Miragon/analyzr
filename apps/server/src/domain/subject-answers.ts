@@ -145,7 +145,7 @@ const NOTHING: ReadonlySet<string> = new Set();
  * the landscape after all ({@link partnerThere}): then what a claim showed of
  * it does not matter either, so accepting the link outdates nothing.
  *
- * Answers on a model, a step or the chain reach no agent; one on a relation
+ * Answers on a model, a step or the chain enter no claim; one on a relation
  * or placement is the note S5b reads there (`lastHumanNotes`), so it is not
  * counted here again.
  */

@@ -1327,19 +1327,20 @@ export const apiRoutes = withDemoReadOnly({
       "human note as by `addPlacementNote` (on an agent's question the process becomes due and " +
       "the chain's task is queued; a held placement keeps homing its process, so nothing is " +
       'due until a human decides the hold); anything else stays with the answer, shown and ' +
-      'exported. On an element, a process or a pool the claims of the models it touches show it ' +
-      'too (`answers`), and the same transaction queues what agents judged without it (M6 S7): ' +
+      "exported with its question, for agents' read tokens too. On an element, a process or a " +
+      'pool the claims of the models it touches show it too (`answers`), and the same transaction queues what agents judged without it (M6 S7): ' +
       'the pairs at the element, at the ends of the message flows of the pool or anywhere in ' +
       'the process, as far as a claim would assign them, and the model an agent reported a gap ' +
-      'there for, which ends once an agent that read the note reports it no more. Not so on ' +
-      '`process-without-step` and `placement-unsure`, which ask for the placement alone, where ' +
-      'the item says `agentsNever`, and on a model, a step or the chain. A question an agent ' +
-      'asked ends ' +
+      'there for, which ends once an agent that read the note reports it no more, and the ' +
+      "value chain's placement task where the process is still open. On `process-without-step` " +
+      'and `placement-unsure` only the placement is judged again; where the item says ' +
+      '`agentsNever`, and on a model, a step or the chain, no claim carries the note. A ' +
+      'question an agent asked ends ' +
       'with its judgement: once agents judged again, it may be gone or a new item with a new id. ' +
       'A note identical to the ' +
       "id's latest note answers " +
-      '200 `unchanged` and writes nothing (one from before agents saw answers stays so, ' +
-      '`beforeAgents`: only another text reaches them). The text is compared and stored with LF line breaks ' +
+      '200 `unchanged` and writes nothing (one from before claims carried answers stays so, ' +
+      '`beforeAgents`: only another text gets into them). The text is compared and stored with LF line breaks ' +
       `and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a ` +
       'deterministic check for e-mail ' +
       'addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor ' +

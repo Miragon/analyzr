@@ -1197,7 +1197,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     );
     await user.click(undo);
     expect((await findToast('Markierung zurückgenommen')).textContent).toContain(
-      'Die Frage ist wieder offen. Agenten bekommen die Markierung nicht mehr.',
+      'Die Frage ist wieder offen. Die Analysen der Agenten berücksichtigen die Markierung nicht mehr.',
     );
     expect(posts(calls, `${BASE}/q-00000000000000b6/answers/oqa_01MARK/withdrawal`)).toHaveLength(
       1,
