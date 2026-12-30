@@ -343,6 +343,17 @@ describe('the relations procedure text', () => {
     expect([...kinds].sort()).toEqual([...GAP_KINDS].sort());
     expect(item).toContain('Having none is a normal result.');
     expect(item).toContain('One gap per subject and per missing fact, with the best-fitting kind.');
+    // the server's question about an element, not only about a pool (gap-questions.ts)
+    expect(item).toContain(
+      '`external-party-unclear`: a pool (8.3) or the partner of a message or signal end, when nothing says whether it is an outside party or a missing model;',
+    );
+    // what an agent lacks although it could judge; not the names a drawing leaves out (8.10)
+    expect(flat(item)).toContain(
+      'Two lacks are gaps even where you could judge without the fact: a process without documentation and, in an executed model (8.10), a linked end whose message or signal has no name.',
+    );
+    expect(section('Judgement rules')).toContain(
+      'Report a suspected modelling gap only where section 11 makes it one, never as an invalid relation. Two ends you link under different message names are none.',
+    );
 
     const start = 'Per gap, `invalid:<reason>` while everything else applies:';
     const at = text.indexOf(start);
@@ -352,6 +363,21 @@ describe('the relations procedure text', () => {
     // `wrong-task-kind` answers gaps on a placement task only, which this procedure never works.
     expect([...listed].sort()).toEqual(
       GAP_INVALID_REASONS.filter((reason) => reason !== 'wrong-task-kind').sort(),
+    );
+  });
+
+  it('shows a gap text as one statement, since the server asks the question', () => {
+    const example = /names the fact, a statement, since [^:]*: „(.*?)“ Leave out/.exec(text)?.[1];
+    expect(example).toMatch(/^[^?]*[^.?]\.$/);
+    expect(text).toContain(`"text": "${example}"`);
+  });
+
+  it('says where the name of a pool without a process stands, which no fact holds', () => {
+    expect(section('The claim input')).toContain(
+      'No fact holds the name of a black box: where its id does not tell, read its `<participant>` with `get_model_xml`.',
+    );
+    expect(section('Tools')).toContain(
+      'only for what facts lack: the name of a pool without a process,',
     );
   });
 
