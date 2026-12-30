@@ -2,11 +2,17 @@
  * When a relation answers a question about a partner or a call target
  * (M6 §4.8 a, S7), over the head facts and the relations at each ref: R1 of
  * the open questions ({@link resolvedByLink}), the end of a reported gap
- * ({@link answeredGap}) and the anchors a `link` writes from. Its own module
- * because an outside mark, too, ends when the partner is there
- * (`subject-answers.ts`), by the same rules as its card. Pure.
+ * ({@link answeredGap}), the end of an outside mark ({@link partnerThere})
+ * and the anchors a `link` writes from. Its own module because the basis of
+ * judgements reads the marks (`subject-answers.ts`), and the open questions
+ * read that. Pure.
  */
-import type { GapKind, OpenQuestionKind, OpenQuestionSubject } from '@analyzr/contracts';
+import type {
+  GapKind,
+  OpenQuestionKind,
+  OpenQuestionSubject,
+  RelationStatus,
+} from '@analyzr/contracts';
 
 import type { FactsIndex } from './facts-index.ts';
 import type { RelationRecord } from './ports.ts';
@@ -21,6 +27,15 @@ export interface LinkFacts extends Pick<
   /** Every relation that is not obsolete, at each of its two refs. */
   readonly relationsAt: ReadonlyMap<string, readonly RelationRecord[]>;
 }
+
+/** {@link LinkFacts} of a landscape: its head facts and relations. */
+export const linkFacts = (ix: FactsIndex, relations: Iterable<RelationRecord>): LinkFacts => ({
+  factsAt: (ref) => ix.factsAt(ref),
+  processOf: (ref) => ix.processOf(ref),
+  boxFlows: (box) => ix.boxFlows(box),
+  processes: ix.processes,
+  relationsAt: relationsByEnd(relations),
+});
 
 /** The relations at each of their two refs. */
 export function relationsByEnd(relations: Iterable<RelationRecord>): Map<string, RelationRecord[]> {
@@ -177,18 +192,34 @@ export function answeredGap(
   ix: LinkFacts,
   item: { gap?: GapKind; subject: OpenQuestionSubject },
 ): boolean {
-  const { gap, subject } = item;
-  if (gap === undefined || !LINKED_GAPS.has(gap)) return false;
+  return item.gap !== undefined && gapLinked(ix, item.gap, item.subject, LIVE);
+}
+
+const LIVE: ReadonlySet<RelationStatus> = new Set(['accepted', 'proposed', 'held']);
+const ACCEPTED: ReadonlySet<RelationStatus> = new Set(['accepted']);
+
+/** {@link answeredGap} by relations of these states. */
+function gapLinked(
+  ix: LinkFacts,
+  gap: GapKind,
+  subject: OpenQuestionSubject,
+  states: ReadonlySet<RelationStatus>,
+): boolean {
+  if (!LINKED_GAPS.has(gap)) return false;
   const directions = gap === 'unknown-call-target' ? [true] : [true, false];
-  const refs = ix.processes.get(subject.id)?.refs ?? [subject.id];
-  return [...refs].some((ref) =>
+  return refsOf(ix, subject).some((ref) =>
     (ix.relationsAt.get(ref) ?? []).some(
       (r) =>
-        (r.status === 'accepted' || r.status === 'proposed' || r.status === 'held') &&
+        states.has(r.status) &&
         directions.some((outgoing) => answersElsewhere(ix, gap, { ref, outgoing }, r)),
     ),
   );
 }
+
+/** The refs of a process, or the subject itself. */
+const refsOf = (ix: LinkFacts, subject: OpenQuestionSubject): readonly string[] => [
+  ...(ix.processes.get(subject.id)?.refs ?? [subject.id]),
+];
 
 /** Whether a relation with both ends live answers the item at this anchor with another process. */
 function answersElsewhere(
@@ -220,10 +251,69 @@ export function resolvedByLink(
   item: { kind: OpenQuestionKind; subject: OpenQuestionSubject },
 ): boolean {
   const anchors = linkAnchors(ix, item.kind, item.subject);
-  if (anchors === null || anchors.length === 0) return false;
-  return anchors.every((anchor) =>
+  return anchors !== null && allLinked(ix, item.kind, anchors);
+}
+
+/** Whether each anchor, one at least, has an accepted relation that answers the item. */
+const allLinked = (
+  ix: LinkFacts,
+  kind: OpenQuestionKind,
+  anchors: readonly DirectedAnchor[],
+): boolean =>
+  anchors.length > 0 &&
+  anchors.every((anchor) =>
     (ix.relationsAt.get(anchor.ref) ?? []).some(
-      (r) => r.status === 'accepted' && answersElsewhere(ix, item.kind, anchor, r),
+      (r) => r.status === 'accepted' && answersElsewhere(ix, kind, anchor, r),
     ),
   );
+
+/**
+ * Whether the partner or call target a question asks about is in the
+ * landscape by now, so that an outside mark on it („Liegt außerhalb der
+ * Landschaft“, S7) speaks no more: by the rule that takes the question off
+ * the list, but only by accepted relations, since a proposal decides
+ * nothing. {@link resolvedByLink} for the kinds R1 covers and, over the same
+ * anchors, for a message without a partner; any accepted relation for an
+ * isolated process; the rule of {@link answeredGap} for what an agent found
+ * missing (the row does not keep whether that was a partner or, at a call, its
+ * target, so there either answers); for a call also a target a head process
+ * has. Never for a kind that asks about neither.
+ */
+export function partnerThere(
+  ix: LinkFacts,
+  { kind, subject }: { kind: OpenQuestionKind; subject: OpenQuestionSubject },
+): boolean {
+  const target = ix.factsAt(subject.id).find((f) => f.kind === 'call')?.keyRaw;
+  switch (kind) {
+    case 'call-target-unknown':
+    case 'call-target-dynamic':
+      return (
+        resolvedByLink(ix, { kind, subject }) ||
+        (target !== undefined &&
+          target !== '' &&
+          [...ix.processes.values()].some((p) => p.info.processId === target))
+      );
+    case 'external-partner':
+    case 'black-box-partner':
+      return resolvedByLink(ix, { kind, subject });
+    case 'message-partner-missing':
+    case 'message-without-name':
+      return allLinked(ix, kind, directedAnchors(ix, kind, subject));
+    case 'isolated-process':
+      return refsOf(ix, subject).some((ref) =>
+        (ix.relationsAt.get(ref) ?? []).some(
+          (r) =>
+            r.status === 'accepted' &&
+            r.endpointState !== 'missing' &&
+            processKey(ix, r.fromRef) !== processKey(ix, r.toRef),
+        ),
+      );
+    case 'missing-info':
+      return (
+        gapLinked(ix, 'missing-partner', subject, ACCEPTED) ||
+        (target !== undefined && gapLinked(ix, 'unknown-call-target', subject, ACCEPTED))
+      );
+    default:
+      return false;
+  }
 }

@@ -3,13 +3,28 @@
  * the question's text and the state of its subject when it was answered. The
  * item's id is a one-way hash, and the item goes when its source changes, so
  * without these a stored „Ja, macht DHL“ says neither what it answers nor
- * whether its element is still the one that was asked about. Pure.
+ * whether its element is still the one that was asked about.
+ *
+ * Since the release (S7 step 7) agents judge on these answers:
+ * {@link SubjectAnswers} says which ones count, what they touch and what a
+ * claim missed. Pure but for {@link loadSubjectAnswers}.
  */
 import { createHash } from 'node:crypto';
 
-import { MAX_ANSWER_CHARS, type OpenQuestion, type OpenQuestionSubject } from '@analyzr/contracts';
+import {
+  MAX_ANSWER_CHARS,
+  parseRef,
+  type OpenQuestion,
+  type OpenQuestionKind,
+  type OpenQuestionSubject,
+  type ProjectFacts,
+  type ProjectId,
+  type Ref,
+} from '@analyzr/contracts';
 
-import type { FactsIndex } from './facts-index.ts';
+import { FactsIndex } from './facts-index.ts';
+import { linkFacts, partnerThere, type LinkFacts } from './partner-links.ts';
+import type { ClaimView, RelationRecord, StoredOpenQuestionAnswer, Tx } from './ports.ts';
 import { cutText } from './warnings.ts';
 
 /** Longest stored question text: as long as an answer's (a pool's question names all its messages). */
@@ -57,4 +72,310 @@ function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | nu
   if (!ix.isBlackBox(id)) return null;
   const flows = ix.messageFlowsAt(id);
   return flows.length === 0 ? null : ix.boxVersion(id, flows);
+}
+
+// ------------------------------------------- what agents get to see (M6 S7, the release)
+
+/** What {@link SubjectAnswers} reads of a stored answer. */
+export type AnswerRow = Pick<
+  StoredOpenQuestionAnswer,
+  | 'id'
+  | 'subjectType'
+  | 'subjectId'
+  | 'questionKind'
+  | 'questionText'
+  | 'subjectVersion'
+  | 'kind'
+  | 'answerText'
+  | 'seq'
+  | 'createdAt'
+  | 'withdrawal'
+>;
+
+/** An answer agents take into account: a note, or a live outside mark (whose note is optional). */
+export interface CountingAnswer {
+  id: string;
+  /** An element or process, or a pool without a process. */
+  subject: Ref;
+  questionKind: OpenQuestionKind;
+  question: string;
+  text: string | null;
+  /** „Liegt außerhalb der Landschaft“. */
+  outside: boolean;
+  seq: number;
+  at: Date;
+}
+
+/**
+ * Kinds that ask where a process belongs on the chain: an answer says nothing
+ * about its relations, so it reaches placements only.
+ */
+const PLACEMENT_ONLY: ReadonlySet<OpenQuestionKind> = new Set([
+  'process-without-step',
+  'placement-unsure',
+]);
+
+/** A row whose element is the one that was asked about: it counts, or is a mark taken back. */
+interface HeldRow {
+  answer: CountingAnswer;
+  /** Seq of the mark's withdrawal; `null` while the row counts. */
+  withdrawnSeq: number | null;
+  placementOnly: boolean;
+  /** The processes the answer is about: the subject itself, or each copy of a duplicated id. */
+  processes: readonly string[];
+  /** The refs whose pairs it touches. */
+  ends: ReadonlySet<string>;
+}
+
+const NOTHING: ReadonlySet<string> = new Set();
+
+/**
+ * The answers to open questions as part of what agents judge on (M6 S7, §8
+ * "S7's plan" item 7): notes and outside marks on elements, processes and
+ * pools without a process, on the facts and relations of one landscape. A
+ * dry run asks a second one over the would-be landscape.
+ *
+ * A row counts while it holds: it keeps its question (one from before
+ * migration 0026 was given on the promise that it stays with the export), and
+ * its subject still has the version it was given for. Its own question and
+ * subject count, never the id it is stored under (`recordedUnder`). An
+ * outside mark counts until it is withdrawn, and not while its partner is in
+ * the landscape after all ({@link partnerThere}): then what a claim showed of
+ * it does not matter either, so accepting the link outdates nothing.
+ *
+ * Answers on a model, a step or the chain reach no agent; one on a relation
+ * or placement is the note S5b reads there (`lastHumanNotes`), so it is not
+ * counted here again.
+ */
+export class SubjectAnswers {
+  /** The answers that count, oldest first. */
+  readonly counting: readonly CountingAnswer[];
+  private readonly ix: FactsIndex | null;
+  private readonly rows = new Map<string, HeldRow>();
+  /** By each ref the rows about relations touch. */
+  private readonly rowsAt = new Map<string, HeldRow[]>();
+
+  constructor(
+    ix: FactsIndex | null,
+    rows: readonly AnswerRow[],
+    relations: Iterable<RelationRecord>,
+  ) {
+    this.ix = ix;
+    let links: LinkFacts | undefined;
+    for (const row of ix === null ? [] : [...rows].sort((a, b) => a.seq - b.seq)) {
+      const held =
+        ix === null ? null : heldRow(ix, row, () => (links ??= linkFacts(ix, relations)));
+      if (held === null) continue;
+      this.rows.set(row.id, held);
+      if (held.placementOnly) continue;
+      for (const ref of held.ends) {
+        const at = this.rowsAt.get(ref);
+        if (at) at.push(held);
+        else this.rowsAt.set(ref, [held]);
+      }
+    }
+    this.counting = countingOf(this.rows.values());
+  }
+
+  /** Whether no row holds: nothing a claim shows, nothing it could have shown. */
+  get none(): boolean {
+    return this.rows.size === 0;
+  }
+
+  /**
+   * The refs whose pairs a row touches, also of a mark that was withdrawn:
+   * its element; for a pool the inner ends of its message flows; for a
+   * process itself and its elements (the owner's decision: all its open
+   * pairs), of every copy for an answer to which copy counts. Empty for a row
+   * that does not hold, and for one about the chain.
+   */
+  touches(id: string): ReadonlySet<string> {
+    const row = this.rows.get(id);
+    return row === undefined || row.placementOnly ? NOTHING : row.ends;
+  }
+
+  /** The counting answers that touch the pairs ending at a ref. */
+  at(ref: string): CountingAnswer[] {
+    return countingOf(this.rowsAt.get(ref) ?? []);
+  }
+
+  /** The counting answers that touch a pair. */
+  ofPair(pair: { from: string; to: string }): CountingAnswer[] {
+    return countingOf(this.rowsOf(pair));
+  }
+
+  /** The counting answers on elements, processes and pools of a model, none about the chain. */
+  ofModel(modelKey: string): CountingAnswer[] {
+    return countingOf(
+      [...this.rows.values()].filter(
+        (row) =>
+          !row.placementOnly &&
+          [row.answer.subject, ...row.processes].some((ref) => modelOf(ref) === modelKey),
+      ),
+    );
+  }
+
+  /** The counting answers on a process, its elements and the pools it talks to, of every kind. */
+  ofProcess(processRef: string): CountingAnswer[] {
+    return countingOf(
+      [...this.rows.values()].filter(
+        (row) =>
+          row.processes.includes(processRef) ||
+          this.ix?.processOf(row.answer.subject) === processRef ||
+          [...row.ends].some((ref) => this.ix?.processOf(ref) === processRef),
+      ),
+    );
+  }
+
+  /**
+   * Whether a judgement on a pair is out of date by what people said: an
+   * answer that touches the pair counts, but its claim (`view`) did not show
+   * it, or the claim showed a mark that was withdrawn since. A mark withdrawn
+   * before any claim showed it leaves no trace.
+   *
+   * @param base compares with what this claim showed instead of what counts
+   *   now: only the answers it showed can be missing, and only the marks it
+   *   no longer showed can be taken back
+   */
+  missed(
+    view: ClaimView | undefined,
+    pair: { from: string; to: string },
+    base?: ClaimView,
+  ): boolean {
+    return this.rowsOf(pair).some(
+      (row) => unseen(view, row) && (base === undefined || !unseen(base, row)),
+    );
+  }
+
+  /** {@link missed} by what was said or taken back after the claim: during its lease. */
+  missedSince(view: ClaimView, pair: { from: string; to: string }): boolean {
+    return this.rowsOf(pair).some(
+      (row) => unseen(view, row) && (row.withdrawnSeq ?? row.answer.seq) > (view.claimedSeq ?? 0),
+    );
+  }
+
+  /**
+   * Whether a claim did not show what people say now where an agent reported
+   * a gap: at its subject, or for a pool at the inner end of one of its flows
+   * and the other way round. By {@link missed}'s rule, for the gap instead of
+   * a pair.
+   */
+  unseenAtGap(view: ClaimView | undefined, subject: string): boolean {
+    return this.atGap(subject).some((row) => unseen(view, row));
+  }
+
+  /**
+   * Whether `later`, a claim after the one that reported a gap (`own`), showed
+   * an answer there that counts now and that the gap's own claim did not.
+   */
+  shownAtGap(later: ClaimView, own: ClaimView, subject: string): boolean {
+    return this.atGap(subject).some(
+      ({ answer, withdrawnSeq }) =>
+        withdrawnSeq === null && showed(later, answer.id) && !showed(own, answer.id),
+    );
+  }
+
+  private rowsOf({ from, to }: { from: string; to: string }): readonly HeldRow[] {
+    const a = this.rowsAt.get(from) ?? [];
+    const b = from === to ? [] : (this.rowsAt.get(to) ?? []);
+    return b.length === 0 ? a : a.length === 0 ? b : [...new Set([...a, ...b])];
+  }
+
+  private atGap(subject: string): HeldRow[] {
+    return [...this.rows.values()].filter(
+      (row) =>
+        !row.placementOnly &&
+        (row.answer.subject === subject ||
+          row.processes.includes(subject) ||
+          this.flowJoins(row.answer.subject, subject)),
+    );
+  }
+
+  /** Whether a message flow joins two refs, one of them a pool without a process. */
+  private flowJoins(a: string, b: string): boolean {
+    const { ix } = this;
+    if (ix === null || modelOf(a) !== modelOf(b) || ix.isBlackBox(a) === ix.isBlackBox(b)) {
+      return false;
+    }
+    return ix.messageFlowsAt(a).some((f) => f.from === b || f.to === b);
+  }
+}
+
+const modelOf = (ref: string): string => parseRef(ref).modelKey;
+
+const showed = (view: ClaimView | undefined, id: string): boolean =>
+  view?.shownAnswers?.includes(id) ?? false;
+
+/** An answer the claim did not show, or a mark it showed that was withdrawn since. */
+const unseen = (view: ClaimView | undefined, { answer, withdrawnSeq }: HeldRow): boolean =>
+  showed(view, answer.id) === (withdrawnSeq !== null);
+
+const countingOf = (rows: Iterable<HeldRow>): CountingAnswer[] =>
+  [...rows]
+    .filter((row) => row.withdrawnSeq === null)
+    .map((row) => row.answer)
+    .sort((a, b) => a.seq - b.seq);
+
+/** Whether a row can count at all, whatever the head facts say. */
+const canCount = (row: AnswerRow): boolean =>
+  row.questionKind !== null &&
+  row.questionText !== null &&
+  row.subjectVersion !== null &&
+  (row.subjectType === 'ref' || row.subjectType === 'process');
+
+function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRow | null {
+  const { questionKind, questionText } = row;
+  if (!canCount(row) || questionKind === null || questionText === null) return null;
+  const subject: OpenQuestionSubject = { type: row.subjectType, id: row.subjectId };
+  if (subjectVersion(ix, subject) !== row.subjectVersion) return null;
+  const outside = row.kind === 'outside-landscape';
+  if (outside && partnerThere(links(), { kind: questionKind, subject })) return null;
+  const own = ix.processes.get(row.subjectId);
+  const processes =
+    own === undefined
+      ? []
+      : questionKind === 'duplicate-process-id'
+        ? [...ix.processes.values()].filter((p) => p.info.processId === own.info.processId)
+        : [own];
+  const flows = ix.isBlackBox(row.subjectId) ? ix.boxFlows(row.subjectId) : [];
+  return {
+    answer: {
+      id: row.id,
+      subject: row.subjectId as Ref,
+      questionKind,
+      question: questionText,
+      text: row.answerText,
+      outside,
+      seq: row.seq,
+      at: row.createdAt,
+    },
+    withdrawnSeq: row.withdrawal?.seq ?? null,
+    placementOnly: PLACEMENT_ONLY.has(questionKind),
+    processes: processes.map((p) => p.ref),
+    ends: new Set([
+      row.subjectId,
+      ...processes.flatMap((p) => [...p.refs]),
+      ...flows.flatMap((f) => f.anchor ?? []),
+    ]),
+  };
+}
+
+/** No answers: a project where nobody answered a question about an element, process or pool. */
+export const NO_ANSWERS = new SubjectAnswers(null, [], []);
+
+/**
+ * The project's {@link SubjectAnswers} on its head. Reads the rows first, so a
+ * project where none can count pays one query; the facts and relations only
+ * where the caller has none.
+ */
+export async function loadSubjectAnswers(
+  tx: Tx,
+  projectId: ProjectId,
+  known: { projectFacts?: ProjectFacts; relations?: Iterable<RelationRecord> } = {},
+): Promise<SubjectAnswers> {
+  const rows = (await tx.openQuestionAnswers.list(projectId)).filter(canCount);
+  if (rows.length === 0) return NO_ANSWERS;
+  const projectFacts = known.projectFacts ?? (await tx.facts.headProjectFacts(projectId));
+  const relations = known.relations ?? (await tx.relations.all(projectId));
+  return new SubjectAnswers(new FactsIndex(projectFacts), rows, relations);
 }

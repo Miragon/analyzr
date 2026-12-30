@@ -1099,6 +1099,19 @@ export interface SubmissionRepo {
 }
 
 /**
+ * What a claim showed of what people said: every human note on a relation up
+ * to its seq (`analysis_task.claimed_seq`, M6 S5b), and the answers to open
+ * questions with these ids (`analysis_task.shown_answers`, S7). The answers by
+ * id, since the seq cannot tell: a server from before S7 showed none, and an
+ * answer counts again when an edit of its element is undone.
+ */
+export interface ClaimView {
+  claimedSeq: number | null;
+  /** `null`: it showed none. */
+  shownAnswers: readonly string[] | null;
+}
+
+/**
  * The origin of a relations submission's judgements: the analysed model,
  * and the claim it answers (`analysis_task.claimed_seq`; a submitted task is
  * never claimed again, so it stays that claim's). The claim's input shows

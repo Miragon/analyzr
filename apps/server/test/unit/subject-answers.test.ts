@@ -5,14 +5,32 @@
  * and the cut of a long question. On two small models: a shipping process
  * with a call and a send task, whose file also holds a pool without a
  * process, and a second model beside it.
+ *
+ * What agents get to see of the answers (S7 step 7, `SubjectAnswers`): which
+ * rows count, the pairs they touch, when an outside mark speaks no more, and
+ * what a claim missed.
  */
-import { OpenQuestionSubjectType, type OpenQuestionSubject } from '@analyzr/contracts';
+import {
+  OpenQuestionSubjectType,
+  type OpenQuestionKind,
+  type OpenQuestionSubject,
+  type RelationType,
+} from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { FactsIndex } from '../../src/domain/facts-index.ts';
 import { OpenQuestionIndex } from '../../src/domain/open-questions/model.ts';
 import { buildOpenQuestions } from '../../src/domain/open-questions/read-model.ts';
-import { MAX_ASKED_CHARS, askedText, subjectVersion } from '../../src/domain/subject-answers.ts';
-import { libraryInput } from '../support/open-questions.ts';
+import type { RelationRecord } from '../../src/domain/ports.ts';
+import {
+  MAX_ASKED_CHARS,
+  NO_ANSWERS,
+  SubjectAnswers,
+  askedText,
+  subjectVersion,
+  type AnswerRow,
+} from '../../src/domain/subject-answers.ts';
+import { AT, PROJECT, libraryInput, relationId } from '../support/open-questions.ts';
 import { C7, DEFS, NOTIZ } from '../support/open-questions-synthetic.ts';
 
 const VERSAND = `<?xml version="1.0" encoding="UTF-8"?>
@@ -275,5 +293,384 @@ describe('askedText', () => {
     const cut = askedText({ text: `${'x'.repeat(MAX_ASKED_CHARS)}y` });
     expect(cut).toHaveLength(MAX_ASKED_CHARS);
     expect(cut.endsWith('x…')).toBe(true);
+  });
+});
+
+// ------------------------------------------- what agents get to see
+
+const DRUCK = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS} ${C7}>
+  <bpmn:process id="P_Druck" name="Druck" isExecutable="true">
+    <bpmn:startEvent id="Start_D" name="Druckauftrag"/>
+    <bpmn:sendTask id="Task_Melden" name="Druck melden"/>
+    <bpmn:endEvent id="End_D" name="Gedruckt"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+const druck = (id: string) => `werk/druck#${id}`;
+const kopie = (id: string) => `werk/kopie#${id}`;
+
+/** The shipping model, the notes and, on request, the printing process once or twice. */
+async function landscape(
+  copies: 0 | 1 | 2 = 0,
+  edits: readonly (readonly [string, string])[] = [],
+): Promise<FactsIndex> {
+  let xml = VERSAND;
+  for (const [from, to] of edits) xml = xml.replace(from, to);
+  const { projectFacts } = await libraryInput([
+    { key: 'logistik/versand', bytes: xml },
+    { key: 'archiv/notiz', bytes: NOTIZ },
+    ...['werk/druck', 'werk/kopie'].slice(0, copies).map((key) => ({ key, bytes: DRUCK })),
+  ]);
+  return new FactsIndex(projectFacts);
+}
+
+let rowNumber = 0;
+/** A stored answer on a subject as it is in `ix`; `over` sets the rest. */
+function row(
+  ix: FactsIndex,
+  subject: OpenQuestionSubject,
+  questionKind: OpenQuestionKind | null,
+  over: Partial<AnswerRow> = {},
+): AnswerRow {
+  rowNumber++;
+  return {
+    id: `oqa_${String(rowNumber).padStart(26, '0')}`,
+    subjectType: subject.type,
+    subjectId: subject.id,
+    questionKind,
+    questionText: questionKind === null ? null : 'Frage?',
+    subjectVersion: subjectVersion(ix, subject),
+    kind: 'answer',
+    answerText: 'Antwort.',
+    seq: rowNumber,
+    createdAt: AT,
+    withdrawal: null,
+    ...over,
+  };
+}
+const mark = { kind: 'outside-landscape', answerText: null } as const;
+const withdrawn = (seq: number) =>
+  ({
+    withdrawal: { seq, principalId: `prn_${'0'.repeat(26)}`, handle: 'du', createdAt: AT },
+  }) as const;
+
+let relationNumber = 0;
+function relation(
+  type: RelationType,
+  from: string,
+  to: string,
+  over: Partial<RelationRecord> = {},
+): RelationRecord {
+  return {
+    id: relationId(++relationNumber),
+    projectId: PROJECT,
+    type,
+    fromRef: from as RelationRecord['fromRef'],
+    toRef: to as RelationRecord['toRef'],
+    status: 'accepted',
+    endpointState: 'ok',
+    tier: 'semantic',
+    confidence: 0.9,
+    version: 1,
+    attrs: {},
+    fromFp: null,
+    toFp: null,
+    createdAt: AT,
+    updatedAt: AT,
+    ...over,
+  };
+}
+
+/** The ids that count and touch the pairs ending at a ref. */
+const idsAt = (answers: SubjectAnswers, at: string) => answers.at(at).map((a) => a.id);
+const view = (shownAnswers: readonly string[] | null, claimedSeq = 0) => ({
+  claimedSeq,
+  shownAnswers,
+});
+
+describe('the answers that count', () => {
+  it('are notes and live marks on what the head still holds, oldest first', async () => {
+    const ix = await landscape();
+    const call = ref('Call_Druck');
+    const later = row(ix, call, 'call-target-unknown', { answerText: 'Doch nicht.', seq: 900 });
+    const note = row(ix, call, 'call-target-unknown');
+    const outside = row(ix, POOL, 'black-box-partner', mark);
+    const gone = row(ix, call, 'call-target-unknown', { ...mark, ...withdrawn(800) });
+    const rows = [
+      later,
+      note,
+      outside,
+      gone,
+      // From before migration 0026: given on the promise that it stays with the export.
+      row(ix, call, null, { subjectVersion: null }),
+      row(ix, call, null),
+      // The element is not the one that was asked about, or is unknown.
+      row(ix, call, 'call-target-unknown', { subjectVersion: 'f'.repeat(64) }),
+      row(ix, ref('Msg_Auftrag'), 'amendment-conflict'),
+      row(ix, ref('Call_Weg'), 'call-target-unknown'),
+      // Notes S5b reads at the relation or placement, and what reaches no agent.
+      row(ix, { type: 'relation', id: `rel_${'0'.repeat(26)}` }, 'held'),
+      row(ix, { type: 'placement', id: `plc_${'0'.repeat(26)}` }, 'held'),
+      row(ix, { type: 'model', id: 'logistik/versand' }, 'descriptive-model'),
+      row(ix, { type: 'step', id: 'step-versand' }, 'step-without-process'),
+      row(ix, { type: 'value-chain', id: 'main' }, 'extractor-loss'),
+    ];
+    const answers = new SubjectAnswers(ix, rows, []);
+    expect(answers.counting.map((a) => a.id)).toEqual([note.id, outside.id, later.id]);
+    expect(answers.counting[0]).toEqual({
+      id: note.id,
+      subject: at('Call_Druck'),
+      questionKind: 'call-target-unknown',
+      question: 'Frage?',
+      text: 'Antwort.',
+      outside: false,
+      seq: note.seq,
+      at: AT,
+    });
+    expect(answers.counting[1]).toMatchObject({ outside: true, text: null });
+    expect(NO_ANSWERS.counting).toEqual([]);
+    expect(NO_ANSWERS.missed(undefined, { from: at('Call_Druck'), to: at('End_V') })).toBe(false);
+  });
+
+  it('end with a change of their element and hold again when it is undone', async () => {
+    const before = await landscape();
+    const rows = [row(before, ref('Call_Druck'), 'call-target-unknown')];
+    const changed = await landscape(0, [['Etikett drucken', 'Beleg drucken']]);
+    expect(new SubjectAnswers(changed, rows, []).counting).toEqual([]);
+    const elsewhere = await landscape(0, [['Ware packen', 'Ware verpacken']]);
+    expect(new SubjectAnswers(elsewhere, rows, []).counting).toHaveLength(1);
+    expect(new SubjectAnswers(await landscape(), rows, []).counting).toHaveLength(1);
+  });
+});
+
+describe('what an answer touches', () => {
+  it('is an element, the inner ends of a pool, a process with all its elements', async () => {
+    const ix = await landscape();
+    const element = row(ix, ref('Task_Zoll'), 'message-partner-missing');
+    const pool = row(ix, POOL, 'black-box-partner');
+    const whole = row(ix, process('P_Versand'), 'undocumented-process');
+    const answers = new SubjectAnswers(ix, [element, pool, whole], []);
+    expect(idsAt(answers, at('Task_Zoll'))).toEqual([element.id, whole.id]);
+    expect(idsAt(answers, at('Task_Senden'))).toEqual([pool.id, whole.id]);
+    expect(idsAt(answers, at('Task_Status'))).toEqual([pool.id, whole.id]);
+    expect(idsAt(answers, at('P_Versand'))).toEqual([whole.id]);
+    expect(idsAt(answers, 'archiv/notiz#Notizablage')).toEqual([]);
+    // Either end, and an answer that touches both once.
+    const zoll = { from: at('Task_Zoll'), to: 'archiv/notiz#Notizablage' };
+    expect(answers.ofPair(zoll).map((a) => a.id)).toEqual([element.id, whole.id]);
+    expect(answers.ofPair({ from: zoll.to, to: zoll.from }).map((a) => a.id)).toEqual([
+      element.id,
+      whole.id,
+    ]);
+    expect(answers.ofPair({ from: at('Start_V'), to: at('End_V') })).toHaveLength(1);
+    expect(answers.ofModel('logistik/versand')).toHaveLength(3);
+    expect(answers.ofModel('archiv/notiz')).toEqual([]);
+    expect(answers.ofProcess(at('P_Versand')).map((a) => a.id)).toEqual([
+      element.id,
+      pool.id,
+      whole.id,
+    ]);
+  });
+
+  it('leaves the pairs alone where the question asks for a step', async () => {
+    const ix = await landscape();
+    const p = process('P_Versand');
+    const rows = [row(ix, p, 'process-without-step'), row(ix, p, 'placement-unsure', mark)];
+    const answers = new SubjectAnswers(ix, rows, []);
+    expect(answers.counting).toHaveLength(2);
+    expect(answers.at(at('Task_Zoll'))).toEqual([]);
+    expect(answers.at(at('P_Versand'))).toEqual([]);
+    expect(answers.ofModel('logistik/versand')).toEqual([]);
+    for (const r of rows) expect(answers.touches(r.id).size).toBe(0);
+    expect(answers.ofProcess(at('P_Versand'))).toHaveLength(2);
+    // Nor do they answer what an agent found missing at the same process.
+    expect(answers.unseenAtGap(undefined, at('P_Versand'))).toBe(false);
+  });
+
+  it('is every copy where the question is which copy counts', async () => {
+    const ix = await landscape(2);
+    const first: OpenQuestionSubject = { type: 'process', id: druck('P_Druck') };
+    const which = row(ix, first, 'duplicate-process-id');
+    const answers = new SubjectAnswers(ix, [which], []);
+    for (const end of [druck('P_Druck'), druck('Task_Melden'), kopie('P_Druck'), kopie('End_D')]) {
+      expect(idsAt(answers, end), end).toEqual([which.id]);
+    }
+    expect(answers.ofModel('werk/kopie')).toHaveLength(1);
+    expect(answers.ofProcess(kopie('P_Druck'))).toHaveLength(1);
+    // Another question about the first copy is about that one alone.
+    const own = new SubjectAnswers(ix, [row(ix, first, 'undocumented-process')], []);
+    expect(own.at(kopie('Task_Melden'))).toEqual([]);
+    expect(own.ofModel('werk/kopie')).toEqual([]);
+  });
+
+  it('is known for a withdrawn mark, too, but not for a row that does not hold', async () => {
+    const ix = await landscape();
+    const back = row(ix, POOL, 'black-box-partner', { ...mark, ...withdrawn(700) });
+    const old = row(ix, POOL, 'black-box-partner', { ...mark, subjectVersion: 'f'.repeat(64) });
+    const answers = new SubjectAnswers(ix, [back, old], []);
+    expect(answers.counting).toEqual([]);
+    expect(answers.touches(back.id).has(at('Task_Senden'))).toBe(true);
+    expect(answers.touches(old.id).size).toBe(0);
+  });
+});
+
+describe('an outside mark whose partner is in the landscape after all', () => {
+  /** Whether a mark on the subject still counts beside these relations. */
+  const counts = (
+    ix: FactsIndex,
+    subject: OpenQuestionSubject,
+    kind: OpenQuestionKind,
+    relations: RelationRecord[],
+  ) => new SubjectAnswers(ix, [row(ix, subject, kind, mark)], relations).counting.length === 1;
+  const other = druck('Task_Melden');
+
+  it('speaks no more, on neither side of the comparison; a note still does', async () => {
+    const ix = await landscape(1);
+    const linked = [relation('message', at('Task_Zoll'), other)];
+    const own = row(ix, ref('Task_Zoll'), 'message-partner-missing', mark);
+    const pair = { from: at('Task_Zoll'), to: at('End_V') };
+    expect(new SubjectAnswers(ix, [own], []).missed(view(null), pair)).toBe(true);
+    const after = new SubjectAnswers(ix, [own], linked);
+    expect(after.counting).toEqual([]);
+    expect(after.missed(view(null), pair)).toBe(false);
+    expect(after.missed(view([own.id]), pair)).toBe(false);
+    const note = row(ix, ref('Task_Zoll'), 'message-partner-missing');
+    expect(new SubjectAnswers(ix, [note], linked).counting).toHaveLength(1);
+  });
+
+  it('needs an accepted relation to another process, in the direction asked about', async () => {
+    const ix = await landscape(1);
+    const zoll = ref('Task_Zoll');
+    const kind = 'message-partner-missing';
+    expect(counts(ix, zoll, kind, [relation('message', at('Task_Zoll'), other)])).toBe(false);
+    for (const r of [
+      relation('message', at('Task_Zoll'), other, { status: 'proposed' }),
+      relation('message', at('Task_Zoll'), other, { status: 'held' }),
+      relation('message', at('Task_Zoll'), other, { endpointState: 'missing' }),
+      relation('message', other, at('Task_Zoll')),
+      relation('message', at('Task_Zoll'), at('Task_Status')),
+      relation('call', at('Task_Zoll'), druck('P_Druck')),
+    ]) {
+      expect(counts(ix, zoll, kind, [r]), JSON.stringify(r)).toBe(true);
+    }
+  });
+
+  it("needs every flow of a pool linked, and no parent's call for a partner", async () => {
+    const ix = await landscape(1);
+    const out = relation('message', at('Task_Senden'), other);
+    const back = relation('message', other, at('Task_Status'));
+    expect(counts(ix, POOL, 'black-box-partner', [out])).toBe(true);
+    expect(counts(ix, POOL, 'black-box-partner', [back])).toBe(true);
+    expect(counts(ix, POOL, 'black-box-partner', [out, back])).toBe(false);
+    const whole = process('P_Versand');
+    const parent = relation('call', other, at('P_Versand'));
+    expect(counts(ix, whole, 'missing-info', [parent])).toBe(true);
+    expect(counts(ix, whole, 'missing-info', [out])).toBe(false);
+    // „Wie hängt es zusammen?“: a call answers that, too.
+    expect(counts(ix, whole, 'isolated-process', [parent])).toBe(false);
+  });
+
+  it('is found by a call target a head process has, imported since', async () => {
+    const call = ref('Call_Druck');
+    expect(counts(await landscape(0), call, 'call-target-unknown', [])).toBe(true);
+    expect(counts(await landscape(1), call, 'call-target-unknown', [])).toBe(false);
+    const called = relation('call', at('Call_Druck'), 'archiv/notiz#Notizablage');
+    expect(counts(await landscape(0), call, 'call-target-unknown', [called])).toBe(false);
+    expect(counts(await landscape(0), call, 'missing-info', [called])).toBe(false);
+  });
+
+  it('does not end a mark on a question about something else', async () => {
+    const ix = await landscape(1);
+    const linked = [
+      relation('message', at('Task_Senden'), other),
+      relation('call', other, at('P_Versand')),
+    ];
+    for (const kind of ['undocumented-process', 'unlabelled-boundary'] as const) {
+      expect(counts(ix, process('P_Versand'), kind, linked), kind).toBe(true);
+    }
+  });
+});
+
+describe('what a claim missed', () => {
+  const pair = { from: at('Task_Zoll'), to: 'archiv/notiz#Notizablage' };
+
+  it('is every counting answer it did not show; null shows none', async () => {
+    const ix = await landscape();
+    const a = row(ix, ref('Task_Zoll'), 'message-partner-missing');
+    const b = row(ix, process('P_Versand'), 'undocumented-process');
+    const answers = new SubjectAnswers(ix, [a, b], []);
+    expect(answers.missed(view([a.id, b.id]), pair)).toBe(false);
+    expect(answers.missed(view([b.id]), pair)).toBe(true);
+    expect(answers.missed(view(null), pair)).toBe(true);
+    expect(answers.missed(undefined, pair)).toBe(true);
+    // Whatever its seq: a claim of an older server is newer than the answer and showed none.
+    expect(answers.missed(view(null, 1_000_000), pair)).toBe(true);
+    // Another element's answer is no matter of this pair.
+    const elsewhere = new SubjectAnswers(ix, [row(ix, POOL, 'black-box-partner')], []);
+    expect(elsewhere.missed(view(null), pair)).toBe(false);
+  });
+
+  it('is a mark it showed that was withdrawn since, never one withdrawn before', async () => {
+    const ix = await landscape();
+    const kind = 'message-partner-missing';
+    const gone = row(ix, ref('Task_Zoll'), kind, { ...mark, ...withdrawn(500) });
+    const answers = new SubjectAnswers(ix, [gone], []);
+    expect(answers.missed(view([gone.id]), pair)).toBe(true);
+    expect(answers.missed(view(null), pair)).toBe(false);
+    // Set again it is a new answer.
+    const again = row(ix, ref('Task_Zoll'), kind, { ...mark, seq: 501 });
+    const both = new SubjectAnswers(ix, [gone, again], []);
+    expect(both.missed(view([gone.id]), pair)).toBe(true);
+    expect(both.missed(view([again.id]), pair)).toBe(false);
+    // An answer whose element changed is judged again for its facts.
+    const old = { ...gone, subjectVersion: 'f'.repeat(64) };
+    expect(new SubjectAnswers(ix, [old], []).missed(view([gone.id]), pair)).toBe(false);
+  });
+
+  it('is, against another claim, only what that one knew', async () => {
+    const ix = await landscape();
+    const kind = 'message-partner-missing';
+    const known = row(ix, ref('Task_Zoll'), kind);
+    const late = row(ix, ref('Task_Zoll'), kind);
+    const gone = row(ix, ref('Task_Zoll'), kind, { ...mark, ...withdrawn(500) });
+    const answers = new SubjectAnswers(ix, [known, late, gone], []);
+    expect(answers.missed(view(null), pair, view([known.id]))).toBe(true);
+    expect(answers.missed(view([known.id]), pair, view([known.id]))).toBe(false);
+    expect(answers.missed(view([known.id, gone.id]), pair, view([known.id]))).toBe(true);
+    expect(answers.missed(view([known.id]), pair, view([known.id, gone.id]))).toBe(false);
+  });
+
+  it('is, for its lease, only what was said or withdrawn after it', async () => {
+    const ix = await landscape();
+    const kind = 'message-partner-missing';
+    const note = row(ix, ref('Task_Zoll'), kind, { seq: 300 });
+    const gone = row(ix, ref('Task_Zoll'), kind, { ...mark, seq: 301, ...withdrawn(500) });
+    const answers = new SubjectAnswers(ix, [note, gone], []);
+    expect(answers.missedSince(view(null, 299), pair)).toBe(true);
+    // Not shown for another reason, a pair beyond the claim's bound: nothing new.
+    expect(answers.missedSince(view(null, 300), pair)).toBe(false);
+    expect(answers.missedSince(view([note.id, gone.id], 400), pair)).toBe(true);
+    expect(answers.missedSince(view([note.id], 400), pair)).toBe(false);
+  });
+
+  it('is, at a gap, what people say at its subject or across a message flow of its pool', async () => {
+    const ix = await landscape();
+    const inside = row(ix, ref('Task_Senden'), 'missing-info');
+    const answers = new SubjectAnswers(ix, [inside], []);
+    expect(answers.unseenAtGap(view(null), at('Task_Senden'))).toBe(true);
+    expect(answers.unseenAtGap(view(null), at('Pool_Spediteur'))).toBe(true);
+    expect(answers.unseenAtGap(view([inside.id]), at('Task_Senden'))).toBe(false);
+    for (const elsewhere of ['Task_Status', 'P_Versand', 'Task_Packen']) {
+      expect(answers.unseenAtGap(view(null), at(elsewhere)), elsewhere).toBe(false);
+    }
+    const pool = row(ix, POOL, 'black-box-partner', mark);
+    const marked = new SubjectAnswers(ix, [pool], []);
+    expect(marked.unseenAtGap(view(null), at('Task_Status'))).toBe(true);
+    expect(marked.shownAtGap(view([pool.id]), view(null), at('Task_Status'))).toBe(true);
+    expect(marked.shownAtGap(view([pool.id]), view([pool.id]), at('Task_Status'))).toBe(false);
+    expect(marked.shownAtGap(view(null), view(null), at('Task_Status'))).toBe(false);
+    const back = new SubjectAnswers(ix, [{ ...pool, ...withdrawn(900) }], []);
+    expect(back.shownAtGap(view([pool.id]), view(null), at('Task_Status'))).toBe(false);
+    expect(back.unseenAtGap(view([pool.id]), at('Task_Status'))).toBe(true);
   });
 });
