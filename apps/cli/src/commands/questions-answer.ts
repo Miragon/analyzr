@@ -288,16 +288,23 @@ export function actionCommand(
  */
 export function resolvedBy(
   project: string,
-  q: Pick<OpenQuestion, 'id' | 'kind' | 'subject' | 'state' | 'actions'>,
+  q: Pick<OpenQuestion, 'id' | 'kind' | 'source' | 'subject' | 'state' | 'actions' | 'agentsNever'>,
 ): string | null {
   const primary = q.actions.find((a) => a.primary);
   if (q.state === 'answered' || primary === undefined || primary.type === 'note') return null;
   const how = actionCommand(project, q, primary);
   // An agent's question ends with its judgement, which the note has made again (M6 S5b).
-  const until =
-    q.kind === 'agent-question'
-      ? 'the question stays open until an agent judged again (what it asks then may be a new question) or you decide'
-      : 'a note leaves the question open';
+  let until = 'a note leaves the question open';
+  if (q.kind === 'agent-question')
+    until =
+      'the question stays open until an agent judged again (what it asks then may be a new question) or you decide';
+  // So do its doubt about a placement and what its coded no-link asks (M6 S7).
+  else if (
+    (q.kind === 'placement-unsure' || (q.source === 'no-link' && q.kind !== 'missing-info')) &&
+    q.agentsNever !== true
+  )
+    until =
+      'the question stays open until an agent judged again with the note and no longer asks it, or you act';
   return `${until}; its action „${oneLine(primary.label)}“: ${how === 'the web UI' ? 'in the web UI' : how}`;
 }
 

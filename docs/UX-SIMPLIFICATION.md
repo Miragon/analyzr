@@ -1832,11 +1832,12 @@ subprocess link behind „+ Notiz“ (only an opened note is sent). Item 6: the 
 model's path, the shared process id behind „Technische Angaben“, the CLI hint gone. Item 7: a menu
 of the note alone is the ghost button „Notiz“ (no „Kennung kopieren“ on those cards; `analyzr
 questions` lists the ids). Item 8: an item about neither a relation nor a placement says „Die
-Notiz bleibt bei der Frage und geht mit in den Export.“ with whether its action ends it, and with
-an amendment „Fehlt ein Wert im Modell? Trag ihn mit „Ziel wählen …“ ein.“ (the entry as the card
-names it); the save buttons read „Notiz speichern (nicht änderbar)“ and „Antwort speichern (nicht
-änderbar)“ (also the hold's answer on the relation), the sentence about it went. Measured with the
-UI load guard on the scratch stack `analyzr-ux4`:
+Notiz bleibt bei der Frage und geht mit in den Export.“ with whether its action ends it (since M6
+S7, for „Einordnung unsicher“ and what an agent asks when it rules a pair out, also the agent's next
+judgement with the note), and with an amendment „Fehlt ein Wert im Modell? Trag ihn mit „Ziel
+wählen …“ ein.“ (the entry as the card names it); the save buttons read „Notiz speichern (nicht
+änderbar)“ and „Antwort speichern (nicht änderbar)“ (also the hold's answer on the relation), the
+sentence about it went. Measured with the UI load guard on the scratch stack `analyzr-ux4`:
 
 | Done when | Before | After (UX4) |
 |---|---|---|

@@ -128,6 +128,14 @@ export const NOTE_UNTIL_JUDGED =
   'Die Frage bleibt offen, bis du entscheidest oder der Agent neu beurteilt hat; fragt er weiter, kann sie als neue Frage ohne die Notiz erscheinen.';
 
 /**
+ * An agent's doubt („Einordnung unsicher“) or its coded no-link („Externer
+ * Partner?“, a call's target): the note has the agent judge again, and the
+ * question goes once it no longer asks it (M6 S7).
+ */
+export const NOTE_UNTIL_JUDGED_OR_ACTION =
+  'Die Frage bleibt offen, bis ihre Aktion sie erledigt oder der Agent mit der Notiz neu beurteilt hat und sie nicht mehr stellt.';
+
+/**
  * What an agent found missing in the models: the note goes to the agent,
  * which reports it again or not (M6 S7).
  */
@@ -245,12 +253,13 @@ export function endsByAction(question: {
 }
 
 /**
- * What a note leaves: the item open until its action, for an agent's question
- * also its next judgement, for what it found missing its next analysis, or for
- * a note-only item the next import, ends it.
+ * What a note leaves: the item open until its action, for an agent's question,
+ * doubt or coded no-link also its next judgement, for what it found missing its
+ * next analysis, or for a note-only item the next import, ends it.
  */
 export function noteKeepsOpen(question: {
   kind?: OpenQuestion['kind'];
+  source?: OpenQuestion['source'];
   agentsNever?: OpenQuestion['agentsNever'];
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
 }): string {
@@ -259,6 +268,11 @@ export function noteKeepsOpen(question: {
     return question.actions && endsByAction(question)
       ? NOTE_UNTIL_CHECKED_OR_ACTION
       : NOTE_UNTIL_CHECKED;
+  if (
+    (question.kind === 'placement-unsure' || question.source === 'no-link') &&
+    question.agentsNever !== true
+  )
+    return NOTE_UNTIL_JUDGED_OR_ACTION;
   return endsByAction(question) ? NOTE_KEEPS_OPEN : NOTE_UNTIL_IMPORT;
 }
 
@@ -296,6 +310,7 @@ function amendEntryLabel(actions: readonly NoteAction[] | undefined): string | n
  */
 export function noteEffectText(
   question: Pick<OpenQuestion, 'kind' | 'agentsNever'> & {
+    source?: OpenQuestion['source'];
     subject: Pick<OpenQuestionSubject, 'type'>;
     actions?: readonly NoteAction[];
   },

@@ -24,6 +24,7 @@ import {
   NOTE_UNTIL_CHECKED_OR_ACTION,
   NOTE_UNTIL_IMPORT,
   NOTE_UNTIL_JUDGED,
+  NOTE_UNTIL_JUDGED_OR_ACTION,
   SHEET_KIND_LABELS,
   agentsEffect,
   answerTargetOf,
@@ -257,6 +258,34 @@ describe('where an answer lands', () => {
     );
     expect(NOTE_UNTIL_IMPORT).toBe(
       'Die Frage bleibt offen, bis das Modell mit der Ergänzung neu importiert ist.',
+    );
+  });
+
+  it("says that an agent's next verdict ends its doubt and its coded no-link, too (M6 S7)", () => {
+    expect(NOTE_UNTIL_JUDGED_OR_ACTION).toBe(
+      'Die Frage bleibt offen, bis ihre Aktion sie erledigt oder der Agent mit der Notiz neu beurteilt hat und sie nicht mehr stellt.',
+    );
+    const actions = [{ type: 'outside' as const }, { type: 'note' as const }];
+    const unsure = { kind: 'placement-unsure', source: 'unsure', actions } as const;
+    const partner = { kind: 'external-partner', source: 'no-link', actions } as const;
+    const target = { kind: 'call-target-unknown', source: 'no-link', actions } as const;
+    for (const question of [unsure, partner, target]) {
+      expect(noteKeepsOpen(question)).toBe(NOTE_UNTIL_JUDGED_OR_ACTION);
+      // No agent gets the note where the facts do not know the subject.
+      expect(noteKeepsOpen({ ...question, agentsNever: true })).toBe(NOTE_KEEPS_OPEN);
+    }
+    expect(noteEffectText({ ...unsure, subject: { type: 'process' } }, true)).toContain(
+      `auf welchen Schritt der Prozess gehört. ${NOTE_UNTIL_JUDGED_OR_ACTION}`,
+    );
+    // A finding on the call stays until the call has its target, and a process without a step
+    // until a person decides about its placement.
+    expect(noteKeepsOpen({ ...target, source: 'finding' })).toBe(NOTE_KEEPS_OPEN);
+    expect(
+      noteKeepsOpen({ kind: 'process-without-step', source: 'value-chain-finding', actions }),
+    ).toBe(NOTE_KEEPS_OPEN);
+    // What the agent missed about a pair keeps its own sentence.
+    expect(noteKeepsOpen({ kind: 'missing-info', source: 'no-link', actions })).toBe(
+      NOTE_UNTIL_CHECKED_OR_ACTION,
     );
   });
 

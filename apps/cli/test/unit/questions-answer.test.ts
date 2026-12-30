@@ -365,6 +365,24 @@ describe('analyzr questions answer <id> (one answer)', () => {
     expect(resolvedBy('p', { ...q, kind: 'agent-question' })).toMatch(
       /^the question stays open until an agent judged again .+ or you decide; its action „/,
     );
+    // Nor do an agent's doubt and its coded no-link outlive a judgement with the note (S7).
+    for (const asked of [
+      { kind: 'placement-unsure', source: 'unsure' },
+      { kind: 'external-partner', source: 'no-link' },
+      { kind: 'call-target-unknown', source: 'no-link' },
+    ] as const) {
+      expect(resolvedBy('p', { ...q, ...asked })).toBe(
+        `the question stays open until an agent judged again with the note and no longer asks it, or you act; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
+      );
+      // no agent gets the note where the facts do not know the subject
+      expect(resolvedBy('p', { ...q, ...asked, agentsNever: true })).toMatch(
+        /^a note leaves the question open; /,
+      );
+    }
+    // The finding on the call stays until the call has its target.
+    expect(resolvedBy('p', { ...q, kind: 'call-target-unknown', source: 'finding' })).toMatch(
+      /^a note leaves the question open; /,
+    );
     // What an agent found missing (S7) is no judgement of a pair: its link ends it.
     const pair = { type: 'link', primary: true, label: 'Paar verknüpfen …', pick: 'pair' } as const;
     expect(resolvedBy('p', { ...q, kind: 'missing-info', actions: [pair] })).toBe(
