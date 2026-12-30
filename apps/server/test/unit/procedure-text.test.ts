@@ -347,9 +347,10 @@ describe('the relations procedure text', () => {
     expect(item).toContain(
       '`external-party-unclear`: a pool (8.3) or the partner of a message or signal end, when nothing says whether it is an outside party or a missing model;',
     );
-    // what an agent lacks although it could judge; not the names a drawing leaves out (8.10)
+    // code asks about these on every process and message (open-questions/signals.ts); an agent adds
+    // only where the lack kept it from a verdict
     expect(flat(item)).toContain(
-      'Two lacks are gaps even where you could judge without the fact: a process without documentation and, in an executed model (8.10), a linked end whose message or signal has no name.',
+      'Where you could judge without the fact, report nothing: analyzr itself already asks people about every process without documentation and every message without a name.',
     );
     expect(section('Judgement rules')).toContain(
       'Report a suspected modelling gap only where section 11 makes it one, never as an invalid relation. Two ends you link under different message names are none.',

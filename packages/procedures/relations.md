@@ -258,7 +258,7 @@ These rules decide your pairs; `judged` and `skip` pairs stay alone whatever the
 - `missing-info`: one fact that would decide a plausible pair is in neither model (section 9); the sentence names it: „Was „Ergebnis“ enthält, sagt keines der beiden Modelle.“;
 - `no-evidence`: nothing connects the ends but, at most, similar words (also for `compatible` pairs, partner-search hits and lexically similar trigger candidates).
 
-**Gap item** `{subject, kind, text}`: a fact this model lacks that kept you from judging a pair or finding a partner. Two lacks are gaps even where you could judge without the fact: a process without documentation and, in an executed model (8.10), a linked end whose message or signal has no name. Report a gap also where a finding shows the same spot; people see it under „Offene Fragen“. Having none is a normal result.
+**Gap item** `{subject, kind, text}`: a fact this model lacks that kept you from judging a pair or finding a partner. Where you could judge without the fact, report nothing: analyzr itself already asks people about every process without documentation and every message without a name. Where the fact did hold you up, report it also when a finding or such a question shows the same spot; people see it under „Offene Fragen“. Having none is a normal result.
 
 - `subject`: the ref of the element that lacks the fact; its process only for what the whole process lacks; a pool only when it has no process. One gap per subject and per missing fact, with the best-fitting kind.
 - `text`: one German sentence of at most 300 characters that names the fact, a statement, since people see the question above it: „Kein Modell nimmt „Bescheid versendet“ entgegen, und die Dokumentation nennt nicht, wer den Bescheid bearbeitet.“ Leave out what a question, a `missing-info` no-link, a note or an answer already says.
@@ -268,7 +268,7 @@ These rules decide your pairs; `judged` and `skip` pairs stay alone whatever the
   - `unknown-call-target`: a call whose target nothing names or no model has (8.9, 8.10);
   - `unknown-trigger`: a start whose name does not say what starts the process;
   - `ambiguous-name`: an element whose name, or whose message or signal name, is missing or does not say what it is about;
-  - `missing-documentation`: a process without any;
+  - `missing-documentation`: a process without any, where a label alone does not decide your pair;
   - `possible-duplicate`: this process and another, which the text names, seem to be the same;
   - `other`.
 
