@@ -2,7 +2,7 @@
 // Deterministic: no timestamps, stable order. A holdout landscape is rendered
 // from its headline view only (holdout.ts): bucketed ratios per variant.
 import { CLAIM_BUDGET_BYTES } from './claim-estimate.ts';
-import { UNKNOWN_PARTNER } from './descriptive-context.ts';
+import { SOME_PARTNER, UNKNOWN_PARTNER } from './descriptive-context.ts';
 import type { LandscapeDescriptive, VariantName, VariantResult } from './descriptive-score.ts';
 import {
   DESCRIPTIVE_HEADLINES,
@@ -18,7 +18,7 @@ import { formatRatio } from './score.ts';
 
 /** The full scores. */
 export interface DescriptiveReport {
-  /** Report order: the unchanged models, then the cumulative variants. */
+  /** Report order: the unchanged models, the cumulative variants, own-words. */
   variants: VariantName[];
   budgetBytes: number;
   /** Tool behaviour the variants model, still to verify against real exports (M6 §3.8). */
@@ -38,7 +38,7 @@ export function descriptiveView(report: DescriptiveReport): DescriptiveReportVie
   return { ...report, landscapes: report.landscapes.map((l) => viewOf(l, descriptiveHoldoutView)) };
 }
 
-/** What each variant changes (on top of the previous one). */
+/** What each variant changes (the cumulative ones on top of the previous one). */
 export const VARIANT_DESCRIPTIONS: Readonly<Record<VariantName, string>> = {
   baseline: 'the corpus models unchanged (executable Camunda 7 and 8)',
   'engine-stripped':
@@ -57,9 +57,16 @@ export const VARIANT_DESCRIPTIONS: Readonly<Record<VariantName, string>> = {
     'plus those endpoints\' intermediate message throws and catches and send and receive tasks become plain tasks with the ' +
     'same message flows (a catch or receive task after an event-based gateway, and start, end and boundary events, stay events)',
   'no-docs': 'plus every bpmn:documentation removed',
+  'own-words':
+    'beside the cumulative variants, from engine-stripped: what `tasks` does, but no name of a subprocess or pool is copied from ' +
+    'a stripped call target or message name. Every call keeps its own label, and every second one of the landscape stays a call ' +
+    "activity without a target (not counted under warnings); a pool is named by the partner's department (the first folder of " +
+    `its model) where that is another one than the model's own, else „${SOME_PARTNER}“; and in every model one task that talks ` +
+    'to no pool becomes a subprocess without content, which stands for no process. Labels, documentation and ids stay the ' +
+    "corpus's",
 };
 
-/** The tool behaviour the variants assume; every item is to verify against real exports. */
+/** The tool behaviour the variants assume; to verify against real exports, but for the counts named with own-words. */
 export const ASSUMPTIONS: readonly string[] = [
   'Descriptive tools (Signavio, ARIS, ADONIS, Bizagi, Visio exports) write no Camunda namespaces and no `modeler:executionPlatform`, so `engine` is null.',
   'A tool that keeps a call target writes the standard `calledElement` (engine-stripped); one that links a subprocess to another diagram exports a collapsed `bpmn:subProcess` named exactly like the linked process, without a call target (descriptive; the exact name is the optimistic case).',
@@ -67,7 +74,8 @@ export const ASSUMPTIONS: readonly string[] = [
   `Modellers connect an exchange with another process by a message flow to a black-box pool named exactly like the partner (pools; the exact name is the optimistic case, and a partner the unchanged models do not reveal becomes one pool „${UNKNOWN_PARTNER}“).`,
   'Modellers draw such an exchange as a task (tasks); they keep message start, end and boundary events, and catches after an event-based gateway, as events.',
   'Message flows to black-box pools carry no name; the layout of added pools and flows is generated (pools below the diagram).',
-  'Element ids survive the export unchanged (as the integrate skill requires, M6 §3.4); labels and documentation are the corpus texts.',
+  'People name what they draw in their own words, often leave a call activity without a target and a subprocess without content (own-words; in the public BPMN MIWG exports 79 of 163 call activities have no target, and of 110 empty subprocesses one stands for another diagram).',
+  'Element ids survive the export unchanged (as the integrate skill requires, M6 §3.4); labels and documentation are the corpus texts. Nothing scored here reads an id, but the corpus\'s say what an element was and sometimes whom it calls (`Call_Mahnwesen`), so an agent must not see them.',
 ];
 
 /** What facts v1 makes of the variants, apart from tool behaviour (gaps for a later facts version). */
@@ -223,7 +231,7 @@ function tagTable(l: LandscapeDescriptive): string {
 function landscapeSection(l: LandscapeDescriptive): string {
   const parts: string[] = [];
   parts.push(`## ${l.name} (${l.split})`);
-  parts.push(`${l.models} models. Each variant applies on top of the previous one.`);
+  parts.push(`${l.models} models. Each variant applies on top of the previous one, but for \`own-words\` (from \`engine-stripped\`).`);
   parts.push('### Overview');
   parts.push(overview(l));
   parts.push('### By relation type');
@@ -266,12 +274,12 @@ export function renderDescriptiveMarkdown(full: DescriptiveReport): string {
   parts.push(
     'Generated by `pnpm eval:descriptive` (eval/tools/src/descriptive.ts); do not edit. M6 §3.11: how much of the ' +
       'LLM-free relation finding survives tool-style, descriptive models. Deterministic byte transforms of every scored ' +
-      "landscape's models (`eval/tools/lib/descriptive.mjs`), cumulative, scored like `eval:candidates` against " +
+      "landscape's models (`eval/tools/lib/descriptive.mjs`), cumulative but for `own-words`, scored like `eval:candidates` against " +
       '`expected.yaml`. Report only: no threshold. Element ids never change, so the ground truth applies unchanged.',
   );
   parts.push('**Variants**');
   parts.push(table(['Variant', 'Transform'], report.variants.map((v) => [v, VARIANT_DESCRIPTIONS[v]])));
-  parts.push('**Assumptions to verify** (tool behaviour the variants model; no real export has been checked yet, M6 §3.8):');
+  parts.push('**Assumptions to verify** (tool behaviour the variants model; of it only the counts named with own-words come from real exports, M6 §3.8 and §3.12):');
   parts.push(report.assumptions.map((a) => `- ${a}`).join('\n'));
   parts.push('**Facts v1 effects** (what the extractor and the rule tier make of the variants, not tool behaviour):');
   parts.push(report.factsEffects.map((a) => `- ${a}`).join('\n'));

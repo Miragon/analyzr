@@ -258,7 +258,7 @@ describe('the gap signals', () => {
   });
 
   // The counts that decided which signals ship (M6 §8 "S4 as delivered"). Each
-  // variant is eval:descriptive's cumulative transform of the dev models.
+  // variant is eval:descriptive's transform of the dev models.
   it('fire on nordwind-handel and its descriptive variants where information is missing', async () => {
     const { variants } = await landscapeVariants(path.join(CORPUS_DIR, 'nordwind-handel'));
     const counts: Record<string, Record<string, number>> = {};
@@ -298,6 +298,13 @@ describe('the gap signals', () => {
         'isolated-process': 2,
         'descriptive-model': 31,
       },
+      // In people's own words no call and no pool is named exactly like a process.
+      'own-words': {
+        ...none,
+        'black-box-partner': 38,
+        'isolated-process': 2,
+        'descriptive-model': 31,
+      },
     });
     expect(nameless).toEqual({
       baseline: { flowEnds: 4, findings: 0, other: 0 },
@@ -306,6 +313,7 @@ describe('the gap signals', () => {
       pools: { flowEnds: 65, findings: 0, other: 0 },
       tasks: { flowEnds: 39, findings: 0, other: 0 },
       'no-docs': { flowEnds: 39, findings: 0, other: 0 },
+      'own-words': { flowEnds: 39, findings: 0, other: 0 },
     });
   }, 60_000);
 });

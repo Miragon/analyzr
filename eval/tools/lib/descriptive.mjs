@@ -1,6 +1,6 @@
 // eval:descriptive (M6 §3.11): deterministic transforms that turn an
 // executable Camunda model into the BPMN a descriptive modelling tool
-// exports. They apply cumulatively, in VARIANTS order:
+// exports. They apply cumulatively, in CUMULATIVE order:
 //
 // - engine-stripped: the Camunda namespaces (camunda, zeebe, modeler) and
 //   everything in them removed, so @analyzr/bpmn-facts finds no engine; a C8
@@ -20,9 +20,23 @@
 //   boundary events, stay events);
 // - no-docs: every `bpmn:documentation` removed.
 //
+// The names above are the kind case: a subprocess carries the callee's exact
+// name and a pool the partner's, which only the stripped call targets and
+// message names reveal. One more variant goes from engine-stripped another
+// way, as `tasks` does but in the words of whoever drew it:
+//
+// - own-words: every call keeps its own label, and every second one stays a
+//   call activity without a target; a pool is named by its partner's
+//   department, or by nothing that tells who it is; and in every model one
+//   activity that stands for nothing else becomes a subprocess without
+//   content, as people leave them (of the public MIWG exports' 110 empty
+//   subprocesses one stood for another diagram).
+//
 // Element ids never change, so refs stay comparable with expected.yaml (only
 // the message and signal definitions and the event definitions of converted
-// events disappear). What a transform needs from the whole landscape (callee
+// events disappear). The corpus's ids say what an element was (`Call_…`,
+// `Task_…`) and some of them whom it calls, so whoever has an agent read a
+// variant gives it neutral ids first (M6 §3.12). What a transform needs from the whole landscape (callee
 // names, message partners) comes in as a TransformContext computed from the
 // original facts (src/descriptive-context.ts); the transforms read nothing
 // else. Parsing and writing go through bpmn-moddle without engine extensions
@@ -30,8 +44,11 @@
 // generic), so the output is deterministic for the same input.
 import { BpmnModdle } from 'bpmn-moddle';
 
-/** The variants, in the order they apply (each on top of the previous one). */
-export const VARIANTS = ['engine-stripped', 'descriptive', 'pools', 'tasks', 'no-docs'];
+/** The cumulative variants, in the order they apply (each on top of the previous one). */
+export const CUMULATIVE = ['engine-stripped', 'descriptive', 'pools', 'tasks', 'no-docs'];
+
+/** Every variant: the cumulative ones, then own-words beside them. */
+export const VARIANTS = [...CUMULATIVE, 'own-words'];
 
 /** Namespaces engine-stripped removes. */
 export const ENGINE_NAMESPACES = [
@@ -103,7 +120,8 @@ function containers(definitions) {
   const walk = (container) => {
     for (const el of container.flowElements ?? []) {
       byId.set(el.id, container);
-      if (el.$type === 'bpmn:SubProcess') walk(el);
+      // A subprocess of any type: also a transaction and an ad-hoc one.
+      if (el.flowElements) walk(el);
     }
   };
   for (const p of (definitions.rootElements ?? []).filter((r) => r.$type === 'bpmn:Process')) walk(p);
@@ -180,8 +198,9 @@ export function stripEngine(definitions) {
 
 /**
  * Not executable; call activities as collapsed subprocesses named after the
- * callee (`ctx.callees[id]`, else their own name); no `messageRef` or
- * `signalRef` anywhere and no `bpmn:message` or `bpmn:signal` definitions.
+ * callee (`ctx.callees[id]`, else their own name), or without a target where
+ * `ctx.untargeted` lists them; no `messageRef` or `signalRef` anywhere and no
+ * `bpmn:message` or `bpmn:signal` definitions.
  */
 export function makeDescriptive(moddle, definitions, ctx) {
   for (const el of allElements(definitions)) {
@@ -189,6 +208,11 @@ export function makeDescriptive(moddle, definitions, ctx) {
   }
   const calls = allElements(definitions).filter((e) => e.$type === 'bpmn:CallActivity');
   for (const call of calls) {
+    if (ctx.untargeted?.includes(call.id)) {
+      delete call.calledElement;
+      delete call.extensionElements;
+      continue;
+    }
     const props = carried(call, ['calledElement', 'extensionElements']);
     const callee = ctx.callees[call.id];
     const sub = moddle.create('bpmn:SubProcess', { ...props, ...(callee ? { name: callee } : {}) });
@@ -395,6 +419,40 @@ export function convertToTasks(moddle, definitions, ctx) {
   }
 }
 
+// ----------------------------------------------------------------- own-words
+
+/** Activities a modeller may draw as a subprocess and never detail. */
+const LEAF_ACTIVITY = new Set([
+  'bpmn:Task',
+  'bpmn:UserTask',
+  'bpmn:ManualTask',
+  'bpmn:ServiceTask',
+  'bpmn:ScriptTask',
+  'bpmn:BusinessRuleTask'
+]);
+
+/** Properties of tasks a subprocess does not have. */
+const TASK_ONLY = ['implementation', 'operationRef', 'script', 'scriptFormat', 'renderings'];
+
+/**
+ * The first named leaf activity of the model without a message flow becomes a
+ * collapsed subprocess without content, with the same id and name. Nothing
+ * says what it stands for, since it stands for nothing but itself.
+ */
+export function addUndetailed(moddle, definitions) {
+  const talks = new Set(
+    allElements(definitions)
+      .filter((e) => e.$type === 'bpmn:MessageFlow')
+      .flatMap((f) => [f.sourceRef, f.targetRef])
+  );
+  const task = allElements(definitions).find((e) => LEAF_ACTIVITY.has(e.$type) && e.name && !talks.has(e));
+  if (!task) return;
+  const sub = moddle.create('bpmn:SubProcess', carried(task, TASK_ONLY));
+  replaceFlowElement(definitions, task, sub);
+  const shape = shapeOf(definitions, sub);
+  if (shape) shape.isExpanded = false;
+}
+
 // ------------------------------------------------------------------- no-docs
 
 /** Removes every `bpmn:documentation`. */
@@ -407,11 +465,12 @@ export function stripDocumentation(definitions) {
 // --------------------------------------------------------------------- entry
 
 /**
- * Applies the variants of {@link VARIANTS} cumulatively to one model.
+ * Applies the variants of {@link CUMULATIVE} one after the other to one model
+ * and own-words, with `ctx.ownWords`, to its engine-stripped form.
  *
  * @param {string} xml the original BPMN
- * @param {{callees: Record<string, string | null>, messages: Record<string, {direction: 'out' | 'in', partners: string[]}>}} ctx
- * @returns {Promise<Record<string, string>>} the XML after each variant
+ * @param {{callees: Record<string, string | null>, messages: Record<string, {direction: 'out' | 'in', partners: string[]}>, ownWords: object}} ctx
+ * @returns {Promise<Record<string, string>>} the XML of each variant
  */
 export async function transformModel(xml, ctx) {
   const moddle = new BpmnModdle();
@@ -431,7 +490,17 @@ export async function transformModel(xml, ctx) {
   await write('tasks');
   stripDocumentation(definitions);
   await write('no-docs');
+  out['own-words'] = await inOwnWords(moddle, out['engine-stripped'], ctx.ownWords);
   return out;
+}
+
+async function inOwnWords(moddle, xml, ctx) {
+  const { rootElement: definitions } = await moddle.fromXML(xml);
+  makeDescriptive(moddle, definitions, ctx);
+  addPools(moddle, definitions, ctx);
+  convertToTasks(moddle, definitions, ctx);
+  addUndetailed(moddle, definitions);
+  return (await moddle.toXML(definitions, { format: true })).xml;
 }
 
 /** Parses and writes `xml` with the same bpmn-moddle setup, changing nothing (for the round-trip check). */

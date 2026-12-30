@@ -1204,7 +1204,7 @@ more, since its new procedure version has every open pair judged again anyway.
    and a target of the same name offered first for a call without one. Never a relation by name
    alone (delivered, below).
 3. **Honest test landscapes:** the calls' own labels, shortened and neutral pool names, boxes nobody
-   detailed.
+   detailed (delivered, below).
 4. **Agents** (`analyzr-relations@0.4.0`, new claims, live runs): a target for a call or an empty
    subprocess without one, at most 0.7 sure, always with a question and never accepted by an owner's
    rule (decision 66 (2)); tasks that talk to a pool as message ends; pool names in claims. Partners
@@ -1282,6 +1282,40 @@ nothing and is not used. Nothing is linked by name: a person decides each time.
   of its 50 pools without a process 37 offer the process of their name, all the right one. As kind
   as the prototype's numbers above, since the variants copy exact names; step 3 says what is left
   without that.
+
+**Step 3 as delivered** (2026-12-30): a sixth variant of `eval:descriptive`, `own-words`, beside the
+cumulative ones. It draws what `tasks` draws, but no subprocess and no pool in it has a name copied
+from a call target or message name the variants strip:
+
+- every call keeps its own label („Mahnverfahren durchführen“, not „Mahnwesen“), and every second
+  one of the landscape stays a call activity without a target, as in the MIWG exports;
+- a pool is named by its partner's department, the first folder of its model („Finanzen“). Which one
+  that is, only the message name tells, so it is always the right one, a hint a real drawing may
+  lack. Where the partner is in the model's own department, or the message names pair nobody, the
+  pool is „Andere Stelle“: not „Externer Partner“, which would be wrong of the three must_link
+  messages whose ends have different names;
+- in every model one task that talks to no pool is a subprocess without content that stands for
+  nothing, so whoever links by the look of a box is wrong more often than right.
+
+| `nordwind-handel` | must_link in rules ∪ candidates | candidates | boxes named like a process |
+|---|---|---|---|
+| `tasks` | 9/42 | 989 | 10 of 14 subprocesses, 37 of 50 pools |
+| `own-words` | 13/42 | 1206 | none of 38 subprocesses, none of 38 pools |
+
+- The four more are calls without a target: facts v1 has them, so candidates pair them, but the
+  released procedure keeps agents from naming a target. That, the empty subprocesses that stand for
+  a call and the tasks that talk to a pool are what step 4 is for.
+- **Step 2 alone does nothing here**, and nothing wrong. It helps where a tool copies the name of
+  the linked diagram; elsewhere somebody has to read what the process does.
+- Step 4 is measured on this variant first and on the kind ones second. **Its agents get neutral
+  element ids**, translated back before scoring: the corpus's say what an element was (all 7
+  subprocesses that stand for a call are `Call_…`, the 31 others `Task_…`) and sometimes whom it
+  calls (`Call_Mahnwesen`). Nothing scored so far reads an id.
+- Labels and documentation stay the corpus's. Two documentations name what the variant strips: that
+  of `finanzen/rechnungsstellung#Call_RechnungAusgeben` both processes it may call, that of
+  `finanzen/zahlungseingang#Task_ZuordnungMelden` its message.
+- For the boxes that stand for nothing, step 4 reports how often one is linked, not precision alone:
+  here 7 of 38 subprocesses stand for a process, in the MIWG exports one of 110.
 
 ## 4. Part B: Gap analysis
 

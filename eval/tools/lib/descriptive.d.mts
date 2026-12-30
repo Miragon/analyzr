@@ -1,9 +1,11 @@
 // Types for lib/descriptive.mjs (eval:descriptive's model transforms), for the
 // TypeScript part of eval/tools.
 
-export type Variant = 'engine-stripped' | 'descriptive' | 'pools' | 'tasks' | 'no-docs';
+export type Variant = 'engine-stripped' | 'descriptive' | 'pools' | 'tasks' | 'no-docs' | 'own-words';
 
-/** The variants, in the order they apply (each on top of the previous one). */
+/** The cumulative variants, in the order they apply (each on top of the previous one). */
+export declare const CUMULATIVE: readonly Variant[];
+/** Every variant: the cumulative ones, then own-words beside them. */
 export declare const VARIANTS: readonly Variant[];
 export declare const ENGINE_NAMESPACES: readonly string[];
 
@@ -14,15 +16,23 @@ export interface MessagePartners {
   partners: string[];
 }
 
-/** What the transforms of one model need from the landscape (by element id). */
-export interface TransformContext {
-  /** Every call activity: the callee's name, or `null` to keep its own name. */
+/** The names a transform writes (by element id). */
+export interface TransformNames {
+  /** Call activities: the callee's name, or `null` (or left out) to keep its own name. */
   callees: Record<string, string | null>;
+  /** Call activities that stay such, without a target. */
+  untargeted?: readonly string[];
   /** Message endpoints that talk to another model (no message flow inside the file). */
   messages: Record<string, MessagePartners>;
 }
 
-/** Applies the variants cumulatively; the XML after each variant. */
+/** What the transforms of one model need from the landscape. */
+export interface TransformContext extends TransformNames {
+  /** The same for own-words. */
+  ownWords: TransformNames;
+}
+
+/** Applies the cumulative variants one after the other, and own-words beside them; the XML of each. */
 export declare function transformModel(xml: string, ctx: TransformContext): Promise<Record<Variant, string>>;
 /** Parses and writes `xml` with the transforms' bpmn-moddle setup, changing nothing. */
 export declare function roundTrip(xml: string): Promise<string>;

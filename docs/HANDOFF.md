@@ -114,7 +114,10 @@ and code are in English.
   names of empty pools and subprocesses, is
   [#107 feat(server): name empty pools and subprocesses in the open questions (facts v2 step
   1)](https://github.com/Miragon/analyzr/pull/107); step 2, the question where a subprocess or pool
-  is named exactly like a process, is the pull request that wrote this line.
+  is named exactly like a process, is
+  [#108 feat(server,web,cli): ask whether a subprocess or pool stands for the process of its name (facts v2 step 2)](https://github.com/Miragon/analyzr/pull/108);
+  step 3, the variant `own-words` of `eval:descriptive`, drawn in people's own words, is the pull
+  request that wrote this line.
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),

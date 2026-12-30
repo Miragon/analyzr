@@ -103,8 +103,9 @@ jobs:
       # How much of the LLM-free relation finding survives descriptive,
       # tool-style models (M6 §3.11): deterministic transforms of the corpus
       # models, scored like eval:candidates. Report only (no threshold); it fails
-      # when a transform yields BPMN the extractor warns about. The committed
-      # report (and eval/reports/descriptive.json) must match a fresh run.
+      # when a transform yields BPMN the extractor warns about (but for
+      # own-words' calls without a target). The committed report (and
+      # eval/reports/descriptive.json) must match a fresh run.
       - name: eval:descriptive
         run: |
           pnpm eval:descriptive
