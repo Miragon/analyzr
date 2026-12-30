@@ -234,7 +234,8 @@ export interface PlacementSubmitContext {
  * follow-up when the claim was truncated and the submission recorded a
  * verdict, or when the chain or the models changed, a human noted an open
  * proposal or answered an open question about a process during the lease
- * (`requeue_after`), and something is still due.
+ * (`requeue_after`), or took back an outside mark the claim showed, and
+ * something is still due.
  * Gaps are for relations tasks: each is refused, the rest applies.
  *
  * @throws {DomainError} `wrong-task-kind` for relations items, `task-cancelled` when the chain is gone
@@ -496,18 +497,27 @@ export async function submitPlacementAnalysis(
   }
 
   // 5. A follow-up for processes still due: after a truncated claim that made progress, or
-  //    when the chain, the models or a noted proposal changed during the lease. The rows carry
-  //    the only change an agent's writes make to an input hash (4.), so the due set follows from
-  //    the inputs as they leave them.
+  //    when the chain, the models or a noted proposal changed during the lease. Or when a process
+  //    was judged without what people say about it now (M6 S7): only this submission can tell of
+  //    a mark its claim showed and somebody took back since, for until now the verdict from
+  //    before the mark held again. The rows carry the only change an agent's writes make to an
+  //    input hash (4.), so the due set follows from the inputs as they leave them.
+  const missed = new Set(
+    claim.processes
+      .filter((p) => inputs.answers.missedOfProcess(p.answers, p.process))
+      .map((p) => p.process),
+  );
+  const owed = (claim.truncated && verdictRows.length > 0) || task.requeueAfter;
   let followUpDue: DueProcess[] = [];
-  if ((claim.truncated && verdictRows.length > 0) || task.requeueAfter) {
+  if (owed || missed.size > 0) {
     const rows = new Map<string, { inputHash: string }>(inputs.rows);
     for (const r of verdictRows) rows.set(r.processRef, { inputHash: r.inputHash });
-    followUpDue = dueProcesses(
+    const due = dueProcesses(
       inputs.open,
       new Map(inputs.open.map((ref) => [ref, after.hashOf(ref)])),
       rows,
     );
+    if (owed || due.some((d) => missed.has(d.process))) followUpDue = due;
   }
 
   const byId = new Map([...ctx.placements.values()].map((p) => [p.id, p]));

@@ -356,9 +356,9 @@ placements; §9 "S5 as delivered" lists the decisions):
   never superseded. Every input process gets its verdict row (`proposed`, `unsure` with the
   reason, `skipped`); a process with only invalid items gets none. **Follow-up** at submit when
   the claim was truncated and the submission wrote a verdict row (the progress guard: an agent
-  that sends only invalid items cannot loop), or `requeue_after` is set, and only if something is
-  still due. The result: per item and counts, `withdrawn`, `skipped` (count and up to 50 refs),
-  `followUp`.
+  that sends only invalid items cannot loop), or `requeue_after` is set, or a process was judged
+  without what people answered about it meanwhile (M6 S7), and only if something is still due. The
+  result: per item and counts, `withdrawn`, `skipped` (count and up to 50 refs), `followUp`.
 - **Ad hoc counts as a verdict:** a valid agent item of `propose_placement` writes or refreshes the
   process's `placement_input` row (`proposed`, no task, the current hash), and
   `list_unplaced_processes` marks processes with a current row as `judged` (outcome, reason, by,

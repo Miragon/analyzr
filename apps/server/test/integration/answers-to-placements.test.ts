@@ -9,21 +9,23 @@
  * mark taken back takes its work back, and an upload's dry run counts what an
  * answer that goes with its element has judged again. The relations' side is in `answers-to-agents.test.ts`.
  */
-import type {
-  AnswerSheetResult,
-  AutoAcceptPreview,
-  ClaimedPlacementAnalysis,
-  PlacementPage,
-  PutModelDryRunResult,
-  SaveAutoAcceptRuleResult,
-  SubmitAnalysisInput,
-  UnplacedProcessPage,
-  ValueChainDetail,
+import {
+  LEASE_MINUTES,
+  MAX_ATTEMPTS,
+  type AnswerSheetResult,
+  type AutoAcceptPreview,
+  type ClaimedPlacementAnalysis,
+  type PlacementPage,
+  type PutModelDryRunResult,
+  type SaveAutoAcceptRuleResult,
+  type SubmitAnalysisInput,
+  type UnplacedProcessPage,
+  type ValueChainDetail,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { startTestApp, type TestApp } from '../support/app.ts';
+import { startTestApp, testClock, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import {
   MESSAGE,
@@ -47,12 +49,14 @@ import {
 } from '../support/pipeline.ts';
 import { chain, chainPath } from '../support/value-chain.ts';
 
+const clock = testClock(new Date('2026-10-08T08:00:00.000Z'));
+
 let database: TestDatabase;
 let t: TestApp;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  t = startTestApp(database);
+  t = startTestApp(database, { clock });
 });
 
 afterAll(async () => {
@@ -418,6 +422,49 @@ describe('an outside mark', () => {
     expect(again.input.processes[0]).not.toHaveProperty('answers');
     await c.submit(again, [], unsure());
     expect(await c.detail()).toMatchObject({ due: 0, unsure: 1 });
+  });
+
+  /** The agent judges the process with a mark that is gone by now: one follow-up without it. */
+  async function judgedWithout(c: ChainFixture, held: ClaimedPlacementAnalysis, before: number) {
+    expect((await c.submit(held, [], unsure())).followUp).toBe(true);
+    expect(await c.events(before)).toEqual(['queued follow-up (1)']);
+    // The doubt was judged with the mark: it stays listed until it is judged without it.
+    expect(await c.detail()).toMatchObject({ due: 1, unsure: 1, task: { state: 'queued' } });
+    const again = await c.claim();
+    expect(again.input.processes[0]).not.toHaveProperty('answers');
+    expect((await c.submit(again, [], unsure())).followUp).toBe(false);
+    expect(await c.detail()).toMatchObject({ due: 0, unsure: 1, task: { state: 'done' } });
+    expect(await claimPlacement(c.agent, { projectId: c.f.key })).toEqual([]);
+  }
+
+  it('taken back while an agent holds the claim that showed it brings one follow-up without it', async () => {
+    const c = await ChainFixture.create('mark-lease');
+    const withdraw = await c.f.mark('missing-info', TRIGGER.from);
+    const held = await c.claim();
+    expect(answersOf(held)).toEqual({ [P_SEND]: [`${TRIGGER.from} außerhalb`] });
+    const before = await c.lastSeq();
+    await withdraw();
+    // The verdict from before the mark holds again, until the agent hands in the one with it.
+    expect(await c.detail()).toMatchObject({ due: 0, unsure: 1 });
+    expect(await c.events(before)).toEqual([]);
+    await judgedWithout(c, held, before);
+  });
+
+  it('taken back after the lease ran out for good does so, too, when the agent submits late', async () => {
+    const c = await ChainFixture.create('mark-late');
+    const withdraw = await c.f.mark('missing-info', TRIGGER.from);
+    let held = await c.claim();
+    for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt++) {
+      clock.advance((LEASE_MINUTES + 1) * 60_000);
+      held = await c.claim();
+    }
+    clock.advance((LEASE_MINUTES + 1) * 60_000);
+    expect(await claimPlacement(c.agent, { projectId: c.f.key })).toEqual([]);
+    expect(await c.detail()).toMatchObject({ due: 1, task: { state: 'failed' } });
+    const before = await c.lastSeq();
+    await withdraw();
+    expect(await c.events(before)).toEqual([]);
+    await judgedWithout(c, held, before);
   });
 
   it('that speaks again once its link is rejected has the process judged with it', async () => {

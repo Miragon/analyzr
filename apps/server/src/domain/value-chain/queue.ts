@@ -387,7 +387,9 @@ export async function queueNotedPlacements(
  * such a process is open and due with them: one on a homed process, or a
  * mark taken back before any claim showed it, leaves nothing to judge, and
  * other due processes must not start with it (as for
- * {@link queueNotedPlacements}).
+ * {@link queueNotedPlacements}). A mark taken back while an agent works with
+ * it makes nothing due yet either: its submission brings the follow-up
+ * (`submitPlacementAnalysis`).
  *
  * @param answers every answer on the head, as the write leaves it
  */

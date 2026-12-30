@@ -8503,7 +8503,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   element make an open process due, and once it was judged with them it rests, also when the agent
   stays unsure. A process with an accepted or held placement is not judged again, whatever is said.
 - **Queued in the answer's own transaction** (reason `human note`), only when a process the answer
-  touches is open and due; an agent at work gets one follow-up at its submission. Other due
+  touches is open and due; an agent at work gets one follow-up at its submission, also for a mark
+  its claim showed and somebody took back since, which only the submission can tell. Other due
   processes, which human decisions leave to a reviewer, never start with it. A mark taken back
   cancels the chain's queued task when nothing is due any more, whatever had queued it: its claim
   would have found nothing either.

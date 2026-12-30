@@ -299,6 +299,15 @@ export class SubjectAnswers {
   }
 
   /**
+   * {@link missed} for the placement of a process, by the answers its claim
+   * showed on it (`PlacementClaim`).
+   */
+  missedOfProcess(shown: readonly string[] | undefined, processRef: string): boolean {
+    const view = { claimedSeq: null, shownAnswers: shown ?? null };
+    return (this.rowsOfProcess.get(processRef) ?? []).some((row) => unseen(view, row));
+  }
+
+  /**
    * Whether a claim did not show what people say now where an agent reported
    * a gap: at its subject, or for a pool at the inner end of one of its flows
    * and the other way round. By {@link missed}'s rule, for the gap instead of

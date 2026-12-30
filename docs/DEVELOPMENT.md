@@ -1892,9 +1892,11 @@ without an accepted or held placement on a live step, due when open and its hash
 `suggested_step`, `skipped`); the verdict itself is no part of the hash. At most one placement
 task per chain is open (`analysis_task_open_chain_unique`); triggers while it is claimed set
 `requeue_after`, and the follow-up is queued at submit (after a truncated claim that wrote a
-verdict row, or with `requeue_after`), only when something is due. Triggers: creating or reviving
-the chain, a save whose `chainInputDigest` differs from the head's, an upload that changes a
-model's facts (a created or revised file with another `facts_hash`, a task label change included,
+verdict row, with `requeue_after`, or, since M6 S7, when a process was judged without what people
+say about it now, `SubjectAnswers.missedOfProcess`: a mark the claim showed may have been taken back
+during the lease, when nothing was due yet), only when something is due. Triggers: creating or
+reviving the chain, a save whose `chainInputDigest` differs from the head's, an upload that changes
+a model's facts (a created or revised file with another `facts_hash`, a task label change included,
 a layout-only re-save not; like every trigger it queues only when a process is due), requeue, a
 lost judgement (a revoked token, a withdrawn pipeline proposal, an agent's own ad-hoc
 withdrawal), and the server start for a live chain that never had a placement task
@@ -7147,8 +7149,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   an answer that ends has judged again), `auto-accept-evaluate.test.ts` and
   `auto-accept-preview.test.ts`; integration `answers-to-placements.test.ts` (the chain's task
   alone, the doubt that stays listed, no loop while the agent stays unsure, one follow-up, an ad-hoc
-  proposal, an owner's rule, marks taken back and marks that speak again), `claim-golden.test.ts`
-  and `claim-input-size.test.ts`.
+  proposal, an owner's rule, marks taken back, also while an agent holds the claim that showed one
+  or before its late submission, and marks that speak again), `claim-golden.test.ts` and
+  `claim-input-size.test.ts`.
 - M6 S7 step 7, the release, the update: server unit `judge-once.test.ts` (stale by the facts or by
   the procedure), integration `judge-once.test.ts` (an objection outlasts a release until its pair
   is judged again; a relation found on a `compatible` pair survives the partner's first analysis),
