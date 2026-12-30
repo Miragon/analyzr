@@ -398,7 +398,8 @@ in it.
 
 Part of M6 S7's release with `analyzr-placements@0.2.0` and the plugin `analyzr` 0.4.0
 ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "S7's plan" item 7 and "S7 step 7: the
-texts"); its live runs are open. What an agent does differently from `0.2.1`:
+texts"); its live runs passed on 2026-12-30
+([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#results)). What an agent does differently from `0.2.1`:
 
 1. **It reports gaps** (§11): `{subject, kind, text}` for a fact this model lacks that kept it from
    judging a pair or finding a partner, at most 20, one per subject with the best-fitting kind.

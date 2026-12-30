@@ -2260,27 +2260,29 @@ revision also says whose proposals it accepts (`proposedBy`: `agent`, every rule
 
 **When a rule accepts.** Only agent proposals newly recorded by a write (outcome `applied` or
 `reopened`; since M6 S7 not one of a submission that replaces an agent's open one from a submission
-on the same facts, `wasOpen` in `auto-accept/apply.ts`: a release, an answer or a mark taken back
+on the same facts, `wasOpen` in `auto-accept/evaluate.ts`: a release, an answer or a mark taken back
 has a pair or a process judged again, and what stood open waits for apply, whatever confidence it
-comes back with), at the end of the write's transaction under the project lock, after the result was
-computed: relations submissions (after `touchRelations`, before the follow-up), placement
-submissions (after the `placement_input` upsert), `propose_relation` and `propose_placement`
-(since M6 S2c-3 a rule for derived calls in a fifth path instead, "Rules for derived calls" below).
-With no enabled rule of the kind it costs one indexed query. The first matching rule in creation
-order whose author is still an owner (`memberships.roleOf`) is recorded; the safeguards (CONCEPT
-§3, the reasons `AUTO_ACCEPT_BLOCK_REASONS` in the contracts) are checked in a fixed order and the
-first failing one is the reason. An answer to an open question that touches the pair, or the process
-of a placement (M6 S7), is human involvement as a note on its relation or placement is:
-`human-involved`, in all paths, the preview and an owner's dry run of an import or amendment. The
-acceptance is a `decision`/`accept`, `source_kind 'human'`, under the revision's author and client,
-without tier, confidence or rationale, anchored on the current fingerprints, with the marker (rule
-id, revision, trigger assertion); its event `relation.decided`/`placement.decided` names the causer
-(the agent, or the owner for apply; for a rule for derived calls in its write path, the request's
-actor) and carries `payload.autoAccept {ruleId, revision, triggerId}`. Auto-accepting never queues a
-task (a human decision does not either). **Submission and ad-hoc results report the status before
-the rules ran** (only the JSDoc of `SubmissionItemResult.status` and `PlacementItemResult.status`
-says so; no schema change), so `analysis_submission.result`, replays, recordings and `eval:live` do
-not depend on a project's rules, and agents learn nothing per item.
+comes back with, also when a submission had withdrawn it in between, such as a no-link under that
+mark; a placement whose process was due for another reason, since a neighbour was placed, is new),
+at the end of the write's transaction under the project lock, after the result was computed:
+relations submissions (after `touchRelations`, before the follow-up), placement submissions (after
+the `placement_input` upsert), `propose_relation` and `propose_placement` (since M6 S2c-3 a rule for
+derived calls in a fifth path instead, "Rules for derived calls" below). With no enabled rule of the
+kind it costs one indexed query. The first matching rule in creation order whose author is still an
+owner (`memberships.roleOf`) is recorded; the safeguards (CONCEPT §3, the reasons
+`AUTO_ACCEPT_BLOCK_REASONS` in the contracts) are checked in a fixed order and the first failing one
+is the reason. An answer to an open question that touches the pair, or the process of a placement
+(M6 S7), is human involvement as a note on its relation or placement is: `human-involved`, in all
+paths, the preview and an owner's dry run of an import or amendment. The acceptance is a
+`decision`/`accept`, `source_kind 'human'`, under the revision's author and client, without tier,
+confidence or rationale, anchored on the current fingerprints, with the marker (rule id, revision,
+trigger assertion); its event `relation.decided`/`placement.decided` names the causer (the agent, or
+the owner for apply; for a rule for derived calls in its write path, the request's actor) and
+carries `payload.autoAccept {ruleId, revision, triggerId}`. Auto-accepting never queues a task (a
+human decision does not either). **Submission and ad-hoc results report the status before the rules
+ran** (only the JSDoc of `SubmissionItemResult.status` and `PlacementItemResult.status` says so; no
+schema change), so `analysis_submission.result`, replays, recordings and `eval:live` do not depend
+on a project's rules, and agents learn nothing per item.
 
 **Rules are never retroactive.** Enabling changes nothing until the owner applies the rule:
 `POST …/auto-accept-rules/{rule}/apply?dryRun=true` lists what the head revision would accept
@@ -2335,7 +2337,9 @@ the open proposals it would accept now (count, the first 50, blocked reasons), a
 (0.5 … 1.0) with `open` per point, and the agents and declared models seen. Approximations: the
 other-agent-unsure safeguard of placements cannot be rebuilt historically (`placement_input` is
 mutable), and of the answers to open questions, which count in the history from their seq until a
-mark's withdrawal, only those that hold for the elements as they are now do. The denominator counts
+mark's withdrawal, only those that hold for the elements as they are now do; and a placement judged
+again since a neighbour of its process was placed counts as open before, though the rule may accept
+it. The denominator counts
 items of the rule's kind (and type) with an agent proposal before the first unmarked human decision;
 agent and model narrowing do not apply to it. `GET
 /projects/{p}/auto-accepted?kind=&ruleId=&state=&agentPrincipalId=` is the ledger: one entry per

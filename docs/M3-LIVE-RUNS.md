@@ -1,24 +1,26 @@
 # analyzr – M3 live runs
 
-Status: **the first live runs are done** (2026-12-29, owner decision 58, Claude Sonnet 5.6, three
-runs each): the live gates of `analyzr-relations@0.2.1` and of `analyzr-placements@0.1.0` **pass**
-on both landscapes ([Results](#results)); other clients are open ·
+Status: **live runs exist for both released generations** (Claude Sonnet 5.6, three runs each): the
+live gates of `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (2026-12-30, M6 S7) and of
+`0.2.1` and `0.1.0` before them (2026-12-29, owner decision 58) **pass** on both landscapes
+([Results](#results)); other clients are open ·
 Branch: `main` (up to date with `origin/main`) ·
 Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agents/README.md) ·
 Reference: [DEVELOPMENT.md](DEVELOPMENT.md)
 
-The owner's guide to the live runs of the relations procedure `analyzr-relations@0.2.1`
-(and, since M4 S5, of the placements procedure `analyzr-placements@0.1.0`: [step 6a](#6a-placements-m4b-analyzr-placements020))
-([`packages/procedures/relations.md`](../packages/procedures/relations.md)): an LLM agent
-(Claude Code or Claude Desktop on your Claude subscription) works a fresh project seeded from the
-eval corpus, `pnpm eval:live` records what it submitted and scores it, and the live gate decides
-over three runs per landscape and model. analyzr holds no API key and runs no model; every run is yours.
+The owner's guide to the live runs of the relations procedure `analyzr-relations@0.3.0`
+(and, since M4 S5, of the placements procedure `analyzr-placements@0.2.0`: [step
+6a](#6a-placements-m4b-analyzr-placements020))
+([`packages/procedures/relations.md`](../packages/procedures/relations.md)): an LLM agent (Claude
+Code or Claude Desktop on your Claude subscription) works a fresh project seeded from the eval
+corpus, `pnpm eval:live` records what it submitted and scores it, and the live gate decides over
+three runs per landscape and model. analyzr holds no API key and runs no model; every run is yours.
 
 **Since M6 S7 the checkout has `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0`**
 ([what changed](M3-RELATIONS-PROCEDURE.md#procedure-030-what-the-models-lack-and-what-people-answered)):
 the agent also reports the facts a model lacks, reads what people answered and says why it is unsure
-about a process. The runs in [Results](#results) are those of `0.2.1` and `0.1.0`; the new versions
-need live runs of their own, recorded under their own folders. How a run works is unchanged.
+about a process. The new versions have live runs of their own, recorded under their own folders and
+listed first in [Results](#results). How a run works is unchanged.
 
 **What `0.2.1` changes for you** (it replaced `0.2.0` before any live run, owner decision 40 in
 [HANDOFF.md](HANDOFF.md) §4; nothing in the run changes): the text tells the agent what it meets
@@ -50,6 +52,57 @@ of your analyzr checkout (`/path/to/analyzr` below; put in your own) unless a st
 http://127.0.0.1:7400 ([Quickstart](DEVELOPMENT.md#quickstart-docker)).
 
 ## Results
+
+### `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (M6 S7)
+
+Fifteen runs on 2026-12-30 (owner decision 62 (2)), with `run-headless.sh --allow-api-billing`,
+Claude Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of the release branch at `3943e21`,
+each run in a fresh project with a token of its own; the recordings are in `eval/recordings`, every
+number in `eval/reports/replay.md`.
+
+| Procedure, landscape | Runs | Live gate | Result | A run |
+|---|--:|---|---|---|
+| `analyzr-relations@0.3.0`, `nordwind-handel` (dev) | 3 | pass | each: 39 pairs, precision 100 %, recall 78.6 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 10 min, $4.02 |
+| `analyzr-relations@0.3.0`, `nordwind-gaps` (dev) | 3 | pass | each: 35 pairs, precision 100 %, recall 77.4 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 10 min, $3.88 |
+| `analyzr-relations@0.3.0`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: recall 90–95 % (∪ rules 95–100 %) in each run | 10 min, $4.12 |
+| `analyzr-placements@0.2.0`, `nordwind-handel` (dev) | 3 | pass | each: 32 of 32 processes on an expected step, recall@1 100 % (bar 66.9 %), no trap | 1 min, $0.27 |
+| `analyzr-placements@0.2.0`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: status and runs only, as the landscape has too few processes for a range | 1 min, $0.25 |
+
+- **The new texts lose nothing.** Precision, recall, traps, questions and the steps on the dev
+  landscape are those of `0.2.1` and `0.1.0`. A relations run costs about 9 % more ($4.02 instead of
+  $3.70), since the text is longer and the agent also writes gaps.
+- **Gaps on `nordwind-gaps`**: in every run six of the eight plants that count are reported, always
+  the same six (both calls without a target, both partners without a model, both starts without a
+  name). At the other two, two messages without a name, the agent proposed the right pair from what
+  the models still tell, so nothing was missing for it. No plant was passed over in silence, and
+  none of the 35 gaps was false.
+- **Gaps on `nordwind-handel`**: 19 in three runs, 17 of them on the list of gaps the landscape has
+  by itself. The other two are one gap, reported twice: nobody receives „Einkauf informiert“ at the
+  end of „Wareneingang“. That is a fair question, but it was not on the list, which was settled
+  before the runs and stays as it is, so it counts as false.
+- **`missing-info`**: in none of 590 no-links on `nordwind-handel` and 584 on `nordwind-gaps`. The
+  code is not misused, but nothing shows yet that agents use it where it fits.
+- **Answers**: the projects of the recorded runs hold none. So afterwards a person's answers were
+  given in two of them and the agent was started again (Claude Sonnet 5.6, not recorded: one look,
+  no measure). It used every one of them:
+
+  | Answer | What the agent did with it |
+  |---|---|
+  | a note on an uncertain relation („Ja: Das QM prüft jeden gemeldeten Serienfehler …“) | proposed it again at 0.9, without a question |
+  | a note naming both targets of a dynamic call | proposed the missing target, and the other one without its question; ruled out the four other callees |
+  | a note that the month-end closing writes the collective invoices | found no such step in that model and reported exactly that as the gap |
+  | a note that a step is done by hand | ruled the pair out with that reason |
+  | an outside mark on a gap | reported the gap no more |
+  | an outside mark on a start, then taken back | ruled out its five pairs with `other-context`; after the withdrawal it judged the five again and no reason mentions the mark |
+  | a pair linked by hand | was not given to the agent any more |
+  | notes on two processes and on a pool (placements) | moved both processes to the step the person had named; the third stayed, with the note in its reason |
+
+  Eleven tasks were queued by the first six answers and three by the withdrawal: $1.35 and $0.46;
+  the three processes cost $0.09.
+- **What an auto-accept rule would have done** (`eval:replay`, dev only): at 0.8 it accepts 31
+  relations and 26 to 28 placements per run on `nordwind-handel`, none of them wrong.
+
+### `analyzr-relations@0.2.1` and `analyzr-placements@0.1.0`
 
 Twelve runs on 2026-12-29 (owner decisions 58 and 59), with `run-headless.sh --allow-api-billing`,
 Claude Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of `f7df461`, each run in a fresh

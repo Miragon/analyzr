@@ -8672,7 +8672,10 @@ under a new version no verdict is current; that alone queues nothing.
   since the procedure is part of its basis, and to a rule each would be new. So one that an agent
   had open on the same facts stays open, also with another confidence or wording, and waits for
   "apply" as the rules page promises; a pair or a step proposed only now goes to the rules as ever.
-  The same holds later, whenever an answer or a mark taken back has an open proposal judged again.
+  The same holds later, whenever an answer or a mark taken back has an open proposal judged again,
+  also where the agent had ruled the pair out under the mark in between. A process judged again
+  since one of its neighbours was placed is new to the rules: that is new evidence. The history in
+  the previews counts it as open before, since it knows no neighbours.
 
 **S7 step 7: the texts** (2026-12-29, part of the release): `analyzr-relations@0.3.0`,
 `analyzr-placements@0.2.0` and the plugin `analyzr` 0.4.0. What an agent does differently is listed
@@ -8741,6 +8744,17 @@ Its server already took gaps but did not yet show answers, `derived` or `isExecu
 - **`missing-info`** was not used at all, in 809 no-links. It costs nothing, but nothing shows yet
   that agents use it where it fits.
 
+**S7 step 7: the live runs** (2026-12-30, Claude Sonnet 5.6, three runs per procedure and landscape;
+the numbers and what they mean are in [M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#results)):
+
+- **Both live gates pass** on `nordwind-handel` and on the holdout, `analyzr-relations@0.3.0` on
+  `nordwind-gaps` too. On the dev landscape every score is the one of the versions before.
+- **Gaps**: in each run on `nordwind-gaps` six of the eight plants that count are reported and the
+  other two linked from what the models still tell; none is missed and no gap there is false. On
+  `nordwind-handel` 2 of 19 gaps are false, both the same end of „Wareneingang“.
+- **Answers of a person reach the agent and are used**: the recorded runs hold none, so the agent
+  was started again in two of the projects after nine answers, a mark taken back and a manual link.
+
 **S7 step 7: the simulation agent** (2026-12-30, part of the release): `sim-policy-1` reports gaps,
 codes no-links `missing-info` and says why it leaves a process unplaced. The rules stand in
 [DEVELOPMENT](DEVELOPMENT.md#simulation-agent-and-evalreplay-m2), the numbers in
@@ -8765,10 +8779,11 @@ codes no-links `missing-info` and says why it leaves a process unplaced. The rul
   the outside parties are a word list; `several-steps` is never used. On `nordwind-gaps`
   "Delivery delayed" is asked about with a wrong partner, and the missing one goes unreported.
 - **It reads the claim's new fields**: no gap where a person answered; no link at an end marked as
-  outside the landscape, coded `other-context`; a model counts as not executed only without an
-  executable process too; and a process about which a person said something is not
-  `process-unclear`. A note's words it cannot read, so a note changes no other verdict of it. The
-  committed recordings come from projects without answers and changed in the size of the claims
+  outside the landscape, coded `other-context`, a mark on a pool counting for the elements its
+  message flows join; nothing said again about a pair a person linked by hand; a model counts as not
+  executed only without an executable process too; and a process about which a person said something
+  is not `process-unclear`. A note's words it cannot read, so a note changes no other verdict of it.
+  The committed recordings come from projects without answers and changed in the size of the claims
   alone.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
