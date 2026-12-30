@@ -4,8 +4,9 @@
  * submit, `proposeRelation`, placements `propose`), inside its transaction,
  * under the project lock, after the write's result was computed (results
  * report the state before the rules ran). It evaluates only the proposals
- * this write recorded, never older ones (rules are not retroactive), and is a
- * no-op after one query when the project has no enabled rule of the kind.
+ * this write recorded, never older ones (rules are not retroactive), nor one
+ * that only repeats an open one under another procedure ({@link wasOpen}), and
+ * is a no-op after one query when the project has no enabled rule of the kind.
  *
  * The fifth write path (M6 S2c-3, decision 24.2's extension): after every
  * head change's recompute (ingest, amendment writes and withdrawals) and a
@@ -41,7 +42,7 @@ import type {
 import type { ProposalContext } from '../proposals.ts';
 import type { DerivedProposal } from '../recompute.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
-import { currentStances, sameProcedure } from '../status.ts';
+import { currentStances, sameProcedure, type StanceView } from '../status.ts';
 import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { placementKey } from '../value-chain/placement-state.ts';
 import type { PlacementContext } from '../value-chain/placements.ts';
@@ -158,6 +159,31 @@ export interface RelationTrigger {
 
 const isAgentProposal = (a: { sourceKind: string; kind: string }) =>
   a.sourceKind === 'agent' && a.kind === 'proposal';
+
+/**
+ * Whether a submission's proposal takes the place of one that an agent had
+ * open from a submission on the same facts under another procedure: a
+ * release has everything judged once more (M6 S7), and rules act on new
+ * proposals. What was open before stays open for "apply", whatever
+ * confidence and wording it comes back with.
+ *
+ * @param history the subject's assertions, also those after the trigger
+ */
+function wasOpen<
+  T extends StanceView & {
+    submissionId: string | null;
+    declared: { procedure: DeclaredProcedure | null } | null;
+  },
+>(history: readonly T[], trigger: T, sameFacts: (earlier: T) => boolean): boolean {
+  if (trigger.submissionId === null) return false;
+  return currentStances(history.filter((a) => a.seq < trigger.seq)).some(
+    (a) =>
+      isAgentProposal(a) &&
+      a.submissionId !== null &&
+      sameFacts(a) &&
+      !sameProcedure(a.declared?.procedure, trigger.declared?.procedure),
+  );
+}
 
 const byNaturalKey = (a: RelationRecord, b: RelationRecord): number =>
   byCodePoint(a.type, b.type) || byCodePoint(a.fromRef, b.fromRef) || byCodePoint(a.toRef, b.toRef);
@@ -326,6 +352,7 @@ export async function autoAcceptRelations(
     const history = ctx.histories.get(relation.id) ?? [];
     const live = currentStances(history).some((a) => a.id === t.assertion.id);
     const a = t.assertion;
+    if (wasOpen(history, a, (e) => e.fromHash === a.fromHash && e.toHash === a.toHash)) continue;
     const current =
       live &&
       (a.submissionId === null ||
@@ -415,6 +442,9 @@ export async function autoAcceptPlacements(
     const placement = ctx.placements.get(key) ?? t.placement;
     const history = ctx.histories.get(placement.id) ?? [];
     const a = t.assertion;
+    if (wasOpen(history, a, (e) => e.stepHash === a.stepHash && e.processHash === a.processHash)) {
+      continue;
+    }
     const live = currentStances(history).some((s) => s.id === a.id);
     const current =
       live &&

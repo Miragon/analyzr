@@ -8642,6 +8642,10 @@ under a new version no verdict is current; that alone queues nothing.
   still hold; agents' questions on open proposals, objections, answers and decisions stay. Until
   that run the landscape counts as not judged; it costs one analysis per model and one or more
   placement tasks.
+- **Auto-accept rules accept nothing that was open before.** The run records every proposal anew,
+  since the procedure is part of its basis, and to a rule each would be new. So one that an agent
+  had open on the same facts stays open, also with another confidence or wording, and waits for
+  "apply" as the rules page promises; a pair or a step proposed only now goes to the rules as ever.
 
 **S7 step 7: the texts** (2026-12-29, part of the release): `analyzr-relations@0.3.0`,
 `analyzr-placements@0.2.0` and the plugin `analyzr` 0.4.0. What an agent does differently is listed

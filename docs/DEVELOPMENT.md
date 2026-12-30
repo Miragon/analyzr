@@ -2239,7 +2239,10 @@ revision also says whose proposals it accepts (`proposedBy`: `agent`, every rule
 `rule`, a rule for derived calls with its `derivedKind` and `converter`; "Rules for derived calls" below).
 
 **When a rule accepts.** Only agent proposals newly recorded by a write (outcome `applied` or
-`reopened`), at the end of the write's transaction under the project lock, after the result was
+`reopened`; since M6 S7 not one of a submission that replaces an agent's open one from a submission
+on the same facts under another procedure, `wasOpen` in `auto-accept/apply.ts`: a release has every
+pair and process judged again, and what stood open waits for apply, whatever confidence it comes
+back with), at the end of the write's transaction under the project lock, after the result was
 computed: relations submissions (after `touchRelations`, before the follow-up), placement
 submissions (after the `placement_input` upsert), `propose_relation` and `propose_placement`
 (since M6 S2c-3 a rule for derived calls in a fifth path instead, "Rules for derived calls" below).

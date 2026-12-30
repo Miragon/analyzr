@@ -10,8 +10,11 @@
 import {
   MAX_ATTEMPTS,
   LEASE_MINUTES,
+  type ApplyAutoAcceptResult,
   type DeclaredProcedure,
   type Placement,
+  type PlacementPage,
+  type SaveAutoAcceptRuleResult,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -470,5 +473,83 @@ describe('the first start after the release', () => {
     expect(await broken.events(before.broken)).toEqual([]);
     expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
     expect(await broken.events(before.broken)).toEqual(OFFERED);
+  });
+});
+
+describe('auto-accept rules after the release', () => {
+  /** Rules enabled after the agent proposed: what it left open waits for "apply". */
+  async function withRules(r: ReleaseFixture): Promise<Record<string, string>> {
+    const ids: Record<string, string> = {};
+    for (const [kind, tier] of [
+      ['relation', 'key'],
+      ['relation', 'lexical'],
+      ['placement', 'lexical'],
+      ['placement', 'semantic'],
+    ] as const) {
+      const draft = { name: `${kind} ${tier}`, kind, tier, minConfidence: 0.5, enabled: true };
+      const { rule } = await json<SaveAutoAcceptRuleResult>(
+        await post(r.f.owner, `${r.f.base}/auto-accept-rules`, draft),
+        201,
+      );
+      ids[draft.name] = rule.id;
+    }
+    return ids;
+  }
+  const placements = async (r: ReleaseFixture) => {
+    const page = await json<PlacementPage>(
+      await r.f.owner(chainPath(r.f.key, '/placements?limit=200')),
+    );
+    return page.items.map((p) => `${p.elementId} ${p.process} ${p.status}`).sort();
+  };
+
+  it.each([
+    ['same', 0.8],
+    ['other', 0.95],
+  ])('leave what stood open to "apply", with the %s confidence', async (which, confidence) => {
+    const r = await ReleaseFixture.create(`rules-${which}`);
+    const rules = await withRules(r);
+    await r.list();
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+
+    // The open link once more, and one the agent finds only now.
+    const [first] = await claim(r.agent, { projectId: r.f.key, modelKey: SENDER });
+    if (!first) throw new Error('no task of the sender');
+    const links = [link(MESSAGE, { confidence }), link(TRIGGER)];
+    const linked = await submit(
+      r.agent,
+      first.taskId,
+      submission(first, links, { procedure: RELATIONS }),
+    );
+    expect(linked.counts.applied).toBe(2);
+    expect((await r.f.relation(MESSAGE))?.status).toBe('proposed');
+    expect((await r.f.relation(TRIGGER))?.status).toBe('accepted');
+
+    const [chained] = await claimPlacement(r.agent, { projectId: r.f.key });
+    if (!chained) throw new Error('no placement task');
+    const items = [
+      { ...place('step-lager', P_RECEIVE), confidence },
+      place('step-vertrieb', P_SEND),
+    ];
+    const placed = placementSubmission(chained, items, { procedure: PLACEMENTS });
+    const outcome = await submitPlacement(r.agent, chained.taskId, placed);
+    expect(outcome.placements.counts.applied).toBe(2);
+    expect(await placements(r)).toEqual([
+      `step-lager ${P_RECEIVE} proposed`,
+      `step-vertrieb ${P_SEND} accepted`,
+    ]);
+
+    // "Apply" lists and accepts what the rules left.
+    const waiting: string[] = [];
+    for (const [name, id] of Object.entries(rules)) {
+      const dry = await json<ApplyAutoAcceptResult>(
+        await post(
+          (path, init) => updated.asOwner(path, init),
+          `${r.f.base}/auto-accept-rules/${id}/apply?dryRun=true`,
+          {},
+        ),
+      );
+      if (dry.count > 0) waiting.push(`${name}: ${dry.count}`);
+    }
+    expect(waiting).toEqual(['relation key: 1', expect.stringMatching(/^placement \w+: 1$/)]);
   });
 });
