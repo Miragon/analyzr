@@ -451,7 +451,10 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
   const subject: OpenQuestionSubject = { type: row.subjectType, id: row.subjectId };
   if (subjectVersion(ix, subject) !== row.subjectVersion) return null;
   const outside = row.kind === 'outside-landscape';
-  if (outside && partnerThere(links(), { kind: questionKind, subject })) return null;
+  // Only a mark that stands: one withdrawn stays the reason to judge again what a claim that
+  // showed it led to, whatever is linked by then.
+  const standing = outside && row.withdrawal === null;
+  if (standing && partnerThere(links(), { kind: questionKind, subject })) return null;
   const own = ix.processes.get(row.subjectId);
   const processes =
     own === undefined

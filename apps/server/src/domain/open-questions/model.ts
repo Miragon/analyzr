@@ -35,7 +35,7 @@ import { quoteDe } from '@analyzr/relations';
 
 import { FactsIndex } from '../facts-index.ts';
 import type { ReportedGap } from '../gaps.ts';
-import { isAssigned, pairKey, settles } from '../judgements.ts';
+import { isAssigned, pairKey, settledPairs } from '../judgements.ts';
 import { relationsByEnd } from '../partner-links.ts';
 import type {
   PlacementRecord,
@@ -271,7 +271,7 @@ export class OpenQuestionIndex extends FactsIndex {
   readonly openProcesses: ReadonlySet<string>;
   /** The current unsure verdict on each process that has one, by process ref. */
   readonly unsure: ReadonlyMap<string, UnsureVerdict>;
-  /** Pair keys of relations a decision settles. */
+  /** The keys of the pairs decisions settle ({@link settledPairs}). */
   readonly settled: ReadonlySet<string>;
   /** Every relation that is not obsolete, at each of its two refs. */
   readonly relationsAt: ReadonlyMap<string, readonly RelationRecord[]>;
@@ -296,7 +296,7 @@ export class OpenQuestionIndex extends FactsIndex {
     this.heard = new SubjectAnswers(this, input.answers, input.relations);
     this.relationsAt = relationsByEnd(input.relations);
     this.gapAt = new Map((input.gaps ?? []).map((gap) => [gap.subject, gap]));
-    this.settled = new Set(input.relations.filter(settles).map((r) => pairKey(relationPair(r))));
+    this.settled = settledPairs(input.relations);
     const open = (ref: string, key: string) => {
       const keys = this.openPairs.get(ref) ?? new Set<string>();
       keys.add(key);

@@ -552,4 +552,34 @@ describe('auto-accept rules after the release', () => {
     }
     expect(waiting).toEqual(['relation key: 1', expect.stringMatching(/^placement \w+: 1$/)]);
   });
+
+  /** Offered, and the open link judged once more under the release: still open. */
+  async function judgedAnew(key: string): Promise<ReleaseFixture> {
+    const r = await ReleaseFixture.create(key);
+    await withRules(r);
+    await r.list();
+    await updated.useCases.offerRelease();
+    return r;
+  }
+  const relate = async (r: ReleaseFixture, agent: Caller, taskId: string, body: unknown) => {
+    await submit(agent, taskId, body as Parameters<typeof submit>[2]);
+    return (await r.f.relation(MESSAGE))?.status;
+  };
+
+  it('leave it open also when an agent that ran late judges it a second time', async () => {
+    const r = await judgedAnew('rules-late');
+    const { secret } = await t.createToken(r.f.key, ['analyzr:read', 'analyzr:propose']);
+    const other = asAgent(updated, secret);
+    const [late] = await claim(r.agent, { projectId: r.f.key, modelKey: SENDER });
+    if (!late) throw new Error('no task of the sender');
+    const [first] = await claim(other, { projectId: r.f.key, modelKey: RECEIVER });
+    if (!first) throw new Error('no task of the receiver');
+    const again = { procedure: RELATIONS };
+    expect(await relate(r, other, first.taskId, submission(first, [link(MESSAGE)], again))).toBe(
+      'proposed',
+    );
+    expect(await relate(r, r.agent, late.taskId, submission(late, [link(MESSAGE)], again))).toBe(
+      'proposed',
+    );
+  });
 });

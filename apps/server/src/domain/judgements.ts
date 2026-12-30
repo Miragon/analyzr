@@ -17,6 +17,7 @@
 import {
   CLAIM_PAIRS,
   parseRef,
+  RelationType,
   type Candidate,
   type CandidateBasis,
   type ClaimSkip,
@@ -54,6 +55,16 @@ export function noLinkCode(reason: string): string | null {
   const m = /^\s*([A-Za-z][A-Za-z-]*)\s*:/.exec(reason);
   return m?.[1] ? m[1].toLowerCase() : null;
 }
+
+/**
+ * The no-link codes „Offene Fragen“ asks people about: what the agent did not
+ * know, so an answer to it takes the no-link's ground ({@link reopenedPairs}).
+ */
+export const ASKING_CODES: ReadonlySet<string> = new Set([
+  'call-target',
+  'collaboration',
+  'missing-info',
+]);
 
 /** Deterministic, never `localeCompare`. */
 const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -454,6 +465,33 @@ export function settles(r: Pick<RelationRecord, 'status' | 'endpointState'>): bo
   return r.status === 'accepted' || (r.status === 'rejected' && r.endpointState === 'ok');
 }
 
+/** The types agents judge. */
+const JUDGED_TYPES = RelationType.exclude(['manual']).options;
+
+/**
+ * The keys of the pairs decisions settle ({@link settles}): the relation's own
+ * and, for a `manual` link a person drew and that is in force, its two ends in
+ * every type and direction. Nobody judges again what a person linked by hand.
+ */
+export function settledPairs(
+  relations: Iterable<
+    Pick<RelationRecord, 'type' | 'fromRef' | 'toRef' | 'status' | 'endpointState'>
+  >,
+): Set<string> {
+  const out = new Set<string>();
+  for (const r of relations) {
+    if (!settles(r)) continue;
+    if (r.type !== 'manual') {
+      out.add(relationKey(r));
+    } else if (r.status === 'accepted') {
+      for (const type of JUDGED_TYPES) {
+        out.add(naturalKey(type, r.fromRef, r.toRef)).add(naturalKey(type, r.toRef, r.fromRef));
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * A relation a claim assigns like a systematic candidate, whatever its pair's
  * basis (procedure §4 "your pairs": the relations in neither `judged` nor
@@ -586,7 +624,7 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  *
  * @param relations the pairs of the assigned relations touching the model
  * @param judgements the live judgements on pairs touching the model
- * @param settled pair keys of relations a decision settles
+ * @param settled the keys of the pairs decisions settle ({@link settledPairs})
  * @param partners open tasks of other models by model key
  * @param partnerCandidates pair keys a partner's claim would assign: the
  *   assigned candidates of `generateCandidates(facts, partner)` within the
@@ -734,8 +772,8 @@ export interface ReopenedPair {
  * them (`named`), so a judgement there normally stays, whatever people say.
  * But a no-link that is current but for what they said ({@link missingHumanInput})
  * has lost its ground, and its agent's model judges the pair once more, when
- * - it is coded `missing-info`: the fact it missed was a question to people,
- *   and somebody answered at one of the pair's ends; or
+ * - its code raised a question to people ({@link ASKING_CODES}), and somebody
+ *   answered at one of the pair's ends; or
  * - its claim showed an outside mark there that was withdrawn since: the
  *   no-link may rest on nothing else, and a link the mark ended would be lost.
  *
@@ -762,7 +800,7 @@ export function reopenedPairs(src: {
     (j) =>
       j.kind === 'no-link' &&
       !j.unseenNote &&
-      (noLinkCode(j.reason ?? '') === 'missing-info' || answers.takenBack(j.view, j)),
+      (ASKING_CODES.has(noLinkCode(j.reason ?? '') ?? '') || answers.takenBack(j.view, j)),
   );
   const names = new Map<string, Set<string>>();
   const namesOf = (modelKey: string): Set<string> => {
@@ -862,12 +900,7 @@ export function pairsToJudge(src: {
   relations: Iterable<RelationState>;
   judged: ReadonlySet<string>;
 }): Map<string, TypedPair> {
-  const settled = new Set<string>();
-  for (const r of src.relations) {
-    if (r.type !== 'manual' && settles(r)) {
-      settled.add(pairKey({ type: r.type, from: r.fromRef, to: r.toRef }));
-    }
-  }
+  const settled = settledPairs(src.relations);
   const out = new Map<string, TypedPair>();
   for (const modelKey of [...new Set(src.models)].sort(compareStrings)) {
     for (const pair of src.namedOf(modelKey)) {

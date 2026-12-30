@@ -13,6 +13,7 @@ import type {
   AnswerSheetResult,
   AutoAcceptPreview,
   ClaimInput,
+  DecisionResult,
   OpenQuestionActionResult,
   OpenQuestionPage,
   PutModelDryRunResult,
@@ -641,6 +642,28 @@ describe('an outside mark', () => {
       await speaksAgain(f, agent, [OTHER]);
     });
 
+    it('leaves a pair ruled out under a mark withdrawn before the link due with its agent', async () => {
+      const f = await create('mark-before-link', TWO_STARTS);
+      const agent = await f.agent();
+      const first = await f.claim(agent, SENDER);
+      const gaps = [gap(TRIGGER.from)];
+      await f.submit(agent, first, [link(MESSAGE), link(TRIGGER)], [noLink(OTHER)], gaps);
+      await f.submit(agent, await f.claim(agent, RECEIVER), []);
+      await f.decide(TRIGGER, { verdict: 'reject', reason: 'Nein.' });
+      const withdraw = await f.mark('missing-info', TRIGGER.from);
+      const marked = await f.claim(agent, SENDER);
+      expect(await f.assignment(marked)).toEqual([keyOf(OTHER)]);
+      const outside = noLink(OTHER, 'other-context: Der Partner liegt außerhalb.');
+      await f.submit(agent, marked, [], [outside]);
+      await withdraw();
+      expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+      // The link would silence a mark that stands, not what this one led to.
+      await f.decide(TRIGGER, { verdict: 'accept' });
+      const back = await f.claim(agent, SENDER);
+      expect(await f.assignment(back)).toEqual([keyOf(OTHER)]);
+      expect(judgedOf(back.input)).not.toContain(keyOf(OTHER));
+    });
+
     it('counts again when a bulk decision takes the link back', async () => {
       const { f, agent } = await linked('mark-bulk');
       const relation = await f.relation(TRIGGER);
@@ -1012,6 +1035,19 @@ describe('a pair that is only search space', () => {
     }
   });
 
+  it.each(['collaboration: Das macht ein Dienstleister.', 'call-target: Welcher Prozess?'])(
+    'is judged again after an answer to the question it raised: %s',
+    async (reason) => {
+      const code = reason.split(':')[0] ?? '';
+      const { f, agent } = await ruledOut(`compatible-${code}`, reason);
+      await f.answer('message-partner-missing', CUSTOMS, 'Der Zoll schickt eine Mail.');
+      expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+      const c = await f.claim(agent, SENDER);
+      expect(await f.assignment(c)).toEqual([keyOf(far)]);
+      expect(c.input.again).toEqual([{ ...far, reason }]);
+    },
+  );
+
   it('counts as left out when the agent does not judge it again', async () => {
     const { f, agent } = await ruledOut('compatible-left', LACKS);
     await f.answer('message-partner-missing', CUSTOMS, 'Der Zoll schickt eine Mail.');
@@ -1116,5 +1152,60 @@ describe('a pair that is only search space', () => {
     expect(listed(again, found)).toEqual(['message', found.from, found.to, 'compatible', 0]);
     expect(again.input.partners).toHaveProperty([found.to]);
     expect(answersOf(again.input)).toEqual([`${found.to} Der Versand holt sie ein.`]);
+  });
+});
+
+describe('a pair a person linked by hand', () => {
+  /** „Verknüpfen“ on a question the rule tier raised about the trigger's end: a manual relation. */
+  async function linkedByHand(f: PairFixture): Promise<string> {
+    const created = await json<DecisionResult>(
+      await post(f.owner, `${f.base}/relations/${(await f.relation(MESSAGE))?.id ?? ''}/decision`, {
+        verdict: 'correct',
+        from: TRIGGER.from,
+        to: TRIGGER.to,
+        note: 'Der Auftrag stößt den Empfang an.',
+      }),
+    );
+    expect(created.corrected).toMatchObject({ type: 'manual', status: 'accepted' });
+    return created.corrected?.id ?? '';
+  }
+
+  it('is no agent’s to judge, and theirs again once the link is taken back', async () => {
+    const f = await create('by-hand');
+    const agent = await f.agent();
+    const id = await linkedByHand(f);
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([]);
+    expect(c.input.relations.map((r) => [r.type, r.status])).toContainEqual(['manual', 'accepted']);
+    expect(await f.submit(agent, c, [])).toMatchObject({ uncovered: { count: 0 } });
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    expect(await f.open()).toEqual({});
+
+    await json(
+      await post(f.owner, `${f.base}/relations/${id}/decision`, {
+        verdict: 'reject',
+        reason: 'Doch nicht.',
+      }),
+    );
+    expect(await f.open()).toEqual({ [RECEIVER]: 'queued', [SENDER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(1);
+    const back = await f.claim(agent, SENDER);
+    expect(await f.assignment(back)).toEqual([keyOf(TRIGGER)]);
+    await f.submit(agent, back, [link(TRIGGER)]);
+    expect(await f.assignment(await f.claim(agent, RECEIVER))).toEqual([]);
+  });
+
+  it('queues nothing when an agent had judged it before', async () => {
+    const f = await create('by-hand-judged');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE)], [TRIGGER]);
+    const id = await linkedByHand(f);
+    await json(
+      await post(f.owner, `${f.base}/relations/${id}/decision`, {
+        verdict: 'reject',
+        reason: 'Doch nicht.',
+      }),
+    );
+    expect(await f.open()).toEqual({});
   });
 });

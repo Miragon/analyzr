@@ -29,6 +29,7 @@ import {
   currentPairs,
   heldAssignment,
   isAssignedRelation,
+  settledPairs,
   isCurrent,
   lastHumanNotes,
   missingHumanInput,
@@ -693,6 +694,39 @@ describe('planClaim: who judges a candidate pair', () => {
     ]) {
       expect(isAssignedRelation(r), JSON.stringify(r)).toBe(false);
     }
+  });
+
+  it('settles the pairs of decided relations, and every typed pair a person linked by hand', () => {
+    const relation = (type: string, from: string, to: string, extra: Partial<RelationRecord>) =>
+      ({
+        type,
+        fromRef: from,
+        toRef: to,
+        status: 'accepted',
+        endpointState: 'ok',
+        ...extra,
+      }) as RelationRecord;
+    const typedKeys = (from: string, to: string) =>
+      (['call', 'message', 'signal', 'trigger'] as const).flatMap((type) => [
+        pairKey({ type, from, to }),
+        pairKey({ type, from: to, to: from }),
+      ]);
+    const settled = settledPairs([
+      relation('message', 'a/x#A', 'b/y#A', {}),
+      relation('message', 'a/x#B', 'b/y#B', { status: 'rejected' }),
+      relation('message', 'a/x#C', 'b/y#C', { status: 'rejected', endpointState: 'changed' }),
+      relation('message', 'a/x#D', 'b/y#D', { status: 'proposed' }),
+      relation('manual', 'a/x#E', 'b/y#E', { endpointState: 'changed' }),
+      relation('manual', 'a/x#F', 'b/y#F', { status: 'rejected' }),
+      relation('manual', 'a/x#G', 'b/y#G', { status: 'held' }),
+    ]);
+    expect([...settled].sort()).toEqual(
+      [
+        pairKey({ type: 'message', from: 'a/x#A', to: 'b/y#A' }),
+        pairKey({ type: 'message', from: 'a/x#B', to: 'b/y#B' }),
+        ...typedKeys('a/x#E', 'b/y#E'),
+      ].sort(),
+    );
   });
 
   function typed(c: Candidate) {

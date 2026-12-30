@@ -71,7 +71,7 @@ import {
   relationPair,
   reopenedPairs,
   sawNotes,
-  settles,
+  settledPairs,
   shownHumanNotes,
   staleFor,
   type JudgementBasis,
@@ -200,7 +200,7 @@ const relationKey = (r: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>) =>
  */
 function missedPairs(
   task: ModelTaskDetail,
-  relations: Iterable<RelationRecord>,
+  relations: readonly RelationRecord[],
   noted: ReadonlyMap<string, unknown>,
   answers: SubjectAnswers,
   answered: (key: string) => boolean,
@@ -211,6 +211,7 @@ function missedPairs(
     if (isAssignedRelation(r)) own.set(relationKey(r), relationPair(r));
     else own.delete(relationKey(r));
   }
+  for (const key of settledPairs(relations)) own.delete(key);
   return new Map(
     [...own].filter(([key, pair]) =>
       answered(key)
@@ -391,9 +392,7 @@ async function renderClaims(
     const notes = lastHumanNotes(relations, histories);
     const answers = await loadSubjectAnswers(tx, projectId, { projectFacts, relations });
     const links = linkJudgements(relations, histories, origins, heads, procedure, answers);
-    const settled = new Set(
-      relations.filter(settles).map((r) => naturalKey(r.type, r.fromRef, r.toRef)),
-    );
+    const settled = settledPairs(relations);
     // Open relations tasks by model key; this call's tasks are claimed already, without
     // assignment. Placement tasks judge no pairs.
     const open = new Map<string, ModelTaskDetail>();
@@ -1501,9 +1500,10 @@ export function analysisUseCases(deps: UseCaseDeps) {
         // 6. A follow-up where this claim relied on a judgement lost or outdated meanwhile
         //    (`requeue_after`), or missed what people said about a pair of its own that nobody
         //    judged with it since, or about a gap it reports: its claim shows it.
+        const settled = settledPairs(relations.values());
         const missed = missedPairs(
           task,
-          relations.values(),
+          [...relations.values()],
           notedSince(relations.values(), histories, task.claimedSeq),
           answers,
           answered,
@@ -1529,8 +1529,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
           procedure,
           answers,
         })) {
-          const relation = relations.get(pairKey(pair));
-          if (!relation || !settles(relation)) missed.set(pairKey(pair), pair);
+          if (!settled.has(pairKey(pair))) missed.set(pairKey(pair), pair);
         }
         const judgedSince = currentlyJudged(
           [...relations.values()].filter((r) => missed.has(relationKey(r))),

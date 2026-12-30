@@ -17,6 +17,7 @@ import { claimPairs } from './claim-pairs.ts';
 import { gapsBack, reportedGaps, type ReportedGap } from './gaps.ts';
 import { cancelTask, requeueAfterLoss, type RelationsQueueReason } from './ingest.ts';
 import {
+  currentlyJudged,
   isAssignedRelation,
   lastHumanNotes,
   linkJudgements,
@@ -28,7 +29,7 @@ import {
   pairsToJudge,
   relationPair,
   reopenedPairs,
-  settles,
+  settledPairs,
   withReopened,
   type Judgement,
 } from './judgements.ts';
@@ -42,7 +43,7 @@ import {
   type SubmissionOrigin,
   type Tx,
 } from './ports.ts';
-import { byRelation } from './relation-state.ts';
+import { byRelation, naturalKey } from './relation-state.ts';
 import { loadSubjectAnswers, subjectAnswers, type SubjectAnswers } from './subject-answers.ts';
 import { queueAnsweredProcesses, takeBackPlacementTask } from './value-chain/queue.ts';
 
@@ -194,9 +195,7 @@ export function modelsToAsk(
   procedure: DeclaredProcedure,
 ): Set<string> {
   const heads = headHashes(on);
-  const settled = new Set(
-    on.relations.filter((r) => r.type !== 'manual' && settles(r)).map((r) => pairKey(pairOf(r))),
-  );
+  const settled = settledPairs(on.relations);
   let all: readonly Judgement[] = [];
   const outdated = missingHumanInput(
     touchedBy(on, changed, () => (all = judgementsOn(on, heads, procedure))),
@@ -230,8 +229,6 @@ export function modelsToAsk(
   }
   return out;
 }
-
-const pairOf = (r: RelationRecord) => ({ type: r.type, from: r.fromRef, to: r.toRef });
 
 const headHashes = (on: AnsweredLandscape): Map<string, string> =>
   new Map([...on.models].map(([key, m]) => [key, m.factsHash]));
@@ -317,6 +314,65 @@ export async function takeBackQueued(
     if (overruled.some((r) => modelOf(r.fromRef) === key || modelOf(r.toRef) === key)) continue;
     await cancelTask(tx, actor, projectId, model, task, 'nothing left to judge');
   }
+}
+
+/**
+ * Queues the models whose claims name a pair between two elements that a
+ * `manual` link settled ({@link settledPairs}) until this decision took it
+ * back, where no agent had judged the pair before. For the write that takes
+ * relations out of `accepted`, in its transaction.
+ *
+ * @param before the relations as they were, only the accepted `manual` ones matter
+ */
+export async function requeueUnlinked(
+  tx: Tx,
+  deps: { analysis: Pick<AnalysisPort, 'cachedCandidatePass'> },
+  actor: Actor,
+  projectId: ProjectId,
+  before: readonly RelationRecord[],
+  procedure: DeclaredProcedure,
+): Promise<void> {
+  const links = before.filter((r) => r.type === 'manual' && r.status === 'accepted');
+  if (links.length === 0) return;
+  const relations = (await tx.relations.all(projectId)).filter((r) => r.status !== 'obsolete');
+  const settled = settledPairs(relations);
+  const freed = new Set([...settledPairs(links)].filter((key) => !settled.has(key)));
+  const heads = await tx.revisions.headHashes(projectId);
+  const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
+  const ends = new Set(links.flatMap((r) => [modelOf(r.fromRef), modelOf(r.toRef)]));
+  if (pass === undefined) {
+    // Rather a run that finds nothing than a pair nobody judges.
+    await requeueAfterLoss(tx, actor, projectId, ends, 'human note');
+    return;
+  }
+  const named = claimPairs(await tx.facts.headProjectFacts(projectId), pass, relations);
+  const pairs = [...ends].flatMap((modelKey) =>
+    named
+      .named(modelKey)
+      .filter((pair) => freed.has(pairKey(pair)))
+      .map((pair) => ({ modelKey, pair })),
+  );
+  if (pairs.length === 0) return;
+  const asked = new Set(pairs.map(({ pair }) => pairKey(pair)));
+  const own = relations.filter((r) => asked.has(naturalKey(r.type, r.fromRef, r.toRef)));
+  const judged = currentlyJudged(
+    own,
+    await tx.noLinks.listLive(projectId, { pairs: pairs.map(({ pair }) => pair) }, procedure),
+    byRelation<StoredAssertion>(
+      own.length === 0
+        ? []
+        : await tx.assertions.listForRelations(
+            projectId,
+            own.map((r) => r.id),
+          ),
+    ),
+    await tx.submissions.origins(projectId),
+    heads,
+    procedure,
+    await loadSubjectAnswers(tx, projectId),
+  );
+  const models = pairs.filter(({ pair }) => !judged.has(pairKey(pair))).map((p) => p.modelKey);
+  await requeueAfterLoss(tx, actor, projectId, models, 'human note');
 }
 
 /**

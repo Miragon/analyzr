@@ -5,7 +5,7 @@
  * under the project lock, after the write's result was computed (results
  * report the state before the rules ran). It evaluates only the proposals
  * this write recorded, never older ones (rules are not retroactive), nor one
- * that only repeats an open one under another procedure ({@link wasOpen}), and
+ * that takes the place of an open one on the same facts ({@link wasOpen}), and
  * is a no-op after one query when the project has no enabled rule of the kind.
  *
  * The fifth write path (M6 S2c-3, decision 24.2's extension): after every
@@ -162,26 +162,21 @@ const isAgentProposal = (a: { sourceKind: string; kind: string }) =>
 
 /**
  * Whether a submission's proposal takes the place of one that an agent had
- * open from a submission on the same facts under another procedure: a
- * release has everything judged once more (M6 S7), and rules act on new
- * proposals. What was open before stays open for "apply", whatever
- * confidence and wording it comes back with.
+ * open from a submission on the same facts: judged once more after a release,
+ * an answer or a mark taken back (M6 S7). Rules act on new proposals; what was
+ * open before stays open for "apply", whatever confidence and wording it comes
+ * back with.
  *
  * @param history the subject's assertions, also those after the trigger
  */
-function wasOpen<
-  T extends StanceView & {
-    submissionId: string | null;
-    declared: { procedure: DeclaredProcedure | null } | null;
-  },
->(history: readonly T[], trigger: T, sameFacts: (earlier: T) => boolean): boolean {
+function wasOpen<T extends StanceView & { submissionId: string | null }>(
+  history: readonly T[],
+  trigger: T,
+  sameFacts: (earlier: T) => boolean,
+): boolean {
   if (trigger.submissionId === null) return false;
   return currentStances(history.filter((a) => a.seq < trigger.seq)).some(
-    (a) =>
-      isAgentProposal(a) &&
-      a.submissionId !== null &&
-      sameFacts(a) &&
-      !sameProcedure(a.declared?.procedure, trigger.declared?.procedure),
+    (a) => isAgentProposal(a) && a.submissionId !== null && sameFacts(a),
   );
 }
 
