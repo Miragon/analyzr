@@ -1448,7 +1448,10 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const gapAnswered = (body.gaps ?? []).some(
           (gap, i) =>
             gaps?.items[i]?.result === 'stored' &&
-            answers.unseenAtGap(task, subjects.get(gap.subject) ?? gap.subject),
+            answers.unseenAtGap(task, {
+              ...gap,
+              subject: subjects.get(gap.subject) ?? gap.subject,
+            }),
         );
         const late =
           deferred || gapAnswered || [...missed.keys()].some((key) => !judgedSince.has(key));

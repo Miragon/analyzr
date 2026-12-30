@@ -142,7 +142,7 @@ export function reportedGaps(
     if (s.revoked) continue;
     for (const subject of (answers.none ? undefined : subjectsOf.get(s.modelKey)) ?? []) {
       const gap = bySubject.get(subject);
-      if (gap && answers.shownAtGap(s, gap.view, subject)) bySubject.delete(subject);
+      if (gap && answers.shownAtGap(s, gap.view, gap)) bySubject.delete(subject);
     }
     if (s.outcomes === null || !Array.isArray(s.items)) continue;
     const items: readonly unknown[] = s.items;

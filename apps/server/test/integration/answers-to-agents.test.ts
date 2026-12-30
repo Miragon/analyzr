@@ -630,6 +630,34 @@ describe('a gap somebody answered', () => {
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
   });
 
+  it('at a nameless start is answered on the card of its process, which it had joined', async () => {
+    const receiver = process('Process_Receive', 'Empfang', [
+      { kind: 'evt_start', id: 'Start_X', name: '' },
+    ]);
+    const f = await create('gap-nameless', receiver);
+    const agent = await f.agent();
+    await f.submit(agent, await f.claim(agent, SENDER), []);
+    const c = await f.claim(agent, RECEIVER);
+    const text = 'Nichts sagt, was ihn auslöst.';
+    await f.submit(agent, c, [], [], [gap(`${RECEIVER}#Start_X`, 'unknown-trigger', text)]);
+    const card = () => f.question('unlabelled-boundary', P_RECEIVE);
+    expect((await card())?.detail).toContain(`Laut Agent: ${text}`);
+    expect(await f.open()).toEqual({});
+
+    await f.answer('unlabelled-boundary', P_RECEIVE, 'Der Fahrer klingelt.');
+    expect(await f.open()).toEqual({ [RECEIVER]: 'queued' });
+    const again = await f.claim(agent, RECEIVER);
+    expect(answersOf(again.input)).toEqual([`${P_RECEIVE} Der Fahrer klingelt.`]);
+    await f.submit(agent, again, []);
+    // The start still has no name, so the card stays, without the agent's line.
+    expect((await card())?.detail).not.toContain('Laut Agent');
+    expect(await card()).toMatchObject({
+      state: 'open',
+      answers: [{ text: 'Der Fahrer klingelt.' }],
+    });
+    expect(await f.open()).toEqual({});
+  });
+
   it('returns with the token that had ended it, and its model is analysed again', async () => {
     const { f } = await answered('gap-revoked');
     const { id, secret } = await t.createToken(f.key, ['analyzr:read', 'analyzr:propose']);

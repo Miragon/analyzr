@@ -3685,11 +3685,14 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
 - **What answers end (M6 S7).** A reported gap ends, beside what ended it before, with a later
   analysis of its model whose claim showed an answer at its subject that the gap's own claim did not
   show and that names the gap no more (`reportedGaps`): its agent read the answer and misses
-  nothing. Named again it stays, and a withdrawn mark or a revoked token brings it back. Nobody is
-  asked for the partner of an element, process or pool a live outside mark names, whichever question
-  the mark answered (`partnerNamed`). A mark agents judge on keeps its card when nothing raises its
-  question any more (`keptMarks`), so it can still be withdrawn; it is `answered`, so in the web it
-  stands under „Erledigte zeigen“.
+  nothing. Named again it stays, and a withdrawn mark or a revoked token brings it back. A note on
+  the card „Was startet …, und womit endet er?“ counts for the gaps that joined it, too
+  (`unknown-trigger` or `ambiguous-name` at a nameless start or end): the agents are asked again,
+  and „Laut Agent: …“ leaves the card once they miss nothing more. Nobody is asked for the partner
+  of an element, process or pool a live outside mark names, whichever question the mark answered
+  (`partnerNamed`). A mark agents judge on keeps its card when nothing raises its question any more
+  (`keptMarks`), so it can still be withdrawn; it is `answered`, so in the web it stands under
+  „Erledigte zeigen“.
 - **Model amendments (S5c-2):** the kinds that name a field (`call-target-unknown`,
   `message-partner-missing`, `unlabelled-boundary`, `undocumented-process`, since M6 S7 a
   `placement-unsure` found `process-unclear` on an undocumented process) offer `amend`

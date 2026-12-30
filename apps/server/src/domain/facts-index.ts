@@ -37,6 +37,16 @@ export interface ProcessEntry {
   refs: Set<string>;
 }
 
+/**
+ * A none start or none end event directly in a process (a trigger endpoint, if labelled) that
+ * has no label: what an `unlabelled-boundary` question asks about.
+ */
+export const isUnnamedBoundary = (f: Fact): boolean =>
+  (f.kind === 'evt_start' || f.kind === 'evt_end') &&
+  f.eventDef === 'none' &&
+  f.scope === 'process' &&
+  f.label === '';
+
 /** Lookups over the head facts, built once per read. */
 export class FactsIndex {
   readonly projectFacts: ProjectFacts;

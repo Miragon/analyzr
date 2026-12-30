@@ -204,7 +204,7 @@ export function modelsToAsk(
   const back = new Set(gapsBack(on.gapsBefore, on.gaps));
   for (const gap of on.gaps) {
     const among = back.has(gap) ? undefined : changed;
-    if (on.subjectAnswers.unseenAtGap(gap.view, gap.subject, among)) out.add(gap.modelKey);
+    if (on.subjectAnswers.unseenAtGap(gap.view, gap, among)) out.add(gap.modelKey);
   }
   return out;
 }
@@ -276,7 +276,7 @@ export async function takeBackQueued(
     const [queued] = await tx.events.list(projectId, { afterSeq: task.seq - 1, limit: 1 });
     if (queued?.payload['reason'] !== ('human note' satisfies RelationsQueueReason)) continue;
     if ((await tx.tasks.findInProject(projectId, task.id))?.requeueAfter) continue;
-    if (on.gaps.some((g) => g.modelKey === key && answers.unseenAtGap(g.view, g.subject))) continue;
+    if (on.gaps.some((g) => g.modelKey === key && answers.unseenAtGap(g.view, g))) continue;
     const left = pairsToJudge({ models: [key], namedOf: named, relations: on.relations, judged });
     if (left.size > 0) continue;
     await cancelTask(tx, actor, projectId, model, task, 'nothing left to judge');

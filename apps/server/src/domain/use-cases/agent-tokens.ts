@@ -48,7 +48,7 @@ async function gapsBackFrom(
   return gapsBack(
     reportedGaps(before, models, answers),
     reportedGaps(analyses, models, answers),
-  ).flatMap((gap) => (answers.unseenAtGap(gap.view, gap.subject) ? [gap.modelKey] : []));
+  ).flatMap((gap) => (answers.unseenAtGap(gap.view, gap) ? [gap.modelKey] : []));
 }
 
 /**

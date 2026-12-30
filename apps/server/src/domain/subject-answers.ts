@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import {
   MAX_ANSWER_CHARS,
   parseRef,
+  type GapKind,
   type OpenQuestion,
   type OpenQuestionKind,
   type OpenQuestionSubject,
@@ -22,7 +23,7 @@ import {
   type Ref,
 } from '@analyzr/contracts';
 
-import { FactsIndex } from './facts-index.ts';
+import { FactsIndex, isUnnamedBoundary, type ProcessEntry } from './facts-index.ts';
 import { linkFacts, partnerThere, type LinkFacts, type LinkRelation } from './partner-links.ts';
 import type { ClaimView, StoredOpenQuestionAnswer, Tx } from './ports.ts';
 import { cutText } from './warnings.ts';
@@ -115,6 +116,13 @@ export const PLACEMENT_ONLY: ReadonlySet<OpenQuestionKind> = new Set([
   'placement-unsure',
 ]);
 
+/** What the answers read of a gap an agent reported: where, and what it lacks there. */
+export interface GapAt {
+  subject: string;
+  /** A `GapKind`; a submission's item has it as text. */
+  kind: string;
+}
+
 /** A row whose element is the one that was asked about: it counts, or is a mark taken back. */
 interface HeldRow {
   answer: CountingAnswer;
@@ -129,6 +137,8 @@ interface HeldRow {
   places: ReadonlySet<string>;
   /** The other ends of its subject's message flows, where one of the two is a pool without a process. */
   across: readonly string[];
+  /** The gaps elsewhere that join the card it was given on ({@link boundaryGaps}). */
+  joined: readonly GapAt[];
 }
 
 const NOTHING: ReadonlySet<string> = new Set();
@@ -159,7 +169,10 @@ export class SubjectAnswers {
   private readonly rowsAt = new Map<string, HeldRow[]>();
   /** By each process whose placement they may bear on, the rows of every kind. */
   private readonly rowsOfProcess = new Map<string, HeldRow[]>();
-  /** By each ref an agent may report a gap at, the rows about relations that speak of it. */
+  /**
+   * The rows about relations that speak of a gap: by its subject for gaps of any kind, by
+   * {@link gapKey} where only some kinds join the card.
+   */
   private readonly rowsAtGap = new Map<string, HeldRow[]>();
   /** Where a counting outside mark stands ({@link markedOutside}). */
   private readonly outside = new Set<string>();
@@ -186,6 +199,7 @@ export class SubjectAnswers {
       for (const ref of held.ends) addTo(this.rowsAt, ref, held);
       const gaps = new Set([subject, ...held.processes, ...held.across]);
       for (const ref of gaps) addTo(this.rowsAtGap, ref, held);
+      for (const gap of held.joined) addTo(this.rowsAtGap, gapKey(gap), held);
     }
     this.counting = countingOf(this.rows.values());
   }
@@ -322,14 +336,15 @@ export class SubjectAnswers {
 
   /**
    * Whether a claim did not show what people say now where an agent reported
-   * a gap: at its subject, or for a pool at the inner end of one of its flows
-   * and the other way round. By {@link missed}'s rule, for the gap instead of
-   * a pair.
+   * a gap: at its subject, for a pool at the inner end of one of its flows
+   * and the other way round, or on the card of its process's nameless starts
+   * and ends where the gap joined that ({@link boundaryGaps}). By
+   * {@link missed}'s rule, for the gap instead of a pair.
    *
    * @param among only these answers count
    */
-  unseenAtGap(view: ClaimView | undefined, subject: string, among?: ReadonlySet<string>): boolean {
-    return this.atGap(subject).some(
+  unseenAtGap(view: ClaimView | undefined, gap: GapAt, among?: ReadonlySet<string>): boolean {
+    return this.atGap(gap).some(
       (row) => unseen(view, row) && (among === undefined || among.has(row.answer.id)),
     );
   }
@@ -338,8 +353,8 @@ export class SubjectAnswers {
    * Whether `later`, a claim after the one that reported a gap (`own`), showed
    * an answer there that counts now and that the gap's own claim did not.
    */
-  shownAtGap(later: ClaimView, own: ClaimView, subject: string): boolean {
-    return this.atGap(subject).some(
+  shownAtGap(later: ClaimView, own: ClaimView, gap: GapAt): boolean {
+    return this.atGap(gap).some(
       ({ answer, withdrawnSeq }) =>
         withdrawnSeq === null && showed(later, answer.id) && !showed(own, answer.id),
     );
@@ -360,9 +375,28 @@ export class SubjectAnswers {
     return b.length === 0 ? a : a.length === 0 ? b : [...new Set([...a, ...b])];
   }
 
-  private atGap(subject: string): readonly HeldRow[] {
-    return this.rowsAtGap.get(subject) ?? [];
+  private atGap(gap: GapAt): readonly HeldRow[] {
+    const about = this.rowsAtGap.get(gap.subject) ?? [];
+    const card = this.rowsAtGap.get(gapKey(gap)) ?? [];
+    return card.length === 0 ? about : [...about, ...card];
   }
+}
+
+/** No ref: one has no blank. */
+const gapKey = ({ subject, kind }: GapAt): string => `${kind} ${subject}`;
+
+/**
+ * The gaps at a process's nameless starts and ends that join its card „Start
+ * oder Ende ohne Namen“ (`askedAlready` of the open questions): what the event
+ * is called, and what triggers the process where the card asks about a start.
+ * An answer on that card is one about the process, so its subject alone would
+ * not say that it answers them.
+ */
+function boundaryGaps(ix: FactsIndex, process: ProcessEntry): GapAt[] {
+  const events = [...process.refs].flatMap((ref) => ix.factsAt(ref)).filter(isUnnamedBoundary);
+  const kinds: GapKind[] = ['ambiguous-name'];
+  if (events.some((f) => f.kind === 'evt_start')) kinds.push('unknown-trigger');
+  return events.flatMap((f) => kinds.map((kind) => ({ subject: f.ref, kind })));
 }
 
 const modelOf = (ref: string): string => parseRef(ref).modelKey;
@@ -438,6 +472,8 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
       .messageFlowsAt(row.subjectId)
       .flatMap((f) => [f.from, f.to])
       .filter((end) => ix.isBlackBox(end) !== box),
+    joined:
+      questionKind === 'unlabelled-boundary' && own !== undefined ? boundaryGaps(ix, own) : [],
   };
 }
 

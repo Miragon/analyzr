@@ -55,6 +55,7 @@ const VERSAND = `<?xml version="1.0" encoding="UTF-8"?>
 </bpmn:definitions>`;
 
 const at = (id: string) => `logistik/versand#${id}`;
+const gapAt = (id: string) => ({ subject: at(id), kind: 'other' }) as const;
 const ref = (id: string): OpenQuestionSubject => ({ type: 'ref', id: at(id) });
 const process = (id: string): OpenQuestionSubject => ({ type: 'process', id: at(id) });
 const POOL = ref('Pool_Spediteur');
@@ -494,7 +495,7 @@ describe('what an answer touches', () => {
     expect(answers.ofProcess(at('P_Versand'))).toHaveLength(2);
     expect([...answers.processesOf(rows.map((r) => r.id))]).toEqual([at('P_Versand')]);
     // Nor do they answer what an agent found missing at the same process.
-    expect(answers.unseenAtGap(undefined, at('P_Versand'))).toBe(false);
+    expect(answers.unseenAtGap(undefined, gapAt('P_Versand'))).toBe(false);
   });
 
   it('is every copy where the question is which copy counts', async () => {
@@ -677,20 +678,20 @@ describe('what a claim missed', () => {
     const ix = await landscape();
     const inside = row(ix, ref('Task_Senden'), 'missing-info');
     const answers = new SubjectAnswers(ix, [inside], []);
-    expect(answers.unseenAtGap(view(null), at('Task_Senden'))).toBe(true);
-    expect(answers.unseenAtGap(view(null), at('Pool_Spediteur'))).toBe(true);
-    expect(answers.unseenAtGap(view([inside.id]), at('Task_Senden'))).toBe(false);
+    expect(answers.unseenAtGap(view(null), gapAt('Task_Senden'))).toBe(true);
+    expect(answers.unseenAtGap(view(null), gapAt('Pool_Spediteur'))).toBe(true);
+    expect(answers.unseenAtGap(view([inside.id]), gapAt('Task_Senden'))).toBe(false);
     for (const elsewhere of ['Task_Status', 'P_Versand', 'Task_Packen']) {
-      expect(answers.unseenAtGap(view(null), at(elsewhere)), elsewhere).toBe(false);
+      expect(answers.unseenAtGap(view(null), gapAt(elsewhere)), elsewhere).toBe(false);
     }
     const pool = row(ix, POOL, 'black-box-partner', mark);
     const marked = new SubjectAnswers(ix, [pool], []);
-    expect(marked.unseenAtGap(view(null), at('Task_Status'))).toBe(true);
-    expect(marked.shownAtGap(view([pool.id]), view(null), at('Task_Status'))).toBe(true);
-    expect(marked.shownAtGap(view([pool.id]), view([pool.id]), at('Task_Status'))).toBe(false);
-    expect(marked.shownAtGap(view(null), view(null), at('Task_Status'))).toBe(false);
+    expect(marked.unseenAtGap(view(null), gapAt('Task_Status'))).toBe(true);
+    expect(marked.shownAtGap(view([pool.id]), view(null), gapAt('Task_Status'))).toBe(true);
+    expect(marked.shownAtGap(view([pool.id]), view([pool.id]), gapAt('Task_Status'))).toBe(false);
+    expect(marked.shownAtGap(view(null), view(null), gapAt('Task_Status'))).toBe(false);
     const back = new SubjectAnswers(ix, [{ ...pool, ...withdrawn(900) }], []);
-    expect(back.shownAtGap(view([pool.id]), view(null), at('Task_Status'))).toBe(false);
-    expect(back.unseenAtGap(view([pool.id]), at('Task_Status'))).toBe(true);
+    expect(back.shownAtGap(view([pool.id]), view(null), gapAt('Task_Status'))).toBe(false);
+    expect(back.unseenAtGap(view([pool.id]), gapAt('Task_Status'))).toBe(true);
   });
 });

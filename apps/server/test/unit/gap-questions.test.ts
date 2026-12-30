@@ -488,6 +488,67 @@ describe('an answer to a gap that joined a card', () => {
     }
   });
 
+  it('given on the card of nameless starts and ends, reaches the gaps that join it, no others', async () => {
+    const events = `
+      <bpmn:startEvent id="Start_Leer"/>
+      <bpmn:startEvent id="Start_Name" name="Anruf"/>
+      <bpmn:startEvent id="Start_Zeit"><bpmn:timerEventDefinition id="T"/></bpmn:startEvent>
+      <bpmn:task id="Task" name="Anruf annehmen"/>
+      <bpmn:subProcess id="Sub" name="Rückfrage"><bpmn:startEvent id="Start_Innen"/></bpmn:subProcess>
+      <bpmn:endEvent id="End_Leer"/>`;
+    const RAND = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS} ${C7}>
+  <bpmn:process id="P_Beides" name="Annahme" isExecutable="true">${events}</bpmn:process>
+  <bpmn:process id="P_Ende" name="Ablage" isExecutable="true">
+    <bpmn:startEvent id="Start_Ablage" name="Akte da"/>
+    <bpmn:endEvent id="End_Ablage"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+    const input = await synthetic([{ key: 'service/rand', bytes: RAND }]);
+    const at = (id: string) => `service/rand#${id}` as Ref;
+    const elements = [
+      ...['Start_Leer', 'Start_Name', 'Start_Zeit', 'Task', 'Start_Innen', 'End_Leer'],
+      ...['Start_Ablage', 'End_Ablage'],
+    ];
+    const gaps = elements.flatMap((id) => GAP_KINDS.map((kind) => gap(at(id), kind)));
+    const joins: Record<string, string[]> = {};
+    for (const process of ['P_Beides', 'P_Ende']) {
+      const { index, items } = buildOpenQuestions(input);
+      const card = items.find(
+        (q) => q.kind === 'unlabelled-boundary' && q.subject.id === at(process),
+      );
+      if (!card) throw new Error(`no card for ${process}`);
+      const row = {
+        ...answerTo(input, gap(START_LEER, 'other'), 'Der Vertrieb.').row,
+        questionId: card.id,
+        questionKind: card.kind,
+        questionText: card.text,
+        subjectType: card.subject.type,
+        subjectId: card.subject.id,
+        subjectVersion: subjectVersion(index, card.subject),
+      };
+      const named = (list: ReportedGap[]) =>
+        list.map((g) => `${g.kind} ${g.subject.replace('service/rand#', '')}`);
+      const joined = gaps.filter((g) =>
+        openQuestions({ ...input, gaps: [g] })
+          .find((q) => q.id === card.id)
+          ?.detail?.includes('Laut Agent'),
+      );
+      const { heard } = buildOpenQuestions({ ...input, answers: [row] }).index;
+      expect(named(gaps.filter((g) => heard.unseenAtGap(g.view, g)))).toEqual(named(joined));
+      joins[process] = named(joined);
+    }
+    expect(joins).toEqual({
+      P_Beides: [
+        'unknown-trigger Start_Leer',
+        'ambiguous-name Start_Leer',
+        'unknown-trigger End_Leer',
+        'ambiguous-name End_Leer',
+      ],
+      P_Ende: ['ambiguous-name End_Ablage'],
+    });
+  });
+
   it('shows on the gap once the card is gone', async () => {
     const input = await landscape();
     const coded = { ...input, noLinks: [noLink(9, TASK, N, 'collaboration: Extern.')] };

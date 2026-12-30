@@ -302,7 +302,7 @@ describe('the gaps that are asked', () => {
         ({ analyses, facts, rows }) => {
           const answers = subjectAnswers(facts, rows, []);
           return reportedGaps(analyses, facts.models, answers).filter((g) =>
-            answers.unseenAtGap(g.view, g.subject),
+            answers.unseenAtGap(g.view, g),
           );
         },
         { n: 300, capMs: 500, what: 'the gaps beside the answers' },
