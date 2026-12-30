@@ -422,6 +422,28 @@ describe('the relations procedure text', () => {
     );
   });
 
+  it('brings answers in where pairs are judged and partners searched', () => {
+    // an answer about a process or a pool has pairs judged whose ends it does not name
+    expect(section('The claim input')).toContain(
+      'elements, processes and pools of this model and about the partner ends of your pairs, their processes and pools,',
+    );
+    const work = section('Work order for one task');
+    expect(work).toContain(
+      "the `answers` about it, its process and the pool at its flow's other end,",
+    );
+    expect(work).toContain(
+      "5. Context: both ends' `doc`, the `answers` about them, their processes and pools,",
+    );
+    // before `collaboration`, whose code would ask again what the mark answered
+    expect(work).toContain(
+      '3. Existing connection: an `outside` mark on the exchange (section 4; no-link `other-context`, no gap), collaboration (8.3),',
+    );
+    // one rule for the hits, not a second search over `judged`
+    expect(work).toContain(
+      'leave out hits whose pair is in `judged` or `skip`, except a `judged` no-link where `answers` are about one of its ends or their processes: it may be older than the answer (step 5);',
+    );
+  });
+
   it('names only MCP tools that exist', () => {
     const named = new Set(
       [
