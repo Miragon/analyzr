@@ -291,6 +291,8 @@ export async function takeBackQueued(
  * relations out of `accepted`, in its transaction; the processes at such an
  * element, too, where their placement was judged meanwhile. An upload or a
  * deletion that takes a relation away queues only the models it queues anyway.
+ * Without a live mark in a model of these relations it reads no more than the
+ * answers.
  *
  * @param before the relations as they were, only the accepted ones matter
  */
@@ -306,7 +308,16 @@ export async function requeueMarksBack(
   const was = new Map(before.filter((r) => r.status === 'accepted').map((r) => [r.id, r]));
   if (was.size === 0) return;
   const rows = await tx.openQuestionAnswers.list(projectId);
-  if (!rows.some((r) => r.kind === 'outside-landscape' && r.withdrawal === null)) return;
+  // A mark is silenced only by a relation at an element of its own model (`partnerThere`).
+  const ends = new Set([...was.values()].flatMap((r) => [modelOf(r.fromRef), modelOf(r.toRef)]));
+  const near = rows.some(
+    (r) =>
+      r.kind === 'outside-landscape' &&
+      r.withdrawal === null &&
+      (r.subjectType === 'ref' || r.subjectType === 'process') &&
+      ends.has(modelOf(r.subjectId)),
+  );
+  if (!near) return;
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const all = await tx.relations.all(projectId);
   const relations = all.filter((r) => r.status !== 'obsolete');
