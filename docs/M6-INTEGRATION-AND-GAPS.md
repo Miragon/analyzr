@@ -8743,8 +8743,8 @@ Its server already took gaps but did not yet show answers, `derived` or `isExecu
   reported, and at the other three and two the agent proposed the right pair from what the models
   still tell. None was missed, no gap was false. On `nordwind-handel` nine gaps, one of them false.
 - **What it means for the limits**: whoever finds the pair has no gap to report, so "80 % reported"
-  misses agents that did nothing wrong. The report shows such plants as "more linked"; whether the
-  gate counts them is the owner's decision, with the limits.
+  misses agents that did nothing wrong. The report shows such plants as "more linked", and the gate
+  counts them since the owner's decision 63 (1).
 - **`missing-info`** was not used at all, in 809 no-links. It costs nothing, but nothing shows yet
   that agents use it where it fits.
 
