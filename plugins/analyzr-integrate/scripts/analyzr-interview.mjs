@@ -7513,6 +7513,7 @@ const OPEN_QUESTION_ANSWER_ROLE_LABELS = {
 	"outside-mark": "Liegt außerhalb der Landschaft"
 };
 const HOLD_ANSWER_LABEL = "Antwort";
+const NO_PROCESS_LABEL = "Steht für keinen gleichnamigen Prozess";
 const VERBATIM_OPEN_QUESTION_SOURCES = [
 	"hold",
 	"agent-question",
@@ -8659,10 +8660,11 @@ function groupOfKind(kind, informational) {
 	if (kind === "agent-question" || kind === "missing-info") return "agent";
 	return informational ? "info" : null;
 }
+const ENDING_LABELS = new Set([OPEN_QUESTION_ANSWER_ROLE_LABELS["outside-mark"], NO_PROCESS_LABEL]);
 const ROLE_LABELS = new Set([
 	OPEN_QUESTION_ANSWER_ROLE_LABELS.note,
-	OPEN_QUESTION_ANSWER_ROLE_LABELS["outside-mark"],
-	HOLD_ANSWER_LABEL
+	HOLD_ANSWER_LABEL,
+	...ENDING_LABELS
 ]);
 const ANSWER = new RegExp(`^(.+?) \\((\\d\\d\\.\\d\\d\\.\\d{4})(, ${MD_WITHDRAWN} am \\d\\d\\.\\d\\d\\.\\d{4})?\\)(?:: )?`);
 const NO_QUESTIONS = "Keine offenen Fragen.";
@@ -8736,9 +8738,8 @@ function markdownItem(m) {
 		if (b[0] === "Zur Information, keine Antwort nötig") informational = true;
 		const a = ANSWER.exec(b[0] ?? "");
 		if (a && ROLE_LABELS.has(a[1] ?? "")) {
-			const role = a[1];
 			const text = unescapeMarkdown([(b[0] ?? "").slice(a[0].length), ...b.slice(1)]);
-			if (role === OPEN_QUESTION_ANSWER_ROLE_LABELS["outside-mark"]) {
+			if (ENDING_LABELS.has(a[1] ?? "")) {
 				if (a[3] === void 0) answered = true;
 			} else if (text !== "") latestNote = {
 				text,

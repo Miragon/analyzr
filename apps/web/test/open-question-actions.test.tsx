@@ -1017,7 +1017,15 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     const SUB = 'q-00000000000000d1';
     const link = { type: 'link' as const, pick: 'process' as const, suggested: [] };
     const named = { ...link, sameName: [BILLING], exclude: ['a/order#Process_Order'] };
-    const asked = () =>
+    const NO = { ...OUTSIDE(false), label: 'Nein, steht nicht dafür' };
+    const asked = (
+      yes: OpenQuestion['actions'][number] = {
+        ...named,
+        primary: true,
+        label: 'Ja, verknüpfen',
+        target: BILLING,
+      },
+    ) =>
       openQuestion({
         id: SUB,
         kind: 'same-name-process',
@@ -1027,12 +1035,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
         subjectLabel: 'Teilprozess „Rechnungsstellung“ in „Auftrag“',
         text: 'Steht der Teilprozess für den Prozess „Rechnungsstellung“?',
         refs: ['a/order#Sub_Billing', BILLING],
-        actions: [
-          { ...named, primary: true, label: 'Ja, verknüpfen', target: BILLING },
-          { ...named, primary: false, label: 'Mit anderem Prozess verknüpfen …' },
-          { ...OUTSIDE(false), label: 'Nein, steht für keinen Prozess' },
-          NOTE,
-        ],
+        actions: [yes, NO, NOTE],
       });
 
     it('links with one click, and „Rückgängig“ rejects it', async () => {
@@ -1055,37 +1058,52 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
       });
     });
 
-    it('offers every other process in the picker, the one of the name first', async () => {
-      const { user } = setup('/projects/demo/open-questions', { list: [asked()] });
+    it('offers only the processes of the name, and tells of a proposal it accepts', async () => {
+      const proposal = {
+        target: BILLING,
+        relation: 'rel_01PROP',
+        type: 'trigger' as const,
+        from: 'a/order#Process_Order',
+        to: BILLING,
+      };
+      const { user } = setup('/projects/demo/open-questions', {
+        list: [
+          asked({
+            ...named,
+            primary: true,
+            label: 'Ja, verknüpfen mit …',
+            suggested: [BILLING],
+            proposals: [proposal],
+          }),
+        ],
+      });
       const item = await row(SUB);
-      await fromMenu(user, item, 'Mit anderem Prozess verknüpfen …');
+      await user.click(primary(item));
       const panel = await within(item).findByTestId('question-action-panel');
-      expect(options(panel)[0]).toBe(BILLING);
-      expect(options(panel)).not.toContain('a/order#Process_Order');
-      expect(sections(panel)).toEqual(['Heißt genauso', 'Alle Prozesse']);
-      expect(within(panel).getAllByTestId('action-option')[0]!.textContent).toBe(
-        'Rechnungsstellung – b/billing, heißt genauso',
-      );
-      await user.click(within(panel).getAllByTestId('action-option')[1]!);
-      expect(within(panel).getByTestId('action-preview').textContent).toMatch(
-        /^Legt eine angenommene Relation „Auftrag“ → „.+“ an\.$/,
+      await waitFor(() => expect(options(panel)).toEqual([BILLING]));
+      await user.click(within(panel).getAllByTestId('action-option')[0]!);
+      expect(within(panel).getByTestId('action-preview').textContent).toBe(
+        'Nimmt den Vorschlag „Auftrag“ → „Rechnungsstellung“ an.',
       );
     });
 
     it('takes a no with one click, shown as such under „Erledigte zeigen“', async () => {
       const { calls, user } = setup('/projects/demo/open-questions', { list: [asked()] });
       const item = await row(SUB);
-      await user.click(
-        within(item).getByRole('button', { name: /^Nein, steht für keinen Prozess/ }),
-      );
+      await user.click(within(item).getByRole('button', { name: /^Nein, steht nicht dafür/ }));
       expect((await toastAction('Mit Nein beantwortet')).textContent).toBe('Rückgängig');
       expect(posts(calls, `${BASE}/${SUB}/actions`)[0]!.body).toEqual({ type: 'outside' });
       const done = await screen.findByTestId('open-questions-done');
       await user.click(done.querySelector('summary')!);
       const line = await within(done).findByTestId('open-question');
       expect(within(line).getByTestId('question-state').textContent).toBe(
-        'Steht für keinen Prozess der Landschaft',
+        'Steht für keinen gleichnamigen Prozess',
       );
+      expect(within(line).getByTestId('question-withdraw-mark').textContent).toBe(
+        'Antwort zurücknehmen',
+      );
+      await user.click(within(line).getByTestId('question-withdraw-mark'));
+      expect(await findToast('Antwort zurückgenommen')).toBeDefined();
     });
   });
 

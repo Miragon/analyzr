@@ -26,6 +26,7 @@ import {
 import {
   HOLD_ANSWER_LABEL,
   isInformationalKind,
+  NO_PROCESS_LABEL,
   OPEN_QUESTION_ANSWER_ROLE_LABELS,
   OPEN_QUESTION_KIND_LABELS,
 } from '@analyzr/contracts/open-question-labels';
@@ -358,10 +359,15 @@ function groupOfKind(kind: OpenQuestionKind | null, informational: boolean): str
 
 // --------------------------------------------------------------- Markdown
 
-const ROLE_LABELS = new Set([
-  OPEN_QUESTION_ANSWER_ROLE_LABELS.note,
+/** The labels of an answer that ends the question: an outside mark, by what it says there. */
+const ENDING_LABELS: ReadonlySet<string> = new Set([
   OPEN_QUESTION_ANSWER_ROLE_LABELS['outside-mark'],
+  NO_PROCESS_LABEL,
+]);
+const ROLE_LABELS: ReadonlySet<string> = new Set([
+  OPEN_QUESTION_ANSWER_ROLE_LABELS.note,
   HOLD_ANSWER_LABEL,
+  ...ENDING_LABELS,
 ]);
 const ANSWER = new RegExp(
   `^(.+?) \\((\\d\\d\\.\\d\\d\\.\\d{4})(, ${MD_WITHDRAWN} am \\d\\d\\.\\d\\d\\.\\d{4})?\\)(?:: )?`,
@@ -475,9 +481,8 @@ function markdownItem(m: MarkdownItem): QuestionItem {
     if (b[0] === MD_INFORMATIONAL) informational = true;
     const a = ANSWER.exec(b[0] ?? '');
     if (a && ROLE_LABELS.has(a[1] ?? '')) {
-      const role = a[1];
       const text = unescapeMarkdown([(b[0] ?? '').slice(a[0].length), ...b.slice(1)]);
-      if (role === OPEN_QUESTION_ANSWER_ROLE_LABELS['outside-mark']) {
+      if (ENDING_LABELS.has(a[1] ?? '')) {
         if (a[3] === undefined) answered = true;
       } else if (text !== '') {
         latestNote = { text, date: a[2] ?? null };

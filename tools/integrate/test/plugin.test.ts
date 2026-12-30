@@ -273,7 +273,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   '0.1.22': '1c759e130fb4d1b4392a74b6fe0a108eef229d759bc59697aa7623b39f2a6b2a',
   // Facts v2 step 2: the kind `same-name-process` with its texts in both bundles, and analyzr.mjs
   // prints the processes of the same name under a question. No command, skill or other script changed.
-  '0.1.23': 'e64d03bd508a37ab56587956ba397340a42c4f25d89a36b792f4125a2b86ab86',
+  '0.1.23': '877ef3c99caf3621c0c7286ee1069435fc2d45760f7ff38b4593f0e11ab1c1d6',
 };
 
 async function pluginFiles(): Promise<string[]> {

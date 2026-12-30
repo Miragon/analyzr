@@ -15500,7 +15500,7 @@ function amendLines(q) {
 		});
 	});
 }
-const ANSWERED = "  [answered: outside the landscape]";
+const markSays = (kind) => kind === "same-name-process" ? "stands for no process of its name" : "outside the landscape";
 function formatQuestions(items, names = new Map()) {
 	const rows = [{
 		id: "id",
@@ -15516,7 +15516,7 @@ function formatQuestions(items, names = new Map()) {
 		kind: q.kind,
 		model: modelColumn(q),
 		action: primaryAction(q),
-		question: `${oneLine(q.subjectLabel)}: ${oneLine(q.text)}${q.state === "answered" ? ANSWERED : ""}`,
+		question: `${oneLine(q.subjectLabel)}: ${oneLine(q.text)}${q.state === "answered" ? `  [answered: ${markSays(q.kind)}]` : ""}`,
 		suggestions: [
 			...withSuggestions(q).flatMap((a) => [`      suggested for ${a.type}: ${a.suggested.map((ref) => targetLabel(ref, names)).join(", ")}`, ...(a.proposals ?? []).map((p) => `        ${p.target}: accepts the ${p.type} proposal ${p.from} → ${p.to} (${p.relation})`)]),
 			...sameNamed(q).length > 0 ? [`      same name, for link: ${sameNamed(q).map((ref) => targetLabel(ref, names)).join(", ")}`] : [],
@@ -15540,7 +15540,7 @@ function summarizeQuestions(where, items) {
 	const count = `${items.length} open question${items.length === 1 ? "" : "s"}`;
 	const answered = items.filter((q) => q.state === "answered").length;
 	const groups = OpenQuestionGroup.options.map((g) => [g, items.filter((q) => q.group === g).length]).filter(([, n]) => n > 0).map(([g, n]) => `${g} ${n}`);
-	return `${where}: ${count}${kinds.length === 0 ? "" : ` (${kinds.join(", ")})`}${answered === 0 ? "" : `, ${answered} answered (outside the landscape)`}${groups.length === 0 ? "" : `; groups: ${groups.join(", ")}`}`;
+	return `${where}: ${count}${kinds.length === 0 ? "" : ` (${kinds.join(", ")})`}${answered === 0 ? "" : `, ${answered} answered`}${groups.length === 0 ? "" : `; groups: ${groups.join(", ")}`}`;
 }
 function scope$1(project, filter) {
 	const parts = [
@@ -15989,7 +15989,7 @@ function warningLines(r) {
 }
 function itemLine$1(r) {
 	if (r.question === null) return "  the question is resolved and leaves the list";
-	return r.question.state === "answered" ? "  the question is answered (outside the landscape)" : "  the question is still open";
+	return r.question.state === "answered" ? `  the question is answered (${markSays(r.question.kind)})` : "  the question is still open";
 }
 function relationLine(effect, r) {
 	return effect === "manual" ? `  wrote the accepted manual relation ${r.from} → ${r.to} (${r.id})` : `  accepted the ${r.type} proposal ${r.from} → ${r.to} (${r.id})`;
@@ -16039,8 +16039,9 @@ function markLines(q, r) {
 }
 function formatOutside(project, q, r) {
 	const mark = r.answer?.id ?? "?";
+	const did = q.kind === "same-name-process" ? "answered with no" : "marked outside the landscape";
 	return `${[...[
-		r.result === "applied" ? `${project}: ${q.id} marked outside the landscape (${mark})` : `${project}: ${q.id} unchanged: marked outside the landscape already (${mark})`,
+		r.result === "applied" ? `${project}: ${q.id} ${did} (${mark})` : `${project}: ${q.id} unchanged: ${did} already (${mark})`,
 		questionLine(q),
 		...markLines(q, r),
 		`  undo with: analyzr questions outside ${q.id} -p ${project} --undo ${mark}`
@@ -16048,7 +16049,7 @@ function formatOutside(project, q, r) {
 }
 function formatWithdrawal(project, r) {
 	const { answer, question } = r;
-	const head = `${project}: outside mark ${answer.id} on ${question.id}`;
+	const head = `${project}: ${question.kind === "same-name-process" ? "answer" : "outside mark"} ${answer.id} on ${question.id}`;
 	const agents = answer.beforeAgents !== true && reachesAgents(question);
 	return `${[
 		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,

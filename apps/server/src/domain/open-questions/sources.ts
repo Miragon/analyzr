@@ -124,7 +124,11 @@ export function findingQuestions(ix: OpenQuestionIndex): Draft[] {
                   target.trim() === ''
                     ? 'Im Modell ist kein Ziel eingetragen.'
                     : `Das eingetragene Ziel ${quoteDe(target)} gibt es in keinem Modell.`,
-                  sameNameText(ix, processesNamedLike(ix, 'call-target-unknown', first)),
+                  sameNameText(
+                    ix,
+                    processesNamedLike(ix, 'call-target-unknown', first),
+                    'die Aufrufaktivität',
+                  ),
                 ]
                   .filter((part) => part !== '')
                   .join(' '),

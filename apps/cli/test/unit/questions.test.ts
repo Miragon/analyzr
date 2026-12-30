@@ -18,6 +18,7 @@ import { actionCommand } from '../../src/commands/questions-answer.ts';
 import {
   contactWarning,
   formatQuestions,
+  hasSuggestions,
   parseFilter,
   parseFormat,
   primaryAction,
@@ -372,7 +373,7 @@ describe('analyzr questions (actions in the table)', () => {
         `      suggested for link: „Briefversand über Druckdienstleister“ (${BRIEF}), ${DRUCK}`,
         '  q-0000000000000002        1  black-box-partner     finanzen/gutschrift  Liegt außerhalb der Landschaft (outside)  „Bank“ in „finanzen/gutschrift“: Ist „Bank“ ein externer Partner?  [answered: outside the landscape]',
         '  q-0000000000000003        1  undocumented-process  finanzen/gutschrift  Notiz hinzufügen (note)                   „Gutschrift“: Was leistet der Prozess „Gutschrift“?',
-        'p: 3 open questions (black-box-partner 1, call-target-unknown 1, undocumented-process 1), 1 answered (outside the landscape); groups: ask 3',
+        'p: 3 open questions (black-box-partner 1, call-target-unknown 1, undocumented-process 1), 1 answered; groups: ask 3',
         '',
       ].join('\n'),
     );
@@ -446,6 +447,21 @@ describe('analyzr questions (actions in the table)', () => {
       `      suggested for link: ${BRIEF}, ${DRUCK}`,
       '      same name, for link: „Neu“ (x/y#P_Neu)',
     ]);
+    // Names alone are worth reading the landscape for.
+    const alone: OpenQuestion = {
+      ...sameName,
+      kind: 'same-name-process',
+      state: 'answered',
+      actions: [
+        { type: 'link', primary: true, label: 'Ja, verknüpfen', suggested: [], sameName: [BRIEF] },
+      ],
+    };
+    expect(hasSuggestions([alone])).toBe(true);
+    expect(hasSuggestions([{ ...alone, actions: [] }])).toBe(false);
+    // The mark on it is its no.
+    expect(formatQuestions([alone])[1]).toMatch(
+      / {2}\[answered: stands for no process of its name\]$/,
+    );
     // The proposals a link to a suggested target accepts, under it.
     const [first] = ACTIONS;
     if (!first) throw new Error('no item');

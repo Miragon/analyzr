@@ -114,10 +114,11 @@ export const OPEN_QUESTION_ANSWER_ROLE_LABELS: Readonly<Record<OpenQuestionAnswe
 export const HOLD_ANSWER_LABEL = 'Antwort';
 
 /**
- * The „no“ to a `same-name-process` item, stored as its outside mark: what
- * the subprocess stands for is no process of the landscape.
+ * The „no“ to a `same-name-process` item, stored as its outside mark: the
+ * subprocess stands for none of the processes named like it (for another,
+ * or for none).
  */
-export const NO_PROCESS_LABEL = 'Steht für keinen Prozess der Landschaft';
+export const NO_PROCESS_LABEL = 'Steht für keinen gleichnamigen Prozess';
 
 /**
  * The label of a stored answer on an item of this kind: a hold's notes are
@@ -205,7 +206,9 @@ export const OPEN_QUESTION_ACTION_LABELS = {
   linkSameName: 'Mit dem gleichnamigen Prozess verknüpfen',
   /** `link` with its one `target` on `same-name-process`: the item's question answered. */
   linkYes: 'Ja, verknüpfen',
-  /** `link` on `same-name-process` beside {@link linkYes}. */
+  /** The same with a picker: several of the name, or a proposal the link accepts. */
+  linkYesPick: 'Ja, verknüpfen mit …',
+  /** `link` on a pool beside {@link linkSameName}. */
   linkOther: 'Mit anderem Prozess verknüpfen …',
   /** `link` on `call-target-dynamic`: several possible targets. */
   linkTargets: 'Mögliche Ziele verknüpfen …',
@@ -228,7 +231,7 @@ export const OPEN_QUESTION_ACTION_LABELS = {
   /** `outside`. */
   outside: 'Liegt außerhalb der Landschaft',
   /** `outside` on `same-name-process`. */
-  noProcess: 'Nein, steht für keinen Prozess',
+  noProcess: 'Nein, steht nicht dafür',
   /** `requeue`. */
   requeue: 'Erneut einplanen',
   /** `fix-link`. */

@@ -417,6 +417,24 @@ describe('groups, slugs and selection', () => {
     }
   });
 
+  it('asks nobody what a no answered: a subprocess named like a process (M6 §3.12)', async () => {
+    const server = (await import(pathToFileURL(SERVER_EXPORT).href)) as ServerExport;
+    const items = JSON.parse(await fixture('json')) as Record<string, unknown>[];
+    const answered = items.find((q) => q.state === 'answered');
+    const [answer] = answered?.answers as Record<string, unknown>[];
+    const header = { projectName: 'Demo', asOf: new Date('2026-10-27T15:00:00.000Z'), filter: {} };
+    const read = (withdrawal: unknown) => {
+      const q = { ...answered, kind: 'same-name-process', answers: [{ ...answer, withdrawal }] };
+      const text = server.renderOpenQuestionsMarkdown([q], header);
+      expect(text).toContain('Steht für keinen gleichnamigen Prozess');
+      return readQuestionsMarkdown(text).items.map((x) => [x.state, leftOutReason(x)]);
+    };
+    expect(read(null)).toEqual([['answered', 'answered']]);
+    expect(read({ by: 'owner', seq: 99, at: '2026-10-27T16:00:00.000Z' })).toEqual([
+      ['open', null],
+    ]);
+  });
+
   it('warns when a hand-edited JSON is out of analyzr’s order', async () => {
     const items = JSON.parse(await fixture('json')) as unknown[];
     [items[0], items[1]] = [items[1], items[0]];

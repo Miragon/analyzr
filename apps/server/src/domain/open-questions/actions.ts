@@ -181,26 +181,61 @@ const NAMED_KINDS: ReadonlySet<OpenQuestionKind> = new Set([
 ]);
 
 /**
- * The links of a pool or an empty subprocess: where one process alone has
- * its name and no live proposal names another, first the `link` to it that
- * needs no picker (`target`), then the picker; else the picker alone,
- * primary where several have the name.
+ * The links of a pool: where one process alone has its name, first the
+ * `link` to it that needs no picker (`target`), then the picker. The picker
+ * alone where several have the name (primary), and where the one click would
+ * hide something: a live proposal the link accepts or passes over, or a flow
+ * whose partner is another process already.
  */
-function boxLinks(
-  ix: OpenQuestionIndex,
-  item: OpenQuestion,
-  labels: { one: string; other: string },
-): OpenQuestionAction[] {
+function poolLinks(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction[] {
   const picker = linkAction(ix, item, { primary: false, label: LABEL.link, pick: 'process' });
   const [target, ...more] = picker.sameName ?? [];
   if (target === undefined) return [picker];
-  if (more.length > 0 || (picker.suggested ?? []).some((ref) => ref !== target)) {
+  const elsewhere = directedAnchors(ix, item.kind, item.subject).some((anchor) =>
+    linkedElsewhere(ix, item.kind, anchor, target),
+  );
+  if (more.length > 0 || (picker.suggested ?? []).length > 0 || elsewhere)
     return [{ ...picker, primary: true }];
-  }
   return [
-    { ...picker, primary: true, label: labels.one, target },
-    { ...picker, label: labels.other },
+    { ...picker, primary: true, label: LABEL.linkSameName, target },
+    { ...picker, label: LABEL.linkOther },
   ];
+}
+
+/** Whether an accepted relation answers the item at the anchor with a process other than `target`. */
+const linkedElsewhere = (
+  ix: OpenQuestionIndex,
+  kind: LinkKind,
+  anchor: DirectedAnchor,
+  target: string,
+): boolean =>
+  (ix.relationsAt.get(anchor.ref) ?? []).some((r) => {
+    if (r.status !== 'accepted' || r.endpointState === 'missing' || !answersAt(kind, anchor, r))
+      return false;
+    const other = processKey(ix, otherEnd(anchor, r));
+    return other !== target && other !== processKey(ix, anchor.ref);
+  });
+
+/**
+ * The yes of a subprocess named like a process: a `link` to nothing but the
+ * processes of its name, without a picker where there is one and no live
+ * proposal it accepts.
+ */
+function sameNameLink(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction {
+  const link = linkAction(ix, item, { primary: true, label: LABEL.linkYesPick, pick: 'process' });
+  const names = new Set(link.sameName);
+  const suggested = (link.suggested ?? []).filter((ref) => names.has(ref));
+  const { proposals = [], ...rest } = link;
+  const own = proposals.filter((p) => names.has(p.target));
+  const [target, ...more] = link.sameName ?? [];
+  return {
+    ...rest,
+    suggested,
+    ...(own.length > 0 ? { proposals: own } : {}),
+    ...(target !== undefined && more.length === 0 && suggested.length === 0
+      ? { label: LABEL.linkYes, target }
+      : {}),
+  };
 }
 
 /**
@@ -747,18 +782,12 @@ function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAct
         ...pairAction(false, openUncoveredPairs(ix, subject.id)),
       ];
     case 'black-box-partner': {
-      const links =
-        directedAnchors(ix, item.kind, subject).length > 0
-          ? boxLinks(ix, item, { one: LABEL.linkSameName, other: LABEL.linkOther })
-          : [];
+      const links = directedAnchors(ix, item.kind, subject).length > 0 ? poolLinks(ix, item) : [];
       const named = links.some((a) => a.primary);
       return named ? [...links, outside(false)] : [outside(true), ...links];
     }
     case 'same-name-process':
-      return [
-        ...boxLinks(ix, item, { one: LABEL.linkYes, other: LABEL.linkOther }),
-        { ...outside(false), label: LABEL.noProcess },
-      ];
+      return [sameNameLink(ix, item), { ...outside(false), label: LABEL.noProcess }];
     case 'isolated-process':
       return [
         linkAction(ix, item, { primary: true, label: LABEL.link, pick: 'process' }),
@@ -816,6 +845,7 @@ export type LinkRefusal =
   | 'not-a-process'
   | 'same-process'
   | 'too-many-targets'
+  | 'action-not-offered'
   | 'not-a-pair'
   | 'no-anchor';
 
@@ -872,6 +902,9 @@ export function linkPlan(
     }
     if (action.pick === 'process' && !ix.processes.has(target)) {
       return refuse('not-a-process', `${target} is not a process`);
+    }
+    if (item.kind === 'same-name-process' && action.sameName?.includes(target) !== true) {
+      return refuse('action-not-offered', `${target} is not named like the subprocess`);
     }
     for (const anchor of anchors) {
       if (processKey(ix, target) === processKey(ix, anchor.ref)) {
@@ -946,12 +979,20 @@ function excerpt(text: string, max: number): string {
 /**
  * The rationale of a relation or placement an action writes or accepts
  * (German, from code): „Aus „Offene Fragen“: <Art> – <Frage und Grund,
- * gekürzt>“, then the note.
+ * gekürzt>“, then the note. Agents read it with the relation, so it tells
+ * nothing of a pool or subprocess without content they do not know of (M6
+ * §3.12): of a pool only the question, whose reason names boxes, of a
+ * subprocess only that the model refers to the process.
  */
 export function actionRationale(item: OpenQuestion, note: string | null): string {
-  const asked = item.detail === null ? item.text : `${item.text} ${item.detail}`;
-  const base = `Aus „Offene Fragen“: ${OPEN_QUESTION_KIND_LABELS[item.kind]} – ${excerpt(asked, RATIONALE_QUESTION_CHARS)}`;
+  const base = `Aus „Offene Fragen“: ${rationaleOf(item)}`;
   return note === null ? base : `${base}\n\n${note}`;
+}
+
+function rationaleOf({ kind, text, detail }: OpenQuestion): string {
+  if (kind === 'same-name-process') return 'Das Modell verweist auf diesen Prozess.';
+  const asked = detail === null || kind === 'black-box-partner' ? text : `${text} ${detail}`;
+  return `${OPEN_QUESTION_KIND_LABELS[kind]} – ${excerpt(asked, RATIONALE_QUESTION_CHARS)}`;
 }
 
 /** The texts `choose-copy` decides with (German, from code), naming the valid copy. */

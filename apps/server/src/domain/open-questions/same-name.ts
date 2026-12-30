@@ -32,23 +32,36 @@ export function processesNamedLike(
 }
 
 /**
- * „Genauso heißt der Prozess „Kunde“ im Modell „Einkauf“.“, the model only
- * where it is named otherwise; several by number, with their models where
- * those have names of their own. Empty without one.
+ * „Der Prozess „Kunde“ im Modell „Einkauf“ heißt genauso wie der Pool.“, the
+ * model only where it is named otherwise; „Der Pool des Prozesses …“ and
+ * „Das Modell des Prozesses …“ where that is what has the name. Several by
+ * number, with their models where those have names of their own. Empty
+ * without one.
+ *
+ * @param what the pool, subprocess or call, in the nominative
  */
-export function sameNameText(ix: OpenQuestionIndex, named: readonly NamedProcess[]): string {
+export function sameNameText(
+  ix: OpenQuestionIndex,
+  named: readonly NamedProcess[],
+  what: string,
+): string {
   const [first] = named;
   if (first === undefined) return '';
   const titles = [...new Set(named.map((p) => ix.modelTitle(ix.modelOf(p.ref))))];
   if (named.length === 1) {
     const [title = ''] = titles;
-    const place =
-      normalizeKey(title) === normalizeKey(first.name) ? '' : ` im Modell ${quoteDe(title)}`;
-    return `Genauso heißt der Prozess ${quoteDe(first.name)}${place}.`;
+    const told = first.by === 'model' || normalizeKey(title) === normalizeKey(first.name);
+    const place = told ? '' : ` im Modell ${quoteDe(title)}`;
+    const whose = {
+      process: 'Der Prozess',
+      pool: 'Der Pool des Prozesses',
+      model: 'Das Modell des Prozesses',
+    };
+    return `${whose[first.by]} ${quoteDe(first.name)}${place} heißt genauso wie ${what}.`;
   }
   const models =
     titles.length === named.length
       ? ` in den Modellen ${titles.slice(0, -1).map(quoteDe).join(', ')} und ${quoteDe(titles.at(-1) ?? '')}`
       : '';
-  return `Genauso heißen ${named.length} Prozesse${models}.`;
+  return `${named.length} Prozesse${models} heißen genauso wie ${what}.`;
 }

@@ -48,9 +48,9 @@ import { MAX_VALUE_CHAIN_ID_CHARS } from './value-chains.ts';
  *
  * The gap signals, computed from the head facts (M6 §4.3):
  * - `black-box-partner`: a message flow ends outside every process of its file (a pool without a process, as far as facts v1 tell);
- * - `same-name-process` (M6 §3.12): a subprocess without content that no message flow ends at is
- *   named exactly like one to three processes, none of which its own process has an accepted
- *   relation to;
+ * - `same-name-process` (M6 §3.12): a subprocess without content is named exactly like one to
+ *   three processes, none of which its own process has an accepted relation to, and no
+ *   `black-box-partner` item on it offers them;
  * - `unlabelled-boundary`: a process with a none start or none end event without a label;
  * - `message-without-name`: a message endpoint without a message name and without a message flow, not already a `message-partner-missing` finding (off in S4: it duplicated that finding on every model checked; the kind stays reserved);
  * - `undocumented-process`: a process without documentation;
@@ -536,7 +536,7 @@ export const OpenQuestionAction = z
     /**
      * Processes named exactly like the item's pool, subprocess or call (`link`
      * with a process picker, M6 §3.12): the picker lists them next, under
-     * „Heißt genauso“. Absent without one.
+     * „Heißt genauso“. The only targets on `same-name-process`. Absent without one.
      */
     sameName: z.array(Ref).optional(),
     /** The one target of a `link` that needs no picker: the only process of that name. */

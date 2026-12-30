@@ -320,6 +320,25 @@ describe('a subprocess named like a process', () => {
       },
     ]);
     expect(await sameName('yes')).toEqual([]);
+    // Agents see the relation and why a person made it, nothing of the subprocess.
+    const agent = asAgent(t, (await t.createToken('yes', SCOPES)).secret);
+    const claimed = JSON.stringify(await claim(agent, { projectId: 'yes', max: 2 }));
+    expect(claimed).toContain('Aus „Offene Fragen“: Das Modell verweist auf diesen Prozess.');
+    expect(claimed).not.toMatch(/Sub_Mahnung|eilprozess|genauso/);
+  });
+
+  it('is linked to no process of another name', async () => {
+    await project('else');
+    const [q] = await sameName('else');
+    if (!q) throw new Error('not asked');
+    const res = await t.asOwner(api('else', `/open-questions/${q.id}/actions`), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'link', targets: [`${SALES}#Process_Verkauf`] }),
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ reason: 'action-not-offered' });
+    expect((await sameName('else')).map((x) => x.id)).toEqual([q.id]);
   });
 
   it('is answered by a no, which is taken back and never reaches an agent', async () => {

@@ -189,6 +189,9 @@ describe('„Passt vermutlich“ (UX4)', () => {
       ['Rücklastschrift', 'Passt vermutlich'],
       ['Auftrag anlegen', 'Alle Prozesse'],
     ]);
+    // nothing but these, where a question takes no other
+    const only = ['finanzen/gutschrift#Process_Gut'];
+    expect(processChoices(landscape, { sameName: only, only }).map((c) => c.ref)).toEqual(only);
     // generic and technical words alone fit nothing
     expect(likely(['Daten senden', 'Process_1'])).toEqual([]);
     const all = processChoices(landscape, { hints: ['Forderung an Inkasso übergeben'] });

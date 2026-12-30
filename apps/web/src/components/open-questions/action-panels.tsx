@@ -573,6 +573,8 @@ export function LinkPanel(props: PanelProps) {
         ? processChoices(facts, {
             suggested,
             sameName: action.sameName ?? [],
+            // The yes to „Steht der Teilprozess für …?“ takes no other process.
+            ...(q.kind === 'same-name-process' ? { only: action.sameName ?? [] } : {}),
             exclude: linkExclusions(facts, q, action),
             hints,
           })

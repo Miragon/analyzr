@@ -1249,19 +1249,29 @@ nothing and is not used. Nothing is linked by name: a person decides each time.
 
 - **`same-name-process`** „Teilprozess heißt wie ein Prozess“, a new signal: „Steht der Teilprozess
   für den Prozess „Mahnwesen“?“ for a subprocess without content, with „Ja, verknüpfen“ (one click,
-  no picker), „Nein, steht für keinen Prozess“ beside it and „Mit anderem Prozess verknüpfen …“ in
-  the menu; where two or three processes have the name, a picker with them first. The link is a
-  manual relation from the process the subprocess lies in, as the model view's „Verknüpfen mit …“
-  writes it, since no relation can end at the subprocess before step 4. The question goes with any
-  accepted relation from that process to one of the named ones, and comes back when another process
-  takes the name. A subprocess a message flow ends at is not asked about twice: its
-  `black-box-partner` item offers the same.
-- **„Nein“** is the item's outside mark, worded for this kind. No answer to it reaches an agent
-  (`agentsNever`): a claim says nothing of the subprocess, so the answer would have no subject.
+  no picker) and „Nein, steht nicht dafür“. „Ja, verknüpfen mit …“ opens a picker of these processes
+  alone where two or three have the name, or where an agent proposes the link, so that nobody
+  accepts a proposal unseen. The link is a manual relation from the process the subprocess lies in,
+  as the model view's „Verknüpfen mit …“ writes it, since no relation can end at the subprocess
+  before step 4. The question names the process as every list does, and the reason says whose name
+  it is: the process's, its pool's or its model's.
+- **What ends it:** any accepted relation from that process to one of the named ones, or a no. The
+  no is asked again when the processes of the name change, one more or one fewer, since an answer
+  does not keep which processes it was about. Another process than the named ones is linked in the
+  model view: linked here, it would leave this question open.
+- **At a message flow's end** a subprocess has a `black-box-partner` item. Where that one offers the
+  process, linked from the flow's other end, the subprocess is not asked about itself, so the link
+  from its own process is up to whoever answers there. Where that one cannot link (the other end is
+  a box too) or there is none (a lane lists the subprocess), this question is asked.
+- **„Nein“** is the item's outside mark, worded for this kind: „Steht für keinen gleichnamigen
+  Prozess“. No answer reaches an agent (`agentsNever`): a claim says nothing of the subprocess, so
+  the answer would have no subject. A yes is a relation, and agents read its rationale with it: it
+  says „Das Modell verweist auf diesen Prozess.“ and nothing of the subprocess; that of a pool's
+  link quotes the question without its reason, which names boxes.
 - **`black-box-partner`** at a pool named like a process: „Mit dem gleichnamigen Prozess verknüpfen“
-  comes first and „Liegt außerhalb der Landschaft“ second. Where an agent proposes another process,
-  the picker shows both instead. The question's `text` and id stay; only its detail tells of the
-  process.
+  comes first and „Liegt außerhalb der Landschaft“ second. The picker alone is offered where the
+  click would hide something: a proposal, or a flow whose partner is another process already. The
+  question's `text` and id stay; only its detail tells of the process.
 - **`call-target-unknown`:** the picker lists the processes named like the call under „Heißt
   genauso“, before „Passt vermutlich“, and the detail names them. „Im Modell eintragen“ works as
   before.
@@ -1356,7 +1366,7 @@ and `no-link`, §4.6) and these new signals, computed from head facts:
 | Signal | Rule | Question it asks |
 |---|---|---|
 | `black-box-partner` | a message flow (`MessageFlowInfo.from/to`) ends at a participant that no process fact names as its `attrs.participantId` | external partner or a missing model? (by its own name since §3.12, without one „Pool in „…““; S4 showed its id) |
-| `same-name-process` (§3.12) | a subprocess without content, at no message flow's end, is named exactly like one to three processes, none of which its own process has an accepted relation to | does it stand for that process? |
+| `same-name-process` (§3.12) | a subprocess without content is named exactly like one to three processes, none of which its own process has an accepted relation to and no `black-box-partner` item on it offers | does it stand for that process? |
 | `unlabelled-boundary` | a process whose none start or none end events have no label | what starts or ends it? (trigger relations need labelled none events) |
 | `message-without-name` | a message event without a `messageRef` name | which message? (no key-tier pairing possible) |
 | `undocumented-process` | a process fact without documentation | what does it do? (agents' main evidence for placements) |
@@ -1599,7 +1609,7 @@ call of a CMMN case (`camunda:caseRef`, no `calledElement`) also arrives as „A
 | `summary-note`, `descriptive-model` (informational) | none | – | – | with their source (a newer submission, a new revision) |
 | `unjudged` „Paare ohne Urteil“ | `requeue` „Erneut einplanen“ | `link` „Paar verknüpfen …“ (`pick: 'pair'`: one of the listed pairs) | `requeueAnalyses` for the analysed model (existing, permission `write`); as for `link` above | when every listed pair has a current judgement or a settling decision (existing rule, `submissionQuestions`), or (S5c-1) an accepted relation of any type between its two refs, so a manual link from „Paar verknüpfen …“ answers its pair |
 | `black-box-partner` „Pool ohne Prozess“ | `outside`, next to „Im Modell zeigen“ (the model view at `?element=<box>`, where the canvas highlights and names the pool) | `link` „Verknüpfen mit …“ (process picker): one relation per anchor of the box's flows (below), directed like its flow, in one transaction; offered while at least one anchor exists. First, and with one click, where exactly one process has the box's name (§3.12) | an answer row; as for `link` above, per anchor | `answered`; R1 |
-| `same-name-process` „Teilprozess heißt wie ein Prozess“ (§3.12) | `link` „Ja, verknüpfen“ to the one process of the name; with two or three, „Verknüpfen mit …“ | `link` „Mit anderem Prozess verknüpfen …“, `outside` „Nein, steht für keinen Prozess“ | as for `link` above, from the process the subprocess lies in; an answer row | an accepted relation from that process to one of the named ones; `answered` |
+| `same-name-process` „Teilprozess heißt wie ein Prozess“ (§3.12) | `link` „Ja, verknüpfen“ to the one process of the name; with two or three, or a proposal, „Ja, verknüpfen mit …“ and only those | `outside` „Nein, steht nicht dafür“ | as for `link` above, from the process the subprocess lies in; an answer row | an accepted relation from that process to one of the named ones; `answered` |
 | `unlabelled-boundary` „Start oder Ende ohne Namen“ | `amend` `event-name` „Namen eintragen …“, one target per unnamed none start or end event of the process (S5c-2; in S5c-1 only the note) | – | the amendment | the facts change |
 | `message-without-name` (off since S4, reserved) | `amend` `message-name` (S5c-2) | `link`, `outside` | as for `message-partner-missing` | the facts change |
 | `undocumented-process` „Prozess ohne Dokumentation“ | `amend` `process-documentation` „Dokumentation ergänzen …“ (S5c-2; in S5c-1 only the note) | – | the amendment | the facts change |
@@ -1677,7 +1687,8 @@ proposal; an agent's proposal), `decideRelation` accepts that relation as the hu
 (rationale from code), so the typed pair is settled and judge-once stops assigning it
 (`judgements.ts` `isAssignedRelation` skips `manual` relations, so a second, manual relation
 would leave it open); otherwise `acceptManual` writes a `manual` relation, accepted at once, the
-rationale German and from code: „Aus „Offene Fragen“: <Art> – <Frage, gekürzt>“, plus the note.
+rationale German and from code: „Aus „Offene Fragen“: <Art> – <Frage, gekürzt>“ (nothing of a box
+without content, §3.12), plus the note.
 The pickers list the targets of such live relations first, under „Vorgeschlagen“ (the action's
 `suggested`). For a process picker the target is the process of the relation's other end, and a
 link to it accepts every live typed relation from the anchor (in the link's direction, R1) into

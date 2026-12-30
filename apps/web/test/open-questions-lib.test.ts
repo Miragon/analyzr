@@ -533,18 +533,14 @@ describe('open questions: cards (UX2b)', () => {
         kind: 'same-name-process',
         actions: [
           { type: 'link', primary: true, label: 'Ja, verknüpfen', target: 'b/billing#P', sameName },
-          { type: 'link', primary: false, label: 'Mit anderem Prozess verknüpfen …', sameName },
-          { ...OUTSIDE, label: 'Nein, steht für keinen Prozess' },
+          { ...OUTSIDE, label: 'Nein, steht nicht dafür' },
           NOTE,
         ],
       }),
     );
     expect(arranged.primary?.label).toBe('Ja, verknüpfen');
-    expect(arranged.secondary?.label).toBe('Nein, steht für keinen Prozess');
-    expect(arranged.menu.map((c) => c.label)).toEqual([
-      'Mit anderem Prozess verknüpfen …',
-      'Notiz hinzufügen',
-    ]);
+    expect(arranged.secondary?.label).toBe('Nein, steht nicht dafür');
+    expect(arranged.menu.map((c) => c.label)).toEqual(['Notiz hinzufügen']);
   });
 
   it('shows the documentation beside the step where the agent found the process unclear (M6 S7)', () => {

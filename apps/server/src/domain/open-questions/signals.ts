@@ -154,7 +154,11 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
             : 'Der Pool hat im Modell keinen Prozess') +
           [
             ': ein externer Partner, oder ein Prozess, dessen Modell fehlt.',
-            sameNameText(ix, processesNamedLike(ix, 'black-box-partner', box)),
+            sameNameText(
+              ix,
+              processesNamedLike(ix, 'black-box-partner', box),
+              ix.emptyBoxAt(box)?.kind === 'subprocess' ? 'der Teilprozess' : 'der Pool',
+            ),
             `Nachrichtenflüsse: ${listed.join('; ')}.`,
           ]
             .filter((part) => part !== '')
@@ -276,14 +280,17 @@ function messagesWithoutName(ix: OpenQuestionIndex): Draft[] {
  * `same-name-process` (M6 §3.12): a subprocess without content that is named
  * exactly like a process, as exports draw a link to another diagram. A
  * question, never a relation: the name alone decides nothing. None where
- * its process has an accepted relation to one of them already, nor where a
- * message flow ends at it (its `black-box-partner` item offers the same).
+ * its process has an accepted relation to one of them already, nor where its
+ * `black-box-partner` item offers the process, linked from the other end of
+ * its message flow.
  */
 function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
   const out: Draft[] = [];
   for (const model of ix.input.projectFacts.models) {
     for (const box of model.emptyBoxes ?? []) {
-      if (box.kind !== 'subprocess' || ix.messageFlowsAt(box.ref).length > 0) continue;
+      if (box.kind !== 'subprocess') continue;
+      if (ix.isBlackBox(box.ref) && processesNamedLike(ix, 'black-box-partner', box.ref).length > 0)
+        continue;
       const named = processesNamedLike(ix, 'same-name-process', box.ref);
       const [first] = named;
       const place = ix.boxPlace(box.ref);
@@ -296,7 +303,8 @@ function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
         source: 'signal',
         subject: { type: 'ref', id: box.ref },
         subjectLabel: `${ix.boxName(box.ref)} in ${quoteDe(place)}`,
-        // Asked again when another process takes the name, or the subprocess gets another one.
+        // Asked again when the processes of the name change, one more or one fewer, and when the
+        // subprocess gets another one: an answer does not keep which processes it was about.
         version: [normalizeKey(box.name), ...targets].join('|'),
         modelKeys: sorted([model.modelKey, ...named.map((p) => ix.modelOf(p.ref))]),
         text:
@@ -305,7 +313,7 @@ function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
             : 'Steht der Teilprozess für einen der gleichnamigen Prozesse?',
         detail:
           'Der Teilprozess hat im Modell keinen Inhalt; oft steht so einer für ein anderes ' +
-          `Diagramm. ${sameNameText(ix, named)}`,
+          `Diagramm. ${sameNameText(ix, named, 'der Teilprozess')}`,
         refs: [box.ref, ...targets],
         raisedBy: rule(ix, model.modelKey),
         anchors: { refs: [box.ref] },

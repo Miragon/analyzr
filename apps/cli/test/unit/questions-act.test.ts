@@ -317,6 +317,18 @@ describe('analyzr questions outside', () => {
     );
   });
 
+  it('calls the mark on a subprocess named like a process a no', async () => {
+    const q = question({ kind: 'same-name-process', agentsNever: true });
+    const no = result({
+      question: { ...q, state: 'answered', answers: [mark()] },
+      answer: mark(),
+    });
+    const t = owner(api([q], () => json(no, 201)).fetch);
+    expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], t.io)).toBe(0);
+    expect(t.out()).toContain(`p: ${Q1} answered with no (${MARK})\n`);
+    expect(t.out()).not.toContain('outside the landscape');
+  });
+
   it('says unchanged for a marked item, prints the warning and --json the result', async () => {
     const unchanged = result({ result: 'unchanged', question: question(), answer: mark() });
     const u = owner(api([question()], () => json(unchanged)).fetch);

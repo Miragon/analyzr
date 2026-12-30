@@ -993,7 +993,7 @@ describe('analyzr questions (subcommands)', () => {
       '„A“ → „B“: Wer verschickt die Mahnung?  [answered: outside the landscape]\n',
     );
     expect(t.out()).toContain(
-      'p: 2 open questions (call-target-unknown 1, held 1), 1 answered (outside the landscape); groups: ask 2\n',
+      'p: 2 open questions (call-target-unknown 1, held 1), 1 answered; groups: ask 2\n',
     );
   });
 });

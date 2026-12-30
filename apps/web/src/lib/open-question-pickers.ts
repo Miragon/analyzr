@@ -15,7 +15,7 @@ import { endpointRole, processRefOf } from './endpoints';
 import { bestFits } from './generic-names';
 import { OUTSIDE_LABEL, RELATION_TYPES } from './labels';
 import { OUTSIDE_STEP } from './limits';
-import { reachesAgents, repeatedBeforeAgents } from './open-question-answers';
+import { reachesAgents, repeatedBeforeAgents, saysNo } from './open-question-answers';
 import { splitRef, type RefResolver } from './refs';
 
 /**
@@ -139,11 +139,14 @@ export function processChoices(
   {
     suggested = [],
     sameName = [],
+    only,
     exclude = [],
     hints = [],
   }: {
     suggested?: readonly string[];
     sameName?: readonly string[];
+    /** Nothing but these. */
+    only?: readonly string[];
     exclude?: readonly (string | null)[];
     /** What the item names: the call's label and its unresolved value, an endpoint's name. */
     hints?: readonly string[];
@@ -153,7 +156,7 @@ export function processChoices(
   const all = new Map<string, ProcessChoice>();
   for (const m of facts) {
     for (const p of m.processes) {
-      if (skip.has(p.ref)) continue;
+      if (skip.has(p.ref) || only?.includes(p.ref) === false) continue;
       all.set(p.ref, {
         ref: p.ref,
         name: p.name ?? p.participantName ?? p.processId,
@@ -456,7 +459,7 @@ export function actionToast(
   const decided = result.relations.filter((r) => r.effect === 'decision').map((r) => r.relation);
   switch (type) {
     case 'outside':
-      if (kind === 'same-name-process')
+      if (saysNo(kind))
         return result.result === 'unchanged'
           ? {
               tone: 'info',

@@ -225,6 +225,14 @@ export function repeatedBeforeAgents(
     : 'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.';
 }
 
+/** Whether an outside mark on an item of this kind is the no to its question (M6 §3.12). */
+export const saysNo = (kind: OpenQuestion['kind'] | undefined): boolean =>
+  kind === 'same-name-process';
+
+/** What the texts call an outside mark on an item of this kind: „Markierung“, a no „Antwort“. */
+export const markWord = (kind: OpenQuestion['kind'] | undefined): string =>
+  saysNo(kind) ? 'Antwort' : 'Markierung';
+
 /**
  * What taking an outside mark back did. Where agents judged with it, the mark
  * may be all that kept the question listed (an agent ruled the pair out, M6
@@ -353,20 +361,27 @@ export function noteEffectText(
 
 /**
  * The answers of an item in one line, by how they count: „2 Notizen“,
- * „1 Notiz · Als außerhalb markiert“, „Markierung zurückgenommen“; a hold's
- * notes are its answers („2 Antworten“, `answer`).
+ * „1 Notiz · Als außerhalb markiert“, „Markierung zurückgenommen“; by the
+ * item's kind a hold's notes are its answers („2 Antworten“), and a no is no
+ * mark („Mit Nein beantwortet“).
  */
 export function answersSummaryText(
   answers: readonly Pick<OpenQuestionAnswer, 'role' | 'withdrawal'>[],
-  answer = false,
+  kind?: OpenQuestion['kind'],
 ): string {
   const notes = answers.filter((a) => a.role === 'note').length;
   const marks = answers.filter((a) => a.role === 'outside-mark');
   const live = marks.some((a) => a.withdrawal === null);
-  const [one, many] = answer ? ['Antwort', 'Antworten'] : ['Notiz', 'Notizen'];
+  const [one, many] = kind === 'held' ? ['Antwort', 'Antworten'] : ['Notiz', 'Notizen'];
   return [
     notes === 0 ? null : notes === 1 ? `1 ${one}` : `${notes} ${many}`,
-    marks.length === 0 ? null : live ? 'Als außerhalb markiert' : 'Markierung zurückgenommen',
+    marks.length === 0
+      ? null
+      : live
+        ? saysNo(kind)
+          ? 'Mit Nein beantwortet'
+          : 'Als außerhalb markiert'
+        : `${markWord(kind)} zurückgenommen`,
   ]
     .filter((p) => p !== null)
     .join(' · ');
