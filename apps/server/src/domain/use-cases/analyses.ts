@@ -1298,10 +1298,14 @@ export function analysisUseCases(deps: UseCaseDeps) {
           ).map(({ stance }) => stance.id),
         );
         let withdrawn = 0;
+        const decided = settledPairs(relations.values());
         for (const relation of [...relations.values()]) {
           if (relation.type === 'manual' || !touches(relation, task.modelKey)) continue;
           const pair = relationPair(relation);
           const key = pairKey(pair);
+          // Open beside a link a person drew: no claim is assigned the pair, so nobody judged it.
+          // Obsolete, a `compatible` pair would be nobody's once that link is taken back.
+          if (decided.has(key) && isAssignedRelation(relation) && !answered(key)) continue;
           const spokenOf = notes.has(key) || answers.ofPair(pair).length > 0;
           let current = relation;
           for (const stance of livePipelineProposals(histories.get(relation.id) ?? [])) {

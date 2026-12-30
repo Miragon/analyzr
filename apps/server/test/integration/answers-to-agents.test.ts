@@ -1129,6 +1129,55 @@ describe('a pair that is only search space', () => {
     expect(judgedOf(c.input)).toContain(keyOf(far));
   });
 
+  /** A person links the pair's two ends by hand; the returned function rejects that link again. */
+  async function byPerson(f: PairFixture): Promise<() => Promise<unknown>> {
+    const drawn = { type: 'manual', from: far.from, to: far.to };
+    const extra = { confidence: 1, rationale: 'Der Versand meldet den Zoll an.' };
+    await json(await post(f.owner, `${f.base}/relations`, { ...drawn, ...extra }));
+    const refusal = { verdict: 'reject', reason: 'Doch nicht.' } as const;
+    return () => f.decide(drawn as unknown as Pair, refusal);
+  }
+
+  it('answered while a person’s link settled it, is judged again once that link is taken back', async () => {
+    const { f, agent } = await ruledOut('compatible-by-hand', LACKS);
+    await f.answer('missing-info', MESSAGE.from, 'Den Zoll beauftragt der Versand.');
+    const takeBack = await byPerson(f);
+    const settled = await f.claim(agent, SENDER);
+    expect(await f.assignment(settled)).toEqual([keyOf(MESSAGE)]);
+    await f.submit(agent, settled, [link(MESSAGE)]);
+    await takeBack();
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(1);
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([keyOf(far)]);
+    expect(c.input.again).toEqual([{ ...far, reason: LACKS }]);
+  });
+
+  it('keeps an agent’s link through a new version while a person’s own settles it', async () => {
+    const f = await create('compatible-kept', receiver);
+    const agent = await f.agent();
+    await f.submit(
+      agent,
+      await f.claim(agent, SENDER),
+      [link(far)],
+      [noLink(MESSAGE), noLink(TRIGGER)],
+    );
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    const takeBack = await byPerson(f);
+    const renamed = process('Process_Send', 'Versand', [
+      { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware ist versandt', ref: 'WareVersandt' },
+      { kind: 'evt_end', id: 'End_Done', name: 'Auftrag erledigt' },
+    ]);
+    expect((await t.putModel(f.key, SENDER, renamed)).status).toBe(200);
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).not.toContain(keyOf(far));
+    await f.submit(agent, c, [], [noLink(MESSAGE), noLink(TRIGGER)]);
+    expect((await f.relation(far))?.status).toBe('proposed');
+    await takeBack();
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(far)]);
+  });
+
   it('is in the claim that judges it again though it is no candidate', async () => {
     const f = await create(
       'compatible-beyond',
@@ -1162,6 +1211,14 @@ describe('a pair that is only search space', () => {
 });
 
 describe('a pair a person linked by hand', () => {
+  /** Rejects the link again. */
+  const takeBack = async (f: PairFixture, id: string) =>
+    json(
+      await post(f.owner, `${f.base}/relations/${id}/decision`, {
+        verdict: 'reject',
+        reason: 'Doch nicht.',
+      }),
+    );
   /** „Verknüpfen“ on a question the rule tier raised about the trigger's end: a manual relation. */
   async function linkedByHand(f: PairFixture): Promise<string> {
     const created = await json<DecisionResult>(
@@ -1187,18 +1244,26 @@ describe('a pair a person linked by hand', () => {
     await f.submit(agent, await f.claim(agent, RECEIVER), []);
     expect(await f.open()).toEqual({});
 
-    await json(
-      await post(f.owner, `${f.base}/relations/${id}/decision`, {
-        verdict: 'reject',
-        reason: 'Doch nicht.',
-      }),
-    );
+    await takeBack(f, id);
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     expect(await f.pairsToJudge()).toBe(1);
     const back = await f.claim(agent, SENDER);
     expect(await f.assignment(back)).toEqual([keyOf(TRIGGER)]);
     await f.submit(agent, back, [link(TRIGGER)]);
     expect(await f.open()).toEqual({});
+  });
+
+  it('queues nothing for a note while the link stands, and agents see the note afterwards', async () => {
+    const f = await create('by-hand-noted');
+    const agent = await f.agent();
+    await f.submit(agent, await f.claim(agent, SENDER), [link(MESSAGE), link(TRIGGER)]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    const id = await linkedByHand(f);
+    await f.note(TRIGGER, 'Nur bei Eilaufträgen.');
+    expect(await f.open()).toEqual({});
+    await takeBack(f, id);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(TRIGGER)]);
   });
 
   it('is theirs, too, when a person holds what was accepted before any agent saw it', async () => {
