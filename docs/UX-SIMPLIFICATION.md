@@ -1600,8 +1600,9 @@ Where the plan left room:
   what the list shows, and a marked item is not asked again (the server's file name leaves `open`
   out, since it says „offene“ already); `group=ask` keeps the old file name, the agents'
   questions add the server's `-ask-agent`.
-- „Erledigte zeigen (n)“ counts the marked items of the card group under the filters; a link with
-  `?state=answered` opens it, `?state=open` is the default.
+- „Erledigte zeigen (n)“ counts the marked items of the card group under the filters (since M6 S7
+  the agents' „Angabe fehlt“, too, unless „Art“ says otherwise); a link with `?state=answered`
+  opens it, `?state=open` is the default.
 - „Betrifft auch“ is not shown: on both stacks every ref beyond the subject is named by the
   question or its reason already (a pool's flow ends, the other copy, a relation's ends); the
   export and the API keep the refs.

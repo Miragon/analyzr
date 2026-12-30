@@ -8572,7 +8572,9 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
 - **Nobody is asked twice for a partner somebody marked:** a partner question or gap at an element,
   process or pool a live mark names, under whatever question, is left out. The mark keeps its card
   (under „Erledigte zeigen“) also when no source raises the question any more: without it nobody
-  could take the mark back.
+  could take the mark back. „Erledigte zeigen“ lists the marked „Angabe fehlt“ in the tab's default
+  view too (a chosen „Art“ narrows it, but offers no kind without an open question), and stands in
+  the model view as well.
 - **Auto-accept rules** leave touched pairs to a person (`human-involved`), when a proposal comes
   in, at an import, in "apply" and in the previews. The replay counts an answer from when it was
   given until a mark's withdrawal, but knows only those that hold for the elements as they are now.
@@ -8581,9 +8583,15 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   judged; „Angabe fehlt“ no longer names the import as its end. „Die Analysen der Agenten
   berücksichtigen sie nicht“ stands on a model, a step, the chain and an element the facts do not
   know (`agentsNever`, from the server: the `message` a name amendment writes). It does not say that
-  agents never see it, since `list_open_questions` shows every answer (step 5). An answer from
-  before 0026 given again is still `unchanged`, and the dialog, the sheet and the CLI add how agents
-  get it: reworded, a mark set anew (`beforeAgents`).
+  agents never see it, since `list_open_questions` shows every answer (step 5). Without a value
+  chain the web says nothing of placements; the CLI, which does not know, says "with a value chain".
+  A sheet says which of its answers agents take into account. An answer from before 0026 given again
+  is still `unchanged`, and the dialog, the sheet and the CLI add how agents get it: reworded, a
+  mark set anew (`beforeAgents`); such a mark says so on its line, too.
+- **A mark taken back** does not promise that the question is open again: once an agent ruled the
+  pair out with the mark, only the mark kept the card. The toast and the CLI say that agents judge
+  again what they judged with it, and that the question, if it still arises, is on the list again by
+  then at the latest. For a mark no agent ever got they say „wieder offen“ and nothing of agents.
 - **Limits.** A model renamed at the answered element loses the answer with its question, also where
   the new name changes nothing about it. An upload or deletion that takes a linked partner away
   queues only the models it queues anyway; the mark that counts again is in the next claims. A
