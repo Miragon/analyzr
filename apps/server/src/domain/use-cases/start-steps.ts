@@ -2,9 +2,9 @@
  * What an update leaves to the server's next start, since it needs the
  * domain's code: one-time steps a migration lists per project
  * (`pending_start_step`), and reading stored models for what an older
- * version did not read (`readEmptyBoxes`). Called by `main.ts` without a caller, so without a policy
- * check, and not in the read-only demo; the rule tier's system principal
- * records the events.
+ * version did not read (`readEmptyBoxes`). Called by `main.ts` without a
+ * caller, so without a policy check, and not in the read-only demo; the rule
+ * tier's system principal records the events.
  */
 import type { EmptyBox, PrincipalId, ProjectId, RevisionId } from '@analyzr/contracts';
 
@@ -32,6 +32,14 @@ export interface EmptyBoxesOutcome {
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** How long `readEmptyBoxes` waits before each further try at a file the server had no room for. */
+const RETRY_PAUSES_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms).unref();
+  });
 
 export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promise<PrincipalId> }) {
   /**
@@ -65,17 +73,28 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
     return { done, failed };
   }
 
-  /** The empty boxes of a stored revision, read from its bytes; what keeps them unread as text. */
-  async function boxesOf(of: UnreadBoxes): Promise<EmptyBox[] | string> {
-    try {
-      const xml = await deps.store.read((tx) =>
-        tx.revisions.content(of.projectId, of.modelId, of.revisionId),
-      );
-      if (xml === null) return 'its revision is gone';
-      const read = await deps.analysis.extract(xml, of.modelKey);
-      return read.ok ? (read.value.emptyBoxes ?? []) : `${read.error.code}: ${read.error.message}`;
-    } catch (error) {
-      return messageOf(error);
+  /**
+   * The empty boxes of a stored revision, read from its bytes; what keeps
+   * them unread as text. A refusal of the file is an answer. What throws (a
+   * full parse queue, the database) may pass, so it is tried again after
+   * each of `pauses`.
+   */
+  async function boxesOf(of: UnreadBoxes, pauses: readonly number[]): Promise<EmptyBox[] | string> {
+    for (let tries = 0; ; tries++) {
+      try {
+        const xml = await deps.store.read((tx) =>
+          tx.revisions.content(of.projectId, of.modelId, of.revisionId),
+        );
+        if (xml === null) return 'its revision is gone';
+        const read = await deps.analysis.extract(xml, of.modelKey);
+        return read.ok
+          ? (read.value.emptyBoxes ?? [])
+          : `${read.error.code}: ${read.error.message}`;
+      } catch (error) {
+        const wait = pauses[tries];
+        if (wait === undefined) return messageOf(error);
+        await pause(wait);
+      }
     }
   }
 
@@ -85,14 +104,16 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
      * migration 0029) once more for them: heads and the uploaded revisions
      * behind amended heads. It adds the boxes and nothing else: no fact, no
      * `facts_hash`, no task and no judgement changes. The files are parsed
-     * outside a transaction, one after the other, so that requests keep the
-     * other workers; each project's are then stored in one, with one event.
-     * There is no list to work off: a revision without boxes is what is
-     * left, so a crash loses at most a project's turn, a file that cannot be
-     * read now is tried at the next start, and so is what an older version
-     * stored in between.
+     * outside a transaction, one after the other, so a request waits for at
+     * most one of them, and only where the server has a single parse worker
+     * (one or two CPUs); each project's are then stored in one transaction,
+     * with one event where a box was found (else nothing a reader sees
+     * changed). There is no list to work off: a revision without boxes is
+     * what is left, so a crash loses at most a project's turn, a file that
+     * cannot be read now is tried at the next start, and so is what an older
+     * version stored in between.
      */
-    async readEmptyBoxes(): Promise<EmptyBoxesOutcome> {
+    async readEmptyBoxes(pauses = RETRY_PAUSES_MS): Promise<EmptyBoxesOutcome> {
       const outcome: EmptyBoxesOutcome = { revisions: 0, projects: 0, failed: [] };
       const byProject = new Map<ProjectId, UnreadBoxes[]>();
       for (const of of await deps.store.read((tx) => tx.revisions.unreadBoxes())) {
@@ -103,7 +124,7 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
       for (const [projectId, unread] of byProject) {
         const read = new Map<RevisionId, EmptyBox[]>();
         for (const of of unread) {
-          const boxes = await boxesOf(of);
+          const boxes = await boxesOf(of, pauses);
           if (typeof boxes !== 'string') read.set(of.revisionId, boxes);
           else outcome.failed.push({ projectId, modelKey: of.modelKey, error: boxes });
         }
@@ -112,16 +133,19 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
           const stored = await deps.store.write(async (tx) => {
             await tx.projects.lockForWrite(projectId);
             let count = 0;
+            let withBoxes = 0;
             for (const [id, boxes] of read) {
-              if (await tx.revisions.setEmptyBoxes(projectId, id, boxes)) count++;
+              if (!(await tx.revisions.setEmptyBoxes(projectId, id, boxes))) continue;
+              count++;
+              if (boxes.length > 0) withBoxes++;
             }
-            if (count > 0) {
+            if (withBoxes > 0) {
               await tx.events.append(projectId, {
                 type: 'project.empty_boxes_read',
                 principalId: actor.principalId,
                 clientId: actor.clientId,
                 subjectRef: null,
-                payload: { revisions: count },
+                payload: { revisions: withBoxes },
               });
             }
             return count;

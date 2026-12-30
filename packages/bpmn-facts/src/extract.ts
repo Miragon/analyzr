@@ -291,11 +291,13 @@ class Extraction {
   /** Expression syntax of message and signal names: by engine, both if unknown. */
   private readonly nameDialects: readonly Dialect[];
   private readonly references = new WeakMap<ModdleElement, Referenced>();
+  private readonly guard: ParseGuard;
 
-  constructor(modelKey: string, engine: Engine | null, specRender: boolean) {
+  constructor(modelKey: string, engine: Engine | null, specRender: boolean, guard: ParseGuard) {
     this.modelKey = modelKey;
     this.engine = engine;
     this.specRender = specRender;
+    this.guard = guard;
     this.nameDialects = engine === 'c7' ? ['juel'] : engine === 'c8' ? ['feel'] : ['juel', 'feel'];
   }
 
@@ -678,23 +680,33 @@ class Extraction {
    * which draws every call of a spec so and reports it itself (M6 §3.9). By
    * its content, not by the diagram's `isExpanded`: a collapsed subprocess
    * with content is one drawn small, and some tools write empty ones as
-   * expanded.
+   * expanded. One the reader lost a child of (an id with an umlaut, say) is
+   * not known to be empty.
    */
   private subprocess(el: ModdleElement, ctx: Ctx): void {
     if (this.specRender || prop(el, 'triggeredByEvent') === true) return;
+    if (this.guard.incomplete.has(el)) return;
     if (children(el, 'flowElements').some((inner) => isA(inner, 'bpmn:FlowNode'))) return;
     this.emptyBox('subprocess', el, ctx);
   }
 
-  /** A pool that names no process of the file. */
+  /**
+   * A pool that names no process of the file. The caller leaves out one whose
+   * process is there and only the reader did not find it (a prefixed
+   * `processRef`, a process whose id it refuses).
+   */
   pool(participant: ModdleElement): void {
     if (child(participant, 'processRef') === undefined) this.emptyBox('pool', participant, null);
   }
 
-  /** Lists a box with a name and a valid id, the first of an id; says nothing of the others. */
+  /**
+   * Lists a box with a name and a valid id, the first of an id; says nothing
+   * of the others. Half a surrogate pair (`&#55357;`), which no JSON column
+   * takes, is replaced here only: in a label it would change a fact.
+   */
   private emptyBox(kind: EmptyBoxKind, el: ModdleElement, ctx: Ctx | null): void {
     const ref = this.endpointRef(el);
-    const name = oneLine(str(el, 'name') ?? '', MAX_LABEL_LENGTH);
+    const name = oneLine(str(el, 'name') ?? '', MAX_LABEL_LENGTH).toWellFormed();
     if (ref === null || name === '' || this.emptyBoxes.has(ref)) return;
     this.emptyBoxes.set(ref, {
       kind,
@@ -703,7 +715,7 @@ class Extraction {
       name,
       processId: ctx?.processId ?? null,
       scope: ctx?.scope ?? null,
-      documentation: documentationOf(el).text || null,
+      documentation: documentationOf(el).text.toWellFormed() || null,
     });
   }
 
@@ -829,7 +841,7 @@ async function parse(
   extension: ModdleExtension,
   elements: number,
   maxElements: number,
-): Promise<ParseResult> {
+): Promise<ParseResult & { guard: ParseGuard }> {
   assertReadableMarkup(text, readerNamespaces(extension));
   const guard = new ParseGuard(maxElements - elements);
   let parsed: ParseResult | undefined;
@@ -855,7 +867,7 @@ async function parse(
       `BPMN could not be parsed: ${oneLine(failure instanceof Error ? failure.message : String(failure))}`,
     );
   }
-  return parsed;
+  return { ...parsed, guard };
 }
 
 /**
@@ -899,26 +911,35 @@ export async function extractFacts(
     );
   }
   const { engine, extension } = detectEngine(root);
-  const { rootElement: definitions, warnings: parseWarnings } = await parse(
-    text,
-    extension,
-    elements,
-    limits.maxElements,
-  );
+  const {
+    rootElement: definitions,
+    warnings: parseWarnings,
+    guard,
+  } = await parse(text, extension, elements, limits.maxElements);
   if (!definitions || !isA(definitions, 'bpmn:Definitions')) {
     throw new BpmnInputError('not-bpmn', 'the document is not a BPMN 2.0 <definitions>');
   }
 
   const specRender = str(definitions, 'exporter')?.trim().toLowerCase() === SPEC_EXPORTER;
-  const x = new Extraction(modelKey, engine, specRender);
+  const x = new Extraction(modelKey, engine, specRender, guard);
   x.parseWarnings(parseWarnings);
 
   const rootElements = children(definitions, 'rootElements');
   const collaborations = rootElements.filter((e) => isA(e, 'bpmn:Collaboration'));
+  const inFile = new Set(guard.skippedIds);
+  for (const proc of rootElements.filter((e) => isA(e, 'bpmn:Process'))) {
+    const id = str(proc, 'id');
+    if (id !== undefined) inFile.add(id);
+  }
+  const unresolved = new Map<unknown, string>();
+  for (const { element, property, value } of parseWarnings) {
+    if (property === 'bpmn:processRef' && typeof value === 'string') unresolved.set(element, value);
+  }
   const participants = new Map<string, ModdleElement>();
   for (const collaboration of collaborations) {
     for (const participant of children(collaboration, 'participants')) {
-      x.pool(participant);
+      const written = unresolved.get(participant);
+      if (written === undefined || !inFile.has(localName(written))) x.pool(participant);
       const processRef = child(participant, 'processRef');
       const processId = processRef ? str(processRef, 'id') : undefined;
       if (processId !== undefined && !participants.has(processId)) {

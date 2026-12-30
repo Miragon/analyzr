@@ -5953,10 +5953,16 @@ refuses a splice that would change one. A revision stores them in `empty_boxes`.
 older version `readEmptyBoxes` (`use-cases/start-steps.ts`) runs after each start of a server that
 writes, beside the requests: it parses the heads and the uploaded revisions behind amended heads
 that have none, one after the other in the parse pool, and stores them per project in one
-transaction with one event (`project.empty_boxes_read`, by `analyzr-rules`). What it could not read
-is logged and tried at the next start. `FactsIndex.emptyBoxAt` gives a ref's box to the open
-questions; nothing else on the server reads them. A new reader must not put them into a claim, an
-MCP result or a stored question text before the release that shows them to agents.
+transaction with one event (`project.empty_boxes_read`, by `analyzr-rules`). `setEmptyBoxes` fills
+every revision of the model with the same bytes, so a head that a withdrawal made of them in the
+meantime is not left out. A file the server has no room for is tried again after 1, 2, 4 and 8 s;
+what it could not read is logged and tried at the next start. With one parse worker (one or two
+CPUs) a request may wait for one such file. Where no box was found no event is written, so the
+project's „Zuletzt geändert“ stays. `FactsIndex.emptyBoxAt` gives a ref's box to the open questions,
+for `subjectLabel` and `detail`; nothing else on the server reads them. So whoever reads the open
+questions sees the names, agents over `list_open_questions` too. A claim, and a question's `text`,
+which an answer keeps for one (`nameInText`), must not have them before the release that tells
+agents about them.
 
 **Model amendments** (`packages/bpmn-facts/src/amend.ts`, M6 S5c-2, decision 25). BPMN is written
 only by byte-preserving splices, never through a bpmn-moddle round trip (bpmn-moddle drops what it
@@ -7308,11 +7314,13 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   statements for twelve models than for one) and `demo-mode.test.ts` (`main.ts` itself: the
   read-only demo leaves the step alone, a server that writes runs it once).
 - Facts v2 step 1 "Empty boxes": `packages/bpmn-facts/test/extract.test.ts` (which pools and
-  subprocesses count, no fact, hash or warning with them, a render of `analyzr-spec`), server unit
-  `open-questions.test.ts` (names, two of one name, a subprocess; the same items without them) and
-  `gap-questions.test.ts`, integration `empty-boxes.test.ts` (stored with an upload; the same claims
-  with and without them; stored models read once with every other row as it was; amended heads,
-  deleted models and older revisions; a file refused now, a project that fails).
+  subprocesses count, what the parser lost, no fact, hash or warning with them, a render of
+  `analyzr-spec`), server unit `open-questions.test.ts` (names, two of one name, a subprocess and
+  where it lies; the same items and texts without them) and `gap-questions.test.ts`, integration
+  `empty-boxes.test.ts` (stored with an upload; the same claims with and without them, the names in
+  `list_open_questions`; stored models read once with every other row as it was; amended heads,
+  deleted models and older revisions; a withdrawal meanwhile; no room, a file refused now, a project
+  that fails).
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when

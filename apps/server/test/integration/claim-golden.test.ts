@@ -136,7 +136,7 @@ async function answerAll(project: string): Promise<void> {
   );
   expect(subjects.length).toBeGreaterThan(50);
   const notes = await post(owner, `${base}/answers`, {
-    rows: subjects.map((q) => ({ id: q.id, text: `Antwort zu ${q.subjectLabel}`, kind: '' })),
+    rows: subjects.map((q) => ({ id: q.id, text: `Antwort zu ${q.subject.id}`, kind: '' })),
   });
   expect(notes.status).toBe(200);
   // The one-click mark where the item offers it, S5a's sheet column elsewhere.
@@ -150,7 +150,7 @@ async function answerAll(project: string): Promise<void> {
       .filter((q) => !clickable.includes(q))
       .map((q) => ({
         id: q.id,
-        text: `Außerhalb: ${q.subjectLabel}`,
+        text: `Außerhalb: ${q.subject.id}`,
         kind: 'Liegt außerhalb der Landschaft',
       })),
   });

@@ -310,8 +310,8 @@ export function linkPreview(
         : `die Vorschläge ${proposals.map((p) => pairText(p.from, p.to)).join(' und ')}`;
     if (q.kind === 'black-box-partner') {
       return proposals.length > 0
-        ? `Verknüpft jeden Nachrichtenfluss des Pools mit ${to}: nimmt ${named} an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.`
-        : `Legt für jeden Nachrichtenfluss des Pools eine angenommene Relation mit ${to} an, in Richtung des Flusses.`;
+        ? `Verknüpft jeden dieser Nachrichtenflüsse mit ${to}: nimmt ${named} an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.`
+        : `Legt für jeden dieser Nachrichtenflüsse eine angenommene Relation mit ${to} an, in Richtung des Flusses.`;
     }
     if (proposals.length > 0) return `Nimmt ${named} an.`;
     const from = quote(refName(resolve, q.subject.id));

@@ -3,7 +3,8 @@
  * PostgreSQL with the real libraries: an upload stores them beside the facts;
  * what an older version stored is read again when the server starts
  * (`readEmptyBoxes`), which adds the names and moves nothing else, neither a
- * judgement or answer nor what agents are shown.
+ * judgement or answer nor what a claim shows. Whoever reads the open questions
+ * sees the names, agents too.
  */
 import type {
   AgentScope,
@@ -22,6 +23,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { libraryAnalysis } from '../../src/analysis.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import { mcpCaller } from '../support/mcp.ts';
 import { C7, DEFS } from '../support/open-questions-synthetic.ts';
 import { asAgent, claim, item, submission, submit } from '../support/pipeline.ts';
 
@@ -87,22 +89,38 @@ let database: TestDatabase;
 let t: TestApp;
 /** Model keys the library refuses, as a file the limits of a later version would. */
 const refused = new Set<string>();
+/** Times the server has no room for a model's file yet, by model key. */
+const busy = new Map<string, number>();
+/** Runs while a model's file is read, by model key. */
+const meanwhile = new Map<string, () => Promise<void>>();
 
 beforeAll(async () => {
   database = await createTestDatabase();
   t = startTestApp(database, {
     analysis: {
       ...libraryAnalysis,
-      extract: (xml, modelKey) =>
-        refused.has(modelKey)
-          ? Promise.resolve({ ok: false, error: { code: 'too-complex', message: 'too much' } })
-          : libraryAnalysis.extract(xml, modelKey),
+      extract: async (xml, modelKey) => {
+        if (refused.has(modelKey)) {
+          return { ok: false, error: { code: 'too-complex', message: 'too much' } };
+        }
+        const left = busy.get(modelKey) ?? 0;
+        if (left > 0) {
+          busy.set(modelKey, left - 1);
+          throw new Error('no room');
+        }
+        const run = meanwhile.get(modelKey);
+        meanwhile.delete(modelKey);
+        await run?.();
+        return libraryAnalysis.extract(xml, modelKey);
+      },
     },
   });
 });
 
 beforeEach(async () => {
   refused.clear();
+  busy.clear();
+  meanwhile.clear();
   // Every test starts with nothing left to read of the ones before.
   await database.db.execute(sql`UPDATE model_revision SET empty_boxes = '[]'
     WHERE empty_boxes IS NULL`);
@@ -152,6 +170,30 @@ async function poolQuestion(key: string): Promise<OpenQuestion> {
   return found[0] as OpenQuestion;
 }
 
+/** Withdraws every amendment of a model. */
+const withdraw = (key: string, model: Model) =>
+  json<{ model: Model }>(
+    t.asOwner(api(key, `/models/${model.id}/amendments/withdrawal`), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+    201,
+  );
+
+/** Gives the call of the sales model a target, as an amendment. */
+const amend = (key: string, model: Model) =>
+  json<AmendModelResult>(
+    t.asOwner(api(key, `/models/${model.id}/amendments`), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'if-match': `"r${model.headRev ?? 0}"` },
+      body: JSON.stringify({
+        items: [{ elementId: 'Call_Versand', op: 'call-target', after: 'Process_Versand' }],
+      }),
+    }),
+    201,
+  );
+
 const TABLES = [
   'project', 'model', 'model_revision', 'fact', 'relation', 'relation_assertion', 'analysis_task',
   'analysis_submission', 'no_link', 'finding', 'open_question_answer', 'model_amendment',
@@ -187,7 +229,26 @@ describe('an upload', () => {
     expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 0, projects: 0, failed: [] });
   });
 
-  it('shows agents what they were shown without the names', async () => {
+  it('takes a name with half a surrogate pair, which a JSON column refuses', async () => {
+    await t.createProject('half');
+    const xml = sales().replace('name="Kunde"', 'name="Kunde &#55357;"');
+    const model = await put('half', SALES, xml);
+    expect((await boxesOf('half', model))?.[0]?.name).toBe('Kunde \ufffd');
+  });
+
+  it('shows the names to agents that read the open questions, as to people', async () => {
+    await project('listed');
+    const agent = await mcpCaller(t, (await t.createToken('listed', SCOPES)).secret);
+    try {
+      const listed = await agent.call('list_open_questions', { projectId: 'listed' });
+      const { items } = listed.data as unknown as OpenQuestionPage;
+      expect(items.find((q) => q.kind === 'black-box-partner')?.subjectLabel).toBe(NAMED);
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it('shows a claim nothing of the names', async () => {
     for (const key of ['shown-new', 'shown-old']) {
       await project(key);
       if (key === 'shown-old') await asStoredBefore(key);
@@ -250,7 +311,7 @@ describe('models stored before', () => {
           type: 'project.empty_boxes_read',
           handle: 'analyzr-rules',
           subject_ref: null,
-          payload: { revisions: 2 },
+          payload: { revisions: 1 },
         },
       ]);
     }
@@ -264,16 +325,7 @@ describe('models stored before', () => {
     const uploaded = await project('amended');
     const first = uploaded.headRevisionId ?? '';
     const latest = await put('amended', SALES, sales('Angebot erstellen'), 200);
-    const result = await json<AmendModelResult>(
-      t.asOwner(api('amended', `/models/${latest.id}/amendments`), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'if-match': `"r${latest.headRev ?? 0}"` },
-        body: JSON.stringify({
-          items: [{ elementId: 'Call_Versand', op: 'call-target', after: 'Process_Versand' }],
-        }),
-      }),
-      201,
-    );
+    const result = await amend('amended', latest);
     const gone = await put('amended', 'z/weg', DUNNING_XML);
     expect(
       (await t.asOwner(api('amended', `/models/${gone.id}`), { method: 'DELETE' })).status,
@@ -287,20 +339,55 @@ describe('models stored before', () => {
     expect(await boxesOf('amended', latest, first)).toBeNull();
 
     // Withdrawing the amendment takes the upload's stored facts back, with its boxes.
-    const back = await json<{ model: Model }>(
-      t.asOwner(api('amended', `/models/${latest.id}/amendments/withdrawal`), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({}),
-      }),
-      201,
-    );
+    const back = await withdraw('amended', latest);
     expect(back.model.headRevisionId).not.toBe(result.model.headRevisionId);
     expect(await boxesOf('amended', back.model)).toEqual(BOXES);
     const { items } = await json<RevisionPage>(
       t.asOwner(api('amended', `/models/${latest.id}/revisions?limit=50`)),
     );
     expect(items).toHaveLength(4);
+  });
+
+  it('reach a head a withdrawal makes of the uploaded bytes while they are read', async () => {
+    const uploaded = await project('withdrawn');
+    await amend('withdrawn', uploaded);
+    await asStoredBefore('withdrawn');
+    let back: Model | undefined;
+    // The first of the two files of the sales model; its boxes are stored after both.
+    meanwhile.set(SALES, async () => {
+      back = (await withdraw('withdrawn', uploaded)).model;
+    });
+    expect(await t.useCases.readEmptyBoxes()).toMatchObject({ projects: 1, failed: [] });
+    if (!back) throw new Error('nothing withdrawn');
+    expect(await boxesOf('withdrawn', back)).toEqual(BOXES);
+    expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 0, projects: 0, failed: [] });
+  });
+
+  it('wait for room on the server, a few times', async () => {
+    const { projectId } = await project('busy');
+    await asStoredBefore('busy');
+    busy.set(SALES, 3);
+    expect(await t.useCases.readEmptyBoxes([1, 1])).toEqual({
+      revisions: 1,
+      projects: 1,
+      failed: [{ projectId, modelKey: SALES, error: 'no room' }],
+    });
+    busy.set(SALES, 2);
+    expect(await t.useCases.readEmptyBoxes([1, 1])).toEqual({
+      revisions: 1,
+      projects: 1,
+      failed: [],
+    });
+    expect((await poolQuestion('busy')).subjectLabel).toBe(NAMED);
+  });
+
+  it('without an empty box leave the project as last changed', async () => {
+    await t.createProject('none');
+    const model = await put('none', DUNNING, DUNNING_XML);
+    await asStoredBefore('none');
+    expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 1, projects: 1, failed: [] });
+    expect(await boxesOf('none', model)).toEqual([]);
+    expect(await eventsOf('none')).toEqual([]);
   });
 
   it('that cannot be read now keep their questions and are tried again', async () => {
@@ -314,9 +401,9 @@ describe('models stored before', () => {
       failed: [{ projectId, modelKey: SALES, error: 'too-complex: too much' }],
     });
     expect((await poolQuestion('refused')).subjectLabel).toBe(NAMELESS);
-    // Nothing read, nothing written: no event either.
+    // The dunning model has no box, so nothing a reader sees changed: no event.
     expect(await t.useCases.readEmptyBoxes()).toMatchObject({ revisions: 0, projects: 0 });
-    expect(await eventsOf('refused')).toHaveLength(1);
+    expect(await eventsOf('refused')).toEqual([]);
 
     refused.clear();
     expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 1, projects: 1, failed: [] });

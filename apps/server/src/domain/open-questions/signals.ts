@@ -109,12 +109,12 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
         }),
       );
       // A pool is named by the process it talks to, a subprocess by the one it lies in.
-      const own = ix.emptyBoxAt(box)?.processId ?? null;
-      const [only] = own === null ? partners : [`${model.modelKey}#${own}`];
+      const [only] = partners;
       const where =
-        only !== undefined && (own !== null || partners.length === 1)
+        ix.boxPlace(box) ??
+        (only !== undefined && partners.length === 1
           ? ix.poolTitle(only)
-          : ix.modelTitle(model.modelKey);
+          : ix.modelTitle(model.modelKey));
       const [firstInside] = inside;
       const name = ix.boxName(box);
       const alike = [...boxes.keys()].filter((other) => ix.boxName(other) === name).length > 1;

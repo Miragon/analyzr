@@ -1160,7 +1160,7 @@ input max 74.9 → 43.3 KB. What it means:
 - `tasks` loses almost every message link (25 → 1).
 - Documentation only shrinks the claim input.
 
-That makes the case for facts v2 (§6: collapsed subprocesses as call endpoints, task-to-pool
+That makes the case for facts v2 (§3.12: collapsed subprocesses as call endpoints, task-to-pool
 messages, black-box participants) and for the guidance for descriptive models in S7 (decision
 24.4). Found along the way: without an engine, facts v1 treats only a JUEL `calledElement` as
 dynamic, so a C8 FEEL target (`=expr`) moved into `calledElement` counts as static
@@ -1193,7 +1193,7 @@ available (decision 66 (3)), so the gain on a real landscape is unproven.
 content are stored as `emptyBoxes` of a revision, next to its facts. `facts_hash` does not cover
 them, and the rules, the candidates and the claims do not read them. So a stored model can be read
 again in place without moving a judgement, an answer, a question's id or an amendment; an older
-version ignores the column; and nothing reaches agents before the step that means it to. That step
+version ignores the column; and no claim shows them before the step that means it to. That step
 turns them into facts: a model that has some then gets another `facts_hash`, which costs nothing
 more, since its new procedure version has every open pair judged again anyway.
 
@@ -1219,7 +1219,8 @@ and the FEEL `dynamic` correction of §3.11 (it changes a fact of v1; with step 
 
 - **`EmptyBox`** (`@analyzr/contracts`): `kind` (`pool`, `subprocess`), ref, name (sanitized like a
   label), documentation, and for a subprocess its process and scope; only boxes with a name and a
-  valid id, without a warning for the others. A pool counts when it names no process of its file, a
+  valid id, without a warning for the others, and none the parser could not read whole (a task whose
+  id has an umlaut, a prefixed `processRef`). A pool counts when it names no process of its file, a
   subprocess when no flow node lies in it, whatever the diagram says (ADONIS writes
   `isExpanded="true"` on empty ones). Event subprocesses never count, nor subprocesses of a file
   `analyzr-spec` rendered (`exporter`), which draws every call so and reports it (§3.9).
@@ -1227,14 +1228,19 @@ and the FEEL `dynamic` correction of §3.11 (it changes a fact of v1; with step 
   `GET …/revisions/{revision}/facts` returns them as `emptyBoxes`.
 - **Stored models** are read again when the server starts (`readEmptyBoxes`, not in the read-only
   demo): the heads and the uploaded revisions behind amended heads. The files are parsed outside a
-  transaction, beside the requests; per project one transaction stores the boxes and appends one
-  event `project.empty_boxes_read`. The null is the list of what is left, so a crash repeats a
-  project, a file refused now is tried at the next start (and logged), and so is what an older
-  version stored in between.
+  transaction, beside the requests, each tried again a few times where the server has no room; per
+  project one transaction stores the boxes and, where one was found, appends one event
+  `project.empty_boxes_read`. The null is the list of what is left, so a crash repeats a project, a
+  file refused now is tried at the next start (and logged), and so is what an older version stored
+  in between.
 - **„Offene Fragen“** names the pool: „Pool „Kunde“ in „Vertrieb““, by messages only where two
   would read alike; „Teilprozess „Packen“ in „Lager““ for an empty subprocess at the end of a
-  message flow. Only the label and names in the detail change; the question's `text`, which an
-  answer keeps and agents read, says „Pool“ as before, and so do ids and versions.
+  message flow. Only the label and the detail change; the question's `text`, which an answer keeps
+  and a claim shows with it, says „Pool“ as before (also of a subprocess, until step 4), and ids and
+  versions stay.
+- **What agents see:** no claim, and nothing in `get_landscape`, has the names.
+  `list_open_questions` shows what the tab shows (§8 "S7 step 5 as delivered"), so its label and
+  detail have them, as have the exports and the facts route; `get_model_xml` always had them.
 
 ## 4. Part B: Gap analysis
 
@@ -1318,7 +1324,7 @@ and `no-link`, §4.6) and these new signals, computed from head facts:
 
 | Signal | Rule | Question it asks |
 |---|---|---|
-| `black-box-partner` | a message flow (`MessageFlowInfo.from/to`) ends at a participant that no process fact names as its `attrs.participantId` | external partner or a missing model? (the participant's name needs facts v2; S4 shows its id) |
+| `black-box-partner` | a message flow (`MessageFlowInfo.from/to`) ends at a participant that no process fact names as its `attrs.participantId` | external partner or a missing model? (by its own name since §3.12, without one „Pool in „…““; S4 showed its id) |
 | `unlabelled-boundary` | a process whose none start or none end events have no label | what starts or ends it? (trigger relations need labelled none events) |
 | `message-without-name` | a message event without a `messageRef` name | which message? (no key-tier pairing possible) |
 | `undocumented-process` | a process fact without documentation | what does it do? (agents' main evidence for placements) |

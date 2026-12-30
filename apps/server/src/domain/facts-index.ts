@@ -183,8 +183,9 @@ export class FactsIndex {
   /**
    * What the file calls a black box ({@link isBlackBox}): the pool, or the
    * subprocess without content, with its name; `undefined` where it has none
-   * or its revision was not read for it. For people to read only: what a
-   * question asks about, its id and its version stay as they are without it.
+   * or its revision was not read for it. For a card's label and detail only:
+   * what a question asks about, its text, id and version stay as they are
+   * without it, and so do claims.
    */
   emptyBoxAt(ref: string): EmptyBox | undefined {
     return this.emptyBoxes.get(ref);

@@ -299,7 +299,8 @@ export const RevisionFacts = z
     messageFlows: z.array(MessageFlowInfo),
     /**
      * Pools without a process and subprocesses without content; `null` for a
-     * revision stored before the server read them (only heads are read again).
+     * revision stored before the server read them and not read again since
+     * (heads and the uploads behind amended heads are, when the server starts).
      */
     emptyBoxes: z.array(EmptyBox).nullable(),
   })

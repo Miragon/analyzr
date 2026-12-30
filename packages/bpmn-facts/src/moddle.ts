@@ -58,13 +58,14 @@ interface ReaderProperty {
 /**
  * The parts of moddle-xml's `ElementHandler` (and `RootElementHandler`) the
  * guard counts with: the type whose element it creates from its start tag,
- * that element once created, and the factory of the handlers of its
- * children. Other handlers (generic elements of foreign namespaces, values,
+ * that element once created (`element`), and the factory of the handlers of
+ * its children. Other handlers (generic elements of foreign namespaces, values,
  * references written as elements) create no references from attributes.
  */
 interface CreatingHandler extends ElementHandler {
   type?: { $descriptor?: { propertiesByName?: Readonly<Record<string, ReaderProperty>> } };
   createElement?: (node: ReaderNode) => unknown;
+  element?: unknown;
   handler?: (type: string) => ElementHandler;
 }
 
@@ -106,6 +107,10 @@ export class ParseGuard {
   elementWarnings = 0;
   /** The references beyond the first that moddle-xml splits off attribute values. */
   references = 0;
+  /** The elements that lost a child the reader could not read (element warnings). */
+  readonly incomplete = new WeakSet<object>();
+  /** The ids of the elements the reader could not read, as written. */
+  readonly skippedIds = new Set<string>();
   readonly allowance: number;
   context: ReaderContext | undefined = undefined;
 
@@ -218,6 +223,9 @@ function guard(handler: ElementHandler | undefined, state: ParseGuard): ElementH
         if (state.context) state.context.references.length = 0;
         return IGNORE;
       }
+      if (typeof h.element === 'object' && h.element !== null) state.incomplete.add(h.element);
+      const id = node.attributes?.id;
+      if (id !== undefined) state.skippedIds.add(id);
       state.warn(
         `unparsable content <${node.originalName ?? ''}> detected\n\tnested error: ${messageOf(err)}`,
         err,

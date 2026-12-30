@@ -945,6 +945,42 @@ describe('empty boxes', () => {
     });
   });
 
+  it('does not call empty what the reader could not read', async () => {
+    const task = (id: string) => `<bpmn:task id="${id}" name="Prüfen" />`;
+    expect(
+      await boxes(
+        model(
+          'none',
+          `<bpmn:subProcess id="Sub_Umlaut" name="Umlaut">${task('Task_Prüfen')}</bpmn:subProcess>
+           <bpmn:subProcess id="Sub_Ziffer" name="Ziffer">${task('1_Task')}</bpmn:subProcess>
+           <bpmn:subProcess id="Sub_Unbekannt" name="Unbekannt"><bpmn:foo id="Foo_1" /></bpmn:subProcess>
+           <bpmn:subProcess id="Sub_Leer" name="Leer" />`,
+        ),
+      ),
+    ).toEqual(['subprocess Sub_Leer Leer']);
+    const refused = '<bpmn:process id="Prüfung"><bpmn:task id="Task_9" /></bpmn:process>';
+    expect(
+      await boxes(
+        withPools(
+          pool('id="Pool_Präfix" name="Ungültige ID"') +
+            pool('id="Pool_Prefix" name="Mit Präfix" processRef="tns:Process_1"') +
+            pool('id="Pool_Pruefung" name="Prozess verworfen" processRef="Prüfung"') +
+            pool('id="Pool_Fremd" name="Fremd" processRef="tns:Process_Anderswo"'),
+        ).replace('</bpmn:definitions>', `${refused}</bpmn:definitions>`),
+      ),
+    ).toEqual(['pool Pool_Fremd Fremd']);
+  });
+
+  it('keeps names a database can store: no half of a surrogate pair', async () => {
+    const r = await extract(
+      withPools(pool('id="Pool_1" name="Kunde &#55357;"', doc('&#x1D800; und \u{1f600}'))),
+    );
+    expect(r.emptyBoxes[0]).toMatchObject({
+      name: 'Kunde \ufffd',
+      documentation: '\ufffd und \u{1f600}',
+    });
+  });
+
   it('adds no fact and no warning, and changes no facts hash', async () => {
     const long = 'x'.repeat(5_000);
     const xml = (named: boolean): string =>

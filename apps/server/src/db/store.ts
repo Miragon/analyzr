@@ -1544,10 +1544,21 @@ function repos(db: Conn): Tx {
       },
       async setEmptyBoxes(projectId, id, emptyBoxes) {
         const r = s.modelRevision;
+        const read = alias(r, 'read');
         const rows = await db
           .update(r)
           .set({ emptyBoxes: [...emptyBoxes] })
-          .where(and(eq(r.projectId, projectId), eq(r.id, id), isNull(r.emptyBoxes)))
+          .from(read)
+          .where(
+            and(
+              eq(read.projectId, projectId),
+              eq(read.id, id),
+              eq(r.projectId, read.projectId),
+              eq(r.modelId, read.modelId),
+              eq(r.contentHash, read.contentHash),
+              isNull(r.emptyBoxes),
+            ),
+          )
           .returning({ id: r.id });
         return rows.length > 0;
       },

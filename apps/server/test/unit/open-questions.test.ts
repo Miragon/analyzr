@@ -1509,7 +1509,10 @@ describe('the names of empty pools and subprocesses', () => {
   const flow = (id: string, from: string, to: string) =>
     `<bpmn:messageFlow id="${id}" sourceRef="${from}" targetRef="${to}"/>`;
   /** A process that talks to these pools and to a subprocess of another process, all empty. */
-  const talks = (pools: Record<string, string>) => `<?xml version="1.0" encoding="UTF-8"?>
+  const talks = (
+    pools: Record<string, string>,
+    lane = false,
+  ) => `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions ${DEFS}>
   <bpmn:collaboration id="Collab">
     <bpmn:participant id="Pool_Vertrieb" name="Vertrieb" processRef="P"/>
@@ -1527,8 +1530,17 @@ describe('the names of empty pools and subprocesses', () => {
       .map((_, i) => `<bpmn:task id="T${i}" name="Schritt ${i}"/>`)
       .join('')}
   </bpmn:process>
-  <bpmn:process id="Q" name="Versand"><bpmn:subProcess id="Sub" name="Packen"/></bpmn:process>
+  <bpmn:process id="Q" name="Versand">
+    ${lane && '<bpmn:laneSet id="Lanes"><bpmn:lane id="Lane"><bpmn:flowNodeRef>Sub</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>'}
+    <bpmn:subProcess id="Sub" name="Packen"/>
+  </bpmn:process>
 </bpmn:definitions>`;
+  const withoutBoxes = (input: OpenQuestionInput): OpenQuestionInput => ({
+    ...input,
+    projectFacts: {
+      models: input.projectFacts.models.map((m) => ({ ...m, emptyBoxes: null })),
+    },
+  });
   const labels = (input: OpenQuestionInput) =>
     new Map(
       openQuestions(input)
@@ -1537,13 +1549,7 @@ describe('the names of empty pools and subprocesses', () => {
     );
   const read = async (pools: Record<string, string>) => {
     const input = await libraryInput([{ key: 'v/verkauf', bytes: talks(pools) }]);
-    const unread = {
-      ...input,
-      projectFacts: {
-        models: input.projectFacts.models.map((m) => ({ ...m, emptyBoxes: null })),
-      },
-    };
-    return { named: labels(input), unread: labels(unread) };
+    return { named: labels(input), unread: labels(withoutBoxes(input)) };
   };
 
   it('tells boxes of one name, or without one, apart by who they talk to', async () => {
@@ -1571,6 +1577,39 @@ describe('the names of empty pools and subprocesses', () => {
       [...all.values()].map((q) => ({ ...q, subjectLabel: '', detail: '' }));
     expect(but(named)).toEqual(but(unread));
     expect(named.get('v/verkauf#A')?.detail).toBe(unread.get('v/verkauf#A')?.detail);
+  });
+
+  it('names what an agent reported on its card alone, by where it lies', async () => {
+    // In a lane the facts know the subprocess, so it is asked about as an element, not as a pool.
+    for (const [lane, text, before, after] of [
+      [
+        false,
+        'Was ist mit dem Pool in „Verkauf“ gemeint?',
+        'Pool in „Verkauf“',
+        'Teilprozess „Packen“ in „Lager“',
+      ],
+      [true, 'Was ist mit „Sub“ gemeint?', '„Sub“', '„Packen“'],
+    ] as const) {
+      const input: OpenQuestionInput = {
+        ...(await libraryInput([{ key: 'v/verkauf', bytes: talks({ A: 'Kunde' }, lane) }])),
+        gaps: [
+          {
+            modelKey: 'v/verkauf',
+            subject: 'v/verkauf#Sub',
+            kind: 'ambiguous-name',
+            text: 'Der Name passt nicht.',
+            handle: 'agent:claude',
+            seq: 300,
+            view: { claimedSeq: 299, shownAnswers: null },
+          },
+        ],
+      };
+      const [named, unread] = [input, withoutBoxes(input)].map((i) =>
+        openQuestions(i).find((q) => q.kind === 'missing-info'),
+      );
+      expect(named).toMatchObject({ text, subjectLabel: after });
+      expect(unread).toEqual({ ...named, subjectLabel: before });
+    }
   });
 });
 

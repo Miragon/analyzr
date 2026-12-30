@@ -155,6 +155,7 @@ function setup(
       processes: [],
       facts: [],
       messageFlows: [],
+      emptyBoxes: [],
     });
     queryClient.setQueryData(contentQuery(ref).queryKey, { xml: `<xml model="${m.key}"/>` });
   }

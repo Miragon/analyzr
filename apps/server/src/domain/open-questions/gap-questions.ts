@@ -22,9 +22,10 @@ const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort
 
 /**
  * The question about a pool without a process. It says where the pool is and
- * leaves its name to the card ({@link subjectLabel}): an answer keeps the
- * question's text and agents read it there, and they do not see such names
- * yet (M6 §3.12).
+ * leaves its name, and that it may be an empty subprocess, to the card
+ * ({@link subjectLabel}): an answer keeps the question's text and a claim
+ * shows it, and claims stay as they are until agents are told of such names
+ * (M6 §3.12).
  */
 function boxQuestion(kind: GapKind, model: string): string {
   switch (kind) {
@@ -41,7 +42,7 @@ function boxQuestion(kind: GapKind, model: string): string {
 /** The question of a gap kind at its subject (German, from code). */
 function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): string {
   if (ix.isBlackBox(subject)) return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
-  const name = quoteDe(ix.elementName(subject));
+  const name = quoteDe(ix.nameInText(subject));
   const process = ix.processes.get(subject);
   switch (kind) {
     case 'missing-partner': {
@@ -72,7 +73,7 @@ function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): str
 /** What an item about an element, process or pool names on its card. */
 export const subjectLabel = (ix: OpenQuestionIndex, ref: string): string =>
   ix.isBlackBox(ref)
-    ? `${ix.boxName(ref)} in ${quoteDe(ix.modelTitle(ix.modelOf(ref)))}`
+    ? `${ix.boxName(ref)} in ${quoteDe(ix.boxPlace(ref) ?? ix.modelTitle(ix.modelOf(ref)))}`
     : quoteDe(ix.elementName(ref));
 
 /** One question per reported gap; which of them an existing item asks already, the read model decides. */

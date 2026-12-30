@@ -581,7 +581,8 @@ export const OpenQuestion = z
     agentsNever: z.literal(true).optional(),
     /**
      * Display name of the subject (German), e.g. `„Kreditprüfung“`, `„A“ → „B“`
-     * or, for a pool without a process, `Pool in „Nordwind Handel – Einkauf“`.
+     * or, for a pool without a process, `Pool „Kunde“ in „Nordwind Handel –
+     * Einkauf“`; without a known name `Pool in „…“`.
      */
     subjectLabel: z.string(),
     /** The models the question touches, sorted (for filters); empty for steps and the chain. */

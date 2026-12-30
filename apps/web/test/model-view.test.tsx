@@ -73,6 +73,7 @@ const FACTS: RevisionFacts[] = [
       }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
   {
     modelKey: 'c/payment',
@@ -90,6 +91,7 @@ const FACTS: RevisionFacts[] = [
       }),
     ],
     messageFlows: [],
+    emptyBoxes: [],
   },
 ];
 const call = relation({

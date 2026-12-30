@@ -855,9 +855,11 @@ export interface RevisionRepo {
    */
   unreadBoxes(): Promise<UnreadBoxes[]>;
   /**
-   * Stores the empty boxes read from a revision's bytes; `false` where it has
-   * some already. The one write to a stored revision: it adds what the bytes
-   * say, and nothing hashed or judged rests on it.
+   * Stores the empty boxes read from a revision's bytes, for every revision
+   * of its model with these bytes that has none: a withdrawal of the last
+   * amendment since then has made another head of the uploaded bytes. `false`
+   * where all have some already. The one write to a stored revision: it adds
+   * what the bytes say, and nothing hashed or judged rests on it.
    */
   setEmptyBoxes(
     projectId: ProjectId,
