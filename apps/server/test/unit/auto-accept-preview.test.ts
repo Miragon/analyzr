@@ -556,6 +556,7 @@ function placementSide(
     ]),
     rows: new Map(),
     hashOf: () => 'input',
+    answers: NO_ANSWERS,
     chainDigest: 'chain',
     processDigests: new Map(items.map((i) => [i.process, 'proc'])),
     procedure: PPROC,
@@ -596,6 +597,47 @@ describe('placements', () => {
         placementRule,
       ).accept,
     ).toHaveLength(1);
+  });
+
+  /** An answer about a process from a seq, a mark until its withdrawal. */
+  const said = (process: string, from: number, until = Infinity): PlacementSide['answers'] => ({
+    touchingProcess: (p) => p === process && until === Infinity,
+    processTouchedAt: (p, at) => p === process && from <= at && at < until,
+  });
+
+  it('leaves a process with an answer to a person (M6 S7)', () => {
+    const items = ['P1', 'P2'].map((p) => ({
+      id: p,
+      step: 'step-a',
+      process: `m#${p}`,
+      history: [pa(p, AGENT, 'proposal')],
+    }));
+    const open = (answers: PlacementSide['answers']) =>
+      openPlacementCandidates(placementSide(items, { answers }), placementRule);
+    const answered = open(said('m#P1', 1));
+    expect(answered.accept.map((o) => o.placement.id)).toEqual(['P2']);
+    expect(Object.fromEntries(answered.blocked)).toEqual({ 'human-involved': 1 });
+    expect(open(said('m#P1', 1, 2)).accept).toHaveLength(2);
+  });
+
+  it('takes an answer about a process for a human from when it was given (M6 S7)', () => {
+    const p = pa('p1', AGENT, 'proposal');
+    const history = [p, pa('p1', OWNER, 'decision')];
+    const fired = (answers: PlacementSide['answers']) =>
+      replayHistory(
+        {
+          kind: 'placement',
+          placements: [
+            placementSide([{ id: 'p1', step: 'step-a', process: 'm#P1', history }], { answers }),
+          ],
+        },
+        placementRule,
+      ).history.wouldAccept;
+    expect(fired(said('m#P1', p.seq - 1))).toBe(0);
+    expect(fired(said('m#P1', p.seq + 1))).toBe(1);
+    expect(fired(said('m#P1', p.seq - 2, p.seq + 1))).toBe(0);
+    expect(fired(said('m#P1', p.seq - 2, p.seq - 1))).toBe(1);
+    expect(fired(said('m#P2', p.seq - 1))).toBe(1);
   });
 
   it('replays the history per placement with the process-level safeguards', () => {

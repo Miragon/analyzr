@@ -247,6 +247,7 @@ async function loadChains(
         live: state.live,
         rows: inputs.rows,
         hashOf: (ref) => inputs.hashOf(ref),
+        answers: inputs.answers,
         chainDigest: inputs.hashContext.chainDigest,
         processDigests: inputs.hashContext.processDigests,
         procedure,

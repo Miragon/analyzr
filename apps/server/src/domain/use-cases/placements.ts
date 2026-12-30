@@ -341,6 +341,7 @@ export function placementUseCases(deps: ValueChainDeps) {
         hashOf: (ref) => inputs.hashOf(ref),
         priorRows: inputs.rows,
         live: state.live,
+        answers: inputs.answers,
       });
       return { kind: 'propose', items, counts };
     });

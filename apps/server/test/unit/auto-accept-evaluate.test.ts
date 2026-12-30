@@ -332,6 +332,7 @@ describe('placement safeguards', () => {
       stepLive: true,
       processPlacements: [{ placement: own, history: [lexical(AGENT)] }],
       trigger: trigger({ tier: 'lexical' }),
+      answered: false,
       priorVerdict: null,
       reconstructedEndpoint: false,
       rules: [placementRule],
@@ -430,6 +431,27 @@ describe('placement safeguards', () => {
           { placement: own, history: [lexical(AGENT)] },
           { placement: other({ status: 'rejected' }), history: [h(OWNER, 'note')] },
         ],
+      }),
+    ).toBe('human-involved');
+  });
+
+  it('leaves a process somebody answered a question about to a person (M6 S7)', () => {
+    expect(placement({ answered: true })).toBe('human-involved');
+    // Where a human assertion is checked: after the steps, before the agents' doubts.
+    expect(
+      placement({
+        answered: true,
+        processPlacements: [
+          { placement: own, history: [lexical(AGENT)] },
+          { placement: other({}), history: [lexical(OTHER)] },
+        ],
+      }),
+    ).toBe('competing-step');
+    expect(
+      placement({
+        answered: true,
+        processPlacements: [{ placement: own, history: [lexical(AGENT, { question: '?' })] }],
+        priorVerdict: { principalId: OTHER, outcome: 'unsure', current: true },
       }),
     ).toBe('human-involved');
   });

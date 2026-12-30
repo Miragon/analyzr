@@ -435,8 +435,10 @@ export interface PlacementSubjectView {
  * decision 18), `competing-step` (a live proposal of any principal, the rule
  * tier included, on another step generation; this also covers an agent's
  * own second step and "more than one step meets the rule"),
- * `human-involved`, `agent-question` and `agent-unsure` (another agent's
- * `unsure` verdict on the process's current input, before this write).
+ * `human-involved` (any human assertion on them, or an answer to an open
+ * question about the process, one of its elements or a pool it talks to, M6
+ * S7), `agent-question` and `agent-unsure` (another agent's `unsure` verdict
+ * on the process's current input, before this write).
  */
 export function evaluatePlacementAutoAccept(src: {
   placement: PlacementSubjectView;
@@ -448,6 +450,11 @@ export function evaluatePlacementAutoAccept(src: {
     history: readonly HistoryView[];
   }[];
   trigger: TriggerView;
+  /**
+   * An answer to an open question that counts bears on the process
+   * (`SubjectAnswers.touchingProcess`, M6 S7): a person decides, as for a relation.
+   */
+  answered: boolean;
   /** The process's `placement_input` row before this write; `current`: its hash is the current one. */
   priorVerdict: { principalId: PrincipalId; outcome: string; current: boolean } | null;
   /**
@@ -481,7 +488,7 @@ export function evaluatePlacementAutoAccept(src: {
     return blocked('competing-step');
   }
   const histories = src.processPlacements.map((p) => p.history);
-  if (histories.some((h) => h.some((a) => a.sourceKind === 'human'))) {
+  if (src.answered || histories.some((h) => h.some((a) => a.sourceKind === 'human'))) {
     return blocked('human-involved');
   }
   if (histories.some((h) => liveAgentProposals(h).some(asks))) return blocked('agent-question');

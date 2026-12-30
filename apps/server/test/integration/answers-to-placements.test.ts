@@ -5,14 +5,17 @@
  * the chain's task in its own transaction, the claim shows it cut like a
  * note, and the process is judged once with it, also when the agent stays
  * unsure. The doubt a person answered stays listed until then, no ad-hoc
- * proposal settles such a process, a mark taken back takes its work back, and
- * an upload's dry run counts what an answer that goes with its element has
- * judged again. The relations' side is in `answers-to-agents.test.ts`.
+ * proposal settles such a process, no owner's rule accepts its placement, a
+ * mark taken back takes its work back, and an upload's dry run counts what an
+ * answer that goes with its element has judged again. The relations' side is in `answers-to-agents.test.ts`.
  */
 import type {
   AnswerSheetResult,
+  AutoAcceptPreview,
   ClaimedPlacementAnalysis,
+  PlacementPage,
   PutModelDryRunResult,
+  SaveAutoAcceptRuleResult,
   SubmitAnalysisInput,
   UnplacedProcessPage,
   ValueChainDetail,
@@ -341,6 +344,48 @@ describe('an ad-hoc proposal', () => {
     // Judged with it, the process is settled, and a further proposal leaves it so.
     await json(await propose());
     expect(await c.detail()).toMatchObject({ due: 0 });
+  });
+});
+
+describe('an owner’s auto-accept rule', () => {
+  const RULE = {
+    name: 'Sichere Platzierungen',
+    kind: 'placement',
+    tier: 'semantic',
+    minConfidence: 0.7,
+    enabled: true,
+  };
+
+  it('leaves a process somebody answered a question about to a person, now and when applied', async () => {
+    const c = await ChainFixture.create('rule');
+    await c.f.answer('placement-unsure', P_SEND, 'Eher Vertrieb.');
+    const { rule } = await json<SaveAutoAcceptRuleResult>(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules`, RULE),
+      201,
+    );
+    // The agent proposes it with the answer: a person said something, so a person decides.
+    await c.submit(await c.claim(), [place('step-vertrieb', P_SEND)]);
+    const statuses = async () =>
+      Object.fromEntries(
+        (
+          await json<PlacementPage>(await c.f.owner(chainPath(c.f.key, '/placements?limit=50')))
+        ).items.map((p) => [p.process, p.status]),
+      );
+    expect(await statuses()).toEqual({ [P_SEND]: 'proposed', [P_RECEIVE]: 'proposed' });
+    // The preview and "apply" say the same: only the process nobody answered about.
+    const preview = await json<AutoAcceptPreview>(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules/preview`, RULE),
+    );
+    expect(preview.open).toMatchObject({
+      count: 1,
+      blocked: [{ reason: 'human-involved', count: 1 }],
+    });
+    const apply = (query: string, body: object) =>
+      post(c.f.owner, `${c.f.base}/auto-accept-rules/${rule.id}/apply${query}`, body);
+    const { count } = await json<{ count: number }>(await apply('?dryRun=true', {}));
+    expect(count).toBe(1);
+    await json(await apply('', { expectedCount: count, revision: rule.revision }));
+    expect(await statuses()).toEqual({ [P_SEND]: 'proposed', [P_RECEIVE]: 'accepted' });
   });
 });
 

@@ -588,6 +588,7 @@ export async function submitPlacementAnalysis(
     hashOf: (ref) => inputs.hashOf(ref),
     priorRows: inputs.rows,
     live: state.live,
+    answers: inputs.answers,
   });
   return result;
 }

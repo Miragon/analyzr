@@ -371,6 +371,8 @@ export interface PlacementAutoAcceptInputs {
   priorRows: ReadonlyMap<string, { principalId: PrincipalId; outcome: string; inputHash: string }>;
   /** The live generation of each step element. */
   live: ReadonlyMap<string, number>;
+  /** What people answered to open questions (M6 S7). */
+  answers: Pick<SubjectAnswers, 'touchingProcess'>;
   /** The causer (default: the context's actor). */
   by?: Cause;
 }
@@ -429,6 +431,7 @@ export async function autoAcceptPlacements(
       stepLive: inputs.live.get(placement.elementId) === placement.generation,
       processPlacements,
       trigger: triggerOf(a, current),
+      answered: inputs.answers.touchingProcess(placement.processRef),
       priorVerdict: prior
         ? {
             principalId: prior.principalId,

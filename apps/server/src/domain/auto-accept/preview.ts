@@ -17,9 +17,10 @@
  * process fires. Pipeline proposals count as current when made, and endpoint
  * changes in between are not reconstructed; the placements' other-agent-unsure
  * safeguard cannot be rebuilt either (`placement_input` is mutable memory):
- * documented approximations. An answer to an open question about an end is
- * human input from its seq until its withdrawal (M6 S7); of those, only the
- * ones that hold for the elements as they are now. A rule for derived calls (M6 S2c-3) fires at
+ * documented approximations. An answer to an open question about an end, or
+ * about a placement's process, is human input from its seq until its
+ * withdrawal (M6 S7); of those, only the ones that hold for the elements as
+ * they are now. A rule for derived calls (M6 S2c-3) fires at
  * the rule tier's proposals of unique calls from derived models instead,
  * and the replay reads the caller's declared kind, converter, agent upload
  * (for every rule: no rule accepts a call of an agent token's upload) and
@@ -171,6 +172,8 @@ export interface PlacementSide {
   /** The `placement_input` rows by process. */
   rows: ReadonlyMap<string, { principalId: PrincipalId; outcome: string; inputHash: string }>;
   hashOf(processRef: string): string;
+  /** The answers to open questions agents judge on (M6 S7). */
+  answers: Pick<SubjectAnswers, 'touchingProcess' | 'processTouchedAt'>;
   chainDigest: string;
   processDigests: ReadonlyMap<string, string>;
   /** The procedure placement claims name. */
@@ -355,6 +358,7 @@ export function openPlacementCandidates(
         history: side.histories.get(p.id) ?? [],
       })),
       trigger: triggerOf(picked.trigger, picked.current),
+      answered: side.answers.touchingProcess(placement.processRef),
       priorVerdict: row
         ? {
             principalId: row.principalId,
@@ -684,6 +688,8 @@ function replayPlacements(side: PlacementSide, rule: AutoAcceptRuleRev): Replaye
         if (!isAgentProposal(p) || placement.elementId === OUTSIDE) continue;
         if (!ruleMatches(criteria, triggerOf(p, true), { kind: 'placement' })) continue;
         if (deletedSeq !== null && deletedSeq <= p.seq) continue;
+        // Nor where somebody had answered a question about the process (M6 S7).
+        if (side.answers.processTouchedAt(processRef, p.seq)) continue;
         if (recomputePlacementStatus(upTo(history, p.seq)).status !== 'proposed') continue;
         let ok = true;
         for (const q of process) {
