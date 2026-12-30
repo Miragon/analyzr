@@ -19,6 +19,7 @@ import {
 } from '@analyzr/contracts';
 
 import type { ClaimView, CurrentAnalysis } from './ports.ts';
+import type { SubjectAnswers } from './subject-answers.ts';
 
 /** A gap of a stored submission that „Offene Fragen“ asks. */
 export interface ReportedGap {
@@ -119,17 +120,29 @@ function outcomesOf(results: readonly SubmissionGaps['items'][number]['result'][
  * under the procedure claims name now): the stored items at their subjects
  * ({@link gapSubjects} of `models`, the head facts), the newest per subject,
  * none of a principal whose token was revoked. A later submission
- * that names a subject again replaces its gap; one that does not leaves it,
+ * that names a subject again replaces its gap. One that does not leaves it,
  * since an analysis under unchanged facts and procedure is offered only what
- * is not judged yet and says nothing about the rest.
+ * is not judged yet and says nothing about the rest, unless its claim showed
+ * an answer there that counts and that the gap's own claim did not show: that
+ * agent read it and misses nothing any more ({@link SubjectAnswers.shownAtGap}).
+ * By what the claims showed, not by time: an answer given while the agent
+ * wrote the gap down is older than the gap, and nobody had seen it. A mark
+ * taken back counts no more, so the gap it ended is asked again.
  */
 export function reportedGaps(
   submissions: readonly CurrentAnalysis[],
   models: readonly ModelFacts[],
+  answers: SubjectAnswers,
 ): ReportedGap[] {
   const bySubject = new Map<string, ReportedGap>();
   for (const s of [...submissions].sort((a, b) => a.seq - b.seq)) {
-    if (s.revoked || s.outcomes === null || !Array.isArray(s.items)) continue;
+    if (s.revoked) continue;
+    for (const gap of answers.none ? [] : [...bySubject.values()]) {
+      if (gap.modelKey === s.modelKey && answers.shownAtGap(s, gap.view, gap.subject)) {
+        bySubject.delete(gap.subject);
+      }
+    }
+    if (s.outcomes === null || !Array.isArray(s.items)) continue;
     const items: readonly unknown[] = s.items;
     const subjects = gapSubjects(models.find((m) => m.modelKey === s.modelKey));
     for (const { index, result } of s.outcomes.items) {
@@ -149,4 +162,14 @@ export function reportedGaps(
     }
   }
   return [...bySubject.values()];
+}
+
+/** Those of `after` that `before` lacks: asked again, as what ended or replaced them is gone. */
+export function gapsBack(
+  before: readonly ReportedGap[],
+  after: readonly ReportedGap[],
+): ReportedGap[] {
+  const key = (g: ReportedGap) => `${g.seq} ${g.subject}`;
+  const had = new Set(before.map(key));
+  return after.filter((g) => !had.has(key(g)));
 }

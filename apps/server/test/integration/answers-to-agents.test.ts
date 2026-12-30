@@ -33,7 +33,7 @@ import {
   process,
   type Pair,
 } from '../support/pair-fixture.ts';
-import { claim, post, type Caller } from '../support/pipeline.ts';
+import { asAgent, claim, post, type Caller } from '../support/pipeline.ts';
 import { chain, chainPath } from '../support/value-chain.ts';
 
 let database: TestDatabase;
@@ -326,6 +326,21 @@ describe('an outside mark', () => {
     expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(MESSAGE)]);
   });
 
+  it('withdraws what another agent proposed under it once the pair is denied without it', async () => {
+    const f = await create('mark-other-agent');
+    const a = await f.agent();
+    const b = await f.agent();
+    await judgedWithGap(f, a);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    // b's analysis links the end under the mark.
+    await f.submit(b, await f.claim(b, SENDER), [link(TRIGGER)], [], [gap(TRIGGER.from)]);
+    expect((await f.relation(TRIGGER))?.status).toBe('proposed');
+    await withdraw();
+    const c = await f.claim(a, SENDER);
+    expect(await f.submit(a, c, [], [noLink(TRIGGER)])).toMatchObject({ withdrawn: 1 });
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+  });
+
   describe('whose partner is in the landscape after all', () => {
     const OTHER = { ...TRIGGER, to: `${RECEIVER}#Start_Other` } as unknown as Pair;
     const TWO_STARTS = process('Process_Receive', 'Empfang', [
@@ -395,6 +410,83 @@ describe('an outside mark', () => {
       );
       await speaksAgain(f, agent, [OTHER]);
     });
+  });
+});
+
+describe('a gap somebody answered', () => {
+  /** A gap at the process and an answer to it; the pairs are settled, so only the gap waits. */
+  async function answered(key: string) {
+    const f = await create(key);
+    const a = await f.agent();
+    const text = 'Wozu dient er?';
+    await f.submit(
+      a,
+      await f.claim(a, SENDER),
+      [link(MESSAGE), link(TRIGGER)],
+      [],
+      [gap(P_SEND, 'other', text)],
+    );
+    await f.submit(a, await f.claim(a, RECEIVER), []);
+    for (const pair of [MESSAGE, TRIGGER]) await f.decide(pair, { verdict: 'accept' });
+    await f.answer('missing-info', P_SEND, 'Er meldet den Versand.');
+    return { f, a };
+  }
+
+  it('has its model analysed again without any pair, and ends when the agent names it no more', async () => {
+    const { f, a } = await answered('gap-ends');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(0);
+    const c = await f.claim(a, SENDER);
+    expect(await f.assignment(c)).toEqual([]);
+    expect(answersOf(c.input)).toEqual([`${P_SEND} Er meldet den Versand.`]);
+    // Still asked while the agent works, and for good if it says so again.
+    expect((await f.question('missing-info', P_SEND))?.state).toBe('open');
+    await f.submit(a, c, [], []);
+    expect(await f.question('missing-info', P_SEND)).toBeUndefined();
+    expect(await f.open()).toEqual({});
+  });
+
+  it('stays when the agent names it again, and rests until somebody says more', async () => {
+    const { f, a } = await answered('gap-stays');
+    const again = [gap(P_SEND, 'other', 'Und wer bekommt die Meldung?')];
+    await f.submit(a, await f.claim(a, SENDER), [], [], again);
+    expect(await f.question('missing-info', P_SEND)).toMatchObject({
+      state: 'open',
+      detail: 'Und wer bekommt die Meldung?',
+    });
+    expect(await f.open()).toEqual({});
+    await f.answer('missing-info', P_SEND, 'Der Empfang.');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+  });
+
+  it('returns with the token that had ended it, and its model is analysed again', async () => {
+    const { f } = await answered('gap-revoked');
+    const { id, secret } = await t.createToken(f.key, ['analyzr:read', 'analyzr:propose']);
+    const b = asAgent(t, secret);
+    await f.submit(b, await f.claim(b, SENDER), []);
+    expect(await f.question('missing-info', P_SEND)).toBeUndefined();
+    const res = await f.owner(`${f.base}/agent-tokens/${id}`, { method: 'DELETE' });
+    expect(res.status, await res.clone().text()).toBe(204);
+    expect((await f.question('missing-info', P_SEND))?.state).toBe('open');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+  });
+
+  it('keeps the card of the mark that ended it, and returns when the mark is taken back', async () => {
+    const f = await create('gap-marked');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    // The agent denies the pair as external: nobody is asked about that again.
+    const extern = noLink(TRIGGER, 'collaboration: Der Partner liegt außerhalb.');
+    await f.submit(agent, await f.claim(agent, SENDER), [], [extern]);
+    expect(await f.question('external-partner', TRIGGER.from)).toBeUndefined();
+    expect(await f.question('missing-info', TRIGGER.from)).toMatchObject({
+      state: 'answered',
+      detail: null,
+    });
+    await withdraw();
+    expect(await f.question('external-partner', TRIGGER.from)).toMatchObject({ state: 'open' });
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
   });
 });
 

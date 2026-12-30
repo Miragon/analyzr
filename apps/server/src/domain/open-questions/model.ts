@@ -45,6 +45,7 @@ import type {
   StoredOpenQuestionAnswer,
   StoredPlacementAssertion,
 } from '../ports.ts';
+import { SubjectAnswers } from '../subject-answers.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import type { ChainStructure } from '../value-chain/structure.ts';
@@ -220,6 +221,8 @@ export interface Draft {
   subjectLabel: string;
   /** The source version: the id changes with it. */
   version: string;
+  /** The id itself, where the card stands for a question that is not raised any more (`keptMarks`). */
+  id?: string;
   modelKeys: readonly string[];
   /** The question, short (UX2a). */
   text: string;
@@ -279,6 +282,8 @@ export class OpenQuestionIndex extends FactsIndex {
   private readonly orgUnitNames = new Map<string, string>();
   /** The recorded answers by item id, oldest first. */
   private readonly answersById = new Map<string, OpenQuestionAnswer[]>();
+  /** The answers agents judge on (M6 S7). */
+  readonly heard: SubjectAnswers;
 
   constructor(input: OpenQuestionInput) {
     super(input.projectFacts);
@@ -288,6 +293,7 @@ export class OpenQuestionIndex extends FactsIndex {
       list.push(toOpenQuestionAnswer(a));
       this.answersById.set(a.questionId, list);
     }
+    this.heard = new SubjectAnswers(this, input.answers, input.relations);
     this.relationsAt = relationsByEnd(input.relations);
     this.gapAt = new Map((input.gaps ?? []).map((gap) => [gap.subject, gap]));
     this.settled = new Set(input.relations.filter(settles).map((r) => pairKey(relationPair(r))));
@@ -615,6 +621,9 @@ export function openQuestionId(
   return `q-${digest.slice(0, 16)}`;
 }
 
+/** The draft's id, to look up what was recorded under it. */
+export const draftId = (d: Draft): string => d.id ?? openQuestionId(d.kind, d.subject, d.version);
+
 /**
  * A draft as an open question: `answered` while a live outside mark names
  * its id (M6 S5c-1), with its answers (and the notes and withdrawn marks of
@@ -626,7 +635,7 @@ export function finish(
   draft: Draft,
   actionsOf: (item: OpenQuestion, index: OpenQuestionIndex) => OpenQuestion['actions'] = () => [],
 ): OpenQuestion {
-  const id = openQuestionId(draft.kind, draft.subject, draft.version);
+  const id = draftId(draft);
   const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? [])].flatMap((q) =>
     index.answersOf(q.id).filter((a) => !isLiveMark(a)),
   );
@@ -664,7 +673,10 @@ export function finish(
  * of {@link Draft.merged} and {@link Draft.standsFor}. A note for a merged
  * question keeps that question, under the id the item's own note would have,
  * so it stays on the item when the agent's part goes; on a relation or
- * placement it becomes the note there and answers the item's question.
+ * placement it becomes the note there and answers the item's question. A note
+ * on an unsure item keeps the item's own question under the id of the one it
+ * stands in for: agents read it as a word on the placement, which it answers,
+ * and not as one on the whole process.
  *
  * @param givenTo the notes that answer a question, on whichever item they were recorded
  */
@@ -674,7 +686,8 @@ export function answerPlaces(
   givenTo: (asked: AskedQuestion) => readonly OpenQuestionAnswer[],
 ): AnswerPlace[] {
   const { merged = [], standsFor = [] } = draft;
-  const own = standsFor[0] ?? question;
+  const { kind, text, subject } = question;
+  const own: AskedQuestion = { id: standsFor[0]?.id ?? question.id, kind, text, subject };
   const notes = question.answers.filter((a) => a.role === 'note');
   return [
     { sentTo: question.id, question, noteUnder: own, given: notes },

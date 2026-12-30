@@ -12,7 +12,7 @@ import type { DeclaredProcedure, ProjectId, TypedPair } from '@analyzr/contracts
 
 import type { Actor } from './actor.ts';
 import { claimPairs } from './claim-pairs.ts';
-import { reportedGaps, type ReportedGap } from './gaps.ts';
+import { gapsBack, reportedGaps, type ReportedGap } from './gaps.ts';
 import { cancelTask, requeueAfterLoss, type RelationsQueueReason } from './ingest.ts';
 import {
   isAssignedRelation,
@@ -112,7 +112,9 @@ export interface AnsweredLandscape {
   origins: ReadonlyMap<string, SubmissionOrigin>;
   /** The live no-links that are current on the facts and the procedure. */
   noLinks: readonly StoredNoLink[];
+  /** The gaps asked now, and before the write. */
   gaps: readonly ReportedGap[];
+  gapsBefore: readonly ReportedGap[];
   /** The models with an analysis of their head under the procedure ({@link analysedModels}). */
   analysed: ReadonlySet<string>;
   subjectAnswers: SubjectAnswers;
@@ -153,7 +155,8 @@ function touchedBy(
  * or withdrawn: per judgement those outdate ({@link missingHumanInput}) on a
  * pair a claim would be assigned, its origin model, or the pair's other model
  * where only that one's claim names the pair; and each model an agent
- * reported a gap on at an answered subject. Nothing for a pair no agent
+ * reported a gap on at an answered subject, or whose gap a withdrawn mark had
+ * ended, where something else was said that no claim showed. Nothing for a pair no agent
  * judged, for one a decision settles, nor for one that is only search space.
  */
 export function modelsToAsk(
@@ -189,8 +192,10 @@ export function modelsToAsk(
     const asker = [j.origin, modelOf(j.from), modelOf(j.to)].find((m) => namesPair(m, key));
     if (asker !== undefined) out.add(asker);
   }
+  const back = new Set(gapsBack(on.gapsBefore, on.gaps));
   for (const gap of on.gaps) {
-    if (on.subjectAnswers.unseenAtGap(gap.view, gap.subject, changed)) out.add(gap.modelKey);
+    const among = back.has(gap) ? undefined : changed;
+    if (on.subjectAnswers.unseenAtGap(gap.view, gap.subject, among)) out.add(gap.modelKey);
   }
   return out;
 }
@@ -308,7 +313,8 @@ export async function requeueMarksBack(
       histories: byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId)),
       origins: await tx.submissions.origins(projectId),
       noLinks: (await tx.noLinks.listLive(projectId, {}, procedure)).filter((n) => n.current),
-      gaps: reportedGaps(analyses, projectFacts.models),
+      gaps: reportedGaps(analyses, projectFacts.models, answers),
+      gapsBefore: reportedGaps(analyses, projectFacts.models, counted),
       analysed: analysedModels(analyses),
       subjectAnswers: answers,
       named: pairs === null ? null : (modelKey) => pairs.named(modelKey),

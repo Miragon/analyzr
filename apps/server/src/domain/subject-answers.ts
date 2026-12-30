@@ -110,7 +110,7 @@ export interface CountingAnswer {
  * Kinds that ask where a process belongs on the chain: an answer says nothing
  * about its relations, so it reaches placements only.
  */
-const PLACEMENT_ONLY: ReadonlySet<OpenQuestionKind> = new Set([
+export const PLACEMENT_ONLY: ReadonlySet<OpenQuestionKind> = new Set([
   'process-without-step',
   'placement-unsure',
 ]);
@@ -286,6 +286,20 @@ export class SubjectAnswers {
     return this.atGap(subject).some(
       ({ answer, withdrawnSeq }) =>
         withdrawnSeq === null && showed(later, answer.id) && !showed(own, answer.id),
+    );
+  }
+
+  /**
+   * Whether an outside mark that counts stands at an element, process or pool,
+   * or at the pool one of its message flows joins: whoever is out there has
+   * been named, whatever question the mark answered.
+   */
+  markedOutside(subject: string): boolean {
+    return this.counting.some(
+      (a) =>
+        a.outside &&
+        (a.subject === subject ||
+          (this.ix?.isBlackBox(a.subject) === true && this.flowJoins(a.subject, subject))),
     );
   }
 

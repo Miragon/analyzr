@@ -907,14 +907,16 @@ describe('an undocumented process an agent found unclear (M6 S7)', () => {
       'Weiß die Stabsstelle.',
       'Seit 2024 digital.',
     ]);
-    // Each row keeps the question it is recorded under, never the unsure item's (M6 S7 step 1).
+    // An answer sent to a replaced question keeps that question. The note on the card itself
+    // keeps the card's under the replaced id: agents read it as a word on the placement, not on
+    // the process and all its pairs (M6 S7, the release).
     const doc = await keptOf(database.db, key, documentation);
     expect(doc.subject_version).not.toBeNull();
     expect(await keptQuestions(database.db, key)).toEqual([
       doc,
       await keptOf(database.db, key, step),
       doc,
-      doc,
+      { ...doc, question_kind: 'placement-unsure', question_text: item.text },
     ]);
 
     // Another step changes what the agent judged: the verdict lapses, both questions return,

@@ -99,6 +99,7 @@ import {
 import { policy, type ProjectAccess } from '../policy.ts';
 import type {
   CandidatesUnavailable,
+  CurrentAnalysis,
   DoneChainTask,
   DoneModelTask,
   OpenQuestionAnswerRecord,
@@ -301,8 +302,8 @@ export interface LoadedOpenQuestionInput extends OpenQuestionInput {
   notes: ReadonlyMap<string, HumanNote>;
   /** Of `answers`, those agents judge on, on the head (M6 S7). */
   subjectAnswers: SubjectAnswers;
-  /** The models with an analysis of their head ({@link analysedModels}). */
-  analysed: ReadonlySet<string>;
+  /** The submissions that count, which the gaps come from ({@link reportedGaps}). */
+  analyses: readonly CurrentAnalysis[];
   /** The origin of every stored submission. */
   origins: ReadonlyMap<SubmissionId, SubmissionOrigin>;
   named: (modelKey: string) => readonly TypedPair[];
@@ -386,10 +387,10 @@ export async function loadOpenQuestionInput(
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
-    gaps: reportedGaps(analyses, projectFacts.models),
+    gaps: reportedGaps(analyses, projectFacts.models, onSubjects),
     answers,
     subjectAnswers: onSubjects,
-    analysed: analysedModels(analyses),
+    analyses,
     ...(amendments.size > 0 ? { amendments } : {}),
   };
 }
@@ -513,10 +514,14 @@ async function answeredLandscape(
   const now = new Map(decided.map((r) => [r.id, r]));
   const relations = input.relations.map((r) => now.get(r.id) ?? r);
   const rows = await tx.openQuestionAnswers.list(projectId);
+  const answers = subjectAnswers(input.projectFacts, rows, relations);
   return {
     ...input,
     relations,
-    subjectAnswers: subjectAnswers(input.projectFacts, rows, relations),
+    gaps: reportedGaps(input.analyses, input.projectFacts.models, answers),
+    gapsBefore: input.gaps,
+    analysed: analysedModels(input.analyses),
+    subjectAnswers: answers,
     // Without its candidate pass a claim names the relations alone: that says nothing about pairs.
     named: input.pass.ok ? input.named : null,
   };
