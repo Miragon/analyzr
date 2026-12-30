@@ -301,7 +301,10 @@ placements; §9 "S5 as delivered" lists the decisions):
   an open proposal, which the claim lists on that proposal; rule-tier proposals and withdrawals;
   not notes on obsolete placements). The two digests are the `step_hash` and `process_hash`
   basis of a pipeline proposal. Agent proposals and withdrawals and relation proposals are left
-  out, so neither pipeline re-triggers itself or the other.
+  out, so neither pipeline re-triggers itself or the other. Since M6 S7 it is
+  `analyzr-placement-input/2` and also covers what people answered to open questions about the
+  process, its elements and the pools it talks to, which the claim lists as `answers`
+  ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "S7 step 7 as delivered").
 - **Open** processes have no accepted or held placement on a live step generation (an accepted
   placement on a removed step counts as open, as for the findings); a process with only proposals
   is open. **Due** = open and its input hash differs from its `placement_input` row (or it has
@@ -319,7 +322,9 @@ placements; §9 "S5 as delivered" lists the decisions):
   reason `server start`, recorded under `analyzr-rules`). A trigger while the task is claimed sets
   `requeue_after`; the submission then queues the follow-up. A human note on a
   proposal whose process is still open queues too (M6 S5b, owner decision 60, reason
-  `human note`); a submission whose claim did not show the note keeps that proposal. Deleting a
+  `human note`); a submission whose claim did not show the note keeps that proposal. An
+  answer to an open question about an open process queues, too (M6 S7), and the first start after
+  that release offers a chain with due processes once (reason `procedure release`). Deleting a
   model or a human decision never queues: the next task picks them up, and a reviewer can queue one
   at once. Deleting the chain cancels its task.
 - **One open placement task per chain** (partial unique index `analysis_task_open_chain_unique`

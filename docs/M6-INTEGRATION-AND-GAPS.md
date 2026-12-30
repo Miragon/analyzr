@@ -8428,9 +8428,9 @@ or stored value changes, and nothing blocks.
   its 33 KB (it shows a proposal's question, which the review screen shows with the hint), and none
   in `analyzr questions` as text or JSON.
 
-**S7 step 7 as delivered** (the release, plan item 7). It is built in parts on one branch: first the
-relations tasks, below; the placement tasks, the offer after the update, the procedures, the
-simulation agent and the live runs follow.
+**S7 step 7 as delivered** (the release, plan item 7). It is built in parts on one branch: the
+relations tasks, the placement tasks and the update, below; the procedures, the simulation agent and
+the live runs follow.
 
 **Relations: answers reach the agents.** Migration 0028, the contracts and the server; a project
 without answers gets the claims it got, but for the declared `derived.kind` and `isExecutable`.
@@ -8489,6 +8489,62 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   an answer about a process with more pairs than one claim names (500, or 400 KB), what is left out
   waits as a finding, like every pair beyond the bound. A judgement on a `compatible` pair that is
   no relation is not reopened, whatever is said about its ends.
+
+**Placements: the same answers reach the agent that places processes.** No migration of its own.
+
+- **Which answers:** those that count (above) on the process, on any of its elements or on a pool it
+  talks to, whatever was asked; „Prozess ohne Schritt“ and „Einordnung unsicher“ speak to this task
+  alone. The claim lists them per process as `answers`, oldest first, like a relations claim, but
+  each text cut at 300 characters as notes are here, and inside the claim's 96 KB: a process that
+  no longer fits comes with the next claim. Measured on `nordwind-handel` with 2,000 characters on
+  every question: 53 answers in one claim of 32 processes, 25.7 of its 67.1 KB.
+- **The input hash** is `analyzr-placement-input/2`: the procedure, the process, the chain and now
+  the ids of these answers. So an answer, a mark taken back and an answer that ended with its
+  element make an open process due, and once it was judged with them it rests, also when the agent
+  stays unsure. A process with an accepted or held placement is not judged again, whatever is said.
+- **Queued in the answer's own transaction** (reason `human note`), only when a process the answer
+  touches is open and due; an agent at work gets one follow-up at its submission. Other due
+  processes, which human decisions leave to a reviewer, never start with it. A mark taken back
+  cancels the chain's queued task when nothing is due any more, whatever had queued it: its claim
+  would have found nothing either.
+- **An unsure card stays while its answer waits.** Its doubt counts as current as long as only
+  answers came since the claim that raised it: the card, the count on the chain page and its list
+  keep it, and the next verdict replaces it. For that the claim stores the ids it showed per process
+  (`placement_claim`, not the task's `shown_answers`): which process an answer belonged to could no
+  longer be told once its element is gone.
+- **An ad-hoc proposal** (`propose_placement`) settles no process with an answer that no claim has
+  shown, as with notes: the pipeline judges it with the answer.
+- **Auto-accept rules** leave the placement of such a process to a person (`human-involved`), in all
+  paths, "apply" and the previews. Which earlier proposals a submission withdraws is unchanged.
+
+**The update: everything is offered once.** The release brings new versions of both procedures, and
+under a new version no verdict is current; that alone queues nothing.
+
+- **The first start after the update** (`offerRelease`, `use-cases/start-steps.ts`; the rows of
+  `pending_start_step` are from migration 0028) queues every live model and every chain with a due
+  process, reason `procedure release`, each project in a transaction of its own. A queued task
+  stays: its claim names the new version anyway. An agent at work submits under the version its
+  claim named, and one follow-up offers the model or the chain again. A task whose third lease has
+  run out fails first, else it would remain the model's open task and never be offered. A project
+  that fails is logged, keeps its row for the next start and stops no other; a second start queues
+  nothing. The read-only demo runs no such step.
+- **Once per database, so the new procedure versions belong in the same release.** A later version
+  queues nothing by itself again; `POST …/analyses/requeue` does, as before.
+- **An objection stays until its pair is judged again.** The review and the bulk accept show the
+  no-links judged on the head versions of both models, whatever procedure they were made under
+  (`StoredNoLink.factsCurrent`), so a disputed pair gets no easier to accept by an update. That
+  includes one from an even earlier version whose pair nobody judged since. The tab „Kein
+  Zusammenhang“, „Offene Fragen“ and the claims keep to the current ones.
+- **No analysis takes away what another one still has to judge.** A no-link that is outdated by its
+  procedure only goes when a submission answers its pair; a proposal also when the pair was the
+  claim's own and the agent left it out, or an end is missing. Before, the first analysis of either
+  model withdrew both, and a relation an agent had found on a `compatible` pair would have become
+  obsolete, its pair assigned to nobody.
+- **What you see after the update:** the cards from agents' coded no-links, gaps, unsure placements
+  and summaries leave „Offene Fragen“ at once and come back with the agents' run, as far as they
+  still hold; agents' questions on open proposals, objections, answers and decisions stay. Until
+  that run the landscape counts as not judged; it costs one analysis per model and one or more
+  placement tasks.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's

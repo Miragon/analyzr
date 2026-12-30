@@ -1212,11 +1212,15 @@ recording it gave before.
 Supersession (judge each pair once, CONCEPT §2, §3): a submission withdraws every live agent
 judgement (pipeline proposal or no-link, any principal, any origin) on a pair touching the task's
 model that is stale on this model's side: its hash there differs from the task's `facts_hash` or is
-missing (rows from before 0.2.0), or it was made under another procedure than claims name now; and,
-since M6 S5b, every one that missed a human note, or (M6 S7) an answer to an open question or its
-withdrawal, that its own judgement of the pair was made with. Judgements stale only on the partner's
-side are left to the partner's analysis, and current ones stay, so a requeue with unchanged facts
-and procedure withdraws nothing. Proposals are withdrawn
+missing (rows from before 0.2.0); and, since M6 S5b, every one that missed a human note, or (M6 S7)
+an answer to an open question or its withdrawal, that its own judgement of the pair was made with.
+One made on the same facts under another procedure than claims name now (`staleFor` answers
+`procedure`, not `facts`; M6 S7) goes only when this submission answers its pair; a proposal also
+when the pair is in the task's assignment and was left out, or the relation has a missing end.
+Before S7 the first analysis after a release withdrew them all, also on pairs a partner was
+assigned: a relation found on a `compatible` pair turned obsolete before anybody judged it again.
+Judgements stale only on the partner's side are left to the partner's analysis, and current ones
+stay, so a requeue with unchanged facts and procedure withdraws nothing. Proposals are withdrawn
 under their proposer with the new submission as reason, no-links by a withdrawal row stamped with
 the `analysis.done` seq. Same principal, same origin: a valid no-link item of the caller (stored,
 or `duplicate` of its current no-link from another model's analysis) replaces the caller's own
@@ -1251,16 +1255,18 @@ never change the status, reach the next claim input and, since M6 S5b, have agen
 again ([below](#judge-each-pair-once)). Every relation carries `source` and
 `provenance` (the assertion its status rests on: kind, verdict, source, handle, client, declared
 procedure and model, tier, confidence, rationale, question, label) and, since 0.2.0, `noLinks`:
-the live, current agent no-links on the same `(type, from, to)` (`{id, handle, origin, reason,
-at}`, oldest first; one batched query per list, currency computed in SQL).
+the live agent no-links on the same `(type, from, to)` judged on the head versions of both models
+(`{id, handle, origin, reason, at}`, oldest first; one batched query per list, computed in SQL,
+`StoredNoLink.factsCurrent`); since M6 S7 whatever procedure they were made under, so an objection
+outlasts a new version until its pair is judged again.
 `GET …/no-links[?modelKey=]` lists every live, current agent no-link of the project
 (`{id, type, from, to, handle, origin, reason, at}`, oldest first), also on pairs without a
 relation, which `Relation.noLinks` cannot show (the inbox tab „Kein Zusammenhang“). Storing or
 withdrawing a no-link moves the version of the relation on its pair, and so does a new head
 `facts_hash` of a model (ingest, delete) for every relation on the pair of a live no-link touching
 it, since currency may flip either way (a revert makes an older no-link current again); so a bulk
-decision prepared before answers 409. A procedure release only ends currency (no objection
-appears) and moves nothing. `GET …/assertions` is the full timeline. Decision memory: a rejection stays
+decision prepared before answers 409. A procedure release changes no objection and moves nothing.
+`GET …/assertions` is the full timeline. Decision memory: a rejection stays
 while proposals repeat the same endpoint fingerprints (`suppressed`), turns `endpointState:
 changed` when an endpoint changes, and is reopened by the next proposal with the new fingerprints.
 A hold stays the decision in force while agents confirm the held pair in submissions (recorded as
@@ -1307,7 +1313,8 @@ requests let go at once; `docker`/`pnpm dev` shutdown closes it first so waiting
 immediately.
 
 **Events.** `analysis.queued` (new head, requeue, `judgement withdrawn`, `human note` or, for the
-one-time step after migration 0025, `server start`), `claimed`, `released`,
+one-time steps after migrations 0025 and 0028, `server start` and `procedure release`, the latter
+also for the follow-up of a claim from before the release), `claimed`, `released`,
 `done` (with counts, `late`, and since 0.2.0 the no-link counts, `withdrawnNoLinks` and
 `uncovered`), `failed`, `cancelled`; `relation.proposed`, `withdrawn`, `decided`, `noted`,
 `endpoint_changed`; each with the acting principal and client and a dense `seq`.
@@ -1327,7 +1334,9 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   **current** while both hashes equal the models' heads (a deleted model has none) and the
   procedure is the one claims name now; rows from before 0.2.0 have no basis and are never current.
   A model-level hash covers documentation and message flows, so a documentation change re-judges
-  the model's pairs, and a procedure release plus a requeue re-judges every pair once.
+  the model's pairs, and a procedure release plus a requeue re-judges every pair once. The release
+  of M6 S7 brings its requeue along (`offerRelease`,
+  [The placement pipeline](#the-placement-pipeline-and-analyzr-placements-m4-s5)).
 - **Human notes in the basis** (M6 S5b, owner decision 60). A judgement is current only while its
   claim (`analysis_task.claimed_seq` of the task its submission belongs to) showed the pair's last
   human note: it is not older, and the relation was not obsolete at that seq, since a claim lists no
@@ -1354,7 +1363,8 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   its element; for a pool those at the inner ends of its flows; for a process those of the process
   and of all its elements (the owner's decision), for „Welche Kopie gilt?“ of every copy. Answers on
   „Prozess ohne Schritt“ and „Einordnung unsicher“ touch no pair, answers on a model, a step or the
-  chain reach no agent, and one on a relation or placement is the note above.
+  chain reach no agent, and one on a relation or placement is the note above. The placement task
+  reads the same answers per process (below, "Judge each process once").
   A judgement is current only if the counting answers that touch its pair are among those its claim
   showed and none it showed was withdrawn since (`SubjectAnswers.missed`; the claim's set is
   `analysis_task.shown_answers`, since `claimed_seq` cannot tell for claims from before the
@@ -1367,7 +1377,8 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   model that reported a gap there. A model with a queued task keeps it; a claimed one gets a
   follow-up only if its own submission still misses the answer when it comes. A withdrawn mark also
   cancels the queued tasks it had caused where neither a pair nor a gap is left (`takeBackQueued`,
-  reason `nothing left to judge`), never the first analysis of a head. A decision that takes a
+  reason `nothing left to judge`), never the first analysis of a head. Both include the chain's
+  placement task, by the processes the answers are about. A decision that takes a
   relation out of `accepted`, or a revoked auto-acceptance, brings back the marks it had silenced
   (`requeueMarksBack`).
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
@@ -1862,7 +1873,7 @@ The task view has both subjects (`AnalysisTask.subjectKind`, the model or the ch
 `factsHash` or `inputHash`); `analysis.*` event payloads carry `kind` and the subject. The web's
 stage lists ask for `kind=relations`; the chain's task shows on the chain page.
 
-**Judge each process once.** A process's input hash (`analyzr-placement-input/1`) covers what a
+**Judge each process once.** A process's input hash (`analyzr-placement-input/2`) covers what a
 claim shows of it, and nothing the claim does not show: the expected procedure, the ref, the
 `processInputDigest` of its own fields (name, lanes, start and end labels, documentation as cut;
 `unplaced.ts` `processOwnFields`), the chain's `chainInputDigest` (every step as `claimSteps` lists
@@ -1870,7 +1881,9 @@ it with names and path normalized, without the positional `rank`, plus the `sequ
 between steps and the live step generations), its neighbours through accepted relations with
 their accepted steps, and the last seq of its non-agent placement assertions the claim shows
 (`lastNonAgentSeqs`: decisions, notes except on obsolete placements, rule proposals and
-withdrawals); agent proposals and withdrawals never enter it. So org units and their `assignment`
+withdrawals), and since M6 S7 (`/2`) the ids of the answers to open questions about the process
+(`SubjectAnswers.ofProcess`: on it, its elements and the pools it talks to); agent proposals and
+withdrawals never enter it. So org units and their `assignment`
 connections, links to no head process, layout (also a step dragged past an unconnected sibling)
 and the rest of the process's model (another process, a task label) re-offer nothing. The two
 digests are also the basis of a pipeline proposal (`step_hash`, `process_hash`). A process is open
@@ -1887,12 +1900,14 @@ lost judgement (a revoked token, a withdrawn pipeline proposal, an agent's own a
 withdrawal), and the server start for a live chain that never had a placement task
 (`queueFirstPlacementTasks` in `main.ts`, reason `server start`, under `analyzr-rules`: the chains
 created before migration 0008), and since M6 S5b a human note on a proposal whose process is still
-open (`queueNotedPlacements`, reason `human note`); never a model deletion or a decision, never a
-save that keeps the claim's steps. Deleting the chain cancels the task; a save never cancels a
-claimed task (items are checked against the head at submit, `invalid:unknown-step`). A claim with
-nothing due cancels the task and claims again. Reviewers queue the task by hand on the chain page
-(„Aufgabe einplanen“, „Erneut einplanen“ after a failed task) or with `analyzr value-chain requeue
--p <project>`.
+open (`queueNotedPlacements`, reason `human note`), and since M6 S7 an answer or a withdrawn mark
+that leaves a process it is about open and due (`queueAnsweredProcesses`, same reason; a withdrawn
+mark that leaves nothing due cancels the queued task, `takeBackPlacementTask`); never a model
+deletion or a decision, never a save that keeps the claim's steps. Deleting the chain cancels the
+task; a save never cancels a claimed task (items are checked against the head at submit,
+`invalid:unknown-step`). A claim with nothing due cancels the task and claims again. Reviewers queue
+the task by hand on the chain page („Aufgabe einplanen“, „Erneut einplanen“ after a failed task) or
+with `analyzr value-chain requeue -p <project>`.
 
 **Claim input** (rendered under the project lock): the head revision (`valueChain` with
 `contentHash` and `structureHash`), every step (`id`, `name`, `path`, `kind`, `rank`, `depth`,
@@ -1901,10 +1916,14 @@ due processes in ref order within 96,000 bytes (`truncated`, `remaining`), each 
 `list_unplaced_processes` shows it (neighbours ≤ 20 with ≤ 3 relations) plus its live proposals on
 live steps (`mine`, also on rejected placements; on an undecided placement with its human `notes`),
 the human decisions about it (rejections anywhere, holds and acceptances on removed steps, notes
-cut to 300 characters) and an earlier unsure verdict (reason, kind and suggested step, M6 S7); up to
-5 accepted placements per step as
-`examples`. The claim stores the head's `structureHash`, its `chainDigest` and per process the
-input hash and `processDigest` in `placement_claim`. Sizes, measured by `claim-input-size.test.ts` on both
+cut to 300 characters), the `answers` to open questions about it (M6 S7: `{subject, question,
+text?, outside?, at}` as in a relations claim, each text cut to 300 characters; left out when empty)
+and an earlier unsure verdict (reason, kind and suggested step, M6 S7); up to 5 accepted placements
+per step as `examples`. The claim stores the head's `structureHash`, its `chainDigest` and per
+process the input hash, `processDigest` and the ids of the answers it showed in `placement_claim`.
+By those an unsure verdict still counts as current while only answers came since
+(`verdictStands`): the process is due, and the doubt a person answered stays listed until an agent
+judged with the answer. Sizes, measured by `claim-input-size.test.ts` on both
 landscapes: dev 32 processes, 34 steps, 40.9 KB (57.0 KB with LLM-sized proposals, 46.3 KB in the
 simulation agent's run with its relation proposals as neighbours); the holdout below 100 KB.
 
@@ -1920,11 +1939,23 @@ durch Einreichung <submissionId>`, the caller's own unrepeated pipeline proposal
 gave a verdict with `Ersetzt durch Einreichung <submissionId>`; other agents' current proposals,
 ad-hoc and rule proposals stay. Then one verdict row per input process (none after only invalid
 items, so the process comes back), the task done, the submission stored. **Ad hoc:** a valid
-agent item of `propose_placement` writes the process's row too (`proposed`, no task), and
+agent item of `propose_placement` writes the process's row too (`proposed`, no task), unless a note
+(M6 S5b) or an answer (M6 S7) about it waits that no claim has shown, and
 `list_unplaced_processes` marks processes with a current row `judged` and the processes of the
 chain's claimed placement task `inTask` (`{taskId, claimedBy, leaseUntil}`, while the lease runs),
 so `place_processes` skips both. Left as double work: a re-claim after an expired lease, an
 ad-hoc agent that listed processes before the claim took them, and two concurrent ad-hoc sessions.
+
+**A release offered once** (M6 S7, `offerRelease` in `use-cases/start-steps.ts`, called by
+`main.ts` after `requeueNotedPairs`, never in the read-only demo). A new procedure version makes
+every verdict non-current and queues nothing. For the versions of this release the first start after
+migration 0028 does it: per project on the step's list, in one transaction with its row, tasks whose
+last lease ran out fail (`failExpiredTasks`), then every live model (`requeueAfterLoss`) and every
+chain with a due process is queued with the reason `procedure release`; a claimed task gets
+`requeue_after`, so its submission, under the version its claim named, brings one follow-up.
+Failures are logged per project and tried again at the next start. The step runs once per database:
+the procedure versions it is for must be in the same release, and a later version needs `requeue`
+again.
 
 **Stage** (view `value_chain_pipeline`, `ValueChainDetail.pipeline`): `waiting_for_agent`,
 `agent_working`, `agent_failed` from the latest non-cancelled placement task, else from the items
@@ -2155,18 +2186,18 @@ submissions (after the `placement_input` upsert), `propose_relation` and `propos
 With no enabled rule of the kind it costs one indexed query. The first matching rule in creation
 order whose author is still an owner (`memberships.roleOf`) is recorded; the safeguards (CONCEPT
 §3, the reasons `AUTO_ACCEPT_BLOCK_REASONS` in the contracts) are checked in a fixed order and the
-first failing one is the reason. An answer to an open question that touches the pair (M6 S7) is
-human involvement as a note on its relation is: `human-involved`, in all paths, the preview and an
-owner's dry run of an import or amendment. The acceptance is a `decision`/`accept`, `source_kind
-'human'`, under the revision's author and client, without tier, confidence or rationale, anchored on
-the current fingerprints, with the marker (rule id, revision, trigger assertion); its event
-`relation.decided`/`placement.decided` names the causer (the agent, or the owner for apply; for a
-rule for derived calls in its write path, the request's actor) and carries `payload.autoAccept
-{ruleId, revision, triggerId}`. Auto-accepting never queues a task (a human decision does not
-either). **Submission and ad-hoc results report the status before the
-rules ran** (only the JSDoc of `SubmissionItemResult.status` and `PlacementItemResult.status` says
-so; no schema change), so `analysis_submission.result`, replays, recordings and `eval:live` do not
-depend on a project's rules, and agents learn nothing per item.
+first failing one is the reason. An answer to an open question that touches the pair, or the process
+of a placement (M6 S7), is human involvement as a note on its relation or placement is:
+`human-involved`, in all paths, the preview and an owner's dry run of an import or amendment. The
+acceptance is a `decision`/`accept`, `source_kind 'human'`, under the revision's author and client,
+without tier, confidence or rationale, anchored on the current fingerprints, with the marker (rule
+id, revision, trigger assertion); its event `relation.decided`/`placement.decided` names the causer
+(the agent, or the owner for apply; for a rule for derived calls in its write path, the request's
+actor) and carries `payload.autoAccept {ruleId, revision, triggerId}`. Auto-accepting never queues a
+task (a human decision does not either). **Submission and ad-hoc results report the status before
+the rules ran** (only the JSDoc of `SubmissionItemResult.status` and `PlacementItemResult.status`
+says so; no schema change), so `analysis_submission.result`, replays, recordings and `eval:live` do
+not depend on a project's rules, and agents learn nothing per item.
 
 **Rules are never retroactive.** Enabling changes nothing until the owner applies the rule:
 `POST …/auto-accept-rules/{rule}/apply?dryRun=true` lists what the head revision would accept
@@ -4583,10 +4614,10 @@ and `src/routes/review.tsx`.
   "Daten aktualisiert"; DE/EN list, camelCase split, umlauts folded), a name more than two
   processes use (with how many send and receive), a proposal whose agent asks the reviewer a
   question ("Der Agent fragt nach: …", the review screen shows it in full), a pair an agent judged
-  unrelated (`agent-no-link`, one flag per current no-link: "{handle} sieht keinen Zusammenhang:
-  „…“"; questions and reasons are cut to 160 characters) and a call whose process id several
-  models define (`duplicate-process-id`: accepting every target is rarely right). The request
-  carries ids, versions, the tier and `expectedCount`; a 409 keeps the dialog open
+  unrelated (`agent-no-link`, one flag per no-link of `Relation.noLinks`: "{handle} sieht keinen
+  Zusammenhang: „…“"; questions and reasons are cut to 160 characters) and a call whose process id
+  several models define (`duplicate-process-id`: accepting every target is rarely right). The
+  request carries ids, versions, the tier and `expectedCount`; a 409 keeps the dialog open
   with "Die Liste hat sich geändert … Es wurde nichts entschieden". Accepted relations whose
   endpoint changed are never in a bulk list; they are confirmed one by one. Since M6 S2c-2 the
   unique calls of derived models (the trust rule's proposals) come first under „Eindeutige
@@ -5504,7 +5535,9 @@ checked (a kind only on an unsure verdict, a step only with `no-fitting-step`), 
 `analysis_task.shown_answers` (an array of answer ids, null where the claim showed none, so for
 every claim made before) and lists the one-time step `offer-release` in `pending_start_step` for
 every project with a live model (`0028_answers_and_release.sql`, generated, the insert added by
-hand); `migration-release.test.ts` runs it on a database migrated to 0027.
+hand), which `offerRelease` in `main.ts` runs as 0025's step is run ([A release offered
+once](#the-placement-pipeline-and-analyzr-placements-m4-s5)); `migration-release.test.ts` runs it on
+a database migrated to 0027.
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -7108,6 +7141,20 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   `derived-call-rules.test.ts`, `trust.test.ts` (the declared derivation in the claim); web
   `open-question-answers-lib.test.ts` and `open-question-pickers-lib.test.ts` and CLI
   `questions-answer.test.ts` and `questions-act.test.ts` (what is said, per subject and kind).
+- M6 S7 step 7, the release, placements: server unit `placement-pipeline.test.ts` (the hash `/2`
+  with an answer on the process, an element, a pool; a verdict that stands under the answers its
+  claim showed), `placement-impact.test.ts` and `recompute-trust.test.ts` (the dry run counts what
+  an answer that ends has judged again), `auto-accept-evaluate.test.ts` and
+  `auto-accept-preview.test.ts`; integration `answers-to-placements.test.ts` (the chain's task
+  alone, the doubt that stays listed, no loop while the agent stays unsure, one follow-up, an ad-hoc
+  proposal, an owner's rule, marks taken back and marks that speak again), `claim-golden.test.ts`
+  and `claim-input-size.test.ts`.
+- M6 S7 step 7, the release, the update: server unit `judge-once.test.ts` (stale by the facts or by
+  the procedure), integration `judge-once.test.ts` (an objection outlasts a release until its pair
+  is judged again; a relation found on a `compatible` pair survives the partner's first analysis),
+  `release-offer.test.ts` (every live model and the chain once, a second start nothing; a claimed
+  task's one follow-up; a last lease that ran out; a project that fails) and `demo-mode.test.ts`
+  (`main.ts` itself: the read-only demo leaves the step alone, a server that writes runs it once).
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when
