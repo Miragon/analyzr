@@ -5,6 +5,7 @@ import type {
   OpenQuestionActionResult,
   OpenQuestionSubject,
   ProcessInfo,
+  RevisionFacts,
   TypedPair,
 } from '@analyzr/client';
 import { personalDataList } from '@analyzr/contracts/personal-data';
@@ -14,14 +15,15 @@ import { endpointRole, processRefOf } from './endpoints';
 import { bestFits } from './generic-names';
 import { OUTSIDE_LABEL, RELATION_TYPES } from './labels';
 import { OUTSIDE_STEP } from './limits';
-import { reachesAgents, repeatedBeforeAgents } from './open-question-answers';
+import { reachesAgents, repeatedBeforeAgents, saysNo } from './open-question-answers';
 import { splitRef, type RefResolver } from './refs';
 
 /**
  * Answering by action (M6 §4.8 a, S5c-1), the web's pure side: what the
  * pickers of an open question's actions offer (processes as „Name – Modell“
  * with the targets a live proposal names first, under „Vorgeschlagen“, then
- * the best fits by name, under „Passt vermutlich“ (UX4); the
+ * the processes of exactly the item's name, under „Heißt genauso“ (M6
+ * §3.12), then the best fits by name, under „Passt vermutlich“ (UX4); the
  * complementary message or signal endpoints of other processes; the copies
  * of a process id), the sentence that names what an action will write
  * before it does, the toast after it, what „Rückgängig“ rejects, and the
@@ -34,10 +36,15 @@ export interface ModelFacts {
   modelKey: string;
   facts: readonly Fact[];
   processes: readonly Pick<ProcessInfo, 'ref' | 'processId' | 'name' | 'participantName'>[];
+  /** Pools and subprocesses without content; left out or `null` where the server has not read them. */
+  emptyBoxes?: RevisionFacts['emptyBoxes'];
 }
 
 /** The section of the targets a live proposal already names. */
 export const SUGGESTED = 'Vorgeschlagen';
+
+/** The section of the processes named exactly like the item's pool, subprocess or call (M6 §3.12). */
+export const SAME_NAME = 'Heißt genauso';
 
 /** The section of the best fits by name (UX-SIMPLIFICATION.md §3.4 item 2). */
 export const LIKELY = 'Passt vermutlich';
@@ -80,6 +87,8 @@ export interface ProcessChoice {
   modelKey: string;
   /** A live proposal already names it (listed first, under „Vorgeschlagen“). */
   suggested: boolean;
+  /** Named exactly like the item (next, under „Heißt genauso“). */
+  sameName?: boolean;
   /** One of the best fits by name (next, under „Passt vermutlich“). */
   likely: boolean;
 }
@@ -88,22 +97,27 @@ const byName = (a: { modelKey: string; name: string }, b: { modelKey: string; na
   a.name.localeCompare(b.name, 'de') || a.modelKey.localeCompare(b.modelKey);
 
 /**
- * Puts the suggested items first (in their order), then the best fits to
- * the hints by name, then the rest as they come (UX-SIMPLIFICATION.md §3.4
- * item 2).
+ * Puts the suggested items first (in their order), then those of exactly the
+ * item's name, then the best fits to the hints by name, then the rest as
+ * they come (UX-SIMPLIFICATION.md §3.4 item 2, M6 §3.12).
  */
 function ranked<T extends { ref: string; suggested: boolean; likely: boolean }>(
   items: readonly T[],
   suggested: readonly string[],
   hints: readonly string[],
   nameOf: (item: T) => string,
+  sameName: readonly string[] = [],
 ): T[] {
   const byRef = new Map(items.map((c) => [c.ref, c]));
-  const first = suggested.flatMap((ref) => {
-    const c = byRef.get(ref);
-    return c ? [{ ...c, suggested: true }] : [];
-  });
-  const taken = new Set(first.map((c) => c.ref));
+  const taken = new Set<string>();
+  const take = (refs: readonly string[], as: Partial<ProcessChoice>): T[] =>
+    refs.flatMap((ref) => {
+      const c = byRef.get(ref);
+      if (!c || taken.has(ref)) return [];
+      taken.add(ref);
+      return [{ ...c, ...as }];
+    });
+  const first = [...take(suggested, { suggested: true }), ...take(sameName, { sameName: true })];
   const likely = bestFits(
     items.filter((c) => !taken.has(c.ref)),
     nameOf,
@@ -116,7 +130,7 @@ function ranked<T extends { ref: string; suggested: boolean; likely: boolean }>(
 
 /**
  * The head processes to pick from: the suggested ones first (in their
- * order), then the best fits to `hints` by name („Passt vermutlich“), then
+ * order), then those of exactly the item's name, then the best fits to `hints` by name („Passt vermutlich“), then
  * every other by name and model key; the excluded processes (the item's
  * own) left out.
  */
@@ -124,10 +138,15 @@ export function processChoices(
   facts: Iterable<ModelFacts>,
   {
     suggested = [],
+    sameName = [],
+    only,
     exclude = [],
     hints = [],
   }: {
     suggested?: readonly string[];
+    sameName?: readonly string[];
+    /** Nothing but these. */
+    only?: readonly string[];
     exclude?: readonly (string | null)[];
     /** What the item names: the call's label and its unresolved value, an endpoint's name. */
     hints?: readonly string[];
@@ -137,7 +156,7 @@ export function processChoices(
   const all = new Map<string, ProcessChoice>();
   for (const m of facts) {
     for (const p of m.processes) {
-      if (skip.has(p.ref)) continue;
+      if (skip.has(p.ref) || only?.includes(p.ref) === false) continue;
       all.set(p.ref, {
         ref: p.ref,
         name: p.name ?? p.participantName ?? p.processId,
@@ -147,28 +166,33 @@ export function processChoices(
       });
     }
   }
-  return ranked([...all.values()].sort(byName), suggested, hints, (c) => c.name);
+  return ranked([...all.values()].sort(byName), suggested, hints, (c) => c.name, sameName);
 }
 
-/** The section heading of a process choice: „Vorgeschlagen“, „Passt vermutlich“ or „Alle Prozesse“. */
-export function processSection(c: Pick<ProcessChoice, 'suggested' | 'likely'>): string {
-  return c.suggested ? SUGGESTED : c.likely ? LIKELY : 'Alle Prozesse';
+/** The section heading of a process choice: „Vorgeschlagen“, „Heißt genauso“, „Passt vermutlich“ or „Alle Prozesse“. */
+export function processSection(
+  c: Pick<ProcessChoice, 'suggested' | 'sameName' | 'likely'>,
+): string {
+  return c.suggested ? SUGGESTED : c.sameName ? SAME_NAME : c.likely ? LIKELY : 'Alle Prozesse';
 }
 
 /**
  * What an item names, for „Passt vermutlich“: the subject's label, its
  * unresolved value (a call's `calledElement`) and its message or signal
- * name, else its label in the list.
+ * name; the name of a pool or subprocess without content; else its label in
+ * the list.
  */
 export function subjectHints(
   facts: Iterable<ModelFacts>,
   q: Pick<OpenQuestion, 'subject' | 'subjectLabel'>,
 ): string[] {
   const hints: string[] = [];
-  for (const m of facts)
+  for (const m of facts) {
     for (const f of m.facts)
       if (f.ref === q.subject.id)
         hints.push(f.label, f.keyRaw, f.attrs.messageName ?? '', f.attrs.signalName ?? '');
+    for (const box of m.emptyBoxes ?? []) if (box.ref === q.subject.id) hints.push(box.name);
+  }
   const own = hints.filter((h) => h.trim() !== '');
   return own.length > 0 ? own : [q.subjectLabel];
 }
@@ -290,11 +314,12 @@ export const pairValue = (pair: Pick<TypedPair, 'from' | 'to'>) => `${pair.from}
  * … an.“), else writes an accepted relation („Legt eine angenommene
  * Relation … an.“), directed away from the item's anchor (towards an
  * endpoint that only catches); a pool's flows each get theirs, a flow
- * without a proposal a new relation.
+ * without a proposal a new relation; a subprocess named like a process is
+ * linked from the process it lies in (M6 §3.12), the one the action excludes.
  */
 export function linkPreview(
   q: Pick<OpenQuestion, 'kind' | 'subject'>,
-  action: Pick<OpenQuestionAction, 'proposals'>,
+  action: Pick<OpenQuestionAction, 'proposals' | 'exclude'>,
   targets: readonly string[],
   resolve: RefResolver,
   incoming: boolean,
@@ -314,7 +339,8 @@ export function linkPreview(
         : `Legt für jeden dieser Nachrichtenflüsse eine angenommene Relation mit ${to} an, in Richtung des Flusses.`;
     }
     if (proposals.length > 0) return `Nimmt ${named} an.`;
-    const from = quote(refName(resolve, q.subject.id));
+    const own = q.kind === 'same-name-process' ? action.exclude?.[0] : undefined;
+    const from = quote(refName(resolve, own ?? q.subject.id));
     return `Legt eine angenommene Relation ${incoming ? `${to} → ${from}` : `${from} → ${to}`} an.`;
   });
 }
@@ -425,6 +451,7 @@ export function actionToast(
   type: OpenQuestionAction['type'],
   result: OpenQuestionActionResult,
   resolve: RefResolver,
+  kind?: OpenQuestion['kind'],
 ): { tone: 'success' | 'info'; title: string; description: string } {
   const pair = (r: { from: string; to: string }) =>
     `${quote(refName(resolve, r.from))} → ${quote(refName(resolve, r.to))}`;
@@ -432,6 +459,18 @@ export function actionToast(
   const decided = result.relations.filter((r) => r.effect === 'decision').map((r) => r.relation);
   switch (type) {
     case 'outside':
+      if (saysNo(kind))
+        return result.result === 'unchanged'
+          ? {
+              tone: 'info',
+              title: 'Schon beantwortet',
+              description: 'Die Frage ist schon mit Nein beantwortet; nichts geändert.',
+            }
+          : {
+              tone: 'success',
+              title: 'Mit Nein beantwortet',
+              description: 'Die Frage ist erledigt. „Rückgängig“ nimmt die Antwort zurück.',
+            };
       return result.result === 'unchanged'
         ? {
             tone: 'info',

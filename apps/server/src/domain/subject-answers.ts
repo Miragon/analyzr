@@ -67,6 +67,23 @@ export function subjectVersion(ix: FactsIndex, subject: OpenQuestionSubject): st
   return version === null ? null : createHash('sha256').update(version, 'utf8').digest('hex');
 }
 
+/**
+ * Kinds whose answers never reach an agent: they are about a subprocess
+ * without content, which no released procedure knows of (M6 §3.12).
+ */
+const UNKNOWN_TO_AGENTS: ReadonlySet<OpenQuestionKind> = new Set(['same-name-process']);
+
+/**
+ * The version an answer to a question of this kind is stored with: its
+ * subject's, `null` where no agent is to see it, since only an answer with a
+ * version counts ({@link canCount}).
+ */
+export const answerVersion = (
+  ix: FactsIndex,
+  kind: OpenQuestionKind,
+  subject: OpenQuestionSubject,
+): string | null => (UNKNOWN_TO_AGENTS.has(kind) ? null : subjectVersion(ix, subject));
+
 function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | null {
   if (type !== 'ref' && type !== 'process') return null;
   if (ix.factsAt(id).length > 0) return ix.factVersion([id]);

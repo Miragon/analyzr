@@ -12,6 +12,8 @@ import type {
   EmptyBox,
   Model,
   OpenQuestion,
+  OpenQuestionActionBody,
+  OpenQuestionActionResult,
   OpenQuestionPage,
   PutModelResult,
   RevisionFacts,
@@ -276,6 +278,93 @@ describe('an upload', () => {
     expect(claimed).toEqual(await shown('shown-old'));
     expect(claimed.join()).toContain('Privatkunden.');
     expect(claimed.join()).not.toMatch(/Sub_Mahnung|„Kunde“|"Kunde"/);
+  });
+});
+
+describe('a subprocess named like a process', () => {
+  const act = (key: string, q: OpenQuestion, body: OpenQuestionActionBody) =>
+    json<OpenQuestionActionResult>(
+      t.asOwner(api(key, `/open-questions/${q.id}/actions`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      201,
+    );
+  const sameName = async (key: string, state = 'open') =>
+    (
+      await json<OpenQuestionPage>(
+        t.asOwner(api(key, `/open-questions?limit=200&kind=same-name-process&state=${state}`)),
+      )
+    ).items;
+
+  it('is linked from its process, once a person says yes', async () => {
+    await project('yes');
+    const [q] = await sameName('yes');
+    expect(q).toMatchObject({
+      subjectLabel: 'Teilprozess „Mahnwesen“ in „Vertrieb“',
+      text: 'Steht der Teilprozess für den Prozess „Mahnwesen“?',
+    });
+    const link = q?.actions.find((a) => a.primary);
+    if (!q || !link?.target) throw new Error('nothing to link');
+    const { relations } = await act('yes', q, { type: 'link', targets: [link.target] });
+    expect(relations).toMatchObject([
+      {
+        effect: 'manual',
+        relation: {
+          type: 'manual',
+          status: 'accepted',
+          from: `${SALES}#Process_Verkauf`,
+          to: `${DUNNING}#Process_Mahnwesen`,
+        },
+      },
+    ]);
+    expect(await sameName('yes')).toEqual([]);
+    // Agents see the relation and why a person made it, nothing of the subprocess.
+    const agent = asAgent(t, (await t.createToken('yes', SCOPES)).secret);
+    const claimed = JSON.stringify(await claim(agent, { projectId: 'yes', max: 2 }));
+    expect(claimed).toContain('Aus „Offene Fragen“: Das Modell verweist auf diesen Prozess.');
+    expect(claimed).not.toMatch(/Sub_Mahnung|eilprozess|genauso/);
+  });
+
+  it('is linked to no process of another name', async () => {
+    await project('else');
+    const [q] = await sameName('else');
+    if (!q) throw new Error('not asked');
+    const res = await t.asOwner(api('else', `/open-questions/${q.id}/actions`), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'link', targets: [`${SALES}#Process_Verkauf`] }),
+    });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ reason: 'action-not-offered' });
+    expect((await sameName('else')).map((x) => x.id)).toEqual([q.id]);
+  });
+
+  it('is answered by a no, which is taken back and never reaches an agent', async () => {
+    await project('no');
+    const [q] = await sameName('no');
+    if (!q) throw new Error('not asked');
+    const { answer } = await act('no', q, { type: 'outside' });
+    expect(answer).toMatchObject({ role: 'outside-mark' });
+    expect(await sameName('no')).toEqual([]);
+    expect(await sameName('no', 'answered')).toMatchObject([
+      { id: q.id, agentsNever: true, actions: q.actions },
+    ]);
+    const agent = asAgent(t, (await t.createToken('no', SCOPES)).secret);
+    const claimed = await claim(agent, { projectId: 'no', max: 2 });
+    expect(claimed).toHaveLength(2);
+    expect(JSON.stringify(claimed)).not.toMatch(/Sub_Mahnung|outside-landscape|Teilprozess/);
+
+    await json(
+      t.asOwner(api('no', `/open-questions/${q.id}/answers/${answer?.id}/withdrawal`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }),
+      201,
+    );
+    expect((await sameName('no')).map((x) => x.id)).toEqual([q.id]);
   });
 });
 

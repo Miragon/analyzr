@@ -284,9 +284,15 @@ function withSuggestions(q: OpenQuestion): (OpenQuestionAction & { suggested: st
   );
 }
 
-/** Whether any item names suggested targets (then the table wants the process names). */
+/** The processes named exactly like the item's pool, subprocess or call (M6 §3.12), none a proposal names already. */
+function sameNamed(q: OpenQuestion): string[] {
+  const link = q.actions.find((a) => a.type === 'link');
+  return (link?.sameName ?? []).filter((ref) => !link?.suggested?.includes(ref));
+}
+
+/** Whether any item names suggested or same-named targets (then the table wants the process names). */
 export function hasSuggestions(items: readonly OpenQuestion[]): boolean {
-  return items.some((q) => withSuggestions(q).length > 0);
+  return items.some((q) => withSuggestions(q).length > 0 || sameNamed(q).length > 0);
 }
 
 /** The longest prefilled value a line shows. */
@@ -316,8 +322,9 @@ function amendLines(q: OpenQuestion): string[] {
   });
 }
 
-/** The marker after a question with a live outside mark (state `answered`). */
-const ANSWERED = '  [answered: outside the landscape]';
+/** What a live outside mark on an item says (state `answered`): on `same-name-process` its no. */
+export const markSays = (kind: OpenQuestion['kind']): string =>
+  kind === 'same-name-process' ? 'stands for no process of its name' : 'outside the landscape';
 
 /**
  * One line per question under a header: id, unlocks (the open decisions it
@@ -325,8 +332,8 @@ const ANSWERED = '  [answered: outside the landscape]';
  * (`[answered: outside the landscape]` after a marked one); columns aligned.
  * Under a question, one line per action with suggested targets, each as
  * `„Name“ (ref)` where `names` knows the process, else its ref, and below
- * it the proposals a link to each target accepts; then the targets of an
- * `amend` action with several, or the value it sets again.
+ * it the proposals a link to each target accepts, and one with the
+ * processes of the same name; then the targets of an `amend` action with several, or the value it sets again.
  */
 export function formatQuestions(
   items: readonly OpenQuestion[],
@@ -348,7 +355,7 @@ export function formatQuestions(
       kind: q.kind,
       model: modelColumn(q),
       action: primaryAction(q),
-      question: `${oneLine(q.subjectLabel)}: ${oneLine(q.text)}${q.state === 'answered' ? ANSWERED : ''}`,
+      question: `${oneLine(q.subjectLabel)}: ${oneLine(q.text)}${q.state === 'answered' ? `  [answered: ${markSays(q.kind)}]` : ''}`,
       suggestions: [
         ...withSuggestions(q).flatMap((a) => [
           `      suggested for ${a.type}: ${a.suggested.map((ref) => targetLabel(ref, names)).join(', ')}`,
@@ -358,6 +365,13 @@ export function formatQuestions(
               `        ${p.target}: accepts the ${p.type} proposal ${p.from} → ${p.to} (${p.relation})`,
           ),
         ]),
+        ...(sameNamed(q).length > 0
+          ? [
+              `      same name, for link: ${sameNamed(q)
+                .map((ref) => targetLabel(ref, names))
+                .join(', ')}`,
+            ]
+          : []),
         ...amendLines(q),
       ],
     })),
@@ -379,8 +393,8 @@ export function formatQuestions(
 
 /**
  * `vc-seed: 3 open questions (black-box-partner 2, call-target-unknown 1)`:
- * by count, then kind; `…, 1 answered (outside the landscape)` when a live
- * outside mark answers one; then, since UX2a, the groups in their order
+ * by count, then kind; `…, 1 answered` when a live outside mark answers one;
+ * then, since UX2a, the groups in their order
  * (`; groups: ask 2, proposal 1`).
  */
 export function summarizeQuestions(where: string, items: readonly OpenQuestion[]): string {
@@ -395,7 +409,7 @@ export function summarizeQuestions(where: string, items: readonly OpenQuestion[]
     .map((g) => [g, items.filter((q) => q.group === g).length] as const)
     .filter(([, n]) => n > 0)
     .map(([g, n]) => `${g} ${n}`);
-  return `${where}: ${count}${kinds.length === 0 ? '' : ` (${kinds.join(', ')})`}${answered === 0 ? '' : `, ${answered} answered (outside the landscape)`}${groups.length === 0 ? '' : `; groups: ${groups.join(', ')}`}`;
+  return `${where}: ${count}${kinds.length === 0 ? '' : ` (${kinds.join(', ')})`}${answered === 0 ? '' : `, ${answered} answered`}${groups.length === 0 ? '' : `; groups: ${groups.join(', ')}`}`;
 }
 
 /** The project and the filters for messages: `p (kind held, model finanzen)`. */

@@ -340,8 +340,14 @@ function useSubmit(props: PanelProps) {
 // --------------------------------------------------------------- link
 
 /** Said to screen readers after a ranked option's name. */
-const rankText = (c: { suggested: boolean; likely: boolean }) =>
-  c.suggested ? ', vorgeschlagen' : c.likely ? ', passt vermutlich' : '';
+const rankText = (c: { suggested: boolean; sameName?: boolean; likely: boolean }) =>
+  c.suggested
+    ? ', vorgeschlagen'
+    : c.sameName
+      ? ', heißt genauso'
+      : c.likely
+        ? ', passt vermutlich'
+        : '';
 
 /** „Name – Modellname“ (UX4); the ref only in the tooltip (P2). */
 export function ProcessLabel({ c, modelName }: { c: ProcessChoice; modelName: string }) {
@@ -401,7 +407,7 @@ function MultiProcessPicker({
           return words.every((w) => hay.includes(w));
         });
   const full = values.length >= max;
-  const sectioned = items.some((c) => c.suggested || c.likely);
+  const sectioned = items.some((c) => c.suggested || c.sameName || c.likely);
   return (
     <div className="flex flex-col gap-2">
       <Field>
@@ -564,7 +570,14 @@ export function LinkPanel(props: PanelProps) {
   const processes = useMemo(
     () =>
       action.pick === 'process'
-        ? processChoices(facts, { suggested, exclude: linkExclusions(facts, q, action), hints })
+        ? processChoices(facts, {
+            suggested,
+            sameName: action.sameName ?? [],
+            // The yes to „Steht der Teilprozess für …?“ takes no other process.
+            ...(q.kind === 'same-name-process' ? { only: action.sameName ?? [] } : {}),
+            exclude: linkExclusions(facts, q, action),
+            hints,
+          })
         : [],
     [facts, action, suggested, q, hints],
   );
@@ -574,7 +587,7 @@ export function LinkPanel(props: PanelProps) {
     [facts, action.pick, suggested, q.subject.id, hints],
   );
   // „Vorgeschlagen“, „Passt vermutlich“ and „Alle Prozesse“ as headings only when one is ranked.
-  const sectioned = processes.some((c) => c.suggested || c.likely);
+  const sectioned = processes.some((c) => c.suggested || c.sameName || c.likely);
   const pairs = action.pairs ?? [];
   const pair: TypedPair | undefined =
     action.pick === 'pair' ? pairs.find((p) => pairValue(p) === picked) : undefined;

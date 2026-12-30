@@ -39,6 +39,7 @@ export const OPEN_QUESTION_KIND_LABELS: Readonly<Record<OpenQuestionKind, string
   'summary-note': 'Zusammenfassung eines Agenten',
   unjudged: 'Paare ohne Urteil',
   'black-box-partner': 'Pool ohne Prozess',
+  'same-name-process': 'Teilprozess heißt wie ein Prozess',
   'unlabelled-boundary': 'Start oder Ende ohne Namen',
   'message-without-name': 'Nachricht ohne Namen',
   'undocumented-process': 'Prozess ohne Dokumentation',
@@ -112,11 +113,21 @@ export const OPEN_QUESTION_ANSWER_ROLE_LABELS: Readonly<Record<OpenQuestionAnswe
  */
 export const HOLD_ANSWER_LABEL = 'Antwort';
 
-/** The label of a stored answer on an item of this kind: a hold's notes are its answers. */
+/**
+ * The „no“ to a `same-name-process` item, stored as its outside mark: the
+ * subprocess stands for none of the processes named like it (for another,
+ * or for none).
+ */
+export const NO_PROCESS_LABEL = 'Steht für keinen gleichnamigen Prozess';
+
+/**
+ * The label of a stored answer on an item of this kind: a hold's notes are
+ * its answers, a mark on a subprocess says no ({@link NO_PROCESS_LABEL}).
+ */
 export function answerRoleLabel(kind: OpenQuestionKind, role: OpenQuestionAnswerRole): string {
-  return kind === 'held' && role === 'note'
-    ? HOLD_ANSWER_LABEL
-    : OPEN_QUESTION_ANSWER_ROLE_LABELS[role];
+  if (kind === 'held' && role === 'note') return HOLD_ANSWER_LABEL;
+  if (kind === 'same-name-process' && role === 'outside-mark') return NO_PROCESS_LABEL;
+  return OPEN_QUESTION_ANSWER_ROLE_LABELS[role];
 }
 
 /**
@@ -191,6 +202,14 @@ export function agentTexts(q: Pick<OpenQuestion, 'source' | 'text' | 'detail'>):
 export const OPEN_QUESTION_ACTION_LABELS = {
   /** `link`: a process or endpoint picker, whenever it is the item's primary action. */
   link: 'Verknüpfen mit …',
+  /** `link` with its one `target` on a pool: the only process of the same name. */
+  linkSameName: 'Mit dem gleichnamigen Prozess verknüpfen',
+  /** `link` with its one `target` on `same-name-process`: the item's question answered. */
+  linkYes: 'Ja, verknüpfen',
+  /** The same with a picker: several of the name, or a proposal the link accepts. */
+  linkYesPick: 'Ja, verknüpfen mit …',
+  /** `link` on a pool beside {@link linkSameName}. */
+  linkOther: 'Mit anderem Prozess verknüpfen …',
   /** `link` on `call-target-dynamic`: several possible targets. */
   linkTargets: 'Mögliche Ziele verknüpfen …',
   /** `link` on `unjudged` and on `missing-info` no-links: one of the listed pairs. */
@@ -211,6 +230,8 @@ export const OPEN_QUESTION_ACTION_LABELS = {
   chooseCopy: 'Gültige Kopie wählen …',
   /** `outside`. */
   outside: 'Liegt außerhalb der Landschaft',
+  /** `outside` on `same-name-process`. */
+  noProcess: 'Nein, steht nicht dafür',
   /** `requeue`. */
   requeue: 'Erneut einplanen',
   /** `fix-link`. */

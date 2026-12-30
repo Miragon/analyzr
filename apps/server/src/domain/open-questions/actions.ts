@@ -39,6 +39,7 @@ import {
   type OpenQuestionAction,
   type OpenQuestionAmendTarget,
   type OpenQuestionDecisionItem,
+  type OpenQuestionKind,
   type OpenQuestionLinkProposal,
   type OpenQuestionPick,
   type OpenQuestionSubject,
@@ -62,6 +63,7 @@ import { basisOf } from '../views.ts';
 import { incomingValue } from './amendment-questions.ts';
 import { missingInfoPairs } from './gap-questions.ts';
 import { openQuestionId, type AmendmentInfo, type OpenQuestionIndex } from './model.ts';
+import { processesNamedLike } from './same-name.ts';
 import { openUncoveredPairs, proposedPlacementsOf } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -171,9 +173,75 @@ function suggestions(
   return { suggested, proposals };
 }
 
+/** The kinds whose subject may be named like the process it stands for (M6 §3.12). */
+const NAMED_KINDS: ReadonlySet<OpenQuestionKind> = new Set([
+  'black-box-partner',
+  'same-name-process',
+  'call-target-unknown',
+]);
+
 /**
- * A `link` action with its picker's suggestions and the processes it
- * leaves out (the processes of the item's anchors).
+ * The links of a pool: where one process alone has its name, first the
+ * `link` to it that needs no picker (`target`), then the picker. The picker
+ * alone where several have the name (primary), and where the one click would
+ * hide something: a live proposal the link accepts or passes over, or a flow
+ * whose partner is another process already.
+ */
+function poolLinks(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction[] {
+  const picker = linkAction(ix, item, { primary: false, label: LABEL.link, pick: 'process' });
+  const [target, ...more] = picker.sameName ?? [];
+  if (target === undefined) return [picker];
+  const elsewhere = directedAnchors(ix, item.kind, item.subject).some((anchor) =>
+    linkedElsewhere(ix, item.kind, anchor, target),
+  );
+  if (more.length > 0 || (picker.suggested ?? []).length > 0 || elsewhere)
+    return [{ ...picker, primary: true }];
+  return [
+    { ...picker, primary: true, label: LABEL.linkSameName, target },
+    { ...picker, label: LABEL.linkOther },
+  ];
+}
+
+/** Whether an accepted relation answers the item at the anchor with a process other than `target`. */
+const linkedElsewhere = (
+  ix: OpenQuestionIndex,
+  kind: LinkKind,
+  anchor: DirectedAnchor,
+  target: string,
+): boolean =>
+  (ix.relationsAt.get(anchor.ref) ?? []).some((r) => {
+    if (r.status !== 'accepted' || r.endpointState === 'missing' || !answersAt(kind, anchor, r))
+      return false;
+    const other = processKey(ix, otherEnd(anchor, r));
+    return other !== target && other !== processKey(ix, anchor.ref);
+  });
+
+/**
+ * The yes of a subprocess named like a process: a `link` to nothing but the
+ * processes of its name, without a picker where there is one and no live
+ * proposal it accepts.
+ */
+function sameNameLink(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction {
+  const link = linkAction(ix, item, { primary: true, label: LABEL.linkYesPick, pick: 'process' });
+  const names = new Set(link.sameName);
+  const suggested = (link.suggested ?? []).filter((ref) => names.has(ref));
+  const { proposals = [], ...rest } = link;
+  const own = proposals.filter((p) => names.has(p.target));
+  const [target, ...more] = link.sameName ?? [];
+  return {
+    ...rest,
+    suggested,
+    ...(own.length > 0 ? { proposals: own } : {}),
+    ...(target !== undefined && more.length === 0 && suggested.length === 0
+      ? { label: LABEL.linkYes, target }
+      : {}),
+  };
+}
+
+/**
+ * A `link` action with its picker's suggestions, the processes of the
+ * subject's name and those it leaves out (the processes of the item's
+ * anchors).
  */
 function linkAction(
   ix: OpenQuestionIndex,
@@ -185,10 +253,15 @@ function linkAction(
   const kind = linkKind(ix, item);
   const anchors = directedAnchors(ix, kind, item.subject);
   const { suggested, proposals } = suggestions(ix, kind, anchors, action.pick);
+  const sameName =
+    action.pick === 'process' && NAMED_KINDS.has(item.kind)
+      ? processesNamedLike(ix, kind, item.subject.id).map((p) => p.ref as Ref)
+      : [];
   return {
     type: 'link',
     ...action,
     suggested,
+    ...(sameName.length > 0 ? { sameName } : {}),
     ...(proposals.length > 0 ? { proposals } : {}),
     ...(action.pick === 'process'
       ? { exclude: sorted(anchors.map((a) => processKey(ix, a.ref))) as Ref[] }
@@ -708,13 +781,13 @@ function kindActions(item: OpenQuestion, ix: OpenQuestionIndex): OpenQuestionAct
         { type: 'requeue', primary: true, label: LABEL.requeue },
         ...pairAction(false, openUncoveredPairs(ix, subject.id)),
       ];
-    case 'black-box-partner':
-      return [
-        outside(true),
-        ...(directedAnchors(ix, item.kind, subject).length > 0
-          ? [linkAction(ix, item, { primary: false, label: LABEL.link, pick: 'process' })]
-          : []),
-      ];
+    case 'black-box-partner': {
+      const links = directedAnchors(ix, item.kind, subject).length > 0 ? poolLinks(ix, item) : [];
+      const named = links.some((a) => a.primary);
+      return named ? [...links, outside(false)] : [outside(true), ...links];
+    }
+    case 'same-name-process':
+      return [sameNameLink(ix, item), { ...outside(false), label: LABEL.noProcess }];
     case 'isolated-process':
       return [
         linkAction(ix, item, { primary: true, label: LABEL.link, pick: 'process' }),
@@ -772,6 +845,7 @@ export type LinkRefusal =
   | 'not-a-process'
   | 'same-process'
   | 'too-many-targets'
+  | 'action-not-offered'
   | 'not-a-pair'
   | 'no-anchor';
 
@@ -828,6 +902,9 @@ export function linkPlan(
     }
     if (action.pick === 'process' && !ix.processes.has(target)) {
       return refuse('not-a-process', `${target} is not a process`);
+    }
+    if (item.kind === 'same-name-process' && action.sameName?.includes(target) !== true) {
+      return refuse('action-not-offered', `${target} is not named like the subprocess`);
     }
     for (const anchor of anchors) {
       if (processKey(ix, target) === processKey(ix, anchor.ref)) {
@@ -902,12 +979,20 @@ function excerpt(text: string, max: number): string {
 /**
  * The rationale of a relation or placement an action writes or accepts
  * (German, from code): „Aus „Offene Fragen“: <Art> – <Frage und Grund,
- * gekürzt>“, then the note.
+ * gekürzt>“, then the note. Agents read it with the relation, so it tells
+ * nothing of a pool or subprocess without content they do not know of (M6
+ * §3.12): of a pool only the question, whose reason names boxes, of a
+ * subprocess only that the model refers to the process.
  */
 export function actionRationale(item: OpenQuestion, note: string | null): string {
-  const asked = item.detail === null ? item.text : `${item.text} ${item.detail}`;
-  const base = `Aus „Offene Fragen“: ${OPEN_QUESTION_KIND_LABELS[item.kind]} – ${excerpt(asked, RATIONALE_QUESTION_CHARS)}`;
+  const base = `Aus „Offene Fragen“: ${rationaleOf(item)}`;
   return note === null ? base : `${base}\n\n${note}`;
+}
+
+function rationaleOf({ kind, text, detail }: OpenQuestion): string {
+  if (kind === 'same-name-process') return 'Das Modell verweist auf diesen Prozess.';
+  const asked = detail === null || kind === 'black-box-partner' ? text : `${text} ${detail}`;
+  return `${OPEN_QUESTION_KIND_LABELS[kind]} – ${excerpt(asked, RATIONALE_QUESTION_CHARS)}`;
 }
 
 /** The texts `choose-copy` decides with (German, from code), naming the valid copy. */

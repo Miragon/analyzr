@@ -12,7 +12,7 @@ import { useMemo } from 'react';
 
 import { api, errorMessage, unwrap } from '@/lib/api';
 import { VALUE_CHAIN_KEY } from '@/lib/limits';
-import { withdrawnMarkText } from '@/lib/open-question-answers';
+import { markWord, saysNo, withdrawnMarkText } from '@/lib/open-question-answers';
 import {
   UNDO_REASON,
   actionToast,
@@ -104,37 +104,38 @@ export async function undoWrites(
   }
 }
 
-/** Withdraws an outside mark (its „Rückgängig“, or „Markierung zurücknehmen“), with its own toast. */
+/** Withdraws an outside mark (its „Rückgängig“, or „Markierung zurücknehmen“ on the item), with its own toast. */
 export async function withdrawMark(
   queryClient: QueryClient,
   project: string,
-  questionId: string,
+  { id, kind }: Pick<OpenQuestion, 'id' | 'kind'>,
   answerId: string,
 ): Promise<void> {
+  const word = markWord(kind);
   try {
     const result = await unwrap(
       withdrawOpenQuestionAnswer({
         client: api,
-        path: { project, question: questionId, answer: answerId },
+        path: { project, question: id, answer: answerId },
       }),
     );
     toast(
       result.result === 'withdrawn'
         ? {
             tone: 'success',
-            title: 'Markierung zurückgenommen',
+            title: `${word} zurückgenommen`,
             description: withdrawnMarkText(result.answer, result.question),
           }
         : {
             tone: 'info',
             title: 'Schon zurückgenommen',
-            description: 'Die Markierung war schon zurückgenommen; nichts geändert.',
+            description: `Die ${word} war schon zurückgenommen; nichts geändert.`,
           },
     );
   } catch (error) {
     toast({
       tone: 'danger',
-      title: 'Markierung nicht zurückgenommen',
+      title: `${word} nicht zurückgenommen`,
       description: errorMessage(error),
       error,
     });
@@ -150,7 +151,7 @@ export function useActionFeedback(project: string, resolve: RefResolver) {
     () => ({
       /** The toast after an action that ran. */
       done(q: OpenQuestion, type: OpenQuestionAction['type'], result: OpenQuestionActionResult) {
-        const told = actionToast(type, result, resolve);
+        const told = actionToast(type, result, resolve, q.kind);
         const warning = storedNoteWarning(result.warnings);
         const text =
           warning === null ? told : { ...told, description: `${told.description} ${warning}` };
@@ -163,8 +164,10 @@ export function useActionFeedback(project: string, resolve: RefResolver) {
             ...text,
             action: {
               label: 'Rückgängig',
-              altText: 'Markierung „außerhalb der Landschaft“ zurücknehmen',
-              onAction: () => void withdrawMark(queryClient, project, q.id, answerId),
+              altText: saysNo(q.kind)
+                ? 'Die Antwort „Nein“ zurücknehmen'
+                : 'Markierung „außerhalb der Landschaft“ zurücknehmen',
+              onAction: () => void withdrawMark(queryClient, project, q, answerId),
             },
           });
         } else if (type !== 'choose-copy' && undoable(plan)) {

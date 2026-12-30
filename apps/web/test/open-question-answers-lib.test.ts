@@ -361,6 +361,11 @@ describe('where an answer lands', () => {
     expect(
       answersSummaryText([{ role: 'outside-mark', withdrawal: { by: 'owner', seq: 9, at } }]),
     ).toBe('Markierung zurückgenommen');
+    // on a subprocess named like a process the mark is the no to the question
+    const no = { role: 'outside-mark', withdrawal: null } as const;
+    expect(answersSummaryText([no], 'same-name-process')).toBe('Mit Nein beantwortet');
+    const taken = { ...no, withdrawal: { by: 'owner', seq: 9, at } };
+    expect(answersSummaryText([taken], 'same-name-process')).toBe('Antwort zurückgenommen');
     expect(charCountText(1234)).toBe('1.234 von 2.000 Zeichen');
   });
 
@@ -376,7 +381,7 @@ describe('where an answer lands', () => {
     expect(notesBeforeText(2, 'Deine', true)).toBe(
       'Schon 2 Antworten. Deine kommt hinzu; die bisherigen bleiben stehen.',
     );
-    expect(answersSummaryText([{ role: 'note', withdrawal: null }], true)).toBe('1 Antwort');
+    expect(answersSummaryText([{ role: 'note', withdrawal: null }], 'held')).toBe('1 Antwort');
     expect(notesBeforeText(3, 'Diese')).toBe(
       'Schon 3 Notizen. Diese kommt hinzu; die bisherigen bleiben stehen.',
     );

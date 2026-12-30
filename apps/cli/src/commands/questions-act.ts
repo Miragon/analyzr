@@ -67,6 +67,7 @@ import {
 import {
   findQuestion,
   landscapeProcesses,
+  markSays,
   oneLine,
   type LandscapeProcesses,
   type ProcessEntry,
@@ -251,7 +252,7 @@ function warningLines(r: Pick<OpenQuestionActionResult, 'warnings'>): string[] {
 function itemLine(r: OpenQuestionActionResult): string {
   if (r.question === null) return '  the question is resolved and leaves the list';
   return r.question.state === 'answered'
-    ? '  the question is answered (outside the landscape)'
+    ? `  the question is answered (${markSays(r.question.kind)})`
     : '  the question is still open';
 }
 
@@ -367,10 +368,11 @@ export function formatOutside(
   r: OpenQuestionActionResult,
 ): string {
   const mark = r.answer?.id ?? '?';
+  const did = q.kind === 'same-name-process' ? 'answered with no' : 'marked outside the landscape';
   const lines = [
     r.result === 'applied'
-      ? `${project}: ${q.id} marked outside the landscape (${mark})`
-      : `${project}: ${q.id} unchanged: marked outside the landscape already (${mark})`,
+      ? `${project}: ${q.id} ${did} (${mark})`
+      : `${project}: ${q.id} unchanged: ${did} already (${mark})`,
     questionLine(q),
     ...markLines(q, r),
     `  undo with: analyzr questions outside ${q.id} -p ${project} --undo ${mark}`,
@@ -386,7 +388,8 @@ export function formatOutside(
  */
 export function formatWithdrawal(project: string, r: WithdrawOpenQuestionAnswerResult): string {
   const { answer, question } = r;
-  const head = `${project}: outside mark ${answer.id} on ${question.id}`;
+  const what = question.kind === 'same-name-process' ? 'answer' : 'outside mark';
+  const head = `${project}: ${what} ${answer.id} on ${question.id}`;
   const agents = answer.beforeAgents !== true && reachesAgents(question);
   const lines = [
     r.result === 'unchanged'

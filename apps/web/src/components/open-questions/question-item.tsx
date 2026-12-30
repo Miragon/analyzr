@@ -1,5 +1,5 @@
 import type { OpenQuestion } from '@analyzr/client';
-import { answerRoleLabel } from '@analyzr/contracts/open-question-labels';
+import { NO_PROCESS_LABEL, answerRoleLabel } from '@analyzr/contracts/open-question-labels';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -25,7 +25,9 @@ import { formatDate, formatDateTime } from '@/lib/labels';
 import {
   ANSWER_TARGET_LABELS,
   answersSummaryText,
+  markWord,
   repeatedBeforeAgents,
+  saysNo,
 } from '@/lib/open-question-answers';
 import {
   OPEN_QUESTION_KINDS,
@@ -219,9 +221,7 @@ function History({ q, compact }: { q: OpenQuestion; compact: boolean }) {
         Verlauf ({q.answers.length})
       </summary>
       <div className="mt-1 flex flex-col gap-1.5 border-l-2 pl-3">
-        <span className="text-muted-foreground">
-          {answersSummaryText(q.answers, q.kind === 'held')}
-        </span>
+        <span className="text-muted-foreground">{answersSummaryText(q.answers, q.kind)}</span>
         <ul className="flex flex-col gap-2" aria-label="Notizen und Markierungen">
           {q.answers.map((a) => (
             <li
@@ -308,7 +308,10 @@ export function QuestionItem({
   // The process an element lies in, where the subject is an element of a process; for a
   // relation (a hold) the processes of both ends, whose element names are often the same.
   const inProcess =
-    !compact && q.subject.type === 'ref' && q.kind !== 'black-box-partner'
+    !compact &&
+    q.subject.type === 'ref' &&
+    q.kind !== 'black-box-partner' &&
+    q.kind !== 'same-name-process'
       ? resolve(q.subject.id).processName
       : null;
   const relationIn = compact ? null : relationProcessesText(q, resolve);
@@ -466,7 +469,7 @@ function DoneItem({
     >
       <EarthIcon className="size-4 shrink-0 text-success" aria-hidden />
       <span className="text-muted-foreground" data-testid="question-state">
-        {OPEN_QUESTION_STATES.answered}
+        {saysNo(q.kind) ? NO_PROCESS_LABEL : OPEN_QUESTION_STATES.answered}
       </span>
       <span aria-hidden className="text-muted-foreground">
         ·
@@ -491,14 +494,14 @@ function DoneItem({
           onClick={(event) => {
             const button = event.currentTarget;
             setBusy(true);
-            void withdrawMark(queryClient, project, q.id, mark.id).finally(() => {
+            void withdrawMark(queryClient, project, q, mark.id).finally(() => {
               setBusy(false);
               onSettled(q, button);
             });
           }}
         >
           {busy ? <Spinner data-icon="inline-start" /> : <Undo2Icon data-icon="inline-start" />}
-          Markierung zurücknehmen
+          {markWord(q.kind)} zurücknehmen
         </Button>
       ) : null}
       {hint ? (

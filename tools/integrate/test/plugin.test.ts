@@ -271,6 +271,9 @@ const RELEASES: Readonly<Record<string, string>> = {
   // Facts v2 step 1: the contracts analyzr.mjs bundles know the empty boxes of a revision (EmptyBox).
   // No command, skill or other script changed.
   '0.1.22': '1c759e130fb4d1b4392a74b6fe0a108eef229d759bc59697aa7623b39f2a6b2a',
+  // Facts v2 step 2: the kind `same-name-process` with its texts in both bundles, and analyzr.mjs
+  // prints the processes of the same name under a question. No command, skill or other script changed.
+  '0.1.23': '877ef3c99caf3621c0c7286ee1069435fc2d45760f7ff38b4593f0e11ab1c1d6',
 };
 
 async function pluginFiles(): Promise<string[]> {

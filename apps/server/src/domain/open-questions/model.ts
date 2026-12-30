@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 
+import { normalizeKey } from '@analyzr/bpmn-facts';
 import {
   OpenQuestionKind,
   formatRef,
@@ -46,7 +47,7 @@ import type {
   StoredOpenQuestionAnswer,
   StoredPlacementAssertion,
 } from '../ports.ts';
-import { SubjectAnswers, subjectVersion } from '../subject-answers.ts';
+import { SubjectAnswers, answerVersion } from '../subject-answers.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import type { ChainStructure } from '../value-chain/structure.ts';
@@ -264,9 +265,23 @@ export interface Draft {
   standsFor?: readonly AskedQuestion[];
 }
 
+/** A process something else is named like. */
+export interface NamedProcess {
+  ref: string;
+  /** Its name as people read it ({@link OpenQuestionIndex.processName}). */
+  name: string;
+  /** Whose name it is: the process's own, its pool's, or that of its model alone in its file. */
+  by: 'process' | 'pool' | 'model';
+}
+
+/** Most processes of one name {@link OpenQuestionIndex.processesNamed} tells of. */
+export const SAME_NAME_LIMIT = 3;
+
 /** Lookups over the input, built once per read: the head facts', and what stands at them. */
 export class OpenQuestionIndex extends FactsIndex {
   readonly input: OpenQuestionInput;
+  /** The processes by each of their normalized names, on first use. */
+  private named: ReadonlyMap<string, NamedProcess[]> | undefined;
   /** Open decisions (pair keys) at each ref. */
   private readonly openPairs = new Map<string, Set<string>>();
   readonly openProcesses: ReadonlySet<string>;
@@ -384,11 +399,73 @@ export class OpenQuestionIndex extends FactsIndex {
     return `${box.kind === 'pool' ? 'Pool' : 'Teilprozess'} ${quoteDe(box.name)}`;
   }
 
+  /**
+   * The processes named exactly like `name`, but for case, punctuation and
+   * umlauts (`normalizeKey`), without those of `besides`: by their own name,
+   * their pool's or, where it is the only one of its file, the model's. By
+   * ref; none where there are more than {@link SAME_NAME_LIMIT}, since a name
+   * many share says nothing.
+   */
+  processesNamed(name: string, besides: Iterable<string>): NamedProcess[] {
+    const skip = new Set(besides);
+    const all = this.byName().get(normalizeKey(name)) ?? [];
+    // Told apart before anything is filtered: thousands may share a name.
+    if (all.length > SAME_NAME_LIMIT + skip.size) return [];
+    const found = all.filter((p) => !skip.has(p.ref));
+    return found.length > SAME_NAME_LIMIT ? [] : found;
+  }
+
+  /** Whether an accepted relation leads from a process to one of these, from and to whichever elements. */
+  linkedTo(process: string, targets: ReadonlySet<string>): boolean {
+    return [...(this.processes.get(process)?.refs ?? [])].some((ref) =>
+      (this.relationsAt.get(ref) ?? []).some(
+        (r) =>
+          r.fromRef === ref &&
+          r.status === 'accepted' &&
+          r.endpointState !== 'missing' &&
+          targets.has(this.processOf(r.toRef) ?? r.toRef),
+      ),
+    );
+  }
+
+  private byName(): ReadonlyMap<string, NamedProcess[]> {
+    if (this.named !== undefined) return this.named;
+    const perModel = new Map<string, number>();
+    for (const p of this.processes.values()) {
+      perModel.set(p.modelKey, (perModel.get(p.modelKey) ?? 0) + 1);
+    }
+    const named = new Map<string, NamedProcess[]>();
+    for (const p of [...this.processes.values()].sort((a, b) => byCodePoint(a.ref, b.ref))) {
+      const model = this.input.models.get(p.modelKey)?.name;
+      const names: Record<NamedProcess['by'], string | null | undefined> = {
+        process: p.info.name,
+        pool: p.info.participantName,
+        model: perModel.get(p.modelKey) === 1 ? model : null,
+      };
+      const seen = new Set<string>();
+      for (const by of ['process', 'pool', 'model'] as const) {
+        const key = normalizeKey(names[by] ?? '');
+        if (key === '' || seen.has(key)) continue;
+        seen.add(key);
+        const list = named.get(key) ?? [];
+        list.push({ ref: p.ref, name: this.processName(p.ref), by });
+        named.set(key, list);
+      }
+    }
+    this.named = named;
+    return named;
+  }
+
+  /** The process an empty subprocess lies in; none for a pool and what is no known box. */
+  private boxProcess(ref: string): string | undefined {
+    const process = this.emptyBoxAt(ref)?.processId;
+    return process ? formatRef(parseRef(ref).modelKey, process) : undefined;
+  }
+
   /** The title of the process an empty subprocess lies in; `null` for a pool and what is no known box. */
   boxPlace(ref: string): string | null {
-    const box = this.emptyBoxAt(ref);
-    if (!box?.processId) return null;
-    return this.poolTitle(formatRef(parseRef(ref).modelKey, box.processId));
+    const process = this.boxProcess(ref);
+    return process === undefined ? null : this.poolTitle(process);
   }
 
   /** `„Element“ in „Prozess“`, or just the element when it is a process or has none. */
@@ -478,7 +555,10 @@ export class OpenQuestionIndex extends FactsIndex {
   private anchorProcesses(anchors: Anchors): Set<string> {
     const out = new Set<string>(anchors.processes ?? []);
     for (const ref of anchors.refs ?? []) {
-      const process = this.processOfRef.get(ref) ?? (this.processes.has(ref) ? ref : undefined);
+      const process =
+        this.processOfRef.get(ref) ??
+        (this.processes.has(ref) ? ref : undefined) ??
+        this.boxProcess(ref);
       if (process !== undefined) out.add(process);
     }
     return out;
@@ -620,6 +700,7 @@ export const OPEN_QUESTION_GROUP_RULES: Readonly<Record<OpenQuestionKind, GroupR
   'summary-note': 'info',
   unjudged: 'ask',
   'black-box-partner': 'ask',
+  'same-name-process': 'ask',
   'unlabelled-boundary': 'ask',
   'message-without-name': 'ask',
   'undocumented-process': 'ask',
@@ -653,11 +734,16 @@ export function openQuestionId(
 export const draftId = (d: Draft): string => d.id ?? openQuestionId(d.kind, d.subject, d.version);
 
 /**
- * Whether answers about an element or process never reach an agent, which a
- * client cannot tell: without a version nothing says that they still hold.
+ * Whether answers to an item about an element or process never reach an
+ * agent, which a client cannot tell: without a version nothing says that
+ * they still hold.
  */
-const reachesNoAgent = (index: OpenQuestionIndex, subject: OpenQuestion['subject']): boolean =>
-  (subject.type === 'ref' || subject.type === 'process') && subjectVersion(index, subject) === null;
+const reachesNoAgent = (
+  index: OpenQuestionIndex,
+  { kind, subject }: Pick<OpenQuestion, 'kind' | 'subject'>,
+): boolean =>
+  (subject.type === 'ref' || subject.type === 'process') &&
+  answerVersion(index, kind, subject) === null;
 
 /**
  * A draft as an open question: `answered` while a live outside mark names
@@ -685,7 +771,7 @@ export function finish(
     source: draft.source,
     group: groupOf(draft.kind, { source: draft.source, proposed: draft.proposed === true }),
     subject: draft.subject,
-    ...(reachesNoAgent(index, draft.subject) ? { agentsNever: true as const } : {}),
+    ...(reachesNoAgent(index, draft) ? { agentsNever: true as const } : {}),
     subjectLabel: draft.subjectLabel,
     modelKeys: sorted(draft.modelKeys),
     text: draft.text,

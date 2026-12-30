@@ -1824,6 +1824,7 @@ export type OpenQuestionKind =
   | 'summary-note'
   | 'unjudged'
   | 'black-box-partner'
+  | 'same-name-process'
   | 'unlabelled-boundary'
   | 'message-without-name'
   | 'undocumented-process'
@@ -1957,6 +1958,8 @@ export type OpenQuestionAction = {
   pick?: OpenQuestionPick;
   multiple?: boolean;
   suggested?: Array<Ref>;
+  sameName?: Array<Ref>;
+  target?: Ref;
   proposals?: Array<OpenQuestionLinkProposal>;
   exclude?: Array<Ref>;
   choices?: Array<Ref>;

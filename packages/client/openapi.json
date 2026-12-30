@@ -5229,6 +5229,7 @@
           "summary-note",
           "unjudged",
           "black-box-partner",
+          "same-name-process",
           "unlabelled-boundary",
           "message-without-name",
           "undocumented-process",
@@ -5539,6 +5540,15 @@
             "items": {
               "$ref": "#/components/schemas/Ref"
             }
+          },
+          "sameName": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ref"
+            }
+          },
+          "target": {
+            "$ref": "#/components/schemas/Ref"
           },
           "proposals": {
             "type": "array",

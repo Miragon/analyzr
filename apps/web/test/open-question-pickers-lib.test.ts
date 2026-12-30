@@ -174,6 +174,24 @@ describe('„Passt vermutlich“ (UX4)', () => {
     expect(likely(['Gutschrift erstellen'])).toEqual(['Gutschrift']);
     // a suggested process stays under „Vorgeschlagen“, not twice
     expect(likely(['Inkasso'], ['finanzen/inkasso#Process_Inkasso'])).toEqual([]);
+    // one of exactly the name comes after the suggested ones, once, before the fits
+    expect(
+      processChoices(landscape, {
+        suggested: ['finanzen/inkasso#Process_Inkasso'],
+        sameName: ['finanzen/inkasso#Process_Inkasso', 'finanzen/gutschrift#Process_Gut'],
+        hints: ['Rücklastschrift', 'Gutschrift'],
+      })
+        .slice(0, 4)
+        .map((c) => [c.name, processSection(c)]),
+    ).toEqual([
+      ['Inkasso', 'Vorgeschlagen'],
+      ['Gutschrift', 'Heißt genauso'],
+      ['Rücklastschrift', 'Passt vermutlich'],
+      ['Auftrag anlegen', 'Alle Prozesse'],
+    ]);
+    // nothing but these, where a question takes no other
+    const only = ['finanzen/gutschrift#Process_Gut'];
+    expect(processChoices(landscape, { sameName: only, only }).map((c) => c.ref)).toEqual(only);
     // generic and technical words alone fit nothing
     expect(likely(['Daten senden', 'Process_1'])).toEqual([]);
     const all = processChoices(landscape, { hints: ['Forderung an Inkasso übergeben'] });
@@ -280,6 +298,14 @@ describe('what an action writes', () => {
     ).toEqual([
       'Verknüpft jeden dieser Nachrichtenflüsse mit „Erstattung“: nimmt die Vorschläge „Fertig“ → „Fertig?“ und „Bezahlt“ → „Fertig?“ an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.',
     ]);
+    // A subprocess named like a process: from the process it lies in (M6 §3.12).
+    const sub = {
+      kind: 'same-name-process' as const,
+      subject: { type: 'ref' as const, id: 'b/pay#Sub' },
+    };
+    expect(
+      linkPreview(sub, { exclude: ['b/pay#P_Refund'] }, ['b/pay#P_Pay'], resolve, false),
+    ).toEqual(['Legt eine angenommene Relation „Erstattung“ → „Zahlung“ an.']);
     expect(chooseCopyNote(resolve, 'b/pay#P_Refund')).toBe(
       'Gültig ist „Erstattung“ in b/pay; die anderen Kopien sind veraltet oder Varianten.',
     );
@@ -402,6 +428,26 @@ describe('what an action writes', () => {
     expect(told('unchanged', {}, { beforeAgents: true })).toBe(
       `${known} Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.`,
     );
+  });
+
+  it('says of a no to a subprocess’s question that it is answered (M6 §3.12)', () => {
+    const told = (state: OpenQuestionActionResult['result']) => {
+      const question = openQuestion({
+        id: 'q-00000000000000a2',
+        kind: 'same-name-process',
+        agentsNever: true,
+      });
+      const answer = openQuestionAnswer({ questionId: question.id, role: 'outside-mark' });
+      const rest = { relations: [], placements: [], warnings: [] };
+      const result = { result: state, question, answer, ...rest };
+      return actionToast('outside', result, resolve, 'same-name-process');
+    };
+    expect(told('applied')).toEqual({
+      tone: 'success',
+      title: 'Mit Nein beantwortet',
+      description: 'Die Frage ist erledigt. „Rückgängig“ nimmt die Antwort zurück.',
+    });
+    expect(told('unchanged').title).toBe('Schon beantwortet');
   });
 
   it('says a refusal in German where the server gives its reason', () => {

@@ -743,9 +743,7 @@ describe('analyzr questions answer (M6 S5a)', () => {
     expect(roundTrip.out).toContain(': 0 to record, 4 unchanged, 0 unknown, 0 invalid, ');
     const table = await analyzr(['questions', '-p', P, '--state', 'answered']);
     expect(table.out.match(/ {2}\[answered: outside the landscape\]\n/g)).toHaveLength(1);
-    expect(table.out).toMatch(
-      /: 1 open question \(.*\), 1 answered \(outside the landscape\); groups: ask 1\n$/,
-    );
+    expect(table.out).toMatch(/: 1 open question \(.*\), 1 answered; groups: ask 1\n$/);
   });
 });
 

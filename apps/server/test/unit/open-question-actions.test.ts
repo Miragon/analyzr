@@ -423,7 +423,7 @@ describe('the actions of every kind', () => {
     ]);
 
     // Every kind of the contracts is here (amendment conflicts in their own test, `missing-info`
-    // in gap-questions.test.ts; the coded no-link's `external-partner` on its own), and every item has at
+    // in gap-questions.test.ts, `same-name-process` in same-name.test.ts; the coded no-link's `external-partner` on its own), and every item has at
     // most one primary.
     expect(
       OpenQuestionKind.options.filter(
@@ -431,6 +431,7 @@ describe('the actions of every kind', () => {
           k !== 'message-without-name' &&
           k !== 'amendment-conflict' &&
           k !== 'missing-info' &&
+          k !== 'same-name-process' &&
           ![...items, ...alone].some((q) => q.kind === k),
       ),
     ).toEqual([]);

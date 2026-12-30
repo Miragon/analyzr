@@ -7,11 +7,13 @@
  * judgements reads the marks (`subject-answers.ts`), and the open questions
  * read that. Pure.
  */
-import type {
-  GapKind,
-  OpenQuestionKind,
-  OpenQuestionSubject,
-  RelationStatus,
+import {
+  formatRef,
+  parseRef,
+  type GapKind,
+  type OpenQuestionKind,
+  type OpenQuestionSubject,
+  type RelationStatus,
 } from '@analyzr/contracts';
 
 import type { FactsIndex } from './facts-index.ts';
@@ -28,7 +30,7 @@ export type LinkRelation = Pick<
 /** What the rules read; the open-questions index is one. */
 export interface LinkFacts extends Pick<
   FactsIndex,
-  'factsAt' | 'processOf' | 'boxFlows' | 'processes'
+  'factsAt' | 'processOf' | 'boxFlows' | 'processes' | 'emptyBoxAt'
 > {
   /** Every relation that is not obsolete, at each of its two refs. */
   readonly relationsAt: ReadonlyMap<string, readonly LinkRelation[]>;
@@ -39,6 +41,7 @@ export const linkFacts = (ix: FactsIndex, relations: Iterable<LinkRelation>): Li
   factsAt: (ref) => ix.factsAt(ref),
   processOf: (ref) => ix.processOf(ref),
   boxFlows: (box) => ix.boxFlows(box),
+  emptyBoxAt: (ref) => ix.emptyBoxAt(ref),
   processes: ix.processes,
   relationsAt: relationsByEnd(relations),
 });
@@ -125,7 +128,9 @@ const receives = (ix: LinkFacts, ref: string): boolean =>
  * (`black-box-partner`, directed like the flow; ends without an anchor left
  * out); the endpoint for `message-partner-missing`, `message-without-name`
  * and `external-partner` (towards it when it only catches, else from it),
- * likewise for a partner gap (S7), also towards a start event; the subject
+ * likewise for a partner gap (S7), also towards a start event; the process an
+ * empty subprocess lies in for `same-name-process` (no relation ends at the
+ * subprocess itself before agents know of it, M6 §3.12); the subject
  * otherwise (the call, the process), outgoing.
  */
 export function directedAnchors(
@@ -152,6 +157,11 @@ export function directedAnchors(
     case 'missing-partner':
     case 'external-party-unclear':
       return [{ ref: subject.id, outgoing: !receives(ix, subject.id) }];
+    case 'same-name-process': {
+      const process = ix.emptyBoxAt(subject.id)?.processId;
+      const ref = process ? formatRef(parseRef(subject.id).modelKey, process) : undefined;
+      return ref !== undefined && ix.processes.has(ref) ? [{ ref, outgoing: true }] : [];
+    }
     default:
       return [{ ref: subject.id, outgoing: true }];
   }
