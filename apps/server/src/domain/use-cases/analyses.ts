@@ -941,9 +941,10 @@ export function analysisUseCases(deps: UseCaseDeps) {
      * transaction: validates and records the proposals with their basis
      * (the task's facts for this model, a partner as the claim showed it),
      * validates the no-links, withdraws the live judgements on pairs touching
-     * the model that are stale on its side (another version of the model or
-     * another procedure) and the caller's own judgements of this model's
-     * analyses that a new one replaces, reports the assigned pairs left
+     * the model that were made on another version of it, those made under
+     * another procedure or without what people said where it judges their pair
+     * (step 3 has the exceptions) and the caller's own judgements of this
+     * model's analyses that a new one replaces, reports the assigned pairs left
      * unjudged, marks the task done, stores the submission and the new
      * no-links, and queues a follow-up task when a judgement the claim relied
      * on was withdrawn meanwhile (`requeue_after`).

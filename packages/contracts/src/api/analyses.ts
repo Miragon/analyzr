@@ -523,9 +523,11 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   when there is none. The remaining `rule`, `key` and `lexical`
  *   candidates and the relations in neither list are this task's
  *   assignment (judge each pair once), except accepted pairs, rejected ones
- *   with unchanged endpoints and relations with a missing end; the other
- *   `compatible` candidates are nobody's assignment but the search space
- *   for missing partners;
+ *   with unchanged endpoints and relations with a missing end; so is, for the
+ *   model that made it, the pair of a no-link coded `missing-info` that was
+ *   answered since or of one made under an outside mark withdrawn since,
+ *   whatever the pair's basis (M6 S7). The other `compatible` candidates are
+ *   nobody's assignment but the search space for missing partners;
  * - `answers`: what people answered to open questions ({@link ClaimAnswer}),
  *   oldest first, the latest holds where two contradict: every answer on an
  *   element, process or pool of the model, also where nothing is left to
@@ -949,9 +951,10 @@ export type GapKind = (typeof GAP_KINDS)[number];
 
 /**
  * A gap of a `relations` submission (M6 §4.6, S7): the subject (the ref of an
- * element or process of the task's model, or of a pool: its process, where it
- * has one), its kind and one German sentence saying which fact is missing. Only the shape is checked up front, so one
- * bad item never costs the others; kind, ref and text are checked per item
+ * element, a process or a pool without a process of the task's model; a pool
+ * with one counts as that process), its kind and one German sentence saying
+ * which fact is missing. Only the shape is checked up front, so one bad item
+ * never costs the others; kind, ref and text are checked per item
  * ({@link GAP_INVALID_REASONS}). „Offene Fragen“ asks a stored gap as
  * `missing-info`.
  */
@@ -1231,14 +1234,19 @@ export const SubmissionResult = z
     }),
     /**
      * Earlier pipeline proposals this submission withdrew: judged on another
-     * version of the model or under another procedure, or without a human
-     * note this submission judged the pair with (M6 S5b), or the caller's own
-     * proposal from an analysis of the model that a no-link replaces.
+     * version of the model; under another procedure, where this submission
+     * judged the pair, or was assigned it and left it out, or an end is
+     * missing (M6 S7); without a human note (M6 S5b) or an answer (S7) this
+     * submission judged the pair with; or the caller's own proposal from an
+     * analysis of the model that a no-link replaces.
      */
     withdrawn: z.number().int().min(0),
     /** Per no-link outcome (results stored before no-links were validated have none). */
     noLinks: SubmissionNoLinks.optional(),
-    /** Earlier no-links this submission withdrew, like `withdrawn`. */
+    /**
+     * Earlier no-links this submission withdrew, like `withdrawn`; those under
+     * another procedure only where it judged the pair.
+     */
     withdrawnNoLinks: z.number().int().min(0).optional(),
     /** Assigned pairs left without a judgement. */
     uncovered: UncoveredPairs.optional(),
@@ -1352,8 +1360,9 @@ export const MAX_SKIPPED_PROCESSES = 50;
  *   input changes, like the others with a verdict (a process with only
  *   invalid items is offered again);
  * - `followUp`: a follow-up task was queued (the claim was truncated and this
- *   submission recorded a verdict, or the chain or the models changed during
- *   the lease) for processes still due;
+ *   submission recorded a verdict, or during the lease the chain or the models
+ *   changed, or people wrote a note or an answer or took a mark back) for
+ *   processes still due;
  * - `gaps`: only when the submission sent `gaps`, each refused as
  *   `invalid:wrong-task-kind`.
  */

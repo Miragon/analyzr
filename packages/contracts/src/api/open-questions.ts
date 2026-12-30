@@ -1080,7 +1080,9 @@ export const OpenQuestionAnswerParam = OpenQuestionParam.extend({ answer: OpenQu
 
 /**
  * The withdrawn outside mark („Rückgängig“): `withdrawn`, or `unchanged`
- * when it was withdrawn before; the item as the list now shows it.
+ * when it was withdrawn before; the item as it was, `open` without another
+ * live mark, even where the list asks it again only after an agent judged
+ * without the mark.
  */
 export const WithdrawOpenQuestionAnswerResult = z
   .object({

@@ -1451,9 +1451,12 @@ export const apiRoutes = withDemoReadOnly({
     description:
       'Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only ' +
       '`open_question_answer_withdrawal` and an `open_question.answer_withdrawn` event; the ' +
-      'mark no longer counts, so the item is `open` again unless another live mark names it, ' +
-      'and marking again records a new mark. Agents no longer see it: what they judged with it ' +
-      'is queued to be judged again, and what only the mark had queued is taken back (M6 S7). ' +
+      'mark no longer counts, and marking again records a new mark. `question` is the item as it ' +
+      'was, `open` unless another live mark names it. The list asks it again at once while ' +
+      'something raises it; where agents judged with the mark and nothing does any more, it ' +
+      'leaves the list and comes back once an agent judged again and still misses the fact ' +
+      '(M6 S7). Agents no longer see the mark: what they judged with it is queued to be judged ' +
+      'again, and what only the mark had queued is taken back. ' +
       'A mark withdrawn before answers 200 `unchanged`. ' +
       'Only outside marks are withdrawn (a note is 422 `validation-failed` with `reason: ' +
       "'not-an-outside-mark'`); an id that names no current item, or an answer of another item, " +
@@ -1868,8 +1871,11 @@ export const apiRoutes = withDemoReadOnly({
       'current agent judgements on pairs touching the model (`judged`) and the pairs a partner ' +
       'analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and ' +
       '`lexical` candidates and the relations in neither list, accepted pairs, unchanged ' +
-      'rejections and missing ends aside, are the task’s assignment, and the other ' +
-      '`compatible` candidates the search space for missing partners. A `placement` item ' +
+      'rejections and missing ends aside, are the task’s assignment, with the `compatible` pairs ' +
+      'whose `missing-info` no-link somebody answered since or whose no-link rests on an outside ' +
+      'mark withdrawn since; the other `compatible` candidates are the search space for missing ' +
+      'partners. `answers` is what people said about the model and its partners’ ends (M6 S7). ' +
+      'A `placement` item ' +
       '(`analyzr-claim-placement/1`): the chain’s steps, the open processes whose input changed ' +
       'since an agent last judged them (at most 50, `truncated` when more are due) with their ' +
       'proposals and the human decisions, and accepted placements as examples. ' +
@@ -1906,10 +1912,11 @@ export const apiRoutes = withDemoReadOnly({
       'submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per ' +
       'subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline ' +
       'proposals and no-links on pairs touching the model that were judged on another version of ' +
-      'the model or under another procedure are withdrawn, and so are those on a pair this ' +
-      'submission judged with a human note they missed; current judgements stay, and so do all ' +
-      'proposals on a relation noted since the claim, for the follow-up task the submission ' +
-      'queues. A ' +
+      'the model are withdrawn, those judged under another procedure only where this submission ' +
+      'judges their pair (a proposal also where the pair was assigned and left out, or an end is ' +
+      'missing); so are those on a pair this submission judged with a human note or an answer ' +
+      'they missed. Current judgements stay, and so do all proposals on a relation that a note ' +
+      'or an answer reached since the claim, for the follow-up task the submission queues. A ' +
       '`placement` task (`kind: "placement"` in the result): per placement and unsure item an ' +
       'outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not ' +
       'taken), the withdrawn stale or replaced pipeline proposals, the input processes left ' +

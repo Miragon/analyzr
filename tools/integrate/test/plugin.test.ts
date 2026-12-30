@@ -267,7 +267,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   // M6 S7 step 7: answers reach agents. analyzr.mjs says what they do with a note or a mark
   // (`questions answer`, `outside`, `import-answers`), with the contracts' texts and fields it
   // bundles. No command, skill or other script changed.
-  '0.1.21': '5fe7fa5e08240753aa442d65ea7478cc58075f9e23446cad63671ba9fbaf68ee',
+  '0.1.21': '361f23ad3f4dd9e51cc5cff21bd16df2114b43d314799ade952684c6657f7b87',
 };
 
 async function pluginFiles(): Promise<string[]> {
