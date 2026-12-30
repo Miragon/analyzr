@@ -749,6 +749,35 @@ describe('endpoints for corrections', () => {
     expect(refs).not.toContain('billing#Wrong');
   });
 
+  it('offers what a drawing shows in place of a call or a message', () => {
+    const flow = (id: string, attrs: Record<string, string>) =>
+      fact({ modelKey: 'shop', elementId: id, kind: 'message_flow', processId: null, attrs });
+    const drawn = [
+      fact({
+        modelKey: 'shop',
+        elementId: 'Sub',
+        kind: 'subprocess',
+        processId: 'P',
+        label: 'Mahnen',
+      }),
+      fact({ modelKey: 'shop', elementId: 'Tells', kind: 'task', processId: 'P' }),
+      fact({ modelKey: 'shop', elementId: 'Hears', kind: 'task', processId: 'P' }),
+      fact({ modelKey: 'shop', elementId: 'Plain', kind: 'task', processId: 'P' }),
+      flow('F1', { sourceRef: 'shop#Tells', targetPool: 'Inkasso' }),
+      flow('F2', { sourcePool: 'Inkasso', targetRef: 'shop#Hears' }),
+      // To a pool whose process is in the file: the flow joins the two already.
+      flow('F3', { sourceRef: 'shop#Plain', targetRef: 'shop#Pool' }),
+    ];
+    const at = (type: 'call' | 'message' | 'signal' | 'manual', side: 'from' | 'to') =>
+      correctionCandidates({ type, from: 'x#A', to: 'y#B' }, side, drawn).map((c) => c.fact.ref);
+    expect(at('call', 'from')).toEqual(['shop#Sub']);
+    expect(at('call', 'to')).toEqual([]);
+    expect(at('message', 'from')).toEqual(['shop#Tells']);
+    expect(at('message', 'to')).toEqual(['shop#Hears']);
+    expect(at('signal', 'from')).toEqual([]);
+    expect(at('manual', 'to')).toEqual(['shop#Hears', 'shop#Sub', 'shop#Tells']);
+  });
+
   it('measures label similarity by shared words', () => {
     expect(labelSimilarity('Ware versandbereit', 'Ware ist versandbereit')).toBeCloseTo(2 / 3);
     expect(labelSimilarity('Ware', '')).toBe(0);

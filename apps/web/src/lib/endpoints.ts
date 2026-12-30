@@ -57,6 +57,28 @@ export function endpointRole(
   return inEndpointScope(fact) ? role : null;
 }
 
+/**
+ * The ends of `facts` their models do not state (`inferredRoles`, M6 §3.12): a
+ * subprocess without content may call a process; a task with a message flow
+ * to a named pool without a process sends, one with a flow from it receives.
+ */
+function inferredRoles(facts: readonly Fact[]): (fact: Fact) => { type: LinkType; side: Side }[] {
+  const senders = new Set<string | undefined>();
+  const receivers = new Set<string | undefined>();
+  for (const { attrs } of facts) {
+    if (attrs.targetPool !== undefined) senders.add(attrs.sourceRef);
+    if (attrs.sourcePool !== undefined) receivers.add(attrs.targetRef);
+  }
+  return ({ kind, ref }) => {
+    if (kind === 'subprocess') return [{ type: 'call', side: 'from' }];
+    if (kind !== 'task') return [];
+    return [
+      ...(senders.has(ref) ? [{ type: 'message', side: 'from' } as const] : []),
+      ...(receivers.has(ref) ? [{ type: 'message', side: 'to' } as const] : []),
+    ];
+  };
+}
+
 /** Ref of the process a fact lies in; `null` for collaboration-level facts. */
 export function processRefOf(fact: Pick<Fact, 'modelKey' | 'processId'>): string | null {
   return fact.processId === null ? null : `${fact.modelKey}#${fact.processId}`;
@@ -101,13 +123,18 @@ export function correctionCandidates(
   const replacedLabel = replaced?.label || splitRef(replacedRef).elementId;
   // the right partner often shares words with the end that stays ("Rechnung versenden" → "Rechnung erhalten")
   const keptLabel = kept?.label ?? '';
+  const inferred = inferredRoles(facts);
   const seen = new Set<string>();
   const out: CorrectionCandidate[] = [];
   for (const fact of facts) {
     if (fact.ref === replacedRef || fact.ref === keptRef || seen.has(fact.ref)) continue;
-    const role = endpointRole(fact);
-    if (role === null) continue;
-    if (relation.type !== 'manual' && (role.type !== relation.type || role.side !== replace)) {
+    const stated = endpointRole(fact);
+    const roles = stated === null ? inferred(fact) : [stated];
+    if (
+      !roles.some(
+        (r) => relation.type === 'manual' || (r.type === relation.type && r.side === replace),
+      )
+    ) {
       continue;
     }
     const process = processRefOf(fact) ?? (fact.kind === 'process' ? fact.ref : null);

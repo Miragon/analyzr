@@ -26,7 +26,7 @@ sig_throw    End_RechnungsstellungAbgeschlossen process signal Process_Rechnungs
 data_store   DataStore_KundenStammdaten process - Process_Rechnungsstellung "kunden stammdaten" 6e8359303adc
 task         Task_RechnungErstellen process - Process_Rechnungsstellung "rechnung erstellen" 78d1359cdefb
 
-## vertrieb/auftragsabwicklung (c7) facts_hash fc95fa99cb0e2d4e
+## vertrieb/auftragsabwicklung (c7) facts_hash 9f7742323ee867fb
 process      Process_Auftragsabwicklung process - Process_Auftragsabwicklung "process auftragsabwicklung" 89b8d943c9b6
 call         Call_ZahlungAbwickeln process - Process_Auftragsabwicklung "process paymentcollection" 1b532aa8160b
 msg_throw    Event_WareVersandbereit process message Process_Auftragsabwicklung "wareversandbereit" 3aa2b0334508

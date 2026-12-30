@@ -8,7 +8,7 @@
  * the statements that tell an agent what to do with them, each in its own words: a changed rule
  * fails here, not only the release hash. Since 0.3.0 the gaps, the no-link codes, `missing-info`,
  * what an `outside` mark asks for, the fields of `model` and `answers`, and the models that are
- * not executed. Not checked yet, as the
+ * not executed. Since 0.4.0 the links a model only hints at. Not checked yet, as the
  * contracts keep them inline: the `llmModel`, procedure id and version, and evidence entry limits.
  */
 import { readFileSync } from 'node:fs';
@@ -22,6 +22,8 @@ import {
   ClaimAgain,
   ClaimAnswer,
   ClaimBounds,
+  ClaimEndpoint,
+  ClaimFact,
   ClaimInput,
   DERIVED_CALL_CONFIDENCE,
   DeferredClaim,
@@ -36,6 +38,7 @@ import {
   MAX_ATTEMPTS,
   MAX_EVIDENCE_ITEMS,
   MAX_GAP_TEXT_CHARS,
+  MAX_HINTED_CONFIDENCE,
   MAX_NO_LINK_REASON_CHARS,
   MAX_QUESTION_CHARS,
   MAX_RATIONALE_CHARS,
@@ -44,10 +47,12 @@ import {
   MAX_SUBMISSION_NO_LINKS,
   MAX_SUBMISSION_RELATIONS,
   MAX_SUMMARY_CHARS,
+  RELATION_ENDPOINT_KINDS,
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 import {
   DEFAULT_COMPATIBLE_PER_ENDPOINT,
+  DEFAULT_COMPATIBLE_PER_INFERRED,
   DEFAULT_LEXICAL_PER_ENDPOINT,
   KEY_PAIRS_PER_NAME,
   KEY_PAIRS_TOTAL,
@@ -203,13 +208,13 @@ describe('the relations procedure text', () => {
     );
     const confidence = section('Confidence and questions');
     expect(confidence).toContain(
-      'Hard caps: never 0.8 or more for a generic name, a near-miss, a `name-fan-out` pair its context does not single out, an ambiguous, dynamic or name-based call target, a conditional or habitual trigger, or a pair with a question; a question implies 0.7 or less.',
+      'Hard caps: never 0.8 or more for a generic name, a near-miss, a `name-fan-out` pair its context does not single out, an ambiguous, dynamic or name-based call target, a conditional or habitual trigger, an end the model only hints at (8.11: at most 0.7), or a pair with a question; a question implies 0.7 or less.',
     );
     expect(confidence).toContain(
-      "Ask only when the answer lies outside the models: a runtime or deployment choice, a habit or condition, which ends of a `name-fan-out` name belong together (section 4), or whether a derived caller's call reaches its target (8.9); never to offload doubt about names.",
+      "Ask only when the answer lies outside the models: a runtime or deployment choice, a habit or condition, which ends of a `name-fan-out` name belong together (section 4), whether a derived caller's call reaches its target (8.9), or whether an end the model only hints at means that process (8.11); never to offload doubt about names.",
     );
     expect(section('Self-check before submitting')).toContain(
-      '3. Confidences fit their bands and the hard caps; questions only at 0.7 or less.',
+      '3. Confidences fit their bands and the hard caps; questions only at 0.7 or less, and one on every link the model only hints at (8.11).',
     );
   });
 
@@ -404,7 +409,7 @@ describe('the relations procedure text', () => {
 
   it('keeps every pair it says to propose out of `missing-info`', () => {
     expect(section('Confidence and questions')).toContain(
-      '**`missing-info`.** Where no band fits a plausible pair because one fact that would decide it is in neither model, write a no-link `missing-info` (section 11). It replaces no proposal: what section 4 (`name-fan-out`), 8.5, 8.8 and 8.9 (items 1 to 4) have you propose stays one, with or without a question.',
+      '**`missing-info`.** Where no band fits a plausible pair because one fact that would decide it is in neither model, write a no-link `missing-info` (section 11). It replaces no proposal: what section 4 (`name-fan-out`), 8.5, 8.8, 8.9 (items 1 to 4) and 8.11 have you propose stays one, with or without a question.',
     );
   });
 
@@ -452,13 +457,41 @@ describe('the relations procedure text', () => {
     expect(text).toContain(`"text": "${example}"`);
   });
 
-  it('says where the name of a pool without a process stands, which no fact holds', () => {
-    expect(section('The claim input')).toContain(
-      'No fact holds the name of a black box: where its id does not tell, read its `<participant>` with `get_model_xml`.',
+  it('says where the name of a pool without a process stands (M6 §3.12)', () => {
+    const input = section('The claim input');
+    expect(input).toContain(
+      '`fromPool` and `toPool` give the name of the black box at that end, where it has one.',
     );
-    expect(section('Tools')).toContain(
-      'only for what facts lack: the name of a pool without a process,',
+    expect(Object.keys(ClaimFact.shape)).toEqual(expect.arrayContaining(['fromPool', 'toPool']));
+    expect(input).toContain('and `pools` (the names of the black boxes its message flows join)');
+    expect(Object.keys(ClaimEndpoint.shape)).toContain('pools');
+    // The XML is for what no fact holds, which the name was until then.
+    expect(text).not.toContain('`<participant>`');
+  });
+
+  it('asks a person about every link the model only hints at, at most at the cap (M6 §3.12)', () => {
+    expect(section('Judgement rules')).toMatch(
+      phrase`4. **Always a question and at most ${MAX_HINTED_CONFIDENCE}**; without either the server answers`,
     );
+    expect(flat(text)).toMatch(
+      phrase`per endpoint (${DEFAULT_COMPATIBLE_PER_INFERRED} for an end the model only hints at, 8.11)`,
+    );
+    // The kinds it names are those the server takes at each side, and no other.
+    const table = section('Valid endpoints');
+    expect(table).toContain(
+      '| `call` | `call` (call activity); `subprocess`* | `process` | absent |',
+    );
+    expect(table).toContain('send task; `task` with a flow to a named black box*');
+    expect(table).toContain('receive task; `task` with a flow from a named black box*');
+    expect(RELATION_ENDPOINT_KINDS).toMatchObject({
+      call: { from: ['call', 'subprocess'], to: ['process'] },
+      message: { from: ['msg_throw', 'task'], to: ['msg_catch', 'task'] },
+    });
+    // Most stand for nothing here: a department alone is no evidence, and no link is no lack.
+    const rules = section('Judgement rules');
+    expect(rules).toContain('so staying without a link is their normal result.');
+    expect(rules).toContain('narrows the search and proves nothing.');
+    expect(rules).toContain('none for an end only because it is empty or its pool has no process');
   });
 
   it('judges models that are not executed by the same bands', () => {
@@ -467,7 +500,8 @@ describe('the relations procedure text', () => {
       'for a call only when its label names a process that could exist in this landscape.',
     );
     // the same verdict as 8.9 item 5: such calls get lexical candidates (`isOpenCall`)
-    expect(rules).toContain('a call without a target stays unlinked (8.9, item 5)');
+    expect(rules).toContain('a call without a target that 8.11 does not link');
+    expect(rules).toContain('and by 8.11 what stands in for a call or a message.');
     // decision 30 (2): no cap on confidence for a reconstructed model
     expect(rules).toContain(
       '`derived.kind` can explain a lack; it changes no band, so 8.1 holds for every model.',

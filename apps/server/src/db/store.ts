@@ -423,6 +423,25 @@ function taskRow(t: TaskRecord): typeof s.analysisTask.$inferInsert {
       };
 }
 
+const factRow = (
+  projectId: ProjectId,
+  revisionId: string,
+  f: Fact,
+): typeof s.fact.$inferInsert => ({
+  revisionId,
+  projectId,
+  kind: f.kind,
+  elementId: f.elementId,
+  processId: f.processId,
+  scope: f.scope,
+  eventDef: f.eventDef,
+  label: f.label,
+  keyRaw: f.keyRaw,
+  keyNorm: f.keyNorm,
+  fingerprint: f.fingerprint,
+  attrs: f.attrs,
+});
+
 const toFact = (r: FactRow, modelKey: string): Fact => ({
   modelKey,
   ref: formatRef(modelKey, r.elementId),
@@ -1562,6 +1581,41 @@ function repos(db: Conn): Tx {
           .returning({ id: r.id });
         return rows.length > 0;
       },
+      async setBoxFacts(projectId, id, facts, factsHash) {
+        const r = s.modelRevision;
+        const read = alias(r, 'read');
+        const same = await db
+          .select({ id: r.id })
+          .from(r)
+          .innerJoin(
+            read,
+            and(
+              eq(read.projectId, r.projectId),
+              eq(read.modelId, r.modelId),
+              eq(read.contentHash, r.contentHash),
+              eq(read.factsHash, r.factsHash),
+            ),
+          )
+          .where(and(eq(read.projectId, projectId), eq(read.id, id)));
+        const ids = same.map((row) => row.id);
+        const changed = facts.filter((f) => f.kind === 'subprocess' || f.kind === 'message_flow');
+        const added = ids.flatMap((revisionId) =>
+          changed.map((f) => factRow(projectId, revisionId, f)),
+        );
+        for (const chunk of chunks(added, INSERT_CHUNK)) {
+          await db
+            .insert(s.fact)
+            .values(chunk)
+            .onConflictDoUpdate({
+              target: [s.fact.revisionId, s.fact.kind, s.fact.elementId],
+              set: { attrs: sql`excluded.attrs` },
+            });
+        }
+        await db
+          .update(r)
+          .set({ factsHash })
+          .where(and(eq(r.projectId, projectId), inArray(r.id, ids)));
+      },
       async maxRev(projectId, modelId) {
         const rows = await db
           .select({ rev: max(s.modelRevision.rev) })
@@ -1767,22 +1821,7 @@ function repos(db: Conn): Tx {
     facts: {
       async insertMany(projectId, revisionId, facts) {
         for (const chunk of chunks(facts, INSERT_CHUNK)) {
-          await db.insert(s.fact).values(
-            chunk.map((f) => ({
-              revisionId,
-              projectId,
-              kind: f.kind,
-              elementId: f.elementId,
-              processId: f.processId,
-              scope: f.scope,
-              eventDef: f.eventDef,
-              label: f.label,
-              keyRaw: f.keyRaw,
-              keyNorm: f.keyNorm,
-              fingerprint: f.fingerprint,
-              attrs: f.attrs,
-            })),
-          );
+          await db.insert(s.fact).values(chunk.map((f) => factRow(projectId, revisionId, f)));
         }
       },
       head: headFacts,

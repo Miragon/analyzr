@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import {
   normalizeAmendmentValue,
   normalizeKey,
+  withEmptyBoxes,
   type AmendableDocument,
   type AmendableField,
   type Amendment,
@@ -489,6 +490,7 @@ export function fakeAnalysis(): AnalysisPort & { extractCalls: number } {
     },
     factsVersion: 'test-1',
     factsHash: fakeFactsHash,
+    withEmptyBoxes,
     runRules: fakeRules,
     candidatePass: (request: PassRequest) => libraryAnalysis.candidatePass(request),
     cachedCandidatePass: (version: string) => libraryAnalysis.cachedCandidatePass(version),

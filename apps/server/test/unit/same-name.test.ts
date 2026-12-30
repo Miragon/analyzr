@@ -5,7 +5,12 @@
  */
 import path from 'node:path';
 
-import { OpenQuestion, type OpenQuestionKind, type Ref } from '@analyzr/contracts';
+import {
+  NO_PROCESS_LABEL,
+  OpenQuestion,
+  type OpenQuestionKind,
+  type Ref,
+} from '@analyzr/contracts';
 import { landscapeVariants } from '@analyzr/eval-tools/descriptive';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -15,10 +20,12 @@ import {
   OpenQuestionIndex,
   type OpenQuestionInput,
 } from '../../src/domain/open-questions/model.ts';
-import type { RelationRecord } from '../../src/domain/ports.ts';
+import { FactsIndex } from '../../src/domain/facts-index.ts';
+import type { RelationRecord, StoredOpenQuestionAnswer } from '../../src/domain/ports.ts';
+import { SubjectAnswers, subjectVersion } from '../../src/domain/subject-answers.ts';
 import { CORPUS_DIR } from '../support/corpus.ts';
-import { AT, PROJECT, libraryInput, relationId } from '../support/open-questions.ts';
-import { C7, DEFS } from '../support/open-questions-synthetic.ts';
+import { AT, PROJECT, libraryInput, relationId, withoutBoxes } from '../support/open-questions.ts';
+import { C7, DEFS, HUMAN } from '../support/open-questions-synthetic.ts';
 
 const SALES = 'vertrieb/verkauf';
 const SALES_P = `${SALES}#Verkauf` as Ref;
@@ -126,6 +133,38 @@ function one(input: OpenQuestionInput, kind: OpenQuestionKind = 'same-name-proce
   expect(found, kind).toHaveLength(1);
   return OpenQuestion.parse(found[0]);
 }
+/** The no (or a note) of a person to an item, as the server stores it. */
+const answered = (
+  input: OpenQuestionInput,
+  q: OpenQuestion,
+  over: Partial<StoredOpenQuestionAnswer> = {},
+): OpenQuestionInput => ({
+  ...input,
+  answers: [
+    ...input.answers,
+    {
+      id: `oqa_${'0'.repeat(25)}1`,
+      projectId: PROJECT,
+      questionId: q.id,
+      subjectType: q.subject.type,
+      subjectId: q.subject.id,
+      questionKind: q.kind,
+      questionText: q.text,
+      subjectVersion: subjectVersion(new FactsIndex(input.projectFacts), q.subject),
+      kind: 'outside-landscape',
+      text: null,
+      noteAssertionId: null,
+      principalId: HUMAN,
+      sourceKind: 'human',
+      seq: 1000,
+      answerText: null,
+      handle: 'owner',
+      createdAt: AT,
+      withdrawal: null,
+      ...over,
+    },
+  ],
+});
 const lines = (q: OpenQuestion) =>
   q.actions.map(
     (a) =>
@@ -150,9 +189,9 @@ describe('an empty subprocess named like a process', () => {
         'Diagramm. Der Prozess „Mahnwesen“ heißt genauso wie der Teilprozess.',
       modelKeys: [DUNNING.key, SALES],
       refs: [DUNNING_P, SUB],
-      // Agents know nothing of the subprocess, so no answer about it reaches them.
-      agentsNever: true,
     });
+    // Agents see the subprocess, so they get to see what people say about it.
+    expect(q).not.toHaveProperty('agentsNever');
     expect(lines(q)).toEqual([
       `link* Ja, verknüpfen → ${DUNNING_P} [${DUNNING_P}]`,
       'outside Nein, steht nicht dafür',
@@ -161,7 +200,7 @@ describe('an empty subprocess named like a process', () => {
     expect(q.actions[0]?.exclude).toEqual([SALES_P]);
   });
 
-  it('links its process, not the subprocess, to the other', async () => {
+  it('links the subprocess itself to the other', async () => {
     const input = await read(sales({ sub: 'Mahnwesen' }), DUNNING);
     const { index, items } = buildOpenQuestions(input);
     const q = items.find((x) => x.kind === 'same-name-process');
@@ -172,7 +211,7 @@ describe('an empty subprocess named like a process', () => {
     expect(linkSteps(index, q, action, plan.pairs)).toEqual([
       {
         kind: 'manual',
-        pair: expect.objectContaining({ from: SALES_P, to: DUNNING_P }) as unknown,
+        pair: expect.objectContaining({ from: SUB, to: DUNNING_P }) as unknown,
       },
     ]);
   });
@@ -308,21 +347,73 @@ describe('an empty subprocess named like a process', () => {
       reason: 'action-not-offered',
     });
 
-    // Of its process: one to another process is none of the subprocess's business.
-    const proposed = { type: 'trigger', tier: 'semantic', confidence: 0.6 } as const;
-    const elsewhere = relation(1, SALES_P, COLLECT, { ...proposed, status: 'proposed' });
-    expect(one(withRelations(input, elsewhere)).actions[0]).toEqual(action);
-    for (const status of ['proposed', 'held'] as const) {
-      const there = relation(2, SALES_P, DUNNING_P, { ...proposed, status });
-      const [link] = one(withRelations(input, elsewhere, there)).actions;
-      expect(link).toMatchObject({
-        primary: true,
-        label: 'Ja, verknüpfen mit …',
-        suggested: [DUNNING_P],
-        proposals: [{ relation: there.id, target: DUNNING_P }],
-      });
-      expect(link?.target).toBeUndefined();
-    }
+    // An agent's proposal of another process changes nothing here, and a yes leaves it open.
+    const proposed = { type: 'call', tier: 'semantic', confidence: 0.6 } as const;
+    const elsewhere = relation(1, SUB, COLLECT, { ...proposed, status: 'proposed' });
+    const beside = withRelations(input, elsewhere);
+    expect(one(beside).actions[0]).toEqual(action);
+    const again = buildOpenQuestions(beside);
+    const plan = linkPlan(again.index, q, action, { targets: [DUNNING_P] });
+    if (!plan.ok) throw new Error(plan.message);
+    expect(linkSteps(again.index, q, action, plan.pairs)).toMatchObject([{ kind: 'manual' }]);
+    // One of this process is decided with the agent's reason in view, not here.
+    for (const status of ['proposed', 'held', 'accepted'] as const)
+      expect(
+        asked(withRelations(input, relation(2, SUB, DUNNING_P, { ...proposed, status }))),
+      ).toEqual([]);
+    expect(
+      asked(withRelations(input, relation(2, SUB, DUNNING_P, { ...proposed, status: 'rejected' }))),
+    ).toHaveLength(1);
+    // What it stands for is settled once somebody accepted any process for it.
+    expect(asked(withRelations(input, relation(3, SUB, COLLECT, { ...proposed })))).toEqual([]);
+  });
+
+  it('asks what an agent reported on it in one item, until a person says no to the name', async () => {
+    const input: OpenQuestionInput = {
+      ...(await read(sales({ sub: 'Mahnwesen' }), DUNNING)),
+      gaps: [
+        {
+          modelKey: SALES,
+          subject: SUB,
+          kind: 'unknown-call-target',
+          text: 'Die Beschreibung verweist auf ein Diagramm, das hier fehlt.',
+          handle: 'agent:claude',
+          seq: 300,
+          view: { claimedSeq: 299, shownAnswers: null },
+        },
+      ],
+    };
+    const q = one(input);
+    expect(q.detail).toContain('Laut Agent: Die Beschreibung verweist auf ein Diagramm');
+    expect(at(input, 'missing-info')).toEqual([]);
+    const no = answered(input, q);
+    expect(asked(no).filter((x) => x.state === 'open')).toEqual([]);
+    expect(at(no, 'missing-info')).toMatchObject([
+      { text: 'Für welchen Prozess steht der Teilprozess „Mahnwesen“?', state: 'open' },
+    ]);
+  });
+
+  it('tells agents a no in words, never that the partner lies outside', async () => {
+    const input = await read(sales({ sub: 'Mahnwesen' }), DUNNING);
+    const q = one(input);
+    const spoken = (over?: Partial<StoredOpenQuestionAnswer>) => {
+      const { projectFacts, answers } = answered(input, q, over);
+      return new SubjectAnswers(new FactsIndex(projectFacts), answers, []);
+    };
+    const no = spoken();
+    expect(no.counting).toMatchObject([
+      { subject: SUB, question: q.text, text: `${NO_PROCESS_LABEL}.`, outside: false },
+    ]);
+    expect(spoken({ answerText: 'Das ist das Inkasso.' }).counting).toMatchObject([
+      { text: `${NO_PROCESS_LABEL}. Das ist das Inkasso.`, outside: false },
+    ]);
+    // It touches the pairs of the subprocess, so what agents judged without it is out of date.
+    const pair = { from: SUB, to: DUNNING_P };
+    expect(no.ofPair(pair)).toHaveLength(1);
+    expect(no.missed({ claimedSeq: 999, shownAnswers: null }, pair)).toBe(true);
+    expect(no.ofPair({ from: `${SALES}#Task`, to: DUNNING_P })).toEqual([]);
+    // One given while agents never saw the subprocess has no version: it stays with the export.
+    expect(spoken({ subjectVersion: null }).counting).toEqual([]);
   });
 
   it('names whom to ask by the step its process is on', async () => {
@@ -337,10 +428,10 @@ describe('an empty subprocess named like a process', () => {
     expect(homes.mock.calls).toEqual([[SALES_P]]);
   });
 
-  it('is told in words that carry nothing of it to an agent', async () => {
+  it('is told in the rationale of its relation', async () => {
     const input = await read(sales({ sub: 'Mahnwesen', pool: 'Mahnwesen' }), DUNNING);
     expect(actionRationale(one(input), 'Seit 2025.')).toBe(
-      'Aus „Offene Fragen“: Das Modell verweist auf diesen Prozess.\n\nSeit 2025.',
+      'Aus „Offene Fragen“: Der Teilprozess steht für diesen Prozess.\n\nSeit 2025.',
     );
     expect(actionRationale(one(input, 'black-box-partner'), null)).toBe(
       'Aus „Offene Fragen“: Pool ohne Prozess – Externer Partner oder fehlendes Modell? ' +
@@ -358,10 +449,7 @@ describe('an empty subprocess named like a process', () => {
       expect(asked(await read(bytes, DUNNING))).toEqual([]);
     // Models read before the names were stored.
     const input = await read(sales({ sub: 'Mahnwesen' }), DUNNING);
-    const unread = {
-      models: input.projectFacts.models.map((m) => ({ ...m, emptyBoxes: null })),
-    };
-    expect(asked({ ...input, projectFacts: unread })).toEqual([]);
+    expect(asked(withoutBoxes(input))).toEqual([]);
   });
 
   it('that a message flow ends at is asked about itself where its box item cannot link', async () => {
@@ -369,21 +457,22 @@ describe('an empty subprocess named like a process', () => {
       const { items } = buildOpenQuestions(await read(bytes, DUNNING));
       return items
         .filter((q) => q.subject.id === SUB)
-        .map((q) => [q.kind, q.actions[0]?.target ?? null, q.agentsNever ?? false]);
+        .map((q) => [q.kind, q.actions[0]?.target ?? null])
+        .sort();
     };
     // Its item as a box without content offers the process, linked from the flow's other end.
     expect(await at(sales({ sub: 'Mahnwesen', flowTo: 'Sub', partner: 'Order' }))).toEqual([
-      ['black-box-partner', DUNNING_P, false],
+      ['black-box-partner', DUNNING_P],
     ]);
     // The other end carries no relation: the item cannot, so the subprocess is asked about itself.
     expect(await at(sales({ sub: 'Mahnwesen', flowTo: 'Sub', partner: 'Shop' }))).toEqual([
-      ['black-box-partner', null, false],
-      ['same-name-process', DUNNING_P, true],
+      ['black-box-partner', null],
+      ['same-name-process', DUNNING_P],
     ]);
     // In a lane it is an element of its process, and no box is asked about.
     expect(
       await at(sales({ sub: 'Mahnwesen', flowTo: 'Sub', partner: 'Order', lane: true })),
-    ).toEqual([['same-name-process', DUNNING_P, true]]);
+    ).toEqual([['same-name-process', DUNNING_P]]);
   });
 
   it('is looked up fast where thousands of processes share a name', () => {

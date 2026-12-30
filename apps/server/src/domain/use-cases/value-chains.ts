@@ -10,6 +10,7 @@
 import { createEmptyDocument } from '@miragon/value-chain-schema-model';
 import {
   AnalysisTaskState,
+  RELATION_ENDPOINT_KINDS,
   type CreateValueChainBody,
   type PageQuery,
   type PrincipalId,
@@ -145,6 +146,9 @@ export interface ChainContent {
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** The facts a `call` relation may start at. */
+const CALLERS = RELATION_ENDPOINT_KINDS.call.from;
+
 function revisionConflict(headRev: number): DomainError {
   return new DomainError(
     'revision-conflict',
@@ -206,7 +210,7 @@ export async function chainFindings(
   placements: readonly PlacementRecord[],
 ): Promise<ValueChainDetail['findings']> {
   const projectId = state.chain.projectId;
-  const processOf = processOfRefs(await tx.facts.head(projectId, { kinds: ['call'] }));
+  const processOf = processOfRefs(await tx.facts.head(projectId, { kinds: CALLERS }));
   const calls = await tx.relations.list(
     projectId,
     { type: 'call', status: 'accepted' },
@@ -674,7 +678,7 @@ export function valueChainUseCases(deps: ValueChainDeps) {
         const acceptedHere = new Set<string>(
           [...own, ...subtree].filter((p) => p.status === 'accepted').map((p) => p.processRef),
         );
-        const callFacts = await tx.facts.head(project.id, { kinds: ['call'] });
+        const callFacts = await tx.facts.head(project.id, { kinds: CALLERS });
         const processOf = processOfRefs(callFacts);
         const calls = await tx.relations.list(
           project.id,

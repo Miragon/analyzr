@@ -339,8 +339,7 @@ export function linkPreview(
         : `Legt für jeden dieser Nachrichtenflüsse eine angenommene Relation mit ${to} an, in Richtung des Flusses.`;
     }
     if (proposals.length > 0) return `Nimmt ${named} an.`;
-    const own = q.kind === 'same-name-process' ? action.exclude?.[0] : undefined;
-    const from = quote(refName(resolve, own ?? q.subject.id));
+    const from = quote(refName(resolve, q.subject.id));
     return `Legt eine angenommene Relation ${incoming ? `${to} → ${from}` : `${from} → ${to}`} an.`;
   });
 }

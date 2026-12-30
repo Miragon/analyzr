@@ -20,6 +20,7 @@ import {
   factsHash,
   normalizeAmendmentValue,
   readAmendable,
+  withEmptyBoxes,
   type ExtractResult,
 } from '@analyzr/bpmn-facts';
 import type { ProjectFacts } from '@analyzr/contracts';
@@ -89,6 +90,7 @@ export const libraryAnalysis: AnalysisPort = {
   },
   factsVersion: FACTS_VERSION,
   factsHash: (facts) => factsHash(facts),
+  withEmptyBoxes: (modelKey, facts, boxes) => withEmptyBoxes(modelKey, facts, boxes),
   runRules: (projectFacts) => runRules(projectFacts),
   candidatePass: (request) => libraryPasses.get(request),
   cachedCandidatePass: (version) => libraryPasses.peek(version),

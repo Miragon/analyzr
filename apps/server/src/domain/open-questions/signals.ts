@@ -277,10 +277,25 @@ function messagesWithoutName(ix: OpenQuestionIndex): Draft[] {
 }
 
 /**
+ * Whether a relation from an empty subprocess tells what it stands for: an
+ * accepted one to any process, or an open one to one of `targets`, which its
+ * reviewer decides with the agent's reason in view.
+ */
+const standsFor = (ix: OpenQuestionIndex, box: string, targets: ReadonlySet<string>): boolean =>
+  (ix.relationsAt.get(box) ?? []).some(
+    (r) =>
+      r.fromRef === box &&
+      r.endpointState !== 'missing' &&
+      (r.status === 'accepted' ||
+        ((r.status === 'proposed' || r.status === 'held') && targets.has(r.toRef))),
+  );
+
+/**
  * `same-name-process` (M6 §3.12): a subprocess without content that is named
  * exactly like a process, as exports draw a link to another diagram. A
  * question, never a relation: the name alone decides nothing. None where
- * its process has an accepted relation to one of them already, nor where its
+ * its process has an accepted relation to one of them already, where the
+ * subprocess has a relation ({@link standsFor}), nor where its
  * `black-box-partner` item offers the process, linked from the other end of
  * its message flow.
  */
@@ -297,7 +312,7 @@ function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
       if (first === undefined || place === null) continue;
       const own = processKey(ix, formatRef(model.modelKey, box.processId ?? ''));
       const targets = new Set(named.map((p) => p.ref));
-      if (ix.linkedTo(own, targets)) continue;
+      if (ix.linkedTo(own, targets) || standsFor(ix, box.ref, targets)) continue;
       out.push({
         kind: 'same-name-process',
         source: 'signal',

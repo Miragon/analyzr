@@ -315,7 +315,8 @@ function notesByQuestion(ix: OpenQuestionIndex): (asked: AskedQuestion) => OpenQ
  * The item that asks already what an agent's coded no-link or reported gap
  * asks, if any: looked up over the drafts once. By the gap's kind (S7):
  * - `unknown-call-target`, like a no-link coded `call-target`: the finding on
- *   the same call, else that no-link;
+ *   the same call, else that no-link; on a subprocess the `same-name-process`
+ *   item, unless a person said no to it, which leaves the gap open;
  * - `missing-partner` and `external-party-unclear`: the partner finding on the
  *   endpoint, else the pool its message flow ends at (also when the gap names
  *   the pool), as for a no-link coded `collaboration`, else that no-link; a
@@ -340,6 +341,7 @@ function askedAlready(
   const undocumented = new Map<string, Draft>();
   const isolated = new Map<string, Draft>();
   const copies = new Map<string, Draft>();
+  const sameName = new Map<string, Draft>();
   /** The no-link items by kind and subject. */
   const coded = new Map<string, Draft>();
   const put = (map: Map<string, Draft>, ref: string, d: Draft) => {
@@ -366,6 +368,7 @@ function askedAlready(
     )
       put(undocumented, d.subject.id, d);
     if (d.kind === 'isolated-process') put(isolated, d.subject.id, d);
+    if (d.kind === 'same-name-process' && !marked(ix, d)) put(sameName, d.subject.id, d);
     if (d.kind === 'duplicate-process-id') for (const ref of d.refs) put(copies, ref, d);
   }
   const has = (ref: string, kinds: readonly string[]): boolean =>
@@ -379,7 +382,7 @@ function askedAlready(
       case 'external-partner':
         return boxes.get(at);
       case 'unknown-call-target':
-        return calls.get(at) ?? coded.get(`call-target-unknown ${at}`);
+        return calls.get(at) ?? sameName.get(at) ?? coded.get(`call-target-unknown ${at}`);
       case 'missing-partner':
       case 'external-party-unclear':
         return (

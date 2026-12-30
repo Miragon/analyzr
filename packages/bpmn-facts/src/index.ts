@@ -7,6 +7,8 @@
  * - {@link assertSafeXml}: DOCTYPE/ENTITY rejection, UTF-8, size limit (run by `extractFacts`)
  * - {@link factFingerprint}, {@link factsHash}, {@link normalizeKey}: the hashing and
  *   normalization rules behind `fingerprint`, `facts_hash` and `key_norm`
+ * - {@link withEmptyBoxes}: what pools without a process and subprocesses without content add to
+ *   the facts
  * - {@link applyAmendments}, {@link readAmendable}: byte-preserving model amendments (M6 §4.8 c)
  */
 export { FACTS_VERSION } from './version.ts';
@@ -33,6 +35,7 @@ export type {
   AmendmentValueProblem,
   NormalizedAmendmentValue,
 } from './amend.ts';
+export { withEmptyBoxes } from './boxes.ts';
 export { BpmnInputError } from './errors.ts';
 export type { BpmnInputEncoding, BpmnInputErrorCode } from './errors.ts';
 export { DEFAULT_PARSE_LIMITS, assertSafeXml } from './input.ts';

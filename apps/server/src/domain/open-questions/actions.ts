@@ -218,23 +218,21 @@ const linkedElsewhere = (
 
 /**
  * The yes of a subprocess named like a process: a `link` to nothing but the
- * processes of its name, without a picker where there is one and no live
- * proposal it accepts.
+ * processes of its name, without a picker where there is one. It never
+ * accepts a proposal unseen: where one of them is proposed, nothing is asked
+ * (`same-name-process`), and a proposal of another process stays as it is.
  */
 function sameNameLink(ix: OpenQuestionIndex, item: OpenQuestion): OpenQuestionAction {
-  const link = linkAction(ix, item, { primary: true, label: LABEL.linkYesPick, pick: 'process' });
-  const names = new Set(link.sameName);
-  const suggested = (link.suggested ?? []).filter((ref) => names.has(ref));
-  const { proposals = [], ...rest } = link;
-  const own = proposals.filter((p) => names.has(p.target));
+  const { proposals: _elsewhere, ...link } = linkAction(ix, item, {
+    primary: true,
+    label: LABEL.linkYesPick,
+    pick: 'process',
+  });
   const [target, ...more] = link.sameName ?? [];
   return {
-    ...rest,
-    suggested,
-    ...(own.length > 0 ? { proposals: own } : {}),
-    ...(target !== undefined && more.length === 0 && suggested.length === 0
-      ? { label: LABEL.linkYes, target }
-      : {}),
+    ...link,
+    suggested: [],
+    ...(target !== undefined && more.length === 0 ? { label: LABEL.linkYes, target } : {}),
   };
 }
 
@@ -677,7 +675,7 @@ function missingInfoActions(ix: OpenQuestionIndex, item: OpenQuestion): OpenQues
   if (item.source === 'no-link') return pairAction(true, missingInfoPairs(ix, id));
   // Only an element of a process, or a process, can carry a relation.
   const link = (primary: boolean): OpenQuestionAction[] =>
-    ix.factsAt(id).length > 0 && ix.processOf(id) !== undefined
+    ix.isElement(id) && ix.processOf(id) !== undefined
       ? [linkAction(ix, item, { primary, label: LABEL.link, pick: 'process' })]
       : [];
   switch (ix.gapAt.get(id)?.kind) {
@@ -897,7 +895,7 @@ export function linkPlan(
   if (anchors.length === 0) return refuse('no-anchor', 'no flow of the pool can carry a relation');
   const out = new Map<string, LinkPair>();
   for (const target of body.targets as Ref[]) {
-    if (ix.factsAt(target).length === 0) {
+    if (!ix.isElement(target)) {
       return refuse('unknown-ref', `${target} is not an element of the head revisions`);
     }
     if (action.pick === 'process' && !ix.processes.has(target)) {
@@ -979,10 +977,9 @@ function excerpt(text: string, max: number): string {
 /**
  * The rationale of a relation or placement an action writes or accepts
  * (German, from code): „Aus „Offene Fragen“: <Art> – <Frage und Grund,
- * gekürzt>“, then the note. Agents read it with the relation, so it tells
- * nothing of a pool or subprocess without content they do not know of (M6
- * §3.12): of a pool only the question, whose reason names boxes, of a
- * subprocess only that the model refers to the process.
+ * gekürzt>“, then the note. Of a pool without a process only the question,
+ * whose reason is about the names in the landscape at the time; a
+ * subprocess's says what the relation means.
  */
 export function actionRationale(item: OpenQuestion, note: string | null): string {
   const base = `Aus „Offene Fragen“: ${rationaleOf(item)}`;
@@ -990,7 +987,7 @@ export function actionRationale(item: OpenQuestion, note: string | null): string
 }
 
 function rationaleOf({ kind, text, detail }: OpenQuestion): string {
-  if (kind === 'same-name-process') return 'Das Modell verweist auf diesen Prozess.';
+  if (kind === 'same-name-process') return 'Der Teilprozess steht für diesen Prozess.';
   const asked = detail === null || kind === 'black-box-partner' ? text : `${text} ${detail}`;
   return `${OPEN_QUESTION_KIND_LABELS[kind]} – ${excerpt(asked, RATIONALE_QUESTION_CHARS)}`;
 }

@@ -1,28 +1,36 @@
 /**
- * The names of empty pools and subprocesses (M6 §3.12), against real
- * PostgreSQL with the real libraries: an upload stores them beside the facts;
- * what an older version stored is read again when the server starts
- * (`readEmptyBoxes`), which adds the names and moves nothing else, neither a
- * judgement or answer nor what a claim shows. Whoever reads the open questions
- * sees the names, agents too.
+ * Empty pools and subprocesses (M6 §3.12), against real PostgreSQL with the
+ * real libraries: an upload stores their names beside the facts and what
+ * agents see of them in the facts; what an older version stored is read again
+ * when the server starts (`readEmptyBoxes`), which adds both, keeps every
+ * judgement and answer, and offers the models that have some once more.
+ * Whoever reads the open questions sees the names, agents too.
  */
 import type {
   AgentScope,
   AmendModelResult,
+  ClaimInput,
   EmptyBox,
   Model,
+  ModelId,
   OpenQuestion,
   OpenQuestionActionBody,
   OpenQuestionActionResult,
   OpenQuestionPage,
+  ProjectId,
   PutModelResult,
   RevisionFacts,
+  RevisionId,
   RevisionPage,
 } from '@analyzr/contracts';
+import { NO_PROCESS_LABEL } from '@analyzr/contracts';
+import { isDeepStrictEqual } from 'node:util';
+
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { libraryAnalysis } from '../../src/analysis.ts';
+import { createStore } from '../../src/db/store.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 import { mcpCaller } from '../support/mcp.ts';
@@ -32,6 +40,7 @@ import { asAgent, claim, item, submission, submit } from '../support/pipeline.ts
 const SALES = 'vertrieb/verkauf';
 const DUNNING = 'finanzen/mahnwesen';
 const CUSTOMER = `${SALES}#Pool_Kunde`;
+const SUB = `${SALES}#Sub_Mahnung`;
 
 /** Talks to a customer's pool and has a subprocess that stands for the dunning process. */
 const sales = (note = 'Angebot schreiben') => `<?xml version="1.0" encoding="UTF-8"?>
@@ -54,6 +63,7 @@ const DUNNING_XML = `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions ${DEFS} ${C7}>
   <bpmn:process id="Process_Mahnwesen" name="Mahnwesen" isExecutable="true">
     <bpmn:startEvent id="Start_Mahnung" name="Rechnung offen" />
+    <bpmn:receiveTask id="Task_Post" name="Post öffnen" />
     <bpmn:endEvent id="End_Mahnung" name="Bezahlt" />
   </bpmn:process>
 </bpmn:definitions>
@@ -70,7 +80,7 @@ const BOXES: EmptyBox[] = [
   },
   {
     kind: 'subprocess',
-    ref: `${SALES}#Sub_Mahnung`,
+    ref: SUB,
     elementId: 'Sub_Mahnung',
     name: 'Mahnwesen',
     processId: 'Process_Verkauf',
@@ -83,6 +93,8 @@ const TRIGGER = {
   from: `${SALES}#End_Verkauf`,
   to: `${DUNNING}#Start_Mahnung`,
 } as const;
+/** What a claim offers for the subprocess: the process of its name. */
+const STANDS_FOR = ['call', SUB, `${DUNNING}#Process_Mahnwesen`, 'lexical', 1];
 const SCOPES: AgentScope[] = ['analyzr:read', 'analyzr:propose'];
 const NAMELESS = 'Pool in „Vertrieb“';
 const NAMED = 'Pool „Kunde“ in „Vertrieb“';
@@ -150,11 +162,28 @@ async function project(key: string): Promise<Model> {
   return put(key, SALES, sales());
 }
 
-/** What the version before the column left: revisions nobody read for their boxes. */
+/** What the version before left: revisions nobody read for their boxes, whose facts know none. */
 async function asStoredBefore(...keys: string[]): Promise<void> {
   for (const key of keys) {
-    await database.db.execute(sql`UPDATE model_revision SET empty_boxes = NULL
+    const { rows: revisions } = await database.db.execute<{
+      project: ProjectId;
+      model: ModelId;
+      id: RevisionId;
+    }>(sql`UPDATE model_revision SET empty_boxes = NULL
+      WHERE project_id = (SELECT id FROM project WHERE key = ${key})
+      RETURNING project_id AS project, model_id AS model, id`);
+    await database.db.execute(sql`DELETE FROM fact WHERE kind = 'subprocess'
+      AND project_id = (SELECT id FROM project WHERE key = ${key})`);
+    await database.db.execute(sql`UPDATE fact SET attrs = attrs - 'sourcePool' - 'targetPool'
       WHERE project_id = (SELECT id FROM project WHERE key = ${key})`);
+    for (const { project, model, id } of revisions) {
+      const stored = await createStore(database.db).read((tx) =>
+        tx.revisions.facts(project, model, id),
+      );
+      const hash = libraryAnalysis.factsHash(stored?.facts ?? []);
+      await database.db.execute(sql`UPDATE model_revision SET facts_hash = ${hash}
+        WHERE project_id = ${project} AND id = ${id}`);
+    }
   }
 }
 
@@ -164,6 +193,14 @@ const boxesOf = async (key: string, model: Model, revisionId = model.headRevisio
       t.asOwner(api(key, `/models/${model.id}/revisions/${revisionId}/facts`)),
     )
   ).emptyBoxes;
+
+/** The head's facts as they are stored, with their hash. */
+async function factsOf(key: string, model: Model): Promise<Pick<RevisionFacts, 'facts'>> {
+  const { facts } = await json<RevisionFacts>(
+    t.asOwner(api(key, `/models/${model.id}/revisions/${model.headRevisionId}/facts`)),
+  );
+  return { facts };
+}
 
 async function poolQuestion(key: string): Promise<OpenQuestion> {
   const { items } = await json<OpenQuestionPage>(t.asOwner(api(key, '/open-questions?limit=200')));
@@ -215,6 +252,11 @@ async function rows(): Promise<Record<string, string[]>> {
   return out;
 }
 
+/** What a test reads of an event's row. */
+interface EventRow {
+  type: string;
+}
+
 const eventsOf = async (key: string) =>
   (
     await database.db.execute(sql`
@@ -229,6 +271,33 @@ describe('an upload', () => {
     expect(await boxesOf('upload', model)).toEqual(BOXES);
     expect((await poolQuestion('upload')).subjectLabel).toBe(NAMED);
     expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 0, projects: 0, failed: [] });
+  });
+
+  it('lists a task that talks to the pool among the events without a link, until it has one', async () => {
+    await project('unlinked');
+    const { secret } = await t.createToken('unlinked', SCOPES);
+    const agent = await mcpCaller(t, secret);
+    const listed = async (kinds: string[]) => {
+      const { data } = await agent.call('find_unlinked_events', { projectId: 'unlinked', kinds });
+      return (data as unknown as { items: { ref: string; kind: string }[] }).items;
+    };
+    const TASK = `${SALES}#Task_Angebot`;
+    try {
+      expect(await listed(['msg_throw'])).toMatchObject([{ ref: TASK, kind: 'task' }]);
+      // It sends: it is no catch, and no signal.
+      expect(await listed(['msg_catch', 'sig_throw'])).toMatchObject([
+        { ref: `${DUNNING}#Task_Post` },
+      ]);
+      await agent.call('propose_relation', {
+        projectId: 'unlinked',
+        ...item('message', TASK, `${DUNNING}#Task_Post`),
+        confidence: 0.5,
+        question: 'Geht das Angebot an die Post im Mahnwesen?',
+      });
+      expect(await listed(['msg_throw'])).toEqual([]);
+    } finally {
+      await agent.close();
+    }
   });
 
   it('takes a name with half a surrogate pair, which a JSON column refuses', async () => {
@@ -250,10 +319,13 @@ describe('an upload', () => {
     }
   });
 
-  it('shows a claim nothing of the names', async () => {
+  it('shows a claim what the model shows of them, once an older model is read as well', async () => {
     for (const key of ['shown-new', 'shown-old']) {
       await project(key);
-      if (key === 'shown-old') await asStoredBefore(key);
+      if (key === 'shown-old') {
+        await asStoredBefore(key);
+        await t.useCases.readEmptyBoxes();
+      }
       const pool = await poolQuestion(key);
       await json(
         t.asOwner(api(key, `/open-questions/${pool.id}/answers`), {
@@ -269,15 +341,23 @@ describe('an upload', () => {
       const claimed = await claim(agent, { projectId: key, max: 2 });
       expect(claimed.map((c) => c.modelKey).sort()).toEqual([DUNNING, SALES]);
       return claimed
+        .sort((a, b) => (a.modelKey < b.modelKey ? -1 : 1))
         .map((c) => JSON.stringify(c.input))
-        .sort()
         .map((text) => text.replaceAll(/[a-z]{3}_[0-9A-Z]{26}/g, 'id').replaceAll(key, 'project'))
-        .map((text) => text.replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'time'));
+        .map((text) => text.replaceAll(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'time'))
+        .map((text) => JSON.parse(text) as ClaimInput);
     };
     const claimed = await shown('shown-new');
     expect(claimed).toEqual(await shown('shown-old'));
-    expect(claimed.join()).toContain('Privatkunden.');
-    expect(claimed.join()).not.toMatch(/Sub_Mahnung|„Kunde“|"Kunde"/);
+    const [, own] = claimed;
+    expect(JSON.stringify(own?.answers)).toContain('Privatkunden.');
+    const drawn = own?.facts.filter((f) => f.ref === SUB || f.kind === 'message_flow');
+    expect(drawn).toMatchObject([
+      { ref: `${SALES}#Flow_Angebot`, toPool: 'Kunde' },
+      { ref: SUB, kind: 'subprocess', label: 'Mahnwesen' },
+    ]);
+    expect(drawn?.[0]).not.toHaveProperty('fromPool');
+    expect(own?.candidates).toContainEqual(STANDS_FOR);
   });
 });
 
@@ -298,7 +378,7 @@ describe('a subprocess named like a process', () => {
       )
     ).items;
 
-  it('is linked from its process, once a person says yes', async () => {
+  it('is linked to it, once a person says yes, which agents see', async () => {
     await project('yes');
     const [q] = await sameName('yes');
     expect(q).toMatchObject({
@@ -314,17 +394,49 @@ describe('a subprocess named like a process', () => {
         relation: {
           type: 'manual',
           status: 'accepted',
-          from: `${SALES}#Process_Verkauf`,
+          from: SUB,
           to: `${DUNNING}#Process_Mahnwesen`,
         },
       },
     ]);
     expect(await sameName('yes')).toEqual([]);
-    // Agents see the relation and why a person made it, nothing of the subprocess.
     const agent = asAgent(t, (await t.createToken('yes', SCOPES)).secret);
-    const claimed = JSON.stringify(await claim(agent, { projectId: 'yes', max: 2 }));
-    expect(claimed).toContain('Aus „Offene Fragen“: Das Modell verweist auf diesen Prozess.');
-    expect(claimed).not.toMatch(/Sub_Mahnung|eilprozess|genauso/);
+    const claimed = await claim(agent, { projectId: 'yes', max: 2 });
+    expect(JSON.stringify(claimed)).toContain(
+      'Aus „Offene Fragen“: Der Teilprozess steht für diesen Prozess.',
+    );
+  });
+
+  it('is proposed by an agent as a question only, which a person decides', async () => {
+    await project('asked');
+    const agent = asAgent(t, (await t.createToken('asked', SCOPES)).secret);
+    const [task] = await claim(agent, { projectId: 'asked', modelKey: SALES });
+    if (!task) throw new Error('no task');
+    const link = item('call', SUB, `${DUNNING}#Process_Mahnwesen`);
+    const question = 'Steht der Teilprozess „Mahnwesen“ (Verkauf) für den Prozess „Mahnwesen“?';
+    const refused = await submit(
+      agent,
+      task.taskId,
+      submission(task, [{ ...link, confidence: 0.9, question: null }]),
+    );
+    expect(refused.items).toMatchObject([{ result: 'invalid:question-required' }]);
+    expect(await sameName('asked')).toHaveLength(1);
+
+    // The same outside the pipeline.
+    const caller = await mcpCaller(t, (await t.createToken('asked', SCOPES)).secret);
+    try {
+      const propose = (extra: object) =>
+        caller.call('propose_relation', { projectId: 'asked', ...link, ...extra });
+      expect(JSON.stringify(await propose({ confidence: 0.9, question }))).toContain(
+        'question-required',
+      );
+      const made = await propose({ confidence: 0.7, question });
+      expect(made.data).toMatchObject({ relation: { status: 'proposed', from: SUB } });
+    } finally {
+      await caller.close();
+    }
+    // With the agent's reason in view it is decided under „Prüfen“, not asked about twice.
+    expect(await sameName('asked')).toEqual([]);
   });
 
   it('is linked to no process of another name', async () => {
@@ -341,20 +453,25 @@ describe('a subprocess named like a process', () => {
     expect((await sameName('else')).map((x) => x.id)).toEqual([q.id]);
   });
 
-  it('is answered by a no, which is taken back and never reaches an agent', async () => {
+  it('is answered by a no, which agents read as an answer, not as a partner outside', async () => {
     await project('no');
     const [q] = await sameName('no');
     if (!q) throw new Error('not asked');
     const { answer } = await act('no', q, { type: 'outside' });
     expect(answer).toMatchObject({ role: 'outside-mark' });
     expect(await sameName('no')).toEqual([]);
-    expect(await sameName('no', 'answered')).toMatchObject([
-      { id: q.id, agentsNever: true, actions: q.actions },
-    ]);
+    expect(await sameName('no', 'answered')).toMatchObject([{ id: q.id, actions: q.actions }]);
     const agent = asAgent(t, (await t.createToken('no', SCOPES)).secret);
     const claimed = await claim(agent, { projectId: 'no', max: 2 });
-    expect(claimed).toHaveLength(2);
-    expect(JSON.stringify(claimed)).not.toMatch(/Sub_Mahnung|outside-landscape|Teilprozess/);
+    const own = claimed.find((c) => c.modelKey === SALES)?.input as ClaimInput;
+    expect(own.answers).toEqual([
+      {
+        subject: SUB,
+        question: 'Steht der Teilprozess für den Prozess „Mahnwesen“?',
+        text: `${NO_PROCESS_LABEL}.`,
+        at: expect.any(String) as string,
+      },
+    ]);
 
     await json(
       t.asOwner(api('no', `/open-questions/${q.id}/answers/${answer?.id}/withdrawal`), {
@@ -369,10 +486,13 @@ describe('a subprocess named like a process', () => {
 });
 
 describe('models stored before', () => {
-  it('are read once for the names; nothing judged, answered or queued moves', async () => {
+  it('are read once: nothing judged or answered moves, agents get those with boxes once more', async () => {
     const model = await project('before');
     await project('other');
+    const facts = await factsOf('before', model);
     const agent = asAgent(t, (await t.createToken('before', SCOPES)).secret);
+    // Judged as the version before left it, which knew no box.
+    await asStoredBefore('before', 'other');
     for (const c of await claim(agent, { projectId: 'before', max: 2 })) {
       await submit(
         agent,
@@ -380,8 +500,9 @@ describe('models stored before', () => {
         submission(c, c.modelKey === SALES ? [item(TRIGGER.type, TRIGGER.from, TRIGGER.to)] : []),
       );
     }
-    await asStoredBefore('before', 'other');
     expect(await boxesOf('before', model)).toBeNull();
+    expect(await factsOf('before', model)).not.toEqual(facts);
+    expect(await claim(agent, { projectId: 'before' })).toEqual([]);
     const question = await poolQuestion('before');
     expect(question.subjectLabel).toBe(NAMELESS);
     const stored = await rows();
@@ -389,9 +510,17 @@ describe('models stored before', () => {
     expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 4, projects: 2, failed: [] });
 
     const after = await rows();
-    const read = (row: string) => row.includes('project.empty_boxes_read');
-    expect(after.event?.filter(read)).toHaveLength(2);
-    expect({ ...after, event: after.event?.filter((row) => !read(row)) }).toEqual(stored);
+    const moved = TABLES.filter((x) => !isDeepStrictEqual(after[x], stored[x])).sort();
+    expect(moved).toEqual(['analysis_task', 'event', 'fact', 'model_revision']);
+    const kept = new Set(stored.event);
+    expect(
+      after.event?.filter((row) => !kept.has(row)).map((row) => (JSON.parse(row) as EventRow).type),
+    ).toEqual(expect.arrayContaining(['project.empty_boxes_read', 'project.empty_boxes_read']));
+    // As an upload stores them today.
+    expect(await factsOf('before', model)).toEqual(facts);
+    const again = await claim(agent, { projectId: 'before', max: 2 });
+    expect(again.map((c) => c.modelKey)).toEqual([SALES]);
+    expect(again[0]?.input.candidates).toContainEqual(STANDS_FOR);
     expect(await boxesOf('before', model)).toEqual(BOXES);
     expect(await poolQuestion('before')).toEqual({ ...question, subjectLabel: NAMED });
     for (const key of ['before', 'other']) {

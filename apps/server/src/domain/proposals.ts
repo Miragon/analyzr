@@ -6,6 +6,7 @@
  */
 import {
   MAX_EVIDENCE_ITEMS,
+  MAX_HINTED_CONFIDENCE,
   MAX_QUESTION_CHARS,
   MAX_RATIONALE_CHARS,
   hasControlCharacters,
@@ -67,7 +68,8 @@ export interface ProposalDraft {
  * 500 characters, ≤ 20 evidence entries, no control characters other than
  * tab and line breaks in rationale, question and evidence (PostgreSQL
  * cannot store U+0000), one end in the task's model, then the head facts
- * (`unknown-ref`, `type-mismatch`, `same-process`, `message-flow`).
+ * (`unknown-ref`, `type-mismatch`, `same-process`, `message-flow`), last what
+ * they only hint at (`question-required`).
  *
  * @param taskModelKey the model of the task (submissions); omitted for ad-hoc proposals
  */
@@ -104,6 +106,12 @@ export function validateProposal(
   const type = item.type as LinkType;
   const assessment = assess({ type, from: item.from, to: item.to });
   if (!assessment.ok) return { ok: false, reason: assessment.reason };
+  if (
+    assessment.hinted &&
+    ((item.question ?? '').trim() === '' || item.confidence > MAX_HINTED_CONFIDENCE)
+  ) {
+    return { ok: false, reason: 'question-required' };
+  }
   return {
     ok: true,
     value: {

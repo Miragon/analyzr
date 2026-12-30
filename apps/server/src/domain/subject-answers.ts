@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 
 import {
   MAX_ANSWER_CHARS,
+  NO_PROCESS_LABEL,
   parseRef,
   type GapKind,
   type OpenQuestion,
@@ -54,7 +55,8 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
  * id and is asked again. A question that only goes (its partner was imported,
  * a link accepted) leaves it as it is, and it leaves out what a kind reads
  * beyond its subject (the other copies of a duplicated process id, a
- * process's unnamed events).
+ * process's unnamed events, the processes a subprocess is named like). A
+ * subprocess without content where no message flow ends has its fact's.
  *
  * `null` for every other subject type, which has no facts of its own, and
  * where the head facts do not say what the subject is: an element or process
@@ -67,30 +69,22 @@ export function subjectVersion(ix: FactsIndex, subject: OpenQuestionSubject): st
   return version === null ? null : createHash('sha256').update(version, 'utf8').digest('hex');
 }
 
-/**
- * Kinds whose answers never reach an agent: they are about a subprocess
- * without content, which no released procedure knows of (M6 §3.12).
- */
-const UNKNOWN_TO_AGENTS: ReadonlySet<OpenQuestionKind> = new Set(['same-name-process']);
-
-/**
- * The version an answer to a question of this kind is stored with: its
- * subject's, `null` where no agent is to see it, since only an answer with a
- * version counts ({@link canCount}).
- */
-export const answerVersion = (
-  ix: FactsIndex,
-  kind: OpenQuestionKind,
-  subject: OpenQuestionSubject,
-): string | null => (UNKNOWN_TO_AGENTS.has(kind) ? null : subjectVersion(ix, subject));
-
 function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | null {
   if (type !== 'ref' && type !== 'process') return null;
   if (ix.factsAt(id).length > 0) return ix.factVersion([id]);
-  if (!ix.isBlackBox(id)) return null;
-  const flows = ix.messageFlowsAt(id);
-  return flows.length === 0 ? null : ix.boxVersion(id, flows);
+  const flows = ix.isBlackBox(id) ? ix.messageFlowsAt(id) : [];
+  if (flows.length > 0) return ix.boxVersion(id, flows);
+  const subprocess = ix.subprocessAt(id);
+  return subprocess === undefined ? null : `${id}=${subprocess.kind}:${subprocess.fingerprint}`;
 }
+
+/**
+ * What a mark says to agents where it is not „outside the landscape“: the no
+ * to a `same-name-process` item, before its note. Its partner may well be in
+ * the landscape under another name.
+ */
+const spokenNo = (kind: OpenQuestionKind, note: string | null): string | null =>
+  kind !== 'same-name-process' ? null : `${NO_PROCESS_LABEL}.${note === null ? '' : ` ${note}`}`;
 
 // ------------------------------------------- what agents get to see (M6 S7, the release)
 
@@ -110,7 +104,10 @@ export type AnswerRow = Pick<
   | 'withdrawal'
 >;
 
-/** An answer agents take into account: a note, or a live outside mark (whose note is optional). */
+/**
+ * An answer agents take into account: a note, or a live outside mark (whose
+ * note is optional; the no to a `same-name-process` item reads as a note).
+ */
 export interface CountingAnswer {
   id: string;
   /** An element or process, or a pool without a process. */
@@ -467,7 +464,8 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
   if (!canCount(row) || questionKind === null || questionText === null) return null;
   const subject: OpenQuestionSubject = { type: row.subjectType, id: row.subjectId };
   if (subjectVersion(ix, subject) !== row.subjectVersion) return null;
-  const outside = row.kind === 'outside-landscape';
+  const no = row.kind === 'outside-landscape' ? spokenNo(questionKind, row.answerText) : null;
+  const outside = row.kind === 'outside-landscape' && no === null;
   // Only a mark that stands: one withdrawn stays the reason to judge again what a claim that
   // showed it led to, whatever is linked by then.
   const standing = outside && row.withdrawal === null;
@@ -488,7 +486,7 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
       subject: row.subjectId as Ref,
       questionKind,
       question: questionText,
-      text: row.answerText,
+      text: no ?? row.answerText,
       outside,
       seq: row.seq,
       at: row.createdAt,

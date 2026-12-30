@@ -41,7 +41,10 @@ function boxQuestion(kind: GapKind, model: string): string {
 
 /** The question of a gap kind at its subject (German, from code). */
 function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): string {
-  if (ix.isBlackBox(subject)) return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
+  const subprocess = ix.subprocessAt(subject) !== undefined;
+  if (!subprocess && ix.isBlackBox(subject)) {
+    return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
+  }
   const name = quoteDe(ix.nameInText(subject));
   const process = ix.processes.get(subject);
   switch (kind) {
@@ -56,7 +59,9 @@ function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): str
     case 'unknown-trigger':
       return process ? `Was startet ${name}?` : `Was löst ${name} aus?`;
     case 'unknown-call-target':
-      return `Welchen Prozess ruft ${name} auf?`;
+      return subprocess
+        ? `Für welchen Prozess steht der Teilprozess ${name}?`
+        : `Welchen Prozess ruft ${name} auf?`;
     case 'external-party-unclear':
       return `Ist der Partner von ${name} extern, oder fehlt sein Modell?`;
     case 'missing-documentation':
@@ -119,8 +124,8 @@ function stillAsked(ix: OpenQuestionIndex, pair: TypedPair): boolean {
   return (
     !ix.settled.has(pairKey(pair)) &&
     !linkedPair(ix, pair) &&
-    ix.factsAt(pair.from).length > 0 &&
-    ix.factsAt(pair.to).length > 0 &&
+    ix.isElement(pair.from) &&
+    ix.isElement(pair.to) &&
     !(ix.relationsAt.get(pair.from) ?? []).some(
       (r) =>
         r.status === 'held' &&

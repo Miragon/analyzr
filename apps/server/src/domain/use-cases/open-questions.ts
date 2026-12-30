@@ -127,7 +127,7 @@ import { sameProcedure } from '../status.ts';
 import {
   askedText,
   subjectAnswers,
-  answerVersion,
+  subjectVersion,
   type SubjectAnswers,
 } from '../subject-answers.ts';
 import { liveChain, loadChainState, type ChainState } from '../value-chain/chain-state.ts';
@@ -499,7 +499,7 @@ export async function recordAnswers(
       subjectId: subject.id,
       questionKind: asked.kind,
       questionText: askedText(asked),
-      subjectVersion: answerVersion(index, asked.kind, subject),
+      subjectVersion: subjectVersion(index, subject),
       kind: draft.kind,
       text: noteAssertionId === null ? draft.text : null,
       noteAssertionId,

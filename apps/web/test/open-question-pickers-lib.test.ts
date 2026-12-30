@@ -298,14 +298,14 @@ describe('what an action writes', () => {
     ).toEqual([
       'Verknüpft jeden dieser Nachrichtenflüsse mit „Erstattung“: nimmt die Vorschläge „Fertig“ → „Fertig?“ und „Bezahlt“ → „Fertig?“ an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.',
     ]);
-    // A subprocess named like a process: from the process it lies in (M6 §3.12).
+    // A subprocess named like a process: from itself (M6 §3.12).
     const sub = {
       kind: 'same-name-process' as const,
-      subject: { type: 'ref' as const, id: 'b/pay#Sub' },
+      subject: { type: 'ref' as const, id: 'b/pay#Send_Paid' },
     };
     expect(
       linkPreview(sub, { exclude: ['b/pay#P_Refund'] }, ['b/pay#P_Pay'], resolve, false),
-    ).toEqual(['Legt eine angenommene Relation „Erstattung“ → „Zahlung“ an.']);
+    ).toEqual(['Legt eine angenommene Relation „Bezahlt senden“ → „Zahlung“ an.']);
     expect(chooseCopyNote(resolve, 'b/pay#P_Refund')).toBe(
       'Gültig ist „Erstattung“ in b/pay; die anderen Kopien sind veraltet oder Varianten.',
     );

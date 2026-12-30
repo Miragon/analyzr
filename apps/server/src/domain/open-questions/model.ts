@@ -47,7 +47,7 @@ import type {
   StoredOpenQuestionAnswer,
   StoredPlacementAssertion,
 } from '../ports.ts';
-import { SubjectAnswers, answerVersion } from '../subject-answers.ts';
+import { SubjectAnswers, subjectVersion } from '../subject-answers.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import type { ChainStructure } from '../value-chain/structure.ts';
@@ -375,7 +375,7 @@ export class OpenQuestionIndex extends FactsIndex {
   /** The name an element has in the facts: a process's name, else the first non-empty label. */
   private factName(ref: string): string | undefined {
     if (this.processes.has(ref)) return this.processName(ref);
-    return this.factsAt(ref).find((f) => f.label !== '')?.label;
+    return this.factsAt(ref).find((f) => f.label !== '')?.label ?? this.subprocessAt(ref)?.label;
   }
 
   /** Display name of an element: its name in the facts, else that of the box it is ({@link emptyBoxAt}), else its id. */
@@ -385,8 +385,8 @@ export class OpenQuestionIndex extends FactsIndex {
 
   /**
    * The name of an element for a question's `text`, which an answer keeps and
-   * a claim shows with it: its name in the facts, else its id, never a box's
-   * (M6 §3.12).
+   * a claim shows with it: its name in the facts, else its id, never that of
+   * a box they lack.
    */
   nameInText(ref: string): string {
     return this.factName(ref) ?? parseRef(ref).elementId;
@@ -470,7 +470,7 @@ export class OpenQuestionIndex extends FactsIndex {
 
   /** `„Element“ in „Prozess“`, or just the element when it is a process or has none. */
   elementInProcess(ref: string): string {
-    const process = this.processOfRef.get(ref);
+    const process = this.processOf(ref);
     return process === undefined || process === ref
       ? quoteDe(this.elementName(ref))
       : `${quoteDe(this.elementName(ref))} in ${quoteDe(this.processName(process))}`;
@@ -511,7 +511,7 @@ export class OpenQuestionIndex extends FactsIndex {
     };
     switch (q.subject.type) {
       case 'ref':
-        return this.factsAt(q.subject.id).length > 0 ? at(q.subject.id) : q.subjectLabel;
+        return this.isElement(q.subject.id) ? at(q.subject.id) : q.subjectLabel;
       case 'process':
         return this.processes.has(q.subject.id) ? at(q.subject.id) : q.subjectLabel;
       case 'relation': {
@@ -555,10 +555,7 @@ export class OpenQuestionIndex extends FactsIndex {
   private anchorProcesses(anchors: Anchors): Set<string> {
     const out = new Set<string>(anchors.processes ?? []);
     for (const ref of anchors.refs ?? []) {
-      const process =
-        this.processOfRef.get(ref) ??
-        (this.processes.has(ref) ? ref : undefined) ??
-        this.boxProcess(ref);
+      const process = this.processOf(ref) ?? this.boxProcess(ref);
       if (process !== undefined) out.add(process);
     }
     return out;
@@ -740,10 +737,9 @@ export const draftId = (d: Draft): string => d.id ?? openQuestionId(d.kind, d.su
  */
 const reachesNoAgent = (
   index: OpenQuestionIndex,
-  { kind, subject }: Pick<OpenQuestion, 'kind' | 'subject'>,
+  { subject }: Pick<OpenQuestion, 'subject'>,
 ): boolean =>
-  (subject.type === 'ref' || subject.type === 'process') &&
-  answerVersion(index, kind, subject) === null;
+  (subject.type === 'ref' || subject.type === 'process') && subjectVersion(index, subject) === null;
 
 /**
  * A draft as an open question: `answered` while a live outside mark names

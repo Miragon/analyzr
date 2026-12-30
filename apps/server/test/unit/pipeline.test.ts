@@ -46,7 +46,7 @@ describe('lease tokens', () => {
 });
 
 describe('validateProposal', () => {
-  const ok: PairAssessment = { ok: true, tier: 'lexical', score: 0.5, signals: {} };
+  const ok: PairAssessment = { ok: true, tier: 'lexical', score: 0.5, signals: {}, hinted: false };
   const assess = (result: PairAssessment) => () => result;
   const draft = (extra: Partial<ProposalDraft> = {}): ProposalDraft => ({
     type: 'message',
@@ -82,6 +82,26 @@ describe('validateProposal', () => {
     expect(validateProposal(draft(), assess({ ok: false, reason: 'unknown-ref' }), 'a/m')).toEqual({
       ok: false,
       reason: 'unknown-ref',
+    });
+  });
+
+  it('takes a link the models only hint at as a question to a person only (M6 §3.12)', () => {
+    const hinted = assess({ ...ok, hinted: true });
+    const invalid = { ok: false, reason: 'question-required' };
+    for (const extra of [
+      { question: null },
+      { question: '  ' },
+      { question: 'Steht er dafür?', confidence: 0.71 },
+      { question: null, confidence: 0.1 },
+    ])
+      expect(validateProposal(draft(extra), hinted, 'a/m'), JSON.stringify(extra)).toEqual(invalid);
+    expect(
+      validateProposal(draft({ question: 'Steht er dafür?', confidence: 0.7 }), hinted, 'a/m'),
+    ).toMatchObject({ ok: true, value: { question: 'Steht er dafür?', confidence: 0.7 } });
+    // Everything else is wrong with it first.
+    expect(validateProposal(draft({ from: 'x' }), hinted, 'a/m')).toEqual({
+      ok: false,
+      reason: 'malformed-ref',
     });
   });
 

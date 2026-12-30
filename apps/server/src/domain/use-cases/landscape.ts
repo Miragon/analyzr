@@ -24,7 +24,7 @@ import {
   type RelationPage,
   type RelationQuery,
 } from '@analyzr/contracts';
-import { nameKey } from '@analyzr/relations';
+import { nameKey, poolTalks } from '@analyzr/relations';
 
 import type { Actor } from '../actor.ts';
 import { claimPairs } from '../claim-pairs.ts';
@@ -334,7 +334,9 @@ export function landscapeUseCases(deps: UseCaseDeps) {
 
     /**
      * Message and signal throws and catches, and labelled none start and end
-     * events, that no live relation (proposed, accepted or held) touches.
+     * events, that no live relation (proposed, accepted or held) touches. A
+     * task with a message flow to a pool without a process counts as a throw,
+     * one with a flow from such a pool as a catch (M6 §3.12).
      */
     async findUnlinkedEvents(
       actor: Actor,
@@ -343,10 +345,24 @@ export function landscapeUseCases(deps: UseCaseDeps) {
     ): Promise<{ items: UnlinkedEvent[] }> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
+        const kinds: ReadonlySet<EventKind> = new Set(
+          input.kinds && input.kinds.length > 0 ? input.kinds : EVENT_KINDS,
+        );
+        const messages = kinds.has('msg_throw') || kinds.has('msg_catch');
         const facts = await tx.facts.head(project.id, {
-          kinds: input.kinds && input.kinds.length > 0 ? input.kinds : EVENT_KINDS,
+          kinds: [...kinds, ...(messages ? (['task', 'message_flow'] as const) : [])],
           ...(input.modelKey ? { modelKey: input.modelKey } : {}),
         });
+        const talks = poolTalks(facts);
+        const isAsked = (f: Fact): boolean => {
+          if (f.kind === 'message_flow') return false;
+          if (f.kind !== 'task') return isEndpoint(f);
+          const sides = talks.get(f.ref);
+          return (
+            (kinds.has('msg_throw') && sides?.has('from') === true) ||
+            (kinds.has('msg_catch') && sides?.has('to') === true)
+          );
+        };
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
         const linked = new Set<string>();
         for (const r of relations) {
@@ -355,7 +371,7 @@ export function landscapeUseCases(deps: UseCaseDeps) {
           linked.add(r.toRef);
         }
         const items = facts
-          .filter((f) => isEndpoint(f) && !linked.has(f.ref))
+          .filter((f) => isAsked(f) && !linked.has(f.ref))
           .map((f) => ({
             ref: f.ref,
             modelKey: f.modelKey,

@@ -99,7 +99,7 @@ function docOf(f: Fact): { doc?: string } {
 }
 
 function compactFact(f: Fact): ClaimFact {
-  const { sourceRef, targetRef } = f.attrs;
+  const { sourceRef, targetRef, sourcePool, targetPool } = f.attrs;
   return {
     ref: f.ref,
     kind: f.kind,
@@ -110,6 +110,8 @@ function compactFact(f: Fact): ClaimFact {
     ...(f.processId === null ? {} : { process: f.processId }),
     ...(f.kind === 'message_flow' && sourceRef !== undefined ? { from: sourceRef } : {}),
     ...(f.kind === 'message_flow' && targetRef !== undefined ? { to: targetRef } : {}),
+    ...(sourcePool === undefined ? {} : { fromPool: sourcePool }),
+    ...(targetPool === undefined ? {} : { toPool: targetPool }),
     ...docOf(f),
   };
 }
@@ -134,11 +136,19 @@ export function claimLandscape(projectFacts: ProjectFacts): ClaimLandscape {
   // Facts by ref (an element may carry several, e.g. a message and a signal definition).
   const factsByRef = new Map<string, Fact[]>();
   const processNames = new Map<string, string | null>();
+  /** The pools without a process each element's message flows join. */
+  const pools = new Map<string, Set<string>>();
+  const talks = (ref: string | undefined, pool: string | undefined) => {
+    if (ref === undefined || pool === undefined) return;
+    pools.set(ref, (pools.get(ref) ?? new Set<string>()).add(pool));
+  };
   for (const m of projectFacts.models) {
     for (const f of m.facts) {
       const list = factsByRef.get(f.ref) ?? [];
       list.push(f);
       factsByRef.set(f.ref, list);
+      talks(f.attrs.sourceRef, f.attrs.targetPool);
+      talks(f.attrs.targetRef, f.attrs.sourcePool);
     }
     for (const p of m.processes) processNames.set(p.ref, p.name ?? p.participantName);
   }
@@ -158,6 +168,7 @@ export function claimLandscape(projectFacts: ProjectFacts): ClaimLandscape {
         ...(c.scope === undefined ? {} : { scope: c.scope }),
         process: processRef as ClaimEndpoint['process'],
         ...(processName ? { processName } : {}),
+        ...(pools.has(ref) ? { pools: [...(pools.get(ref) ?? [])].sort(compareStrings) } : {}),
         ...(c.doc === undefined ? {} : { doc: c.doc }),
       };
     },

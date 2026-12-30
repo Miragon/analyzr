@@ -48,6 +48,7 @@ export type { CapReason, NamePairs, PairBounds } from './fan-out.ts';
 export {
   CANDIDATE_PASS_BUDGET,
   DEFAULT_COMPATIBLE_PER_ENDPOINT,
+  DEFAULT_COMPATIBLE_PER_INFERRED,
   DEFAULT_LEXICAL_PER_ENDPOINT,
   DEFAULT_PARTNERS_PER_ENDPOINT,
   candidatePass,
@@ -115,6 +116,8 @@ export {
   fileStem,
   inEndpointScope,
   indexLandscape,
+  inferredRoles,
+  poolTalks,
   processRefOf,
 } from './endpoints.ts';
 export type { Endpoint, LandscapeIndex, LinkType, ProcessEntry, Side } from './endpoints.ts';

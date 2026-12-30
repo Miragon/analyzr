@@ -731,10 +731,10 @@ describe('a deleted model and a busy candidate pass', () => {
 });
 
 /**
- * A collaboration whose message flows end where bpmn-facts gives no fact (§2.3's fourth step,
- * S1 D17): an embedded subprocess with content, an empty one in a lane, one that reads a data
- * store and one a boundary event is attached to; a black-box pool; and the typed start of an
- * event subprocess.
+ * A collaboration whose message flows end where bpmn-facts gives no endpoint (§2.3's fourth
+ * step, S1 D17): an embedded subprocess with content, which has no fact; an empty one in a lane,
+ * one that reads a data store and one a boundary event is attached to, which have one since M6
+ * §3.12; a black-box pool; and the typed start of an event subprocess.
  */
 const COLLABORATION = `<?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="t">
@@ -805,13 +805,19 @@ describe('§2.3’s fourth step on a collaboration', () => {
       tx.facts.headTopology(kollaboration.id, endsOf(pure.input)),
     );
     expect(sortedTopology(read)).toEqual(sortedTopology(pure.input.topology));
-    // Through a subprocess's content, a lane, a data store's reader and an attached event; the
-    // black-box pool has no element.
+    // Through the subprocess's content; the black-box pool has no element.
     expect(sortedTopology(read).elements).toEqual([
       { modelKey: M, elementId: 'Sub_B', processId: 'Process_B' },
-      { modelKey: M, elementId: 'Sub_Bound', processId: 'Process_B' },
-      { modelKey: M, elementId: 'Sub_Lane', processId: 'Process_B' },
-      { modelKey: M, elementId: 'Sub_Store', processId: 'Process_B' },
+    ]);
+    // The empty ones by their facts, which are no start and carry no key.
+    expect(
+      sortedTopology(read)
+        .facts.filter((f) => f.kind === 'subprocess')
+        .map((f) => [f.elementId, f.processId, f.isStart, f.key]),
+    ).toEqual([
+      ['Sub_Bound', 'Process_B', false, null],
+      ['Sub_Lane', 'Process_B', false, null],
+      ['Sub_Store', 'Process_B', false, null],
     ]);
     // The typed start of an event subprocess is a start (the reply rule, §3.2).
     expect(read.facts.find((f) => f.elementId === 'Start_Evt')).toMatchObject({

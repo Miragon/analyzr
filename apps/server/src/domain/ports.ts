@@ -858,14 +858,27 @@ export interface RevisionRepo {
    * Stores the empty boxes read from a revision's bytes, for every revision
    * of its model with these bytes that has none: a withdrawal of the last
    * amendment since then has made another head of the uploaded bytes. `false`
-   * where all have some already. The one write to a stored revision: it adds
-   * what the bytes say, and nothing hashed or judged rests on it.
+   * where all have some already. With {@link setBoxFacts} the one write to a
+   * stored revision: it adds what the bytes say.
    */
   setEmptyBoxes(
     projectId: ProjectId,
     id: RevisionId,
     emptyBoxes: readonly EmptyBox[],
   ): Promise<boolean>;
+  /**
+   * Stores the facts of a revision with what its boxes add
+   * (`AnalysisPort.withEmptyBoxes`) and their `facts_hash`, for every
+   * revision of its model with these bytes and the facts it had: new
+   * `subprocess` facts, and the attributes of its message flows. Any other
+   * fact stays as it is.
+   */
+  setBoxFacts(
+    projectId: ProjectId,
+    id: RevisionId,
+    facts: readonly Fact[],
+    factsHash: string,
+  ): Promise<void>;
   maxRev(projectId: ProjectId, modelId: ModelId): Promise<number>;
   /**
    * The `content_hash` of every amended revision of the model (`source.kind`
@@ -1787,6 +1800,11 @@ export interface AnalysisPort {
    */
   readonly factsVersion: string;
   factsHash(facts: readonly Fact[]): string;
+  /**
+   * Stored facts with what the model's empty boxes add to them, as
+   * {@link extract} adds it: for a model stored before the facts had it.
+   */
+  withEmptyBoxes(modelKey: string, facts: readonly Fact[], boxes: readonly EmptyBox[]): Fact[];
   runRules(projectFacts: ProjectFacts): RuleOutput;
   /**
    * The candidate pass over a landscape version (owner decision 36, „Budget

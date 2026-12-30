@@ -151,8 +151,8 @@ function indirectTargets(index: LandscapeIndex): Map<string, IndirectTarget[]> {
  * id, `key` for one of two or more, or, when no process has it as id, for
  * a process whose file stem matches it (by {@link compact}), `lexical` for
  * one whose name matches it, `null` for every other pair, a dynamic or
- * empty target and the caller's own process. The same matches as
- * {@link callRules}.
+ * empty target, the caller's own process and a subprocess, which names no
+ * target. The same matches as {@link callRules}.
  */
 export function callPairTier(
   index: LandscapeIndex,
@@ -160,7 +160,7 @@ export function callPairTier(
   process: ProcessEntry,
 ): 'rule' | 'key' | 'lexical' | null {
   const target = call.fact.keyRaw;
-  if (call.fact.attrs.dynamic === true || target.trim() === '') return null;
+  if (call.inferred || call.fact.attrs.dynamic === true || target.trim() === '') return null;
   if (process.ref === call.process || process.endpoint === null) return null;
   const matches = index.processesById.get(target) ?? [];
   if (matches.length === 1) return matches[0]?.ref === process.ref ? 'rule' : null;

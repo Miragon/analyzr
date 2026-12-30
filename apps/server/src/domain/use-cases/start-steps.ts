@@ -9,7 +9,7 @@
 import type { EmptyBox, PrincipalId, ProjectId, RevisionId } from '@analyzr/contracts';
 
 import { systemActor, type Actor } from '../actor.ts';
-import { requeueAfterLoss } from '../ingest.ts';
+import { afterHeadChange, requeueAfterLoss, type HeadChange } from '../ingest.ts';
 import type { StartStep, Tx, UnreadBoxes } from '../ports.ts';
 import { requeueNotedRelations } from '../rejudge.ts';
 import { queuePlacementTasks } from '../value-chain/queue.ts';
@@ -98,12 +98,48 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
     }
   }
 
+  /**
+   * Stores a revision's boxes and what they add to its facts
+   * (`withEmptyBoxes`); `false` where it has its boxes already.
+   */
+  async function storeBoxes(tx: Tx, of: UnreadBoxes, boxes: readonly EmptyBox[]): Promise<boolean> {
+    const { projectId, modelId, modelKey, revisionId } = of;
+    if (!(await tx.revisions.setEmptyBoxes(projectId, revisionId, boxes))) return false;
+    if (boxes.length === 0) return true;
+    const stored = await tx.revisions.facts(projectId, modelId, revisionId);
+    if (stored === null) return true;
+    const facts = deps.analysis.withEmptyBoxes(modelKey, stored.facts, boxes);
+    await tx.revisions.setBoxFacts(projectId, revisionId, facts, deps.analysis.factsHash(facts));
+    return true;
+  }
+
+  /** The live models whose head facts are others than `before`, as changed heads. */
+  async function headsChanged(
+    tx: Tx,
+    projectId: ProjectId,
+    before: ReadonlyMap<string, string>,
+  ): Promise<HeadChange[]> {
+    const out: HeadChange[] = [];
+    for (const [key, factsHash] of await tx.revisions.headHashes(projectId)) {
+      const previousFactsHash = before.get(key) ?? null;
+      if (previousFactsHash === factsHash) continue;
+      const model = await tx.models.findByKey(projectId, key);
+      const revision =
+        model?.headRevisionId &&
+        (await tx.revisions.findInProject(projectId, model.id, model.headRevisionId));
+      if (model && revision) out.push({ model, revision, previousFactsHash });
+    }
+    return out;
+  }
+
   return {
     /**
-     * Reads the models stored before the server knew empty boxes (M6 §3.12,
-     * migration 0029) once more for them: heads and the uploaded revisions
-     * behind amended heads. It adds the boxes and nothing else: no fact, no
-     * `facts_hash`, no task and no judgement changes. The files are parsed
+     * Reads models stored before their facts had what empty boxes say (M6
+     * §3.12, migrations 0029 and 0030) once more for them: heads and the
+     * uploaded revisions behind amended heads. It adds the boxes and their
+     * facts and changes no other fact; a model that has some then has another
+     * `facts_hash`, so agents judge its pairs again, as after an upload that
+     * changed it. The files are parsed
      * outside a transaction, one after the other, so a request waits for at
      * most one of them, and only where the server has a single parse worker
      * (one or two CPUs); each project's are then stored in one transaction,
@@ -132,10 +168,12 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
         try {
           const stored = await deps.store.write(async (tx) => {
             await tx.projects.lockForWrite(projectId);
+            const before = await tx.revisions.headHashes(projectId);
             let count = 0;
             let withBoxes = 0;
-            for (const [id, boxes] of read) {
-              if (!(await tx.revisions.setEmptyBoxes(projectId, id, boxes))) continue;
+            for (const of of unread) {
+              const boxes = read.get(of.revisionId);
+              if (boxes === undefined || !(await storeBoxes(tx, of, boxes))) continue;
               count++;
               if (boxes.length > 0) withBoxes++;
             }
@@ -147,6 +185,14 @@ export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promis
                 subjectRef: null,
                 payload: { revisions: withBoxes },
               });
+              await afterHeadChange(
+                tx,
+                deps,
+                actor,
+                projectId,
+                actor.principalId,
+                await headsChanged(tx, projectId, before),
+              );
             }
             return count;
           });

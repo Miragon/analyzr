@@ -636,8 +636,8 @@ function stillUncovered(ix: OpenQuestionIndex, pairs: readonly TypedPair[]): Typ
       !ix.input.judged.has(key) &&
       !ix.settled.has(key) &&
       !linkedPair(ix, p) &&
-      ix.factsAt(p.from).length > 0 &&
-      ix.factsAt(p.to).length > 0
+      ix.isElement(p.from) &&
+      ix.isElement(p.to)
     );
   });
 }

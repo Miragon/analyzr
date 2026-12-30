@@ -6891,7 +6891,8 @@ const FactKind = _enum([
 	"data_store",
 	"message_flow",
 	"lane",
-	"task"
+	"task",
+	"subprocess"
 ]).meta({
 	id: "FactKind",
 	description: "Kind of a fact extracted from a BPMN model."
@@ -6941,7 +6942,9 @@ const FactAttrs = looseObject({
 	attachedTo: string().optional(),
 	interrupting: boolean().optional(),
 	sourceRef: Ref.optional(),
-	targetRef: Ref.optional()
+	targetRef: Ref.optional(),
+	sourcePool: string().optional(),
+	targetPool: string().optional()
 }).meta({
 	id: "FactAttrs",
 	description: "Kind-specific attributes of a fact (open object)."
@@ -8876,6 +8879,8 @@ const ClaimFact = object({
 	process: ElementId.optional(),
 	from: Ref.optional(),
 	to: Ref.optional(),
+	fromPool: string().optional(),
+	toPool: string().optional(),
 	doc: string().optional()
 }).meta({
 	id: "ClaimFact",
@@ -8889,6 +8894,7 @@ const ClaimEndpoint = object({
 	scope: FactScope.optional(),
 	process: Ref,
 	processName: string().optional(),
+	pools: array(string()).optional(),
 	doc: string().optional()
 }).meta({
 	id: "ClaimEndpoint",
@@ -9248,6 +9254,7 @@ const ProposalOutcome = _enum([
 		"type-mismatch",
 		"same-process",
 		"message-flow",
+		"question-required",
 		"confidence-out-of-range",
 		"rationale-too-long",
 		"question-too-long",

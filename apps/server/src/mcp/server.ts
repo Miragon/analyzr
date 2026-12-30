@@ -442,7 +442,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Find unlinked events',
       description:
-        'Message and signal throws and catches, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings.',
+        'Message and signal throws and catches, tasks with a message flow to or from a pool without a process, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings.',
       inputSchema: z.object({
         projectId,
         modelKey: ModelKey.optional(),
@@ -713,7 +713,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Propose a relation',
       description:
-        'Proposes one relation outside the pipeline (call, message, signal or trigger; manual relations are for humans): refs must exist in the head facts and fit the type. The server computes the tier. Ad-hoc proposals are never superseded by a submission; withdraw them with withdraw_proposal.',
+        'Proposes one relation outside the pipeline (call, message, signal or trigger; manual relations are for humans): refs must exist in the head facts and fit the type. A link the models only hint at (from a call without a target or a subprocess without content, or at a task whose message flow joins a pool without a process) needs a question and a confidence of at most 0.7. The server computes the tier. Ad-hoc proposals are never superseded by a submission; withdraw them with withdraw_proposal.',
       inputSchema: ProposeRelationBody.extend({
         projectId,
         type: RelationType.exclude(['manual']),

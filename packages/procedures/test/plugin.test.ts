@@ -37,6 +37,8 @@ const RELEASED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     '0.2.1': '6811639def79162759ef46c45934c1311ddc5128850dcfd886e70697a300daf5',
     // gaps, `missing-info`, people's answers in the claim and models that are not executed (M6 S7)
     '0.3.0': '600ffb8eba550a89704d303e26b3256cb64ecac460cd116d87e24590801a21b9',
+    // what a model drawn without an engine shows in place of a call or a message (M6 §3.12)
+    '0.4.0': 'c2ddf5f798cd68d1c7bedc0593dabe3c4f5c7135a2f28ce0a6787f0bb589d955',
   },
   'analyzr-placements': {
     '0.1.0': '6fcb9822b2683eb9032eba93f3114854decdb948599791f0452ce65253e27ffb',
@@ -62,6 +64,10 @@ const PLUGIN_RELEASES: Readonly<Record<string, Readonly<Record<string, string>>>
   },
   '0.4.0': {
     relations: RELEASED['analyzr-relations']?.['0.3.0'] ?? '',
+    placements: RELEASED['analyzr-placements']?.['0.2.0'] ?? '',
+  },
+  '0.5.0': {
+    relations: RELEASED['analyzr-relations']?.['0.4.0'] ?? '',
     placements: RELEASED['analyzr-placements']?.['0.2.0'] ?? '',
   },
 };
