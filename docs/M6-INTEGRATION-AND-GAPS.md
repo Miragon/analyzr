@@ -1418,16 +1418,18 @@ every open process again, because the judgement bases include the procedure.
 ### 4.7 Eval `nordwind-gaps`
 
 A dev-only derived landscape with deliberately removed information, generated deterministically
-from `nordwind-handel`'s models by `eval/tools` into `eval/gaps/nordwind/` (not `eval/corpus`, so
-`analyzr seed`, `eval:candidates` and the demo stay as they are): documentation removed from
-chosen processes, message names dropped, call targets emptied, partner processes deleted behind
-black-box pools, start labels removed. `expected-gaps.yaml` lists per removal the subject, the
-gap kind an agent should report and the pairs that lose their evidence. Scored by `eval:replay`:
-planted gaps reported (a `gaps` item or a `missing-info` no-link on the subject), false gap rate
-and `missing-info` share on the complete `nordwind-handel` (overuse), recall drop. Thresholds come
-from a first dev run and the owner confirms them. The simulation agent gets a deterministic gap
-policy (`sim-policy-1` extended) so recordings exist before any LLM run. No holdout variant
-until a third landscape or owner-authored data exists.
+from `nordwind-handel`'s models by `eval/tools` into `eval/gaps/nordwind-gaps/` (not
+`eval/corpus`, so `analyzr seed`, `eval:candidates` and the demo stay as they are): documentation
+removed from chosen processes, message names dropped, call targets emptied, partner processes
+deleted behind black-box pools, start labels removed. `expected-gaps.yaml` lists per removal the
+subject, the gap kinds an agent may report, the pairs that lose their evidence and whether it
+counts, and beside them the gaps `nordwind-handel` has by itself. Scored by `eval:replay` and
+`eval:live`: planted gaps reported (a `gaps` item or a `missing-info` no-link on the subject, over
+the plants that count), false gap rate and `missing-info` share on the complete `nordwind-handel`
+(overuse), recall drop. The thresholds are proposed (§8 "S7 step 6 as delivered") and open until the
+owner confirms them after a first dev run. The simulation agent gets a deterministic gap policy
+(`sim-policy-1` extended) so recordings exist before any LLM run. No holdout variant until a third
+landscape or owner-authored data exists.
 
 ### 4.8 Answering by action, and model amendments (decision 25)
 
@@ -8453,6 +8455,70 @@ REST; another project is `not-found`. The snapshot has 24 tools, the other 23 en
   a read token (HANDOFF §8 asks the owner). `analyzr questions answer` therefore says of such a note
   „no analysis uses it yet“, no longer that no agent sees it. The Claude Desktop start prompt still
   takes the attached export.
+
+**S7 step 6 as delivered: `nordwind-gaps`, its scorer and the gap gate** (2026-12-29). Nothing about
+what agents judge changes, and no recording exists yet; the reports are byte for byte the same.
+
+- **The landscape** ([README](../eval/gaps/nordwind-gaps/README.md)): 29 models, 13 of them with one
+  or two facts removed, 16 copies of `nordwind-handel`'s; 5 documentations, 3 message names, 2 call
+  targets, 2 partner models behind a pool, 2 start labels, nine required pairs without their
+  evidence. `eval/tools/gaps.mjs` writes everything but `expected-gaps.yaml` and the README, the
+  relations' truth included. It refuses a plant that removes nothing, a lost pair that ends
+  elsewhere, and a required pair at a removed model, message name, call target or start label that
+  no plant lists; which pairs a removed documentation costs only a reader can tell. CI checks the
+  landscape with the corpus (`pnpm --filter @analyzr/eval-tools check`).
+- **Eight of the 14 plants count** (2026-12-30, after a second reader had checked the plants and the
+  natural gaps blind, before the first live run). The procedure has one rule: a gap is only what
+  kept the agent from judging a pair or finding a partner; where it could judge without the fact, it
+  reports nothing, since analyzr itself asks about every process without documentation and every
+  message without a name. A plant with `counts: false` and a one-line `why` stays removed, but by
+  that rule a careful agent says nothing there: three documentations that no pair needs;
+  `doc-gutschrift` and `message-shipment-dispatched`, whose labels alone carry the pair; and
+  `doc-zahlungslauf`, whose connection a gateway label in the XML of `finanzen/lieferantenrechnung`
+  still tells. So no removed documentation counts, and the gate does not measure whether agents
+  report one. A gap on such a plant is no hit in the gate and not false; report and gate show them
+  apart ("also reported"), without a limit. The generator refuses `counts: false` without a `why`
+  and a documentation without a lost pair that counts. The derived truth did not change.
+- **Two message names replaced** the first choice, since the models tell the partner elsewhere: the
+  order import's documentation („forwards them to the shop“) and the credit check's (the dealers it
+  checks). Removed instead: `service/returns#Task_AwaitCreditNote` and
+  `logistik/shipping#Event_ShipmentDispatched`. The latter does not count: its label translates into
+  its partner's, so an agent may rightly propose the pair and report nothing (the README compares it
+  with the other message ends). The two start events also lost their telling ids.
+- **Allowed kinds**: per plant every kind under which „Offene Fragen“ asks the same at that place,
+  so a start without a label counts at its process too („Was startet …?“). A test holds the lists
+  against the server's merging rules, exceptions with their reason: `ambiguous-name` is wrong at
+  three natural gaps whose message has a clear name and lacks only its partner.
+- **The natural gaps**: 15 entries for 13 facts somebody would have to be asked for at
+  `nordwind-handel` as it is, judged by reading its models. Two facts have a second entry where
+  the partner is known and only `other` fits. The second reading added three entries, four further
+  places and the kinds that ask for the same fact. Settled before any live run; no run may change
+  them.
+- **The score** (`gap-score.ts`): planted, natural, neutral (the missing partner at the untouched
+  end of a pair that lost its evidence) or false; the false ones that repeat a question of code are
+  counted apart, by the server's own rules (`apps/server/test/unit/eval-gaps.test.ts` compares the
+  two for every kind on every element).
+- **The gap gate** (`gap-gate.ts`), per procedure version and model, over at least three live runs
+  on each landscape, the counts summed over the runs:
+
+  | Measure | Numerator / denominator | Proposed limit |
+  |---|---|---|
+  | planted gaps reported (`nordwind-gaps`) | counting plants with a fitting gap or a `missing-info` no-link / 8 × runs | at least 80 % |
+  | false gaps (`nordwind-handel`) | gaps neither planted nor natural / gaps stored | at most 15 % |
+  | `missing-info` share (`nordwind-handel`) | pairs no-linked with it in at least one task / pairs no-linked and never proposed | at most 10 % |
+  | lost recall (both) | proposed pairs among the 31 both require / 31 × runs, the difference | at most 5 points |
+
+  **Open for the owner:** these limits. Until they are confirmed (`GAP_THRESHOLDS`) the gate says
+  „thresholds open“, never counts as passed and fails nothing.
+- **No holdout number:** a gap landscape and its base must both be dev, or nothing about gaps is
+  computed, let alone shown.
+- **Seeding:** `analyzr seed` needed no change (`--corpus eval/gaps`); the project gets a neutral
+  key, since its key is the one thing that could tell the agent
+  ([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#6b-the-gap-landscape-nordwind-gaps), step 6b). The Docker
+  images leave `eval/gaps` out, so a run is seeded from the checkout.
+- **Limits:** `nordwind-gaps` has no golden value chain, so no placement run; it is left out of the
+  auto-accept what-if; and of the 31 shared pairs seven are unique calls the rule tier accepts and
+  agents leave alone, so 24 is what a run can reach on either side.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's

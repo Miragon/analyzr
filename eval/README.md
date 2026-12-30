@@ -25,6 +25,8 @@ eval/
     src/placements-replay*.ts  eval:replay's placement part (M4b): placement recordings on the golden chain
     src/placement-live-gate.ts the placement live gate (eval:live enforces it, eval:replay reports it)
     src/descriptive*.ts      eval:descriptive (M6): the corpus models as descriptive tools export them, scored like eval:candidates
+    gaps.mjs                 nordwind-handel + eval/gaps/<landscape>/expected-gaps.yaml -> the gap landscape (M6 §4.7)
+    src/gap-*.ts             gaps in eval:replay and eval:live: the truth, the score, the gap gate, their report
     src/claim-estimate.ts    the claim input size estimate eval:descriptive uses (pinned to the server's renderer)
     lib/descriptive.mjs      eval:descriptive's model transforms
     src/network*.ts          eval:network (M5 §6.1): the process network's layout, elkjs in a worker thread, checks G1 to G6
@@ -45,6 +47,8 @@ eval/
       spec/<model-key>.yaml  source specs (edit these)
       models/<model-key>.bpmn  generated, never edited by hand
       expected.yaml          ground truth (below)
+  gaps/                      gap landscapes: a corpus landscape with facts removed (below)
+    nordwind-gaps/           README.md and expected-gaps.yaml by hand, the rest generated
   value-chains/              golden value chains and expected placements (M4, value-chains/README.md)
     <landscape>/value-chain.vc.json, expected-placements.yaml
 ```
@@ -65,7 +69,8 @@ cd eval/tools
 pnpm generate ../corpus/<landscape>          # spec/ -> models/ (also: a single spec file)
 pnpm validate ../corpus/<landscape>          # full check, exit 1 on any error
 pnpm generate:all && pnpm validate:all       # every landscape under corpus/
-pnpm check                                   # generate --all --check: fail if models/ is stale
+pnpm gaps                                    # corpus + eval/gaps/*/expected-gaps.yaml -> eval/gaps/
+pnpm check                                   # both with --check: fail if anything generated is stale
 pnpm test                                    # _sample, generator fixtures, negative cases, SPEC.md example, src/
 ```
 
@@ -254,8 +259,12 @@ than one model, and `uncovered`, the sum of the results' `uncovered` counts
 (`–` for results before `0.2.0`, which have none), also at the end of each
 console line (`; N judged twice, M uncovered`, the latter only when
 reported); and the [live gate](#the-live-gate) per procedure version,
-landscape and declared model. `--recordings <dir>`, `--corpus <dir>` and
-`--out <dir>` (default `eval/recordings`, `eval/corpus`, `eval/reports`) take
+landscape and declared model. A recording on a landscape of `eval/gaps` is scored
+the same way against that landscape's `expected.yaml`, but left out of the
+auto-accept what-if; once a procedure version speaks of gaps, the
+[gap sections](#gap-landscapes-and-the-gap-gate) follow. `--recordings <dir>`,
+`--corpus <dir>`, `--gaps <dir>` and `--out <dir>` (default `eval/recordings`,
+`eval/corpus`, `eval/gaps`, `eval/reports`) take
 other directories, `--no-write` writes nothing; relative paths resolve against
 `INIT_CWD`, the repository root for `pnpm eval:replay` wherever in the checkout
 it is started, as eval:live's do (below). A `--recordings` directory that does
@@ -511,17 +520,17 @@ in, as a run or as the baseline (procedure version, landscape and model).
 | Option | |
 |---|---|
 | `--project <key>` | the project the run worked on (required) |
-| `--landscape <name>` | the corpus landscape the project was seeded from; default: the project key, if it names one |
+| `--landscape <name>` | the landscape the project was seeded from, of `eval/corpus` or `eval/gaps`; default: the project key, if it names one |
 | `--url <url>`, `--token <token>` | server and token; default `ANALYZR_URL` (else `http://127.0.0.1:7400`) and `ANALYZR_TOKEN` |
 | `--agent <name>` | agent segment instead of the token name |
-| `--out <dir>`, `--corpus <dir>` | default `eval/recordings` and `eval/corpus`; relative paths resolve against `INIT_CWD`, which pnpm sets to the repository root for `pnpm eval:live` wherever in the checkout it is started (not to the shell's directory), never `eval/tools` |
+| `--out <dir>`, `--corpus <dir>`, `--gaps <dir>` | default `eval/recordings`, `eval/corpus` and `eval/gaps`; relative paths resolve against `INIT_CWD`, which pnpm sets to the repository root for `pnpm eval:live` wherever in the checkout it is started (not to the shell's directory), never `eval/tools` |
 | `--no-write` | score and check without writing |
 | `--json` | per run the counts and metrics, per gate the means, baseline and reasons |
 
 Exit 0 when every gate shown passes or is incomplete; 1 when one fails or on a
 runtime error (server unreachable, 401, 404, no done analyses, invalid data);
-2 on a usage error (unknown option, no `--project` or token, a landscape not
-in the corpus, analyses of models the landscape does not have: name the
+2 on a usage error (unknown option, no `--project` or token, an unknown
+landscape, analyses of models the landscape does not have: name the
 landscape the project was seeded from), like `analyzr-agent-sim` and
 `run-headless.sh`; nothing is written then. The REST reader, the mapping and the gate are
 exported from `@analyzr/eval-tools` (`tools/src/index.ts`, without the corpus
@@ -554,6 +563,71 @@ Fail is checked before incomplete, so a single run can fail a version on its
 model. Each gate reports its procedure, landscape and `llmModel`, the means of
 precision, recall and F1, the run count, the must_not_link pairs at ≥ 0.8, the
 baseline with its source and the reasons.
+
+### Gap landscapes and the gap gate
+
+An agent may also say what a model lacks: a gap (`gaps` in `submit_analysis`) or
+a no-link coded `missing-info`. Whether it does so where something is missing,
+and only there, needs a landscape where we know what is missing.
+[`gaps/nordwind-gaps`](gaps/nordwind-gaps/README.md) is `nordwind-handel` with
+14 facts removed (the **plants**); its `expected-gaps.yaml` lists them and
+15 entries of gaps nordwind-handel has by itself (the **natural** ones). Both
+lists were settled before any live run, after a second reader had checked them
+blind. Eight of the plants **count**. A gap is only what kept the agent from
+judging a pair or finding a partner, so at the other six (`counts: false`, each
+with its `why`) a careful agent reports nothing, all five documentations among
+them. The landscape lies outside `corpus/`, so `analyzr seed`, eval:candidates and
+the demo do not know it, and the Docker images leave it out.
+
+A recording's gaps are those the server stored, one per subject and the newest of
+it; a pool and its process are one subject (`tools/src/gap-score.ts`):
+
+- **planted**: of a fitting kind on a plant's subject, or on another place where
+  „Offene Fragen“ asks the same (the pool of a removed partner, the process of a
+  start without a label). A no-link coded `missing-info` with an end at the
+  subject reports the plant too; for a plant on a process, one with an end
+  anywhere inside it, since pairs end at elements. Where the tasks of both models
+  no-linked a pair, one such code is enough. A plant that does not count is
+  reported the same way, but shown apart ("also reported"): no hit in the gate,
+  and not false either;
+- **natural**: of a fitting kind on a natural gap;
+- **neutral**: on nordwind-gaps, a missing partner at the untouched end of a
+  pair that lost its evidence;
+- **false**: every other, one of a kind that does not fit included. Those that
+  repeat a question analyzr asks without any agent ("asked by code") are false
+  too, but counted apart: they cost an agent's words, not a person's time, since
+  they join the card that is there.
+
+The gap gate (`tools/src/gap-gate.ts`, thresholds in `GAP_THRESHOLDS`) judges a
+procedure version per declared `llmModel` over its live runs on both landscapes,
+at least three on each. Counts are summed over the runs, then divided:
+
+| Measure | Landscape | Numerator | Denominator | Limit |
+|---|---|---|---|---|
+| planted gaps reported | nordwind-gaps | counting plants reported | 8 × runs | at least 80 % |
+| false gaps | nordwind-handel | gaps neither planted nor natural | stored gaps | at most 15 % |
+| missing-info share | nordwind-handel | pairs no-linked with `missing-info` in at least one task | pairs no-linked and never proposed | at most 10 % |
+| lost recall | both | proposed pairs of the 31 both landscapes require, without the rule tier | 31 × runs, on each side | at most 5 points less on nordwind-gaps |
+
+Without any gap none is false, and without a no-link none is one too many: an
+empty denominator meets its limit. **The limits are proposals**: until the owner
+confirms them (`confirmed` in `GAP_THRESHOLDS`) every gap gate is **open**. An
+open gate shows its numbers and what would miss a limit, never counts as passed
+and fails nothing. Once they are confirmed, a missed limit is **fail**
+(eval:live then exits 1), fewer runs **incomplete**, everything else **pass**.
+Beside the first measure stand the plants that do not count, reported of
+6 × runs: they have no limit. Not every plant that counts is equally hard to
+infer from what is left
+([its README](gaps/nordwind-gaps/README.md#what-the-landscape-still-tells)).
+
+The sections "Gaps" and "Gap gate" of `reports/replay.md` (`gaps` in
+`replay.json`), the console lines and eval:live's `gaps` and `gapGates` appear
+only for procedure versions that know gaps: with a recording on nordwind-gaps,
+or one on nordwind-handel that says something about gaps. From then on a run
+that says nothing counts as well. The ordinary live gate applies to
+nordwind-gaps like to any landscape, with a baseline only once a recording gives
+one. No other landscape has a gap truth, and a landscape marked as holdout gets
+no gap number anywhere, as a gap landscape or as its base.
 
 ### Holdout hygiene for live runs
 

@@ -2,7 +2,7 @@
 // no LLM, deterministic.
 //
 //   pnpm eval:replay            (from the repository root)
-//   node src/replay.ts [--recordings <dir>] [--corpus <dir>] [--out <dir>] [--no-write]
+//   node src/replay.ts [--recordings <dir>] [--corpus <dir>] [--gaps <dir>] [--out <dir>] [--no-write]
 //
 // Reads eval/recordings/<procedure>@<version>/<agent>/<llmModel>/<landscape>.jsonl
 // and splits the files by task kind. Relations recordings: scores each file
@@ -15,17 +15,21 @@
 // placement live gate (placement-live-gate.ts). The auto-accept what-if
 // (auto-accept-whatif.ts, owner decision 19) adds what owner auto-accept
 // rules at 0.8 / 0.9 / 0.95 would have accepted, after the relations and
-// after the placement sections. Writes eval/reports/replay.{md,json}, the
-// placement sections after the relations sections. The live gates are decided
-// on the full scores; the report and the console show a recording on a
-// holdout landscape, its live gate and its what-if as their headline views
-// only (holdout.ts). Relative paths resolve against INIT_CWD, the repository
-// root for `pnpm eval:replay`, as eval:live's do. It only reports (eval:live enforces
-// the live gates): exit 1 only if a recording cannot be read, names a
-// landscape the corpus (or eval/value-chains) does not have, mixes task kinds
-// or worked on an edited chain ("not comparable"); 2 on a usage error (an
-// unknown option, a named --recordings directory that does not exist: only
-// the default may be absent).
+// after the placement sections. A landscape the corpus does not have is looked
+// up in eval/gaps (M6 §4.7); recordings there, and on its base once agents
+// report gaps, also get the gap sections and the gap gate (gap-report.ts), but
+// a landscape with facts removed says nothing about auto-accept rules, so it is
+// left out of the what-if. Writes eval/reports/replay.{md,json}, the placement
+// sections after the relations sections, the gaps last. The live gates are
+// decided on the full scores; the report and the console show a recording on a
+// holdout landscape, its live gate and its what-if as their headline views only
+// (holdout.ts). Relative paths resolve against INIT_CWD, the repository root
+// for `pnpm eval:replay`, as eval:live's do. It only reports (eval:live
+// enforces the live gates): exit 1 only if a recording cannot be read, names a
+// landscape neither the corpus nor eval/gaps has (or eval/value-chains, for
+// placements), mixes task kinds or worked on an edited chain ("not
+// comparable"); 2 on a usage error (an unknown option, a named --recordings
+// directory that does not exist: only the default may be absent).
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,7 +37,9 @@ import { parseArgs } from 'node:util';
 
 import { WHAT_IF_THRESHOLDS, relationWhatIf } from './auto-accept-whatif.ts';
 import { REPORTS_DIR } from './candidates.ts';
-import { CORPUS_DIR } from './corpus.ts';
+import { CORPUS_DIR, GAPS_DIR } from './corpus.ts';
+import { formatGapGate } from './gap-gate.ts';
+import { gapReport, gapScoreLine } from './gap-report.ts';
 import { runLandscape, type LandscapeRun } from './landscape.ts';
 import { formatLiveGate, liveGates } from './live-gate.ts';
 import { formatPlacementLiveGate, placementLiveGates } from './placement-live-gate.ts';
@@ -53,19 +59,28 @@ export async function replay(
   recordingsDir: string = RECORDINGS_DIR,
   corpusDir: string = CORPUS_DIR,
   valueChainsDir: string = VALUE_CHAINS_DIR,
+  gapsDir: string = GAPS_DIR,
 ): Promise<ReplayReport> {
   const files = await loadRecordings(recordingsDir);
   const runs = new Map<string, LandscapeRun>();
+  const derived = new Set<string>();
+  const runOf = async (landscape: string): Promise<LandscapeRun> => {
+    let run = runs.get(landscape);
+    if (!run) {
+      const dir = await landscapeDir(corpusDir, landscape, gapsDir);
+      if (path.dirname(path.resolve(dir)) === path.resolve(gapsDir)) derived.add(landscape);
+      run = await runLandscape(dir);
+      runs.set(landscape, run);
+    }
+    return run;
+  };
   const recordings = [];
   const relationWhatIfs = [];
-  for (const f of files.filter((x) => recordingKind(x) === 'relations')) {
-    let run = runs.get(f.landscape);
-    if (!run) {
-      run = await runLandscape(await landscapeDir(corpusDir, f.landscape));
-      runs.set(f.landscape, run);
-    }
+  const relationFiles = files.filter((x) => recordingKind(x) === 'relations');
+  for (const f of relationFiles) {
+    const run = await runOf(f.landscape);
     recordings.push(scoreRecording(f, run));
-    relationWhatIfs.push(relationWhatIf(f, run));
+    if (!derived.has(f.landscape)) relationWhatIfs.push(relationWhatIf(f, run));
   }
   const report: ReplayReport = { recordings, liveGate: liveGates(recordings) };
   const placementFiles = files.filter((x) => recordingKind(x) === 'placement');
@@ -87,11 +102,13 @@ export async function replay(
     relations: relationWhatIfs,
     placements: placementWhatIfs,
   };
+  const gaps = await gapReport(relationFiles, { corpusDir, gapsDir }, runOf);
+  if (gaps) report.gaps = gaps;
   return report;
 }
 
 export const USAGE =
-  'usage: pnpm eval:replay [--recordings <dir>] [--corpus <dir>] [--out <dir>] [--no-write]\n';
+  'usage: pnpm eval:replay [--recordings <dir>] [--corpus <dir>] [--gaps <dir>] [--out <dir>] [--no-write]\n';
 
 export interface ReplayIo {
   stdout(text: string): void;
@@ -141,6 +158,7 @@ function parseOptions(argv: readonly string[]) {
       options: {
         recordings: { type: 'string' },
         corpus: { type: 'string' },
+        gaps: { type: 'string' },
         out: { type: 'string' },
         'no-write': { type: 'boolean', default: false },
       },
@@ -162,12 +180,13 @@ async function replayCommand(argv: readonly string[], io: ReplayIo): Promise<num
   const values = parseOptions(argv);
   const recordingsDir = path.resolve(io.cwd, values.recordings ?? RECORDINGS_DIR);
   const corpusDir = path.resolve(io.cwd, values.corpus ?? CORPUS_DIR);
+  const gapsDir = path.resolve(io.cwd, values.gaps ?? GAPS_DIR);
   const out = path.resolve(io.cwd, values.out ?? REPORTS_DIR);
   // eval/recordings may be absent (no recordings yet); a directory named on purpose must exist.
   if (values.recordings !== undefined && !(await isDirectory(recordingsDir))) {
     throw new UsageError(`no recordings directory ${recordingsDir}`);
   }
-  const report = await replay(recordingsDir, corpusDir);
+  const report = await replay(recordingsDir, corpusDir, VALUE_CHAINS_DIR, gapsDir);
   const view = replayView(report);
   for (const s of view.recordings) io.stdout(`${scoreLine(s)}\n`);
   if (view.recordings.length === 0 && !view.placements) io.stdout('no recordings\n');
@@ -185,6 +204,11 @@ async function replayCommand(argv: readonly string[], io: ReplayIo): Promise<num
     }
     for (const g of liveGate) io.stdout(`${formatPlacementLiveGate(g)}\n`);
     if (liveGate.length === 0) io.stdout('placement live gate: no live runs yet\n');
+  }
+  if (view.gaps) {
+    for (const s of view.gaps.scores) io.stdout(`${gapScoreLine(s)}\n`);
+    for (const g of view.gaps.gate) io.stdout(`${formatGapGate(g)}\n`);
+    if (view.gaps.gate.length === 0) io.stdout('gap gate: no live runs yet\n');
   }
   if (!values['no-write']) {
     await mkdir(out, { recursive: true });

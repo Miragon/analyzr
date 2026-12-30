@@ -63,7 +63,9 @@ jobs:
           pnpm --filter @analyzr/client generate
           git diff --exit-code -- packages/client
 
-      - name: eval/tools check (models in sync with specs)
+      # The corpus models match their specs, and the gap landscapes (eval/gaps) what
+      # eval/tools/gaps.mjs derives from the corpus and their expected-gaps.yaml.
+      - name: eval/tools check (generated landscapes in sync)
         run: pnpm --filter @analyzr/eval-tools check
 
       - name: eval/tools validate (all landscapes)
@@ -147,11 +149,12 @@ jobs:
           docker compose -p analyzr -f docker/compose.yaml exec -T server analyzr status
 
       # The image ships the golden chain files (analyzr seed --value-chains) but
-      # no ground truth: no expected.yaml, expected-placements.yaml, README,
-      # validator or recording under /app/eval (docker/Dockerfile.dockerignore).
+      # no ground truth: no expected.yaml, expected-placements.yaml,
+      # expected-gaps.yaml, README, validator or recording under /app/eval
+      # (docker/Dockerfile.dockerignore).
       - name: Image holds no eval answers
         run: |
-          docker compose -p analyzr -f docker/compose.yaml exec -T server sh -c 'ls /app/eval/value-chains/*/value-chain.vc.json >/dev/null && test -z "$(find /app/eval \( -name expected.yaml -o -name expected-placements.yaml -o -name "*.md" -o -name "*.mjs" -o -name "*.jsonl" \) -print)"'
+          docker compose -p analyzr -f docker/compose.yaml exec -T server sh -c 'ls /app/eval/value-chains/*/value-chain.vc.json >/dev/null && test -z "$(find /app/eval \( -name expected.yaml -o -name expected-placements.yaml -o -name expected-gaps.yaml -o -name "*.md" -o -name "*.mjs" -o -name "*.jsonl" \) -print)"'
 
       - name: Set up pnpm (version from package.json packageManager)
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

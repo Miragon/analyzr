@@ -26,11 +26,14 @@ docs
 # and an agent with shell access to the container must not find the expected
 # relations or placements there. A chain file holds steps only, without links:
 # the same document an agent reads over MCP once a project is seeded with it.
-# expected-placements.yaml, the READMEs and the validator stay out; CI's docker
+# expected-placements.yaml, the READMEs and the validator stay out, and so does
+# eval/gaps as a whole: its expected-gaps.yaml says what was removed from which
+# model, and live runs seed it from the checkout (docs/M3-LIVE-RUNS.md). CI's docker
 # job checks that no expected*, *.md, *.mjs or *.jsonl file is under /app/eval.
 eval/corpus/*/expected.yaml
 eval/corpus/*/README.md
 eval/corpus/*/spec
+eval/gaps
 eval/recordings
 eval/reports
 eval/value-chains/**

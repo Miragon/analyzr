@@ -118,6 +118,22 @@ export interface ReplayScore {
 
 const pairKey = (from: string, to: string): string => `${from} -> ${to}`;
 
+/**
+ * Why a recorded proposal is none, `null` for a valid one: the server's
+ * answer, or for a line that was not submitted (dry run, failed) the checks a
+ * replay can make without the server.
+ */
+export function invalidProposal(
+  item: { type: string; from: string; to: string; confidence: number },
+  answered: string | undefined,
+  known: ReadonlySet<string>,
+): string | null {
+  if (answered !== undefined) return answered.startsWith('invalid:') ? answered.slice('invalid:'.length) : null;
+  if (!LINK_TYPES.has(item.type)) return 'type-not-allowed';
+  if (!known.has(item.from) || !known.has(item.to)) return 'unknown-ref';
+  return item.confidence >= 0 && item.confidence <= 1 ? null : 'confidence-out-of-range';
+}
+
 function ratio(n: number, d: number): number | null {
   return d === 0 ? null : n / d;
 }
@@ -198,14 +214,7 @@ export function scoreRecording(rec: RecordingFile, run: LandscapeRun): ReplaySco
     for (const [i, item] of line.submission.relations.entries()) {
       total++;
       const answered = line.result?.items.find((x) => x.index === i)?.result;
-      let reason: string | null = null;
-      if (answered?.startsWith('invalid:')) reason = answered.slice('invalid:'.length);
-      else if (answered === undefined) {
-        // Not submitted (dry run, failed): the checks a replay can make without the server.
-        if (!LINK_TYPES.has(item.type)) reason = 'type-not-allowed';
-        else if (!known.has(item.from) || !known.has(item.to)) reason = 'unknown-ref';
-        else if (!(item.confidence >= 0 && item.confidence <= 1)) reason = 'confidence-out-of-range';
-      }
+      const reason = invalidProposal(item, answered, known);
       if (reason !== null) {
         invalid[reason] = (invalid[reason] ?? 0) + 1;
         continue;

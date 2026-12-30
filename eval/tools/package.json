@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Spec format, BPMN generator and validator for the analyzr eval corpus; eval:candidates, eval:replay, eval:live, eval:placements, eval:descriptive and eval:network",
+  "description": "Spec format, BPMN generator and validator for the analyzr eval corpus, and the generator of the gap landscapes; eval:candidates, eval:replay, eval:live, eval:placements, eval:descriptive and eval:network",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -15,7 +15,8 @@
   "scripts": {
     "generate": "node generate.mjs",
     "generate:all": "node generate.mjs --all",
-    "check": "node generate.mjs --all --check",
+    "gaps": "node gaps.mjs",
+    "check": "node generate.mjs --all --check && node gaps.mjs --check",
     "validate": "node validate.mjs",
     "validate:all": "node validate.mjs --all",
     "engines:up": "docker compose -f engines.compose.yaml up -d --wait",

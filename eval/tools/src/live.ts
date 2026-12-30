@@ -2,7 +2,7 @@
 // judges it with the live gate.
 //
 //   pnpm eval:live --project <key> [--landscape <name>] [--url <url>] [--token <token>]
-//                  [--agent <name>] [--out <dir>] [--corpus <dir>] [--no-write] [--json]
+//                  [--agent <name>] [--out <dir>] [--corpus <dir>] [--gaps <dir>] [--no-write] [--json]
 //
 // A live run is one agent (Claude Desktop, Claude Code, …) working a fresh
 // project seeded from eval/corpus (`analyzr seed <landscape> --project <key>
@@ -25,12 +25,15 @@
 // against eval/value-chains/<landscape> (placements-replay.ts) and judged by
 // the placement live gate (placement-live-gate.ts). A run on an edited chain
 // (a content hash other than the golden chain's) is refused: its numbers
-// would mean nothing. Exit codes: 0 when every gate passes or is incomplete,
-// 1 when a gate fails or on a runtime error (server unreachable, 401/404,
-// invalid data, an edited chain), 2 on a usage error. The gates and the exit
-// code are decided on the full scores; on a holdout landscape the console
-// and --json show each run's headline ranges and each gate's status and runs
-// only (holdout.ts), and no task counts.
+// would mean nothing. A run on a gap landscape (eval/gaps, M6 §4.7) is recorded
+// like any other; once agents report gaps, a run there or on its base also gets
+// its gap score and the gap gate (gap-report.ts), which counts the recordings
+// of both. Exit codes: 0 when every gate passes or is incomplete, 1 when a gate
+// fails (never the gap gate while its thresholds are open) or on a runtime
+// error (server unreachable, 401/404, invalid data, an edited chain), 2 on a
+// usage error. The gates and the exit code are decided on the full scores; on a
+// holdout landscape the console and --json show each run's headline ranges and
+// each gate's status and runs only (holdout.ts), and no task counts.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +42,9 @@ import { parseArgs } from 'node:util';
 import { ProjectKey } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 
-import { CORPUS_DIR } from './corpus.ts';
+import { CORPUS_DIR, GAPS_DIR } from './corpus.ts';
+import { formatGapGate, type GapThresholds } from './gap-gate.ts';
+import { gapReport, gapScoreLine } from './gap-report.ts';
 import {
   isHoldout,
   liveGateHoldoutView,
@@ -47,6 +52,7 @@ import {
   replayHoldoutView,
   viewOf,
 } from './holdout.ts';
+import type { GapScore } from './gap-score.ts';
 import { runLandscape } from './landscape.ts';
 import { formatLiveGate, liveGates, splitProcedure, type LiveGate } from './live-gate.ts';
 import { DEFAULT_ANALYZR_URL, buildRecordings, fetchStoredAnalyses, isStoredPlacement } from './live-recordings.ts';
@@ -79,13 +85,14 @@ Records the live run of a project (its done analyses and stored submissions,
 relations and placement tasks) in eval/recordings and checks the live gates.
 
   --project <key>       project the run worked on (required)
-  --landscape <name>    corpus landscape the project was seeded from
-                        (default: the project key, if it is one)
+  --landscape <name>    landscape of eval/corpus or eval/gaps the project was
+                        seeded from (default: the project key, if it is one)
   --url <url>           analyzr server (env ANALYZR_URL, default ${DEFAULT_ANALYZR_URL})
   --token <token>       the run's agent token or the owner key analyzr_ok_… (env ANALYZR_TOKEN)
   --agent <name>        agent segment of the recording (default: the token name)
   --out <dir>           recordings directory (default: eval/recordings)
   --corpus <dir>        corpus directory (default: eval/corpus)
+  --gaps <dir>          gap landscapes (default: eval/gaps)
   --value-chains <dir>  golden value chains (default: eval/value-chains)
   --no-write            score and check without writing
   --json                print JSON
@@ -104,6 +111,8 @@ export interface LiveIo {
    */
   cwd: string;
   fetch: typeof globalThis.fetch;
+  /** The limits of the gap gate, for tests; `GAP_THRESHOLDS` without it. */
+  gapThresholds?: GapThresholds;
 }
 
 export const processIo: LiveIo = {
@@ -165,6 +174,11 @@ function runSummary(s: ReplayScore) {
   };
 }
 
+/** What `--json` prints per gap score: the numbers, neither plants nor false gaps (no ground truth on the console). */
+function gapSummary(s: GapScore) {
+  return { ...s, plants: s.plants.length, false: s.false.length };
+}
+
 /**
  * Runs eval:live; returns the exit code (0: every gate passes or is
  * incomplete, 1: a gate fails or a runtime error, 2: usage) and never throws.
@@ -204,6 +218,7 @@ function parseOptions(argv: readonly string[]) {
         agent: { type: 'string' },
         out: { type: 'string' },
         corpus: { type: 'string' },
+        gaps: { type: 'string' },
         'value-chains': { type: 'string' },
         'no-write': { type: 'boolean', default: false },
         json: { type: 'boolean', default: false },
@@ -228,16 +243,17 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
   const url = values.url ?? io.env['ANALYZR_URL'] ?? DEFAULT_ANALYZR_URL;
   const out = path.resolve(io.cwd, values.out ?? RECORDINGS_DIR);
   const corpus = path.resolve(io.cwd, values.corpus ?? CORPUS_DIR);
+  const gapsDir = path.resolve(io.cwd, values.gaps ?? GAPS_DIR);
   const valueChains = path.resolve(io.cwd, values['value-chains'] ?? VALUE_CHAINS_DIR);
 
   // The landscape: named, or the project key (`analyzr seed` names projects after landscapes).
   const landscape = (values.landscape ?? project).replace(/^_+/, '');
   let dir: string | null = null;
-  if (ProjectKey.safeParse(landscape).success) dir = await landscapeDir(corpus, landscape).catch(() => null);
+  if (ProjectKey.safeParse(landscape).success) dir = await landscapeDir(corpus, landscape, gapsDir).catch(() => null);
   if (dir === null) {
     throw new UsageError(
       values.landscape !== undefined
-        ? `no landscape ${values.landscape} in ${corpus}`
+        ? `no landscape ${values.landscape} in ${corpus} or ${gapsDir}`
         : `project ${project} is not named after a corpus landscape; name the landscape it was seeded from with --landscape`,
     );
   }
@@ -327,9 +343,10 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
   const byPath = new Map<string, RecordingFile>();
   for (const f of await loadRecordings(out)) byPath.set(f.path, f);
   for (const f of files) byPath.set(f.path, f);
-  const peers = [...byPath.values()]
-    .filter((f) => f.landscape === landscape && ids.has(splitProcedure(f.procedure).id))
+  const recorded = [...byPath.values()]
+    .filter((f) => ids.has(splitProcedure(f.procedure).id))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const peers = recorded.filter((f) => f.landscape === landscape);
   const scores = peers.filter((f) => recordingKind(f) === 'relations').map((f) => scoreRecording(f, run));
   const builtPaths = new Set(files.map((f) => f.path));
   const runs = scores.filter((s) => builtPaths.has(s.file));
@@ -347,6 +364,22 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
     g.liveRuns.some((r) => builtPaths.has(r.file)),
   );
 
+  // The gaps, over the recordings on both landscapes the gap gate compares (none for a holdout).
+  const runsOn = new Map([[landscape, Promise.resolve(run)]]);
+  const gaps = await gapReport(
+    recorded.filter((f) => recordingKind(f) === 'relations'),
+    { corpusDir: corpus, gapsDir },
+    (name) => {
+      const known = runsOn.get(name) ?? landscapeDir(corpus, name, gapsDir).then(runLandscape);
+      runsOn.set(name, known);
+      return known;
+    },
+    landscape,
+    io.gapThresholds,
+  );
+  const gapScores = gaps?.scores.filter((s) => builtPaths.has(s.file)) ?? [];
+  const gapGates = gaps?.gate.filter((g) => g.files.some((f) => builtPaths.has(f))) ?? [];
+
   // What the console and --json show: a holdout run and gate as their headline views.
   const gateViews = gates.map((g) => viewOf(g, liveGateHoldoutView));
   const placementGateViews = placementGates.map((g) => viewOf(g, liveGateHoldoutView));
@@ -362,6 +395,7 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
           gates: gateViews,
           placementRuns: placementRuns.map(placementRunSummary),
           placementGates: placementGateViews,
+          ...(gapScores.length > 0 ? { gaps: gapScores.map(gapSummary), gapGates } : {}),
         },
         null,
         2,
@@ -382,12 +416,14 @@ async function live(argv: readonly string[], io: LiveIo): Promise<number> {
       const v = viewOf(s, placementReplayHoldoutView);
       io.stdout(`${isHoldout(v) ? placementScoreLine(v) : placementScoreLine(v, baselines[0])}\n`);
     }
+    for (const s of gapScores) io.stdout(`${gapScoreLine(s)}\n`);
+    for (const g of gapGates) io.stdout(`${formatGapGate(g)}\n`);
     for (const g of placementGateViews) io.stdout(`${formatPlacementLiveGate(g)}\n`);
     if (placementRuns.length > 0 && placementGates.length === 0) {
       io.stdout('placement live gate: none (the recorded placement files are no live runs)\n');
     }
   }
-  return gates.some((g) => g.status === 'fail') || placementGates.some((g) => g.status === 'fail') ? 1 : 0;
+  return [...gates, ...placementGates, ...gapGates].some((g) => g.status === 'fail') ? 1 : 0;
 }
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

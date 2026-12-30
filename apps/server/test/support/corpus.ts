@@ -24,9 +24,9 @@ export interface CorpusFile {
   bytes: Uint8Array;
 }
 
-/** Every model of a landscape, sorted by path. */
-export async function corpusFiles(landscape: string): Promise<CorpusFile[]> {
-  const dir = path.join(CORPUS_DIR, landscape, 'models');
+/** Every model of a landscape of `root`, sorted by path. */
+export async function corpusFiles(landscape: string, root = CORPUS_DIR): Promise<CorpusFile[]> {
+  const dir = path.join(root, landscape, 'models');
   const entries = (await readdir(dir, { recursive: true }))
     .map((e) => e.split(path.sep).join('/'))
     .filter((e) => e.endsWith('.bpmn'))

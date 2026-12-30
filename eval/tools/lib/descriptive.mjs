@@ -55,7 +55,7 @@ const isElement = (v) => v !== null && typeof v === 'object' && typeof v.$type =
  * bpmn-moddle keeps references (`sourceRef`, `incoming`, `bpmnElement`, …)
  * as non-enumerable own properties, so the walk follows containment only.
  */
-function allElements(root) {
+export function allElements(root) {
   const seen = new Set();
   const out = [];
   const visit = (el) => {
@@ -93,7 +93,7 @@ function plane(definitions) {
   return p;
 }
 
-function shapeOf(definitions, element) {
+export function shapeOf(definitions, element) {
   return (plane(definitions).planeElement ?? []).find((d) => d.bpmnElement === element);
 }
 
@@ -303,7 +303,8 @@ function messageTargets(definitions, ctx) {
  * Message endpoints in `ctx.messages` get a message flow to (`out`) or from
  * (`in`) one black-box pool per partner, created below every other shape (an
  * existing black-box pool of that name is reused); every element stays what
- * it is.
+ * it is. `ctx.poolIds` (by pool name) and `ctx.flowNames` (by element id), both
+ * optional, give a new pool its id and a flow its name (lib/gaps.mjs).
  */
 export function addPools(moddle, definitions, ctx) {
   const targets = messageTargets(definitions, ctx);
@@ -327,7 +328,7 @@ export function addPools(moddle, definitions, ctx) {
       return reuse;
     }
     const box = poolBox();
-    const participant = moddle.create('bpmn:Participant', { id: fresh(`Participant_${name}`), name });
+    const participant = moddle.create('bpmn:Participant', { id: fresh(ctx.poolIds?.[name] ?? `Participant_${name}`), name });
     collaboration.participants = [...(collaboration.participants ?? []), participant];
     p.planeElement.push(
       moddle.create('bpmndi:BPMNShape', {
@@ -346,8 +347,12 @@ export function addPools(moddle, definitions, ctx) {
     const shape = shapeOf(definitions, el);
     for (const partner of partners) {
       const pool = poolOf(partner);
+      const name = ctx.flowNames?.[el.id];
+      // A named flow is one the corpus generator could have made: id from source to target.
+      const ends = name && direction === 'in' ? [pool.id, el.id] : [el.id, pool.id];
       const flow = moddle.create('bpmn:MessageFlow', {
-        id: fresh(`MessageFlow_${el.id}_${pool.id}`),
+        id: fresh(`MessageFlow_${ends.join('_')}`),
+        ...(name ? { name } : {}),
         sourceRef: direction === 'out' ? el : pool,
         targetRef: direction === 'out' ? pool : el
       });

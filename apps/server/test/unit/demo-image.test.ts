@@ -57,6 +57,13 @@ describe('docker/Dockerfile.demo', () => {
     expect(prodSeed).toContain(
       'find eval/value-chains -type f ! -name value-chain.vc.json -delete',
     );
+    // `analyzr seed` takes every landscape of eval/corpus and nothing else of eval/ but the
+    // golden chains, so no gap landscape (eval/gaps) gets into the demo.
+    expect(prodSeed).toMatch(/rm -rf [^&]*\beval\/gaps\b/);
+    expect(seed.split('\n').filter((l) => /^COPY .*eval/.test(l))).toEqual([
+      'COPY --from=prod-seed /app/eval/corpus ./eval/corpus',
+      'COPY --from=prod-seed /app/eval/value-chains ./eval/value-chains',
+    ]);
     const runtime = stage(demo, 'runtime');
     for (const line of runtime.split('\n').filter((l) => l.startsWith('COPY'))) {
       expect(line, line).not.toMatch(/eval|apps\/cli|apps\/agent-sim/);
@@ -82,6 +89,7 @@ describe('docker/Dockerfile.demo', () => {
       'eval/corpus/*/expected.yaml',
       'eval/corpus/*/README.md',
       'eval/corpus/*/spec',
+      'eval/gaps',
       'eval/recordings',
       'eval/reports',
       'eval/value-chains/**',
