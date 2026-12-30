@@ -1292,6 +1292,30 @@ describe('notes (M6 S5a, S5c-1; a hold’s answer since UX2b)', () => {
     ).toBe('/projects/demo/value-chain?placement=plc_01HELD&from=open-questions');
   });
 
+  it('speaks of a placement only where the project has a value chain (S7)', async () => {
+    const chain = 'GET /api/v1/projects/demo/value-chains/main';
+    const effect = async (path: string, routes: Parameters<typeof stubApi>[0]) => {
+      const { calls, user } = setup(path, { routes });
+      const box = await openNote(user, (await rows())[1]!);
+      const text = () => within(box).getByTestId('note-effect').textContent;
+      return { text, asked: () => calls.filter((c) => `${c.method} ${c.path}` === chain).length };
+    };
+    const has = { [chain]: () => json(chainDetail()) };
+    const tab = await effect('/projects/demo/open-questions', has);
+    expect(tab.text()).toContain('und die Platzierung seines Prozesses');
+    // the tab knows the chain already: the dialog asks for nothing
+    expect(tab.asked()).toBe(1);
+    cleanup();
+    const none = await effect('/projects/demo/open-questions', {});
+    expect(none.text()).toContain('beurteilt er mit ihr die offenen möglichen Relationen');
+    expect(none.text()).not.toContain('Platzierung');
+    cleanup();
+    // the model view does not load the chain: its dialog asks once
+    const model = await effect('/projects/demo/models/a/order', has);
+    await waitFor(() => expect(model.text()).toContain('und die Platzierung seines Prozesses'));
+    expect(model.asked()).toBe(1);
+  });
+
   it('starts every dialog afresh, says when a note was there already, and keeps the text on a refusal', async () => {
     const list = items.map((q) => ({ ...q }));
     let refuse = true;
@@ -1645,6 +1669,23 @@ describe('„Antworten aus CSV übernehmen“ (M6 S5a, S5c-1)', () => {
     expect(box.textContent).toContain('in der die Spalte „Antwort“ ausgefüllt ist');
     expect(box.textContent).toContain('Jede Antwort wird als Notiz an ihrer Frage gespeichert');
     expect(box.textContent).toContain('Eine ältere Datei mit der Spalte „Antwortart“ geht auch');
+    // what agents do with them: no word of placements without a value chain
+    expect(box.textContent).toContain(
+      'Antworten zu Elementen, Prozessen, Pools und Relationen berücksichtigen Agenten, sobald du sie startest.',
+    );
+  });
+
+  it('names proposed placements among what agents take into account, where there is a chain (S7)', async () => {
+    const { user } = setup('/projects/demo/open-questions', {
+      routes: { 'GET /api/v1/projects/demo/value-chains/main': () => json(chainDetail()) },
+    });
+    await rows();
+    await user.click(screen.getByRole('button', { name: 'Antworten aus CSV übernehmen …' }));
+    await waitFor(async () =>
+      expect((await dialog()).textContent).toContain(
+        'Antworten zu Elementen, Prozessen, Pools, Relationen und vorgeschlagenen Platzierungen berücksichtigen Agenten, sobald du sie startest.',
+      ),
+    );
   });
 
   it('refuses a file without the export’s columns before sending anything', async () => {

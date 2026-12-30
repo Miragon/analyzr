@@ -365,7 +365,9 @@ export function OpenQuestionsPage() {
             <FileDownIcon data-icon="inline-start" />
             Für den Kunden exportieren …
           </Button>
-          {canReview ? <AnswerSheetDialog project={project} items={all} /> : null}
+          {canReview ? (
+            <AnswerSheetDialog project={project} hasChain={chain.data != null} items={all} />
+          ) : null}
         </div>
       </div>
 

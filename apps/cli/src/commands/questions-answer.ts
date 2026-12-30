@@ -159,21 +159,26 @@ export function reachesAgents(question: Pick<OpenQuestion, 'subject' | 'agentsNe
   return (type === 'ref' || type === 'process') && question.agentsNever !== true;
 }
 
-/** What an answer on an element, process or pool does, by what the item asks (M6 S7). */
+/**
+ * What an answer on an element, process or pool does, by what the item asks
+ * (M6 S7). Its placement half says „with a value chain“: most projects have
+ * none (owner decision 56), and the command does not know.
+ */
 function agentsEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string {
-  const place = (whose: string) => `${whose}, unless accepted or held somewhere already`;
+  const place = (whose: string) =>
+    `and, with a value chain, ${whose}, unless accepted or held somewhere already`;
   switch (question.kind) {
     case 'missing-info':
-      return 'agents see it: the model is queued to be analysed again with the note, and the question ends when the agent no longer reports it';
+      return 'agents see it: the model is queued to be analysed again with the note, and the question ends when the agent misses nothing there any more';
     case 'process-without-step':
     case 'placement-unsure':
       return 'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note';
     case 'black-box-partner':
-      return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, and ${place('the placement of the processes it talks to')}`;
+      return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, ${place('the placement of the processes it talks to')}`;
     default:
       return question.subject.type === 'process'
-        ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, and ${place('its placement')}`
-        : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and ${place('the placement of its process')}`;
+        ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, ${place('its placement')}`
+        : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, ${place('the placement of its process')}`;
   }
 }
 
@@ -467,10 +472,15 @@ function rowDetail(r: AnswerSheetRowResult, sheet: Sheet): string {
   }
 }
 
+/** What agents do with a recorded sheet, whose rows land on all kinds of subjects (M6 S7). */
+const SHEET_FOR_AGENTS =
+  'agents see the answers on elements, processes, pools, relations and proposed placements: what they judged without them is queued to be judged again, so start an agent';
+
 /**
  * The sheet's outcome as text: one line per filled row (row, id, outcome,
  * note or outside mark and where the text lands, or why it is left out) with its
- * personal-data warning, the counts, the hint once, and how to go on.
+ * personal-data warning, the counts, the hint once, what agents do with it
+ * and how to go on.
  */
 export function formatSheet(
   project: string,
@@ -504,7 +514,9 @@ export function formatSheet(
       `${dryRun ? 'check the warned notes before recording them' : 'check the warned notes'}: ${PERSONAL_DATA_NOTE}`,
     );
   }
-  if (dryRun && c.recorded > 0) lines.push('run again without --dry-run to record them');
+  if (c.recorded > 0) {
+    lines.push(dryRun ? 'run again without --dry-run to record them' : SHEET_FOR_AGENTS);
+  }
   return `${lines.join('\n')}\n`;
 }
 

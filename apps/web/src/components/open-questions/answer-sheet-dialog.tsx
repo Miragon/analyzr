@@ -67,9 +67,12 @@ const tooLarge = (error: unknown) => error instanceof ApiError && error.status =
  */
 export function AnswerSheetDialog({
   project,
+  hasChain,
   items,
 }: {
   project: string;
+  /** Whether the project has a value chain, so placements agents proposed can be answered. */
+  hasChain: boolean;
   /** The current items, for the subjects and earlier answers in the preview. */
   items: readonly OpenQuestion[];
 }) {
@@ -198,7 +201,10 @@ export function AnswerSheetDialog({
           <DialogDescription>
             Nimm die Datei aus „Für den Kunden exportieren …“ (CSV), in der die Spalte „Antwort“
             ausgefüllt ist. Jede Antwort wird als Notiz an ihrer Frage gespeichert; erledigt wird
-            eine Frage durch ihre Aktion. Antworten zu Elementen, Prozessen, Pools und Relationen
+            eine Frage durch ihre Aktion. Antworten zu Elementen, Prozessen,{' '}
+            {hasChain
+              ? 'Pools, Relationen und vorgeschlagenen Platzierungen'
+              : 'Pools und Relationen'}{' '}
             berücksichtigen Agenten, sobald du sie startest. Zuerst siehst du, was gespeichert
             würde; gespeichert wird erst nach deiner Bestätigung. Zeilen ohne Antwort bleiben
             unberührt. {ANSWER_PERMANENT}

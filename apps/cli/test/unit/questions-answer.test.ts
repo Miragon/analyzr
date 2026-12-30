@@ -230,7 +230,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, kept with the question`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and the placement of its process, unless accepted or held somewhere already',
+        '  agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and, with a value chain, the placement of its process, unless accepted or held somewhere already',
         `  a note leaves the question open; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
         '  warning: the note probably contains an e-mail address (characters 29–50) and a phone number (characters 57–70)',
         '  notes take no names or other personal data, and a recorded note cannot be deleted',
@@ -258,8 +258,17 @@ describe('analyzr questions answer <id> (one answer)', () => {
       'every pair of the process an agent judged is queued',
     );
     expect(effect('black-box-partner', 'ref')).toContain('at the message flows of the pool');
-    expect(effect('missing-info', 'ref')).toContain(
-      'the question ends when the agent no longer reports it',
+    // A project without a value chain places nothing (owner decision 56: the usual one).
+    for (const [kind, type] of [
+      ['undocumented-process', 'process'],
+      ['black-box-partner', 'ref'],
+      ['message-partner-missing', 'ref'],
+    ] as const) {
+      expect(effect(kind, type)).toMatch(/, unless decided, and, with a value chain, .*placement/);
+    }
+    // A gap reported again or not, or a no-link judged again.
+    expect(effect('missing-info', 'ref')).toBe(
+      'agents see it: the model is queued to be analysed again with the note, and the question ends when the agent misses nothing there any more',
     );
     expect(effect('process-without-step', 'process')).toBe(
       'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note',
@@ -667,6 +676,7 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
       'p: antworten-json.csv: 1 recorded, 1 unchanged, 1 unknown, 2 invalid, 2 rows without an answer\n',
     );
     expect(text.out()).toContain('check the warned notes: notes take no names');
+    expect(text.out()).toContain('is queued to be judged again, so start an agent\n');
     expect(text.out()).not.toContain('--dry-run');
   });
 
@@ -703,6 +713,7 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
       [
         `  row 2  ${Q2}  recorded  note, kept with the question`,
         'p: komma.csv: 1 recorded, 0 unchanged, 0 unknown, 0 invalid, 1 row without an answer',
+        'agents see the answers on elements, processes, pools, relations and proposed placements: what they judged without them is queued to be judged again, so start an agent',
         '',
       ].join('\n'),
     );

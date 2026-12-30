@@ -135,6 +135,13 @@ export const NOTE_UNTIL_CHECKED =
   'Die Frage bleibt offen, bis die Angabe im Modell steht oder der Agent sie mit der Notiz nicht mehr vermisst.';
 
 /**
+ * {@link NOTE_UNTIL_CHECKED} where the item has an action, too: a no-link's
+ * „Paar verknüpfen …“, or the partner or call of a gap.
+ */
+export const NOTE_UNTIL_CHECKED_OR_ACTION =
+  'Die Frage bleibt offen, bis ihre Aktion sie erledigt, die Angabe im Modell steht oder der Agent sie mit der Notiz nicht mehr vermisst.';
+
+/**
  * An answer no claim carries. Agents may read it with its question all the
  * same (`list_open_questions`), so it does not say that they never see it.
  */
@@ -157,15 +164,18 @@ export function reachesAgents(
  * asks (M6 S7): conditional, since the page does not know what an agent
  * judged. A note about a process has its open relations judged again, all of
  * them; one on „Prozess ohne Schritt“ or „Einordnung unsicher“ its placement
- * alone.
+ * alone. Without a value chain (the usual project, owner decision 56) nobody
+ * places processes, so the sentence leaves that out.
  */
 export function agentsEffect(
   question: Pick<OpenQuestion, 'kind' | 'agentsNever'> & {
     subject: Pick<OpenQuestionSubject, 'type'>;
   },
+  hasChain: boolean,
 ): string {
   if (!reachesAgents(question)) return AGENTS_NEVER;
   const start = 'Sobald du den Agenten startest,';
+  const place = (text: string) => (hasChain ? `, und die Platzierung ${text}.` : '.');
   switch (question.kind) {
     case 'missing-info':
       return `${start} prüft er mit ihr, ob die Angabe noch fehlt.`;
@@ -175,17 +185,20 @@ export function agentsEffect(
     case 'black-box-partner':
       return (
         `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses ` +
-        'Pools neu, die er schon beurteilt hat, und die Platzierung der Prozesse, mit denen der ' +
-        'Pool Nachrichten austauscht, solange sie noch nirgends angenommen oder vorgemerkt sind.'
+        'Pools neu, die er schon beurteilt hat' +
+        place(
+          'der Prozesse, mit denen der Pool Nachrichten austauscht, solange sie noch nirgends ' +
+            'angenommen oder vorgemerkt sind',
+        )
       );
     default:
       return question.subject.type === 'process'
         ? `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, ` +
-            'die er schon beurteilt hat, und die Platzierung des Prozesses, solange er noch ' +
-            'nirgends angenommen oder vorgemerkt ist.'
+            'die er schon beurteilt hat' +
+            place('des Prozesses, solange er noch nirgends angenommen oder vorgemerkt ist')
         : `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, ` +
-            'die er schon beurteilt hat, und die Platzierung seines Prozesses, solange der noch ' +
-            'nirgends angenommen oder vorgemerkt ist.';
+            'die er schon beurteilt hat' +
+            place('seines Prozesses, solange der noch nirgends angenommen oder vorgemerkt ist');
   }
 }
 
@@ -242,7 +255,10 @@ export function noteKeepsOpen(question: {
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
 }): string {
   if (question.kind === 'agent-question') return NOTE_UNTIL_JUDGED;
-  if (question.kind === 'missing-info' && question.agentsNever !== true) return NOTE_UNTIL_CHECKED;
+  if (question.kind === 'missing-info' && question.agentsNever !== true)
+    return question.actions && endsByAction(question)
+      ? NOTE_UNTIL_CHECKED_OR_ACTION
+      : NOTE_UNTIL_CHECKED;
   return endsByAction(question) ? NOTE_KEEPS_OPEN : NOTE_UNTIL_IMPORT;
 }
 
@@ -275,13 +291,15 @@ function amendEntryLabel(actions: readonly NoteAction[] | undefined): string | n
  * question and goes into the export and, on an element, process or pool, to
  * the agents ({@link agentsEffect}), and where the item can be amended, the
  * dialog names the entry that writes the missing value into the model. A
- * note itself never ends the item ({@link noteKeepsOpen}).
+ * note itself never ends the item ({@link noteKeepsOpen}). `hasChain`: whether
+ * the project has a value chain.
  */
 export function noteEffectText(
   question: Pick<OpenQuestion, 'kind' | 'agentsNever'> & {
     subject: Pick<OpenQuestionSubject, 'type'>;
     actions?: readonly NoteAction[];
   },
+  hasChain: boolean,
 ): string {
   const held = question.kind === 'held';
   const keepsOpen = noteKeepsOpen(question);
@@ -306,7 +324,7 @@ export function noteEffectText(
     case 'model': {
       const amend = amendEntryLabel(question.actions);
       return (
-        `Die Notiz bleibt bei der Frage und geht mit in den Export. ${agentsEffect(question)} ${keepsOpen}` +
+        `Die Notiz bleibt bei der Frage und geht mit in den Export. ${agentsEffect(question, hasChain)} ${keepsOpen}` +
         (amend ? ` Fehlt ein Wert im Modell? Trag ihn mit „${amend}“ ein.` : '')
       );
     }
