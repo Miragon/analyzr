@@ -522,8 +522,11 @@ export interface StoredNoLink extends NoLinkRecord {
   origin: string;
   /**
    * Both basis hashes equal the head `facts_hash` of the endpoint models (a
-   * deleted model has none) and the declared procedure is the one asked for.
+   * deleted model has none), under whatever procedure: the objection a
+   * reviewer sees (`Relation.noLinks`).
    */
+  factsCurrent: boolean;
+  /** `factsCurrent`, and the declared procedure is the one asked for. */
   current: boolean;
   createdAt: Date;
 }
@@ -1218,8 +1221,8 @@ export interface ValueChainPipelineRecord {
 export interface NoLinkRepo {
   insertMany(rows: readonly NoLinkRecord[]): Promise<void>;
   /**
-   * Live no-links (without a withdrawal), oldest first, with `current`
-   * computed in SQL against the head revisions and `procedure`.
+   * Live no-links (without a withdrawal), oldest first, with `factsCurrent`
+   * and `current` computed in SQL against the head revisions and `procedure`.
    */
   listLive(
     projectId: ProjectId,

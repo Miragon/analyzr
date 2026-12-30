@@ -77,15 +77,19 @@ describe('the basis of a judgement', () => {
 
   it('is stale on a model’s side when that side’s hash or the procedure differs', () => {
     const j = { ...pair, fromHash: 'hx1', toHash: 'hy1', procedure: V1 };
-    expect(staleFor('a/x', 'hx2', V1, j)).toBe(true);
+    expect(staleFor('a/x', 'hx2', V1, j)).toBe('facts');
     // Stale only on the partner side: left to the partner's analysis.
-    expect(staleFor('b/y', 'hy1', V1, j)).toBe(false);
-    expect(staleFor('b/y', 'hy1', V2, j)).toBe(true);
-    expect(staleFor('b/y', 'hy1', V1, { ...j, toHash: null })).toBe(true);
+    expect(staleFor('b/y', 'hy1', V1, j)).toBeNull();
+    // The same facts under another procedure (M6 S7): told apart, the facts come first.
+    expect(staleFor('b/y', 'hy1', V2, j)).toBe('procedure');
+    expect(staleFor('b/y', 'hy1', V2, { ...j, procedure: null })).toBe('procedure');
+    expect(staleFor('a/x', 'hx2', V2, j)).toBe('facts');
+    expect(staleFor('b/y', 'hy1', V1, { ...j, toHash: null })).toBe('facts');
     // Untouched models never supersede it; intra-model pairs check both sides.
-    expect(staleFor('c/z', 'hz', V2, j)).toBe(false);
+    expect(staleFor('c/z', 'hz', V2, j)).toBeNull();
     const intra = { from: 'a/x#E', to: 'a/x#C', fromHash: 'hx2', toHash: 'hx1', procedure: V1 };
-    expect(staleFor('a/x', 'hx2', V1, intra)).toBe(true);
+    expect(staleFor('a/x', 'hx2', V1, intra)).toBe('facts');
+    expect(staleFor('a/x', 'hx2', V2, { ...intra, toHash: 'hx2' })).toBe('procedure');
   });
 });
 

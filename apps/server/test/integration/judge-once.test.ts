@@ -6,8 +6,9 @@
  * stores no-links, withdraws only what is stale on the model's side or what
  * the caller replaces, and reports `uncovered`; ingest queues on every facts
  * change and revive; losses (token revocation, `withdraw_proposal`) queue the
- * pairs again; reviewers see live, current no-links on the relation, and the
- * relation's version moves whenever they may change.
+ * pairs again; reviewers see live no-links on the head versions on the
+ * relation (under an earlier procedure until the pair is judged again, M6
+ * S7), and the relation's version moves whenever they may change.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -835,7 +836,7 @@ describe('a new version of a model', () => {
       body: JSON.stringify({ all: true }),
     });
     expect(res.status).toBe(200);
-    // Nothing is current under the new procedure: the relation shows no objection either.
+    // Nothing is current under the new procedure, so both pairs are assigned again.
     const [x2] = await claim(a2, { projectId: 'release', modelKey: SENDER });
     expect(x2?.procedure).toEqual(next);
     expect(x2?.input.judged).toBeUndefined();
@@ -848,6 +849,123 @@ describe('a new version of a model', () => {
       [keyOf(MESSAGE), keyOf(TRIGGER)].sort(),
     );
     expect(candidatesOf(y2?.input as ClaimInput)).toEqual([]);
+  });
+
+  /** The project under the next procedure version, every model queued again. */
+  async function releaseIn(project: string, secret: string) {
+    const next: DeclaredProcedure = { id: RELATIONS_PROCEDURE.id, version: '9.9.9' };
+    const app = startTestApp(database, { clock, expectedProcedure: () => next });
+    const res = await app.asOwner(`/api/v1/projects/${project}/analyses/requeue`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ all: true }),
+    });
+    expect(res.status).toBe(200);
+    const caller = asAgent(app, secret);
+    const relationNow = async (id: string) =>
+      (await (await app.asOwner(`/api/v1/projects/${project}/relations/${id}`)).json()) as Relation;
+    const claimNow = async (modelKey: string) => {
+      const [c] = await claim(caller, { projectId: project, modelKey });
+      if (!c) throw new Error(`no task for ${modelKey}`);
+      return c;
+    };
+    return { app, caller, next, relationNow, claimNow };
+  }
+
+  it('an objection outlasts a procedure release until its pair is judged again', async () => {
+    await seed('release-objection');
+    const { secret } = await t.createToken('release-objection', [
+      'analyzr:read',
+      'analyzr:propose',
+    ]);
+    const a = asAgent(t, secret);
+    const b = await agentOf('release-objection');
+    const x = await claimOf(a, 'release-objection', SENDER);
+    await submit(
+      a,
+      x.taskId,
+      body(x, [item(MESSAGE.type, MESSAGE.from, MESSAGE.to)], [noLink(TRIGGER)]),
+    );
+    const y = await claimOf(b, 'release-objection', RECEIVER);
+    await submit(b, y.taskId, body(y, [], [noLink(MESSAGE)]));
+    const disputed = (await relationOf('release-objection', MESSAGE)) as Relation;
+    expect(disputed.noLinks).toMatchObject([{ origin: RECEIVER }]);
+
+    const { app, caller, next, relationNow, claimNow } = await releaseIn(
+      'release-objection',
+      secret,
+    );
+    // No longer an agent's current judgement, still the reviewer's objection.
+    const list = await app.asOwner('/api/v1/projects/release-objection/no-links');
+    expect(((await list.json()) as NoLinkList).items).toEqual([]);
+    expect((await relationNow(disputed.id)).noLinks).toEqual(disputed.noLinks);
+    // The partner is analysed first and leaves the pair to the queued sender: nothing goes, so a
+    // bulk accept prepared before still says what the reviewer saw.
+    const y2 = await claimNow(RECEIVER);
+    expect(y2.input.skip?.map(keyOf)).toContain(keyOf(MESSAGE));
+    const ry = await submit(caller, y2.taskId, body(y2, [], [], next));
+    expect(ry).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 0 });
+    expect(await relationNow(disputed.id)).toMatchObject({
+      version: disputed.version,
+      noLinks: disputed.noLinks,
+    });
+    // The sender leaves out the pair it was assigned: nobody judged it, the objection stays.
+    const x2 = await claimNow(SENDER);
+    expect(candidatesOf(x2.input)).toContain(keyOf(MESSAGE));
+    const rx = await submit(caller, x2.taskId, body(x2, [], [noLink(TRIGGER)], next));
+    expect(rx).toMatchObject({ withdrawn: 1, withdrawnNoLinks: 1, uncovered: { count: 1 } });
+    expect((await relationNow(disputed.id)).noLinks).toEqual(disputed.noLinks);
+    // Judged again, by whoever: only what the new procedure says counts.
+    const again = await app.asOwner('/api/v1/projects/release-objection/analyses/requeue', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ modelKeys: [SENDER] }),
+    });
+    expect(again.status).toBe(200);
+    const x3 = await claimNow(SENDER);
+    const r3 = await submit(
+      caller,
+      x3.taskId,
+      body(x3, [item(MESSAGE.type, MESSAGE.from, MESSAGE.to)], [], next),
+    );
+    expect(r3).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 1 });
+    expect(await relationNow(disputed.id)).toMatchObject({ source: 'agent', noLinks: [] });
+  });
+
+  it('a relation found on a compatible pair survives the partner’s first analysis after a release', async () => {
+    const PAID = { type: 'message', from: S('Event_Sent'), to: R('Catch_Paid') } as const;
+    const paid: FakeElement = {
+      kind: 'msg_catch',
+      id: 'Catch_Paid',
+      name: 'Zahlung eingegangen',
+      ref: 'ZahlungEingegangen',
+    };
+    const project = 'release-compatible';
+    await t.createProject(project);
+    expect((await t.putModel(project, SENDER, fakeBpmn(sender()))).status).toBe(201);
+    expect((await t.putModel(project, RECEIVER, fakeBpmn(receiver([paid])))).status).toBe(201);
+    const { secret } = await t.createToken(project, ['analyzr:read', 'analyzr:propose']);
+    const a = asAgent(t, secret);
+    const x = await claimOf(a, project, SENDER);
+    await submit(a, x.taskId, body(x, [item(PAID.type, PAID.from, PAID.to)]));
+    const y = await claimOf(a, project, RECEIVER);
+    await submit(a, y.taskId, body(y, []));
+    const found = (await relationOf(project, PAID)) as Relation;
+    expect(found).toMatchObject({ status: 'proposed', source: 'agent' });
+
+    const { caller, next, relationNow, claimNow } = await releaseIn(project, secret);
+    // Only the agent's proposal carries the relation: gone with the receiver's analysis, no claim
+    // would be assigned its pair again.
+    const y2 = await claimNow(RECEIVER);
+    expect(y2.input.skip?.map(keyOf)).toContain(keyOf(PAID));
+    expect(await submit(caller, y2.taskId, body(y2, [], [], next))).toMatchObject({ withdrawn: 0 });
+    expect(await relationNow(found.id)).toMatchObject({ status: 'proposed', source: 'agent' });
+    // The sender is assigned it; what it leaves out it no longer proposes, as before S7.
+    const x2 = await claimNow(SENDER);
+    const r = await submit(caller, x2.taskId, body(x2, [], [], next));
+    expect(r.withdrawn).toBe(1);
+    expect(r.uncovered?.pairs.map(keyOf)).toContain(keyOf(PAID));
+    expect((await relationNow(found.id)).status).toBe('obsolete');
   });
 });
 

@@ -1206,6 +1206,12 @@ export function analysisUseCases(deps: UseCaseDeps) {
         //    would reach no claim, while an answer lives at its element. Whoever judges the pair
         //    then withdraws what is not current on it. A relation with a missing end goes: no
         //    claim gets it.
+        //    What is stale by its procedure only (S7) stands until its pair is judged again: a
+        //    no-link until a submission answers the pair, so a disputed pair never gets easier to
+        //    accept because another one was analysed first. A proposal goes with an answer, too,
+        //    and when the pair was this claim's to judge and the agent left it out; on a pair a
+        //    partner has it stays, else the relation were obsolete before anybody judged it, and
+        //    a `compatible` pair would be assigned to nobody again.
         const noted = notedSince(relations.values(), histories, task.claimedSeq);
         const heardSince = (relation: RelationRecord): boolean =>
           isAssignedRelation(relation) &&
@@ -1214,6 +1220,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const notes = lastHumanNotes(relations.values(), histories);
         let deferred = false;
         const answered = (key: string): boolean => judgedLinks.has(key) || judgedNoLinks.has(key);
+        const assigned = new Set((task.assignment ?? []).map(pairKey));
         const stale = (j: Parameters<typeof staleFor>[3]) =>
           staleFor(task.modelKey, task.factsHash, procedure, j);
         let withdrawn = 0;
@@ -1232,8 +1239,11 @@ export function analysisUseCases(deps: UseCaseDeps) {
               toHash: stance.toHash,
               procedure: stance.declared?.procedure ?? null,
             };
+            const how = stale(basis);
             const superseded =
-              stale(basis) ||
+              how === 'facts' ||
+              (how === 'procedure' &&
+                (answered(key) || assigned.has(key) || relation.endpointState === 'missing')) ||
               (answered(key) &&
                 (missedInput(stance.submissionId, pair) ||
                   (spokenOf && !isCurrent(basis, basis.procedure, heads, procedure))));
@@ -1276,15 +1286,16 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const replacedNoLinks: StoredNoLink[] = [];
         for (const n of touching) {
           const key = noLinkKey(n);
+          const how = stale({
+            from: n.fromRef,
+            to: n.toRef,
+            fromHash: n.fromHash,
+            toHash: n.toHash,
+            procedure: n.declared.procedure,
+          });
           if (
-            stale({
-              from: n.fromRef,
-              to: n.toRef,
-              fromHash: n.fromHash,
-              toHash: n.toHash,
-              procedure: n.declared.procedure,
-            }) ||
-            (missedInput(n.submissionId, noLinkPair(n)) && answered(key))
+            how === 'facts' ||
+            (answered(key) && (how === 'procedure' || missedInput(n.submissionId, noLinkPair(n))))
           ) {
             supersededNoLinks.push(n);
           } else if (

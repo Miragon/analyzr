@@ -128,9 +128,9 @@ export async function touchRelations(
  * Moves the version of the relations on the pairs of the live no-links
  * touching `modelKeys`, once each: a new head `facts_hash` of such a model
  * (or its deletion) can flip their currency either way, a revert included,
- * and `Relation.noLinks` lists only current ones, so a bulk decision prepared
- * before fails (409). A procedure release only ends currency (it shows no new
- * objection) and moves nothing.
+ * and `Relation.noLinks` lists only those judged on the head versions, so a
+ * bulk decision prepared before fails (409). A procedure release moves
+ * nothing: an objection shows whatever procedure it was made under.
  *
  * @param procedure the procedure claims name (the listing computes currency; unused here)
  */

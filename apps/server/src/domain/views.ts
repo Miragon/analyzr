@@ -124,7 +124,7 @@ export function toNoLink(n: StoredNoLink): NoLink {
 /**
  * @param history the relation's assertions (provenance and `source` come
  *   from the one its status rests on)
- * @param noLinks the live, current no-links on its typed pair, oldest first
+ * @param noLinks the live no-links on its typed pair judged on the head versions, oldest first
  */
 export function toRelation(
   r: RelationRecord,

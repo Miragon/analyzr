@@ -2331,7 +2331,10 @@ function repos(db: Conn): Tx {
             nl,
             handle: s.principal.handle,
             origin: noLinkOrigin.key,
-            // Current: both bases are the heads, and the procedure is the one asked for.
+            // Both bases are the heads; current: under the procedure asked for, too.
+            factsCurrent: sql<boolean>`coalesce(
+              ${noLinkFromHead.factsHash} = ${nl.fromHash}
+              and ${noLinkToHead.factsHash} = ${nl.toHash}, false)`,
             current: sql<boolean>`coalesce(
               ${noLinkFromHead.factsHash} = ${nl.fromHash}
               and ${noLinkToHead.factsHash} = ${nl.toHash}
@@ -2425,6 +2428,7 @@ function repos(db: Conn): Tx {
             seq: r.nl.seq,
             handle: r.handle,
             origin: r.origin,
+            factsCurrent: r.factsCurrent,
             current: r.current,
             createdAt: r.nl.createdAt,
           }));

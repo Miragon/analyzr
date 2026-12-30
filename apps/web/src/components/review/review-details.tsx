@@ -98,7 +98,7 @@ function RelationTechnical({
  * UX-SIMPLIFICATION.md §3.7 item 2): the header (type, status, both ends,
  * the confidence; „Automatisch angenommen“ as the status of an item a rule
  * accepted, owner decision 26 (5)), the agent's question, the agents'
- * current no-links on the pair, a held relation's note, question, label and
+ * no-links on the pair, a held relation's note, question, label and
  * latest answer (read-only; answered from the decision bar), the rationale
  * and the evidence by element name. Who decided what, the tier, the rule and
  * its revision are in one closed „Verlauf (n)“, where an entry shown above

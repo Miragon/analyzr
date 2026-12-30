@@ -196,9 +196,12 @@ export function sawNotes(claimedSeq: number | null, note: HumanNote | undefined)
 }
 
 /**
- * Stale on the side of `modelKey`: a judgement touching the model whose
- * hash on that side (both sides for an intra-model pair) differs from
- * `factsHash` or is missing, or that was made under another procedure.
+ * How a judgement touching `modelKey` is stale on that model's side: `facts`
+ * when its hash there (both sides for an intra-model pair) differs from
+ * `factsHash` or is missing, `procedure` when only the procedure is another,
+ * `null` when neither. A submission ends the first kind at once: it speaks of
+ * a version that is gone. The second kind judged the same facts, so it stands
+ * until its pair is judged again (M6 S7).
  */
 export function staleFor(
   modelKey: string,
@@ -211,12 +214,12 @@ export function staleFor(
     toHash: string | null;
     procedure: DeclaredProcedure | null;
   },
-): boolean {
+): 'facts' | 'procedure' | null {
   const fromSide = modelOf(j.from) === modelKey;
   const toSide = modelOf(j.to) === modelKey;
-  if (!fromSide && !toSide) return false;
-  if (!sameProcedure(j.procedure, procedure)) return true;
-  return (fromSide && j.fromHash !== factsHash) || (toSide && j.toHash !== factsHash);
+  if (!fromSide && !toSide) return null;
+  if ((fromSide && j.fromHash !== factsHash) || (toSide && j.toHash !== factsHash)) return 'facts';
+  return sameProcedure(j.procedure, procedure) ? null : 'procedure';
 }
 
 /** The live pipeline proposals (from earlier submissions) of a relation, one per principal. */

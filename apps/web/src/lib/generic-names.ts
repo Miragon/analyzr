@@ -381,7 +381,7 @@ function cut(text: string): string {
  * {@link genericFlags}, plus
  * - `agent-question`: the proposal the status rests on asks the reviewer a
  *   question (the review screen shows it; a bulk accept would skip it);
- * - `agent-no-link`: one per current no-link on the pair, an agent's
+ * - `agent-no-link`: one per no-link `Relation.noLinks` lists, an agent's
  *   judgement that it is unrelated (judge each pair once), whatever the
  *   proposal the status rests on says;
  * - `ambiguous-target`: a call whose process id several models define
