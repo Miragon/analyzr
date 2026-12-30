@@ -1,0 +1,362 @@
+/**
+ * The one-time step `offer-release` (M6 S7, migration 0028) against real
+ * PostgreSQL and over REST: a release brings new procedure versions, under
+ * which no stored judgement is current and nothing is queued by itself. The
+ * first start after it offers every live model and every chain with a due
+ * process once, also those an agent holds or left behind, each project on
+ * its own; a second start queues nothing. What the migration writes is in
+ * `migration-release.test.ts`, the read-only demo in `demo-mode.test.ts`.
+ */
+import { MAX_ATTEMPTS, LEASE_MINUTES, type DeclaredProcedure } from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { startTestApp, testClock, type TestApp } from '../support/app.ts';
+import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import {
+  MESSAGE,
+  PairFixture,
+  RECEIVER,
+  SENDER,
+  SENDER_XML,
+  TRIGGER,
+  json,
+  keyOf,
+  link,
+  noLink,
+} from '../support/pair-fixture.ts';
+import {
+  PLACEMENTS_PROCEDURE,
+  RELATIONS_PROCEDURE,
+  asAgent,
+  claim,
+  claimPlacement,
+  placementSubmission,
+  submission,
+  submit,
+  submitPlacement,
+  type Caller,
+} from '../support/pipeline.ts';
+import { chain, chainPath } from '../support/value-chain.ts';
+
+const P_SEND = `${SENDER}#Process_Send`;
+const P_RECEIVE = `${RECEIVER}#Process_Receive`;
+const RELATIONS: DeclaredProcedure = { id: RELATIONS_PROCEDURE.id, version: '9.9.9' };
+const PLACEMENTS: DeclaredProcedure = { id: PLACEMENTS_PROCEDURE.id, version: '9.9.9' };
+const clock = testClock(new Date('2026-10-08T08:00:00.000Z'));
+
+let database: TestDatabase;
+/** The server before the update, and the one after it on the same database. */
+let t: TestApp;
+let updated: TestApp;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  t = startTestApp(database, { clock });
+  updated = startTestApp(database, {
+    clock,
+    expectedProcedure: () => RELATIONS,
+    expectedPlacementProcedure: () => PLACEMENTS,
+  });
+});
+
+afterAll(async () => {
+  await database.drop();
+});
+
+const place = (step: string, ref: string) => ({
+  step,
+  process: ref,
+  confidence: 0.8,
+  rationale: `Platzierung von ${ref}`,
+});
+const DOUBT = { process: P_SEND, reason: 'Zwei Schritte passen gleich gut.' };
+const GAP = {
+  subject: TRIGGER.from,
+  kind: 'missing-partner',
+  text: 'Wer beginnt danach?',
+} as const;
+
+/** A project whose agent judged everything before the update: nothing queued, nothing due. */
+class ReleaseFixture {
+  readonly f: PairFixture;
+  /** The agent, whose server is the one before the update or the one after it. */
+  readonly old: Caller;
+  readonly agent: Caller;
+  constructor(f: PairFixture, secret: string) {
+    this.f = f;
+    this.old = asAgent(t, secret);
+    this.agent = asAgent(updated, secret);
+  }
+
+  static async create(key: string): Promise<ReleaseFixture> {
+    const f = await PairFixture.create({ t, database }, key);
+    const saved = await f.owner(chainPath(key, '/content'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'if-none-match': '*' },
+      body: JSON.stringify(
+        chain({
+          steps: [
+            { id: 'step-lager', name: 'Lager' },
+            { id: 'step-vertrieb', name: 'Vertrieb' },
+          ],
+        }),
+      ),
+    });
+    expect(saved.status).toBe(201);
+    const { secret } = await t.createToken(key, ['analyzr:read', 'analyzr:propose']);
+    const r = new ReleaseFixture(f, secret);
+    await r.work(r.old, RELATIONS_PROCEDURE, PLACEMENTS_PROCEDURE);
+    return r;
+  }
+
+  /** An agent's run: both models and the chain, whatever is queued of them. */
+  async work(caller: Caller, relations: DeclaredProcedure, placements: DeclaredProcedure) {
+    const [first] = await claim(caller, { projectId: this.f.key, modelKey: SENDER });
+    if (!first) throw new Error('no task of the sender');
+    const judged = submission(first, [link(MESSAGE)], {
+      noLinks: [noLink(TRIGGER)],
+      gaps: [GAP],
+      procedure: relations,
+    });
+    await submit(caller, first.taskId, judged);
+    const [second] = await claim(caller, { projectId: this.f.key, modelKey: RECEIVER });
+    if (!second) throw new Error('no task of the receiver');
+    await submit(caller, second.taskId, submission(second, [], { procedure: relations }));
+    const [chained] = await claimPlacement(caller, { projectId: this.f.key });
+    if (!chained) throw new Error('no placement task');
+    const placed = placementSubmission(chained, [place('step-lager', P_RECEIVE)], {
+      unsure: [DOUBT],
+      procedure: placements,
+    });
+    expect((await submitPlacement(caller, chained.taskId, placed)).followUp).toBe(false);
+    expect(await this.tasks()).toEqual([]);
+  }
+
+  /** The migration's row for the project. */
+  async list(): Promise<void> {
+    await database.db.execute(sql`
+      INSERT INTO pending_start_step (project_id, step)
+      SELECT id, 'offer-release' FROM project WHERE key = ${this.f.key}`);
+  }
+
+  async id(): Promise<string> {
+    const { rows } = await database.db.execute<{ id: string }>(
+      sql`SELECT id FROM project WHERE key = ${this.f.key}`,
+    );
+    return rows[0]?.id ?? '';
+  }
+
+  /** The open tasks, by model key or `main`: `queued`, `claimed`, `claimed requeue_after`. */
+  async tasks(): Promise<string[]> {
+    const { rows } = await database.db.execute<{ key: string; state: string; again: boolean }>(sql`
+      SELECT coalesce(m.key, v.key) AS key, t.state, t.requeue_after AS again FROM analysis_task t
+      JOIN project p ON p.id = t.project_id
+      LEFT JOIN model m ON m.id = t.model_id LEFT JOIN value_chain v ON v.id = t.value_chain_id
+      WHERE p.key = ${this.f.key} AND t.state IN ('queued', 'claimed') ORDER BY 1, t.seq`);
+    return rows.map((r) => `${r.key}: ${r.state}${r.again ? ' requeue_after' : ''}`);
+  }
+
+  /** What the project's tasks went through since a seq: `queued a/sender procedure release`. */
+  async events(after: number): Promise<string[]> {
+    const { rows } = await database.db.execute<{ type: string; key: string; reason: string }>(sql`
+      SELECT e.type, coalesce(e.payload->>'modelKey', 'main') AS key, e.payload->>'reason' AS reason
+      FROM event e JOIN project p ON p.id = e.project_id
+      WHERE p.key = ${this.f.key} AND e.seq > ${after}
+        AND e.type IN ('analysis.queued', 'analysis.failed', 'analysis.cancelled') ORDER BY e.seq`);
+    return rows.map((r) => `${r.type.replace('analysis.', '')} ${r.key} ${r.reason}`);
+  }
+
+  async lastSeq(): Promise<number> {
+    const { rows } = await database.db.execute<{ seq: number }>(
+      sql`SELECT last_seq::int AS seq FROM project WHERE key = ${this.f.key}`,
+    );
+    return rows[0]?.seq ?? 0;
+  }
+
+  /** The open questions agents' work raises, as a server lists them. */
+  async questions(server: TestApp): Promise<string[]> {
+    const page = await json<{ items: { source: string; subject: { id: string } }[] }>(
+      await server.asOwner(`${this.f.base}/open-questions?limit=200`),
+    );
+    return page.items
+      .filter((q) => q.source === 'gap' || q.source === 'unsure')
+      .map((q) => `${q.source} ${q.subject.id}`)
+      .sort();
+  }
+}
+
+const OFFERED = [
+  `queued ${SENDER} procedure release`,
+  `queued ${RECEIVER} procedure release`,
+  'queued main procedure release',
+];
+
+describe('the first start after the release', () => {
+  it('offers every live model and the chain once, and a later start nothing', async () => {
+    const r = await ReleaseFixture.create('idle');
+    // A deleted model has nothing to judge.
+    expect((await t.putModel('idle', 'c/gone', SENDER_XML)).status).toBe(201);
+    const { items } = await json<{ items: { id: string; key: string }[] }>(
+      await r.f.owner(`${r.f.base}/models`),
+    );
+    const gone = items.find((m) => m.key === 'c/gone')?.id ?? '';
+    expect((await r.f.owner(`${r.f.base}/models/${gone}`, { method: 'DELETE' })).status).toBe(204);
+    for (const left of await claimPlacement(r.old, { projectId: 'idle' })) {
+      await submitPlacement(r.old, left.taskId, placementSubmission(left, []));
+    }
+    const before = await r.lastSeq();
+
+    // The procedures alone queue nothing, and what agents asked leaves the list with them.
+    const asked = [`gap ${TRIGGER.from}`, `unsure ${P_SEND}`];
+    expect(await r.questions(t)).toEqual(asked);
+    expect(await r.questions(updated)).toEqual([]);
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 0, failed: [] });
+    expect(await r.events(before)).toEqual([]);
+
+    await r.list();
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+    expect(await r.events(before)).toEqual(OFFERED);
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 0, failed: [] });
+    expect(await r.events(before)).toEqual(OFFERED);
+
+    // The agents' run judges everything once, and their questions are back.
+    await r.work(r.agent, RELATIONS, PLACEMENTS);
+    expect(await r.questions(updated)).toEqual(asked);
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 0, failed: [] });
+    expect(await r.events(before)).toEqual(OFFERED);
+  });
+
+  it('keeps a queued task, and has a claimed one submitted under its version, with one follow-up', async () => {
+    const r = await ReleaseFixture.create('claimed');
+    const requeued = async (body: Record<string, unknown>) =>
+      json(
+        await r.f.owner(`${r.f.base}/analyses/requeue`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      );
+    await requeued({ modelKeys: [SENDER, RECEIVER] });
+    const [first] = await claim(r.old, { projectId: 'claimed', modelKey: SENDER });
+    // A changed step is due again, before the update as well.
+    const saved = await r.f.owner(chainPath('claimed', '/content'), {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        'if-match': '"r1"',
+      },
+      body: JSON.stringify(
+        chain({
+          steps: [
+            { id: 'step-lager', name: 'Lager und Versand' },
+            { id: 'step-vertrieb', name: 'Vertrieb' },
+          ],
+        }),
+      ),
+    });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const [chained] = await claimPlacement(r.old, { projectId: 'claimed' });
+    if (!first || !chained) throw new Error('nothing claimed');
+    expect([first.procedure, chained.procedure]).toEqual([
+      RELATIONS_PROCEDURE,
+      PLACEMENTS_PROCEDURE,
+    ]);
+
+    const before = await r.lastSeq();
+    await r.list();
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+    expect(await r.events(before)).toEqual([]);
+    expect(await r.tasks()).toEqual([
+      `${SENDER}: claimed requeue_after`,
+      `${RECEIVER}: queued`,
+      'main: claimed requeue_after',
+    ]);
+
+    // Their agents hand in what they judged under the version their claim named.
+    await submit(
+      r.agent,
+      first.taskId,
+      submission(first, [link(MESSAGE)], { noLinks: [noLink(TRIGGER)] }),
+    );
+    const placed = placementSubmission(chained, [place('step-lager', P_RECEIVE)], {
+      unsure: [DOUBT],
+    });
+    expect((await submitPlacement(r.agent, chained.taskId, placed)).followUp).toBe(true);
+    expect(await r.events(before)).toEqual([
+      `queued ${SENDER} procedure release`,
+      'queued main follow-up',
+    ]);
+    // The follow-up's claim is assigned both pairs again, and brings no further one.
+    const [again] = await claim(r.agent, { projectId: 'claimed', modelKey: SENDER });
+    if (!again) throw new Error('no follow-up');
+    expect(again.procedure).toEqual(RELATIONS);
+    expect(await r.f.assignment(again)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    await submit(
+      r.agent,
+      again.taskId,
+      submission(again, [link(MESSAGE)], { noLinks: [noLink(TRIGGER)], procedure: RELATIONS }),
+    );
+    const [chainedAgain] = await claimPlacement(r.agent, { projectId: 'claimed' });
+    if (!chainedAgain) throw new Error('no follow-up of the chain');
+    const done = placementSubmission(chainedAgain, [place('step-lager', P_RECEIVE)], {
+      unsure: [DOUBT],
+      procedure: PLACEMENTS,
+    });
+    expect((await submitPlacement(r.agent, chainedAgain.taskId, done)).followUp).toBe(false);
+    expect(await r.tasks()).toEqual([`${RECEIVER}: queued`]);
+  });
+
+  it('offers a task whose last lease ran out, which nobody could claim again', async () => {
+    const r = await ReleaseFixture.create('expired');
+    expect((await t.putModel('expired', 'c/other', SENDER_XML)).status).toBe(201);
+    // The upload made the chain due, too: judged, so nothing below claims in the project.
+    for (const left of await claimPlacement(r.old, { projectId: 'expired' })) {
+      await submitPlacement(r.old, left.taskId, placementSubmission(left, []));
+    }
+    const body = { projectId: 'expired', modelKey: 'c/other' };
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      expect(await claim(r.old, body)).toHaveLength(1);
+      clock.advance((LEASE_MINUTES + 1) * 60_000);
+    }
+    const before = await r.lastSeq();
+    await r.list();
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+    expect((await r.events(before)).filter((e) => e.includes('c/other'))).toEqual([
+      `failed c/other lease expired ${MAX_ATTEMPTS} times`,
+      'queued c/other procedure release',
+    ]);
+    expect(await claim(r.agent, body)).toHaveLength(1);
+  });
+
+  it('keeps a failing project on the list, for the next start, and does the others', async () => {
+    const broken = await ReleaseFixture.create('broken');
+    const next = await ReleaseFixture.create('next');
+    await broken.list();
+    await next.list();
+    const brokenId = await broken.id();
+    expect(brokenId < (await next.id())).toBe(true);
+    const before = { broken: await broken.lastSeq(), next: await next.lastSeq() };
+    // The chain's task, the last thing the step writes: the models' tasks go with it.
+    await database.db.execute(
+      sql.raw(`
+        CREATE FUNCTION test_break_offer() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN RAISE EXCEPTION 'broken'; END $$;
+        CREATE TRIGGER test_break_offer BEFORE INSERT ON analysis_task FOR EACH ROW
+          WHEN (NEW.project_id = '${brokenId}' AND NEW.kind = 'placement')
+          EXECUTE FUNCTION test_break_offer();`),
+    );
+    try {
+      expect(await updated.useCases.offerRelease()).toMatchObject({
+        done: 1,
+        failed: [{ projectId: brokenId }],
+      });
+    } finally {
+      await database.db.execute(sql`DROP FUNCTION test_break_offer CASCADE`);
+    }
+    expect(await next.events(before.next)).toEqual(OFFERED);
+    expect(await broken.events(before.broken)).toEqual([]);
+    expect(await updated.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+    expect(await broken.events(before.broken)).toEqual(OFFERED);
+  });
+});

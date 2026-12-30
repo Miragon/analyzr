@@ -743,8 +743,9 @@ export async function queueAnalysis(
 
 /**
  * After pipeline judgements were withdrawn outside an analysis (a revoked
- * token, `withdraw_proposal`) or outdated by a human note (M6 S5b,
- * `requeueNotedRelations`), the live models among `modelKeys` judge
+ * token, `withdraw_proposal`), outdated by a human note (M6 S5b,
+ * `requeueNotedRelations`) or by the procedures of a release (S7,
+ * `offerRelease`), the live models among `modelKeys` judge
  * their pairs again: a model without an open task gets a queued one, a
  * claimed task gets `requeue_after` (its submit queues a follow-up, since
  * its claim may have skipped the lost pairs or did not show the note); a
@@ -776,7 +777,9 @@ export type RelationsQueueReason =
   /** A human noted a pair since the claim that judged it (M6 S5b). */
   | 'human note'
   /** The one-time step after S5b's migration: notes written before it. */
-  | 'server start';
+  | 'server start'
+  /** The one-time step after S7's migration: every model under the release's procedure. */
+  | 'procedure release';
 
 /** Inserts a queued `relations` task for `revision` and records `analysis.queued`. */
 export async function queueTask(

@@ -99,6 +99,7 @@ import {
   type ProposalContext,
 } from '../proposals.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
+import { sameProcedure } from '../status.ts';
 import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { trustByModel } from '../trust.ts';
 import {
@@ -558,10 +559,11 @@ const TASK_STATES = ['queued', 'claimed', 'done', 'failed', 'cancelled'] as cons
 /**
  * Turns claimed tasks whose lease expired at the last attempt into `failed`
  * (with `analysis.failed`, noticed by `actor`). Nothing runs on a timer
- * (CONCEPT §3): the claim, the pending count and a requeue call this inside
- * their writing transaction, after locking the projects.
+ * (CONCEPT §3): the claim, the pending count, a requeue and the step that
+ * offers a release (`offerRelease`) call this inside their writing
+ * transaction, after locking the projects.
  */
-async function failExpiredTasks(
+export async function failExpiredTasks(
   tx: Tx,
   actor: Actor,
   projectIds: readonly ProjectId[],
@@ -1455,7 +1457,11 @@ export function analysisUseCases(deps: UseCaseDeps) {
             actor,
             project.id,
             task,
-            late ? 'human note' : 'judgement withdrawn',
+            late
+              ? 'human note'
+              : sameProcedure(body.procedure, procedure)
+                ? 'judgement withdrawn'
+                : 'procedure release',
           );
         }
         return result;
@@ -1682,9 +1688,10 @@ async function requeueChain(
 
 /**
  * The follow-up of a task whose claim relied on a judgement that was
- * withdrawn or outdated by a human note meanwhile (`requeue_after`), or
- * that judged a pair without a note written since: a new queued task for the
- * model's head, whose claim judges those pairs.
+ * withdrawn or outdated by a human note meanwhile (`requeue_after`), that
+ * judged a pair without a note written since, or that was made under the
+ * procedure of an earlier release (S7): a new queued task for the model's
+ * head, whose claim judges those pairs.
  */
 async function queueFollowUp(
   tx: Tx,

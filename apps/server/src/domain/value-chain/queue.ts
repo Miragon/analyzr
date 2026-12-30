@@ -61,7 +61,9 @@ export type PlacementQueueReason =
   | 'human note'
   | 'follow-up'
   | 'requeue'
-  | 'server start';
+  | 'server start'
+  /** The one-time step after S7's migration: the chain under the release's procedure. */
+  | 'procedure release';
 
 /** Triggers that a claimed task defers to its submission (`requeue_after`). */
 const DEFERRED: ReadonlySet<PlacementQueueReason> = new Set([
@@ -69,6 +71,7 @@ const DEFERRED: ReadonlySet<PlacementQueueReason> = new Set([
   'models changed',
   'judgement withdrawn',
   'human note',
+  'procedure release',
 ]);
 
 /** What tells which open processes are due ({@link pipelineInputs}), pure. */

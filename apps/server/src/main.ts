@@ -74,19 +74,25 @@ if (config.demo) {
       `analyzr: could not queue first placement tasks: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  // Notes written before M6 S5b (migration 0025) have the pairs they concern judged again.
-  try {
-    const { done, failed } = await useCases.requeueNotedPairs();
-    if (done > 0) console.log(`queued what earlier notes concern in ${done} project(s)`);
-    for (const { projectId, error } of failed) {
+  for (const [what, run] of [
+    // Notes written before M6 S5b (migration 0025) have the pairs they concern judged again.
+    ['what earlier notes concern', () => useCases.requeueNotedPairs()],
+    // The release of M6 S7 (migration 0028) has everything judged once under its procedures.
+    ['every model and value chain for the new procedures', () => useCases.offerRelease()],
+  ] as const) {
+    try {
+      const { done, failed } = await run();
+      if (done > 0) console.log(`queued ${what} in ${done} project(s)`);
+      for (const { projectId, error } of failed) {
+        console.error(
+          `analyzr: could not queue ${what} in ${projectId}, the next start tries again: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    } catch (err) {
       console.error(
-        `analyzr: could not queue what earlier notes concern in ${projectId}, the next start tries again: ${error instanceof Error ? error.message : String(error)}`,
+        `analyzr: could not queue ${what}: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
-  } catch (err) {
-    console.error(
-      `analyzr: could not queue what earlier notes concern: ${err instanceof Error ? err.message : String(err)}`,
-    );
   }
 }
 
