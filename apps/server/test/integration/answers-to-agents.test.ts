@@ -506,6 +506,27 @@ describe('an outside mark', () => {
     }
   });
 
+  it('keeps the follow-up of a lease in which a token was revoked and a mark given', async () => {
+    const f = await create('mark-revoked-in-lease');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const { id, secret } = await t.createToken(f.key, ['analyzr:read', 'analyzr:propose']);
+    const other = asAgent(t, secret);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    await f.submit(other, await f.claim(other, SENDER), [], [], [gap(MESSAGE.from)]);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    const c = await f.claim(agent, SENDER);
+    const res = await f.owner(`${f.base}/agent-tokens/${id}`, { method: 'DELETE' });
+    expect(res.status, await res.clone().text()).toBe(204);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    await f.submit(agent, c, [link(MESSAGE)], [noLink(TRIGGER)], [gap(TRIGGER.from)]);
+    expect((await f.queuedBy()).at(-1)).toBe(`${SENDER}: human note`);
+    await withdraw();
+    // The mark is gone, the revoked token's gap is still nobody's.
+    expect(await f.open()).toHaveProperty([SENDER]);
+    expect(await cancelled(f)).toEqual([]);
+  });
+
   it('keeps a task of a model without pairs while a note waits at its gap', async () => {
     const f = await create('mark-gap-noted');
     const agent = await f.agent();

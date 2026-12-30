@@ -83,6 +83,7 @@ import {
   type CandidatePassOutcome,
   type ChainTaskDetail,
   type ModelTaskDetail,
+  type ModelTaskRecord,
   type NoLinkRecord,
   type ProjectRecord,
   type RelationRecord,
@@ -1456,7 +1457,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         const late =
           deferred || gapAnswered || [...missed.keys()].some((key) => !judgedSince.has(key));
         if (task.requeueAfter || late) {
-          await queueFollowUp(
+          const followUp = await queueFollowUp(
             tx,
             actor,
             project.id,
@@ -1467,6 +1468,11 @@ export function analysisUseCases(deps: UseCaseDeps) {
                 ? 'judgement withdrawn'
                 : 'procedure release',
           );
+          // Both: withdrawing the mark must not cancel what the other cause needs. Where the
+          // answer alone had set the flag, that costs a run that finds nothing.
+          if (task.requeueAfter && late && followUp) {
+            await tx.tasks.setRequeueAfter(project.id, followUp.id);
+          }
         }
         return result;
       });
@@ -1698,7 +1704,7 @@ async function requeueChain(
  * withdrawn or outdated by a human note meanwhile (`requeue_after`), that
  * judged a pair without a note written since, or that was made under the
  * procedure of an earlier release (S7): a new queued task for the model's
- * head, whose claim judges those pairs.
+ * head, whose claim judges those pairs; `null` where the model is gone.
  */
 async function queueFollowUp(
   tx: Tx,
@@ -1706,11 +1712,11 @@ async function queueFollowUp(
   projectId: ProjectId,
   task: ModelTaskDetail,
   reason: RelationsQueueReason,
-): Promise<void> {
+): Promise<ModelTaskRecord | null> {
   const model = await tx.models.findInProject(projectId, task.modelId);
-  if (!model?.headRevisionId) return;
+  if (!model?.headRevisionId) return null;
   const head = await tx.revisions.findInProject(projectId, model.id, model.headRevisionId);
-  if (head) await queueTask(tx, actor, projectId, model, head, reason);
+  return head ? queueTask(tx, actor, projectId, model, head, reason) : null;
 }
 
 /** The model of a claimed task: its head, or (deleted meanwhile) the task's revision. */
