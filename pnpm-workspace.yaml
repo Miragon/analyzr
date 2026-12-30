@@ -34,10 +34,11 @@ allowBuilds:
 overrides:
   vite: 8.4.6
   hono: 4.13.28
-  '@hono/node-server': 2.1.13
+  '@hono/node-server': 2.2.0
   'zod@4': 4.6.7
   # `pnpm audit` fixes in transitive packages (2026-12-07, semver 2026-12-21,
-  # postcss-selector-parser 2026-12-27, esbuild 2026-12-29).
+  # postcss-selector-parser 2026-12-27, esbuild 2026-12-29, minimatch
+  # 2026-12-30).
   # Each is the newest patch, at least three days old (Dependabot's patch
   # cool-down), of the first release line that fixes the advisories, keyed by
   # major so that a parent moving to the next major is not held back. Remove an
@@ -77,6 +78,10 @@ overrides:
   # takes ~0.18.20, but drizzle-kit never loads it; 0.25.12 is the esbuild
   # drizzle-kit itself uses.
   'esbuild@0.18': 0.25.12
+  # minimatch 11.0.22 (GHSA-p9q2-3w37-w9wr, since 2026-12-30: superlinear CPU
+  # when compiling a crafted pattern): eslint, @eslint/config-array,
+  # typescript-eslint and shadcn's CLI (through ts-morph) take ^11.
+  'minimatch@11': 11.0.28
 
 # Exact versions only: `pnpm add` writes "1.2.3", never "^1.2.3".
 saveExact: true
