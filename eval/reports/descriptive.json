@@ -17,7 +17,7 @@
     "Modellers draw such an exchange as a task (tasks); they keep message start, end and boundary events, and catches after an event-based gateway, as events.",
     "Message flows to black-box pools carry no name; the layout of added pools and flows is generated (pools below the diagram).",
     "People name what they draw in their own words, often leave a call activity without a target and a subprocess without content (own-words; in the public BPMN MIWG exports 79 of 163 call activities have no target, and of 110 empty subprocesses one stands for another diagram).",
-    "Element ids survive the export unchanged (as the integrate skill requires, M6 §3.4); labels and documentation are the corpus texts."
+    "Element ids survive the export unchanged (as the integrate skill requires, M6 §3.4); labels and documentation are the corpus texts. Nothing scored here reads an id, but the corpus's say what an element was and sometimes whom it calls (`Call_Mahnwesen`), so an agent must not see them."
   ],
   "factsEffects": [
     "engine-stripped copies a C8 FEEL call target (`=expr`) verbatim into `calledElement`. Without an engine, facts v1 treats only a JUEL expression there as dynamic, so such a call counts as a static target: an unresolved call instead of a dynamic one. The shift of unresolved-call and dynamic-call in engine-stripped is this facts gap, not tool behaviour; `descriptive.test.ts` pins it until a facts version fixes it.",
@@ -878,8 +878,8 @@
             "compatible": 1094
           },
           "claim": {
-            "meanBytes": 30943,
-            "maxBytes": 58552,
+            "meanBytes": 30945,
+            "maxBytes": 58546,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },

@@ -8,13 +8,14 @@
 // variants of lib/descriptive.mjs (engine-stripped, descriptive, pools,
 // tasks, no-docs) and own-words beside them (the context from the unchanged
 // models' facts, never from expected.yaml), extract the facts of each variant
-// (an extractor warning is an error, but for a call without a target), run the rule tier and the candidate generation, score them
-// against expected.yaml (src/score.ts), estimate each model's claim input
+// (an extractor warning is an error, but for own-words' calls without a
+// target), run the rule tier and the candidate generation, score them against
+// expected.yaml (src/score.ts), estimate each model's claim input
 // (src/claim-estimate.ts) and write eval/reports/descriptive.{md,json}. The
 // report and the console show a holdout landscape as its headline view only
 // (holdout.ts: per variant the bucketed must_link coverage). Report only, no
 // threshold.
-// Exit codes: 0 written; 1 a transform or the extraction failed (an extractor
+// Exit codes: 0 written; 1 a transform or the extraction failed (such a
 // warning included); 2 a usage error.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';

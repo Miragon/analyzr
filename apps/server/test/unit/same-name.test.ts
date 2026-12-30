@@ -527,7 +527,7 @@ describe('nordwind-handel as drawings without calls or messages', () => {
     // for the 31 subprocesses that stand for nothing.
     const own = inputs.get('own-words');
     if (!own) throw new Error('variant missing');
-    expect(own.projectFacts.models.flatMap((m) => m.emptyBoxes ?? [])).toHaveLength(82);
+    expect(own.projectFacts.models.flatMap((m) => m.emptyBoxes ?? [])).toHaveLength(76);
     expect(buildOpenQuestions(own).items.filter((q) => q.actions.some((a) => a.sameName))).toEqual(
       [],
     );

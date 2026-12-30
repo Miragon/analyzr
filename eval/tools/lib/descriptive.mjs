@@ -1,6 +1,6 @@
 // eval:descriptive (M6 §3.11): deterministic transforms that turn an
 // executable Camunda model into the BPMN a descriptive modelling tool
-// exports. They apply cumulatively, in VARIANTS order:
+// exports. They apply cumulatively, in CUMULATIVE order:
 //
 // - engine-stripped: the Camunda namespaces (camunda, zeebe, modeler) and
 //   everything in them removed, so @analyzr/bpmn-facts finds no engine; a C8
@@ -27,13 +27,16 @@
 //
 // - own-words: every call keeps its own label, and every second one stays a
 //   call activity without a target; a pool is named by its partner's
-//   department; and in every model one activity that stands for nothing else
-//   becomes a subprocess without content, as people leave them (of the public
-//   MIWG exports' 110 empty subprocesses one stood for another diagram).
+//   department, or by nothing that tells who it is; and in every model one
+//   activity that stands for nothing else becomes a subprocess without
+//   content, as people leave them (of the public MIWG exports' 110 empty
+//   subprocesses one stood for another diagram).
 //
 // Element ids never change, so refs stay comparable with expected.yaml (only
 // the message and signal definitions and the event definitions of converted
-// events disappear). What a transform needs from the whole landscape (callee
+// events disappear). The corpus's ids say what an element was (`Call_…`,
+// `Task_…`) and some of them whom it calls, so whoever has an agent read a
+// variant gives it neutral ids first (M6 §3.12). What a transform needs from the whole landscape (callee
 // names, message partners) comes in as a TransformContext computed from the
 // original facts (src/descriptive-context.ts); the transforms read nothing
 // else. Parsing and writing go through bpmn-moddle without engine extensions
@@ -117,7 +120,8 @@ function containers(definitions) {
   const walk = (container) => {
     for (const el of container.flowElements ?? []) {
       byId.set(el.id, container);
-      if (el.$type === 'bpmn:SubProcess') walk(el);
+      // A subprocess of any type: also a transaction and an ad-hoc one.
+      if (el.flowElements) walk(el);
     }
   };
   for (const p of (definitions.rootElements ?? []).filter((r) => r.$type === 'bpmn:Process')) walk(p);
@@ -428,7 +432,7 @@ const LEAF_ACTIVITY = new Set([
 ]);
 
 /** Properties of tasks a subprocess does not have. */
-const TASK_ONLY = ['implementation', 'operationRef', 'script', 'scriptFormat', 'renderings', 'ioSpecification'];
+const TASK_ONLY = ['implementation', 'operationRef', 'script', 'scriptFormat', 'renderings'];
 
 /**
  * The first named leaf activity of the model without a message flow becomes a

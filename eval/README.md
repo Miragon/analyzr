@@ -133,10 +133,13 @@ the call targets and message names the variants strip. `own-words`, the variant
 beside the cumulative ones, is the other case (M6 §3.12): it changes what
 `tasks` changes, but every call keeps its own label, every second one stays a
 call activity without a target, a pool is named by the partner's department
-(the first folder of its model), and in every model one task that talks to no
-pool becomes a subprocess without content that stands for nothing. An
-endpoint without a partner by name gets one pool „Externer Partner“, so no pool
-carries a message name. Per variant (and the unchanged models) and per relation
+(the first folder of its model) or, where that is the model's own or nobody
+knows the partner, „Andere Stelle“, and in every model one task that talks to
+no pool becomes a subprocess without content that stands for nothing. In the
+cumulative variants an endpoint without a partner by name gets one pool
+„Externer Partner“, so no pool carries a message name. The element ids still
+say what an element was and sometimes whom it calls (`Call_Mahnwesen`), so an
+agent that is to read a variant gets neutral ids. Per variant (and the unchanged models) and per relation
 type it reports must_link coverage among rules ∪ candidates (the
 eval:candidates metric), within key/lexical candidates and within the rule
 tier, the rule tier's acceptances with their precision and how many decision
@@ -145,14 +148,15 @@ size per model against the 100 KB budget (`src/claim-estimate.ts`: the input
 `renderClaimInput` renders on a fresh import, every candidate listed, without
 `judged` and `skip`; the server's unit test `claim-estimate.test.ts` requires
 the same bytes) and the findings, and writes `reports/descriptive.{md,json}`.
-The report header lists the tool behaviour the variants assume, all of it still
-to verify against real exports, and the facts v1 effects that are not tool
+The report header lists the tool behaviour the variants assume, still to verify
+against real exports but for the counts behind `own-words` (M6 §3.12), and the facts v1 effects that are not tool
 behaviour: a C8 FEEL call target (`=expr`) that engine-stripped moves into
 `calledElement` counts as a static target in a file without an engine (facts v1
 checks only JUEL there), so engine-stripped shows an unresolved call where the
 original has a dynamic one; `descriptive.test.ts` pins this until a facts
 version fixes it. Report only, no threshold; exit 1 when a transform fails or
-yields BPMN the extractor warns about, 2 on a usage error; `--out <dir>`,
+yields BPMN the extractor warns about (but for own-words' calls without a
+target), 2 on a usage error; `--out <dir>`,
 `--no-write` and landscape names as for eval:candidates. CI requires the
 committed report to match a fresh run, so a change to the facts, the rule tier,
 the claim renderer or the corpus regenerates it. The holdout appears as its

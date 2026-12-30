@@ -113,8 +113,9 @@ export interface VariantModel {
   xml: string;
 }
 
-/** Facts of a variant's models; every extractor warning is counted, but for a call without a target (own-words draws some). */
+/** Facts of a variant's models; every extractor warning is counted, but for the calls without a target own-words draws. */
 export async function variantFacts(
+  variant: VariantName,
   models: readonly VariantModel[],
 ): Promise<{ projectFacts: ProjectFacts; engines: Map<string, 'c7' | 'c8' | null>; warnings: number }> {
   const extracted = await Promise.all(models.map((m) => extractFacts(m.xml, { modelKey: m.key })));
@@ -129,7 +130,9 @@ export async function variantFacts(
       })),
     },
     engines: new Map(extracted.map((r) => [r.modelKey, r.engine])),
-    warnings: extracted.reduce((n, r) => n + r.warnings.filter((w) => w.code !== 'call-without-target').length, 0),
+    warnings: extracted
+      .flatMap((r) => r.warnings)
+      .filter((w) => variant !== 'own-words' || w.code !== 'call-without-target').length,
   };
 }
 
@@ -142,7 +145,7 @@ export async function scoreVariant(
   expected: Expected,
   models: readonly VariantModel[],
 ): Promise<{ result: VariantResult; byTag: Map<string, { mustLink: number; covered: number }> }> {
-  const { projectFacts, engines, warnings } = await variantFacts(models);
+  const { projectFacts, engines, warnings } = await variantFacts(variant, models);
   const rules = runRules(projectFacts);
   const candidates = generateCandidates(projectFacts);
   const score = scoreLandscape({ meta, expected, facts: projectFacts, rules, candidates, baseline: [], extraEvents: [] });

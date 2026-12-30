@@ -109,7 +109,7 @@ end to end](#verified-end-to-end) lists exactly what was run and what was not.
 | `eval:candidates` | working; passes on `nordwind-handel` (dev) and `stadtwerke-auental` (holdout); report in `eval/reports/candidates.md` |
 | `eval:replay` | working; scores the relations recordings in `eval/recordings` against `expected.yaml` (precision, recall and F1 per type and tag, must_not_link hits, questions, no-links, pairs judged twice, uncovered pairs) and, since M4 S5, the placement recordings against `expected-placements.yaml` (on the golden chain only; recall@1 next to `baseline-prefix/1`); a holdout recording as its headline ranges only ([holdout headline view](../eval/README.md#holdout-headline-view)); report in `eval/reports/replay.md` with both live gates (it reports them, `eval:live` enforces them) |
 | `eval:placements` (M4 S4): the golden value chains against the process facts (validator, coverage, every key-tier rule proposal a must or may), the rule tier and `baseline-prefix/1` with and without votes scored; the holdout as gate status and headline ranges only ([below](#value-chain-and-placements-m4)) | working; passes on `nordwind-handel` (dev) and `stadtwerke-auental` (holdout); report in `eval/reports/placements.md` |
-| `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), since M6 §3.12 own-words beside them (nothing named after what was stripped), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
+| `eval:descriptive` (M6 S3a): five cumulative, deterministic transforms of the corpus models as descriptive tools would export them (engine-stripped, descriptive, pools, tasks, no-docs), since M6 §3.12 own-words beside them (no box named after what was stripped), each scored like `eval:candidates`, with the estimated claim input size per model; the holdout as headline ranges per variant only ([Tests](#tests)) | working; report only (no threshold), report in `eval/reports/descriptive.md`; the claim estimate is pinned to `renderClaimInput` by a server test |
 | `eval:network` (M5 S2, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §6.1 and §9 "S2 as delivered"; [Tests](#tests)): the process network's layout with the product's code (`projectNetwork`, `@analyzr/contracts/network-layout`) and elkjs 0.12.2 in a worker thread; the rule tier's network per landscape, the event-253 fixture, a stress variant and synthetic landscapes at the overview cap; checks G1 to G6 and determinism; the holdout as `NETWORK_HEADLINES` only | working; console only (no report while M6 §7 freezes the reports); passes on `nordwind-handel` and the holdout; in CI |
 | Process network over REST (M5 S3, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §3.5 and §9 "S3 as delivered"; [below](#process-network-over-rest-m5-s3)): `getProcessNetwork`, `getNetworkImpact` and `traceNetworkPaths` over S1's pure core, `headTopology` (the head facts at the relations' and flows' ends and the findings' refs, in the read's snapshot), `NetworkMemo` (64 projects, 64 MiB, 8 MiB per entry), the ETag `"s<seq>-n<NETWORK_VERSION>"` with a 304 after the policy check and the project row | working over REST, read by the web's map (M5 S4, S5); integration tests on the event-253 fixture, a collaboration, S1's hub, at both read bounds and past every bound; its contracts in the integrate plugin 0.1.14; over MCP since S7 (`impact_of`, `trace_landscape_path`) |
 | The process network map in the web (M5 S4, [M5-PROCESS-MAP.md](M5-PROCESS-MAP.md) §4 and §9 "S4 as delivered"): `/projects/$project/network` with `validateSearch` in the entry and the page in a lazy chunk; the panel's overview, process and edge views, „Prozess suchen …“, „Status“, „Art“, „Netz \| Liste“ with the list and its paging, every state of §4.9 with the layout budget, and the ways in from the tab „Prozessnetz“ (since decision 56, a button on „Übersicht“ before), the search on „Übersicht“, the model view and the review screen (`from=network&process=<ref>&map=<the map's state>`); the canvas behind a types-only contract (`components/network/network-canvas-types.ts`) and the free canvas (`components/network/free-canvas.ts`), ESLint refusing any other static import of the canvas folder; the canvas `components/network/canvas/` (diagram-js with its own renderer, overlays, selection and zoom; elk-api with `elk-worker.min.js?url`, the layout cache per page session; the focus view on S2's `focusLayout`; the names by zoom of decisions 47 and 48, one line of 11 px from 0.3 up to 0.85 with the open ends as a tag of their number inside the box and „2×“ on or 2 px beside its line, two lines and „2 offen“ from 0.85, no name or open ends below 0.3, the text rows at 11 px where they fit their row, overlays that let clicks through but for „2×“, no drawing below 0.3 but a focus view whose fit needs less, lines at least 1 px wide on screen, owner decision 55; `.analyzr-net` CSS from the Miragon tokens with diagram-js' look reset) | working ([below](#process-network-map-in-the-web-ui-m5-s4)); jsdom tests with the canvas mocked (`network-page.test.tsx`) and with the diagram and ELK stubbed (`network-canvas.test.tsx`, `network-canvas-lib.test.ts`), the real diagram-js on a stubbed SVG geometry (`network-diagram.test.ts`), `theme.test.ts`, `bpmn-io-look.test.ts`, the bundle guard (at S4: entry 235.0 KB; map-only code 25.1 KB, now 32.9 of 33 KB; the ELK worker 467.1 of 480 KB); Playwright with Chromium's sandbox on an agent-owned `analyzr-m5` at event 253: `network-harness` (5), `network.spec` (10, now 41), `ui-load` (32, the map's own budget), `smoke` (5), `value-chain.spec` (16) and `demo.spec` on a demo stack of its own with `nordwind-handel` only (10) |
@@ -809,7 +809,7 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm eval:replay` | scores the recordings in `eval/recordings` against `expected.yaml` and evaluates the live gate; writes `eval/reports/replay.{md,json}`, exit 1 only for an unreadable recording, whatever the gate says, 2 on a usage error (an unknown option, a named `--recordings` directory that does not exist) ([below](#simulation-agent-and-evalreplay-m2)) |
 | `pnpm eval:live --project <key> [--landscape <name>] [--url] [--token] [--agent] [--out] [--corpus] [--gaps] [--no-write] [--json]` | records a live run from the project's stored submissions in `eval/recordings/<procedure>@<version>/<token name>/<llmModel>/<landscape>.jsonl`, scores it and checks the live gate; token: the run's agent token or the owner key (`ANALYZR_TOKEN`); exit 1 when a gate fails or on a runtime error, 2 on a usage error ([below](#live-runs-evallive-and-the-live-gate-m3)) |
 | `pnpm eval:placements [--out <dir>] [--no-write] [landscape…]` | the LLM-free placement eval (M4 §6): per scored landscape the validator, golden placements = process facts, every key-tier rule proposal a must or may; scores the rule tier and `baseline-prefix/1` (with and without votes); writes `eval/reports/placements.{md,json}` (the holdout as gate status and headline ranges only); exit 1 if a gate fails or golden data cannot be read, 2 on a usage error or a validator that cannot run ([below](#value-chain-and-placements-m4)) |
-| `pnpm eval:descriptive [--out <dir>] [--no-write] [landscape…]` | M6 §3.11: five cumulative, deterministic transforms of every scored landscape's models (`engine-stripped`, `descriptive`, `pools`, `tasks`, `no-docs`) and `own-words` beside them (M6 §3.12), each scored like `eval:candidates`: must_link coverage among rules ∪ candidates, within key/lexical and within the rule tier, rule-tier acceptances and their precision, acceptances under decision 24.2, candidate volume, estimated claim input size against 100 KB, findings, per relation type; writes `eval/reports/descriptive.{md,json}` (the holdout as headline ranges per variant only); report only: exit 1 when a transform fails or yields BPMN the extractor warns about, 2 on a usage error ([eval/README.md](../eval/README.md)) |
+| `pnpm eval:descriptive [--out <dir>] [--no-write] [landscape…]` | M6 §3.11: five cumulative, deterministic transforms of every scored landscape's models (`engine-stripped`, `descriptive`, `pools`, `tasks`, `no-docs`) and `own-words` beside them (M6 §3.12), each scored like `eval:candidates`: must_link coverage among rules ∪ candidates, within key/lexical and within the rule tier, rule-tier acceptances and their precision, acceptances under decision 24.2, candidate volume, estimated claim input size against 100 KB, findings, per relation type; writes `eval/reports/descriptive.{md,json}` (the holdout as headline ranges per variant only); report only: exit 1 when a transform fails or yields BPMN the extractor warns about (but for own-words' calls without a target), 2 on a usage error ([eval/README.md](../eval/README.md)) |
 | `pnpm eval:network [landscape…]` | M5 §6.1: the process network's layout per scored landscape (the rule tier's network; on `nordwind-handel` also the event-253 fixture; a stress variant with every candidate pair, reported) and synthetic landscapes at the overview cap, laid out with `@analyzr/contracts/network-layout` and elkjs in a worker thread; checks G1 to G6 and determinism with every number for dev landscapes, the holdout as `NETWORK_HEADLINES` only; console only; exit 1 when a gated check fails, 2 on a usage error. `node src/network.ts --dev` (in `eval/tools`) leaves out holdout-split landscapes, `--grid` runs the grid of the overview cap, `--placement <strategy>` another ELK node placement ([eval/README.md](../eval/README.md)) |
 | `pnpm --filter @analyzr/eval-tools spike:network-worker` | M5 S2's ELK worker spike: elk-api and the pin's `elk-worker.min.js` under the server's `securityHeaders()` in Playwright's Chromium, headless and sandboxed ("Process network layout" under [Conventions](#conventions)); by hand, out of CI |
 | `pnpm agent-sim [options]` | the simulation agent `analyzr-agent-sim` from the checkout (`ANALYZR_URL`, `ANALYZR_TOKEN`; `--help`) |
@@ -6862,19 +6862,19 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 - `pnpm eval:descriptive` (M6 S3a; `eval/tools/src/descriptive.ts`, `descriptive-context.ts`,
   `descriptive-score.ts`, `descriptive-report.ts`, `claim-estimate.ts`, the transforms in
   `lib/descriptive.mjs`) measures how much of the LLM-free relation finding survives descriptive
-  models; no threshold, and an extractor warning on any variant fails it. Its results are in
-  [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §3.11.
-  `eval/tools/test/descriptive.test.ts` covers the transform context (callees and partners from the model files), each variant on
-  synthetic models (engine null with the call target kept; a C8 FEEL target taken for a static one
-  by facts v1, pinned as a facts gap; collapsed subprocesses named after the callee, no
-  `messageRef` or `signalRef`; message flows to black-box pools, a reused pool, two partners,
-  start, boundary and end events kept; tasks; no documentation; own-words without any name from a
-  stripped target or message; determinism), every corpus model
-  (a plain round trip keeps the facts; every variant extracts without warnings, with complete DI
-  and every element id), the holdout headline view (a synthetic holdout landscape, and the real
-  holdout's keys and bucket bounds, printing key names and PASS/FAIL only) and a deterministic report. The
-  server's unit test `claim-estimate.test.ts` requires `renderClaimInput` to render the estimate's
-  bytes for every dev model.
+  models; no threshold, and an extractor warning on any variant fails it, but for own-words' calls
+  without a target. Its results are in [M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md)
+  §3.11. `eval/tools/test/descriptive.test.ts` covers the transform context (callees and partners
+  from the model files), each variant on synthetic models (engine null with the call target kept; a
+  C8 FEEL target taken for a static one by facts v1, pinned as a facts gap; collapsed subprocesses
+  named after the callee, no `messageRef` or `signalRef`; message flows to black-box pools, a reused
+  pool, two partners, start, boundary and end events kept; tasks; no documentation; own-words
+  without any name from a stripped target or message; determinism), every corpus model (a plain
+  round trip keeps the facts; every variant extracts without warnings but for own-words' calls
+  without a target, with complete DI and every element id), the holdout headline view (a synthetic
+  holdout landscape, and the real holdout's keys and bucket bounds, printing key names and PASS/FAIL
+  only) and a deterministic report. The server's unit test `claim-estimate.test.ts` requires
+  `renderClaimInput` to render the estimate's bytes for every dev model.
 - `pnpm eval:network` (M5 S2; `eval/tools/src/network.ts`, `network-elk.ts`,
   `network-elk-worker.ts`) checks the process network's layout, console only (M5 §6.1). It takes
   about 25 s, 20 of them the stress variant's time limit on `nordwind-handel`.
@@ -8384,26 +8384,26 @@ value chain validator), client drift check, `eval/tools` check and validate,
 (`eval/reports` and `eval/recordings` must be up to date, the live gate section included; the
 gate itself fails nothing), since M4 S4 `eval:placements` (fails on a gate; `eval/reports` must
 be up to date, with no untracked file there), since M6 S3a `eval:descriptive` (report only; it
-fails when a transform yields BPMN the extractor warns about; `eval/reports` must be up to date,
-with no untracked file there), since M5 S2 `eval:network` (fails on a gated check; console only,
-so `eval/reports` must stay unchanged), and the web build. The tests include
-`tools/integrate`'s drift test of the integrate plugin's bundled scripts (since M6 S6 also its
-generated skill texts and the Claude Desktop start prompts) and its release table. The eval steps
-print only `git diff --stat` (file names and counts), so no holdout line of a report or recording
-reaches the CI log. Job `docker`: builds the image
-and starts the Compose stack (`up -d --build --wait`), checks `/health` and `/`, runs `analyzr seed`,
-`analyzr seed --value-chains` and `analyzr status` in the container, checks that the image holds the
-golden chain files and no `expected.yaml`, `expected-placements.yaml`, `*.md`, `*.mjs` or
-`*.jsonl` under `/app/eval`, then the live check (`test:live`) against it. Job `demo` (owner
-decision 20): builds and starts `docker/compose.demo.yaml` (the seed runs in the build, so a broken seed
-fails here first), checks that the runtime image has no `eval/`, CLI or agent and only the seed
-in `/opt/analyzr-demo`, runs `analyzr-demo check`, restarts the container and checks again. Actions are
-pinned to commit SHAs. Its three jobs, "Typecheck, lint, test", "Docker image and compose
-stack" and "Read-only demo image", are the required status checks of the ruleset `main` (HANDOFF
-decision 32 (1); rulesets require checks by job name, and a job appears in the ruleset's picker
-only after it has run once). When a large pull request is opened and CI does not start (only
-CodeQL appears), close the pull request and reopen it; a `workflow_dispatch` run does not count
-as the pull request's required check.
+fails when a transform yields BPMN the extractor warns about, but for own-words' calls without a
+target; `eval/reports` must be up to date, with no untracked file there), since M5 S2 `eval:network`
+(fails on a gated check; console only, so `eval/reports` must stay unchanged), and the web build.
+The tests include `tools/integrate`'s drift test of the integrate plugin's bundled scripts (since M6
+S6 also its generated skill texts and the Claude Desktop start prompts) and its release table. The
+eval steps print only `git diff --stat` (file names and counts), so no holdout line of a report or
+recording reaches the CI log. Job `docker`: builds the image and starts the Compose stack (`up -d
+--build --wait`), checks `/health` and `/`, runs `analyzr seed`, `analyzr seed --value-chains` and
+`analyzr status` in the container, checks that the image holds the golden chain files and no
+`expected.yaml`, `expected-placements.yaml`, `*.md`, `*.mjs` or `*.jsonl` under `/app/eval`, then
+the live check (`test:live`) against it. Job `demo` (owner decision 20): builds and starts
+`docker/compose.demo.yaml` (the seed runs in the build, so a broken seed fails here first), checks
+that the runtime image has no `eval/`, CLI or agent and only the seed in `/opt/analyzr-demo`, runs
+`analyzr-demo check`, restarts the container and checks again. Actions are pinned to commit SHAs.
+Its three jobs, "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo
+image", are the required status checks of the ruleset `main` (HANDOFF decision 32 (1); rulesets
+require checks by job name, and a job appears in the ruleset's picker only after it has run once).
+When a large pull request is opened and CI does not start (only CodeQL appears), close the pull
+request and reopen it; a `workflow_dispatch` run does not count as the pull request's required
+check.
 
 `.github/workflows/demo-deploy.yml` deploys the demo to Fly.io on pushes to `main` that
 touch `apps/`, `packages/`, `eval/corpus/`, `eval/value-chains/`, `docker/`, the root package

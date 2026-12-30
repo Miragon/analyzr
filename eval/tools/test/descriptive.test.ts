@@ -16,9 +16,9 @@ import { checkDi } from '../lib/checks.mjs';
 import { CUMULATIVE, VARIANTS, roundTrip, transformModel, type Variant } from '../lib/descriptive.mjs';
 import { createModdle } from '../lib/moddle.mjs';
 import { CORPUS_DIR, loadModels } from '../src/corpus.ts';
-import { UNKNOWN_PARTNER, emptyContext, transformContexts } from '../src/descriptive-context.ts';
+import { SOME_PARTNER, UNKNOWN_PARTNER, departmentName, emptyContext, transformContexts } from '../src/descriptive-context.ts';
 import { descriptiveView, renderDescriptiveMarkdown } from '../src/descriptive-report.ts';
-import type { FindingRow, LandscapeDescriptive, VariantResult } from '../src/descriptive-score.ts';
+import { variantFacts, type FindingRow, type LandscapeDescriptive, type VariantResult } from '../src/descriptive-score.ts';
 import { consoleLines, evaluateDescriptive } from '../src/descriptive.ts';
 import { DESCRIPTIVE_HEADLINES, descriptiveHoldoutView } from '../src/holdout.ts';
 import { HOLDOUT_KEYS, keyPaths, sectionLines, strayDigitLines, strayNumbers } from './support/holdout-check.ts';
@@ -359,7 +359,8 @@ test('the transform context names callees and message partners from the model fi
       untargeted: [],
       messages: {
         Catch_Shipped: { direction: 'in', partners: ['A'] },
-        Task_Notify: { direction: 'out', partners: [UNKNOWN_PARTNER] },
+        // Not „Externer Partner“: nobody knows whether the partner is in the landscape.
+        Task_Notify: { direction: 'out', partners: [SOME_PARTNER] },
       },
     },
   });
@@ -383,6 +384,13 @@ test('the transform context names callees and message partners from the model fi
     Throw_Order: { direction: 'out', partners: ['Zentrale'] },
   });
   assert.deepEqual(exchange.get('x/lager')?.messages, { Receive_Ship: { direction: 'in', partners: ['Zentrale'] } });
+  // In own-words a partner in the model's own folder is no department of its own, and one in no
+  // folder says nothing either: never the partner's name.
+  assert.deepEqual(exchange.get('x/hub')?.ownWords.messages['Task_Ship'], { direction: 'out', partners: [SOME_PARTNER] });
+  assert.deepEqual(
+    [departmentName('finanzen/mahnwesen', 'einkauf/bestellung'), departmentName('finanzen/a', 'finanzen/b'), departmentName('mahnwesen', 'einkauf/bestellung'), departmentName('mahnwesen', 'zahlung')],
+    ['Finanzen', SOME_PARTNER, SOME_PARTNER, SOME_PARTNER],
+  );
 });
 
 test('engine-stripped removes the Camunda namespaces and keeps the call target as calledElement', async () => {
@@ -618,7 +626,7 @@ test('own-words: labels instead of the names a stripped target or message name r
     [
       // The partner's department; the call by its own label; the first task, which nobody detailed.
       ['pool B', 'subprocess Rechnung stellen', 'subprocess Auftrag prüfen'],
-      ['pool A', `pool ${UNKNOWN_PARTNER}`],
+      ['pool A', `pool ${SOME_PARTNER}`],
       ['subprocess Altsystem aufrufen'],
     ],
   );
@@ -627,6 +635,32 @@ test('own-words: labels instead of the names a stripped target or message name r
   assert.deepEqual([factOf(facts[2], 'Call_Dynamic')?.kind, factOf(facts[2], 'Call_Dynamic')?.keyRaw], ['call', '']);
   assert.deepEqual(facts.flatMap((r) => r.warnings.map((w) => [w.code, w.elementId])), [['call-without-target', 'Call_Dynamic']]);
   assert.match(order.xml, /<bpmn:documentation>Prüft den Auftrag.<\/bpmn:documentation>/);
+  // Only here are such calls no warning: elsewhere a transform has lost the target.
+  assert.equal((await variantFacts('own-words', [calls])).warnings, 0);
+  assert.equal((await variantFacts('engine-stripped', [calls])).warnings, 1);
+});
+
+test('own-words: the box for nothing keeps what the task reads, also inside a transaction', async () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${NS} id="Definitions_T" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="Process_T" name="Buchung">
+    <bpmn:property id="Property_T" name="Beleg" />
+    <bpmn:transaction id="Tx">
+      <bpmn:userTask id="Task_Book" name="Beleg buchen">
+        <bpmn:ioSpecification id="Io"><bpmn:dataInput id="Input" /><bpmn:inputSet id="Set"><bpmn:dataInputRefs>Input</bpmn:dataInputRefs></bpmn:inputSet></bpmn:ioSpecification>
+        <bpmn:dataInputAssociation id="Association"><bpmn:sourceRef>Property_T</bpmn:sourceRef><bpmn:targetRef>Input</bpmn:targetRef></bpmn:dataInputAssociation>
+      </bpmn:userTask>
+    </bpmn:transaction>
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram_T"><bpmndi:BPMNPlane id="Plane_T" bpmnElement="Process_T">
+    ${shape('Tx', 100, 100, 300, 200)}${shape('Task_Book', 180, 160, 100, 80)}
+  </bpmndi:BPMNPlane></bpmndi:BPMNDiagram>
+</bpmn:definitions>
+`;
+  const out = await transformModel(xml, emptyContext());
+  const r = await extractFacts(out['own-words'], { modelKey: 't/buchung' });
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.emptyBoxes.map((b) => b.name), ['Beleg buchen']);
 });
 
 test('no-docs removes every documentation; the transforms are deterministic', async () => {

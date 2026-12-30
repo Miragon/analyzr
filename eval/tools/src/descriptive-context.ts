@@ -8,11 +8,14 @@
 // Both names are the kind case: a collapsed subprocess carries the callee's
 // exact process name and a black-box pool the partner's exact pool name, both
 // known here only through the call targets and message names the descriptive
-// variants strip. Facts v1 reads neither, so no number of this report depends
-// on them, but the server's questions about processes of the same name do (M6
-// §3.12). own-words is the other case: no name comes from what was stripped.
-// A call keeps its label, and a pool says no more than the department of the
-// partner, the first folder of its model.
+// variants strip. Facts v1 reads neither, so no coverage, candidate or finding
+// of this report depends on them (the claim sizes do by a few bytes: a new
+// pool's id is made from its name), but the server's questions about processes
+// of the same name do (M6 §3.12). own-words is the other case: no name is
+// copied from what was stripped. A call keeps its label, and a pool says no
+// more than the partner's department, the first folder of its model, and only
+// where that is not the model's own. Which department that is, only the
+// message name tells, so it is always the right one.
 import type { ProcessInfo, ProjectFacts, Ref } from '@analyzr/contracts';
 import { indexLandscape, runRules, type ProcessEntry } from '@analyzr/relations';
 
@@ -31,12 +34,21 @@ export function poolName(p: Pick<ProcessInfo, 'name' | 'participantName' | 'proc
 }
 
 /**
- * A partner process as somebody of another department names it: „Finanzen“ for
- * a model below `finanzen/`; a model in no folder by its pool's name.
+ * Own-words' pool where nothing but the message name tells who the partner is.
+ * It claims nothing: some of these partners are in the landscape, under a
+ * message name of their own, so „Externer Partner“ would be wrong of them.
  */
-export function departmentName(modelKey: string, p: Pick<ProcessInfo, 'name' | 'participantName' | 'processId'>): string {
-  const [folder = '', ...rest] = modelKey.split('/');
-  return rest.length === 0 || folder === '' ? poolName(p) : folder.charAt(0).toUpperCase() + folder.slice(1);
+export const SOME_PARTNER = 'Andere Stelle';
+
+/**
+ * A partner's model as whoever draws `own` names it: „Finanzen“ for one below
+ * `finanzen/`, {@link SOME_PARTNER} for one in no folder or in the folder of
+ * `own` (nobody draws their own department as a pool outside).
+ */
+export function departmentName(partner: string, own: string): string {
+  const folderOf = (key: string): string => (key.includes('/') ? key.slice(0, key.indexOf('/')) : '');
+  const folder = folderOf(partner);
+  return folder === '' || folder === folderOf(own) ? SOME_PARTNER : folder.charAt(0).toUpperCase() + folder.slice(1);
 }
 
 /** The context of a model that needs nothing from the others. */
@@ -65,9 +77,9 @@ export const UNKNOWN_PARTNER = 'Externer Partner';
  *   file; its partners are the processes the rule tier pairs it with by
  *   message name (pool names, deduplicated and sorted); without such a
  *   pair, the one pool {@link UNKNOWN_PARTNER};
- * - `ownWords`: the same endpoints with the partners' departments, and every
- *   second call activity of the landscape (by ref) without a target; no
- *   callee's name.
+ * - `ownWords`: the same endpoints with the partners' departments, else the
+ *   one pool {@link SOME_PARTNER}, and every second call activity of the
+ *   landscape (by ref) without a target; no callee's name.
  */
 export function transformContexts(projectFacts: ProjectFacts): Map<string, TransformContext> {
   const index = indexLandscape(projectFacts);
@@ -116,13 +128,13 @@ export function transformContexts(projectFacts: ProjectFacts): Map<string, Trans
     for (const e of index.endpoints.message[side]) {
       if (index.messageFlowRefs.has(e.ref)) continue;
       const found = [...(partnersOf.get(e.ref) ?? [])];
-      const entry = (nameOf: (p: ProcessEntry) => string): MessagePartners => {
+      const entry = (nameOf: (p: ProcessEntry) => string, unknown: string): MessagePartners => {
         const names = [...new Set(found.map(nameOf))].sort(compareStrings);
-        return { direction: side === 'from' ? 'out' : 'in', partners: names.length > 0 ? names : [UNKNOWN_PARTNER] };
+        return { direction: side === 'from' ? 'out' : 'in', partners: names.length > 0 ? names : [unknown] };
       };
       const ctx = ctxOf(e.modelKey);
-      ctx.messages[elementIdOf(e.ref)] = entry(poolName);
-      ctx.ownWords.messages[elementIdOf(e.ref)] = entry((p) => departmentName(modelKeyOf(p.ref), p));
+      ctx.messages[elementIdOf(e.ref)] = entry(poolName, UNKNOWN_PARTNER);
+      ctx.ownWords.messages[elementIdOf(e.ref)] = entry((p) => departmentName(modelKeyOf(p.ref), e.modelKey), SOME_PARTNER);
     }
   }
   return contexts;
