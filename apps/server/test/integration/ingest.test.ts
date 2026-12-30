@@ -432,6 +432,23 @@ describe('ingest errors', () => {
     expect(await big.json()).toMatchObject({ code: 'payload-too-large' });
   });
 
+  it('takes a JSON body by its media type alone, and refuses several with 415', async () => {
+    const create = (key: string, contentType: string) =>
+      t.asOwner('/api/v1/projects', {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: JSON.stringify({ key, name: key }),
+      });
+    expect((await create('media-a', 'application/json; charset=utf-8')).status).toBe(201);
+    expect((await create('media-b', 'Application/JSON;charset="utf-8" ; x')).status).toBe(201);
+    for (const several of ['application/json, text/plain', 'text/plain, application/json']) {
+      const res = await create('media-c', several);
+      expect(res.status, several).toBe(415);
+      expect(await res.json()).toMatchObject({ code: 'unsupported-media-type' });
+    }
+    expect((await create('media-c', 'text/plain; application/json')).status).toBe(415);
+  });
+
   it('validates the model key (422)', async () => {
     const res = await t.putModel('errors', 'Not A Key', fakeBpmn(order));
     expect(res.status).toBe(422);

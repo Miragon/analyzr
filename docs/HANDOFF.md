@@ -100,7 +100,13 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` is `d3c285d`, the
+- **Status 2026-12-30 (M6 S7 released, owner decisions 63 and 64):** `main` is `0a08c35`, the squash
+  merge of
+  [#102 feat: people's answers reach the agents, and agents report what a model lacks (M6 S7, the release)](https://github.com/Miragon/analyzr/pull/102),
+  and with it all three things the owner ordered in decision 60 are done. The pull request that
+  wrote this line brings the open dependency updates (decision 64 (2)). Nothing else is ordered;
+  what S7 left open is in §7 ("Open after S7's release").
+- **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),
   after `b0d1dd0`,
@@ -116,12 +122,12 @@ and code are in English.
   [#99 feat: agents report what a model lacks, „Offene Fragen“ asks it as „Angabe fehlt“ (M6 S7 step 2)](https://github.com/Miragon/analyzr/pull/99)
   [#100 feat(server): agents read the open questions over MCP (M6 S7 step 5)](https://github.com/Miragon/analyzr/pull/100)
   [#101 feat(eval): the landscape nordwind-gaps and a gate for the gaps agents report (M6 S7 step 6)](https://github.com/Miragon/analyzr/pull/101).
-  **The release** (step 7) is done with the pull request that wrote this line, once the owner says
-  yes to it: people's answers reach the agents, `analyzr-relations@0.3.0`,
-  `analyzr-placements@0.2.0`, the plugins `analyzr` 0.4.0 and `analyzr-integrate` 0.1.21, and
-  everything undecided offered to agents once after the update (M6 §8 "S7 step 7 as delivered"). Its
-  live gates pass with Claude Sonnet 5.6 on both landscapes, and so does the gap gate with the
-  owner's limits (decision 63; M3-LIVE-RUNS.md "Results").
+  **The release** (step 7) followed as `0a08c35` on the owner's OK of 2026-12-30: people's answers
+  reach the agents, `analyzr-relations@0.3.0`, `analyzr-placements@0.2.0`, the plugins `analyzr`
+  0.4.0 and `analyzr-integrate` 0.1.21, and everything undecided offered to agents once after the
+  update (M6 §8 "S7 step 7 as delivered"). Its live gates pass with Claude Sonnet 5.6 on both
+  landscapes, and so does the gap gate with the owner's limits (decision 63; M3-LIVE-RUNS.md
+  "Results").
 - **Status 2026-12-28 (the process network as a tab, owner decision 56):** merged as `75e1eb1`,
   [#80 feat(web): the process network as a tab, the value chain only where there is one](https://github.com/Miragon/analyzr/pull/80)
   (decision 57 (1)). The tabs are „Übersicht“, „Prozessnetz“, „Relationen“, „Offene Fragen“ and, only once
@@ -2231,6 +2237,13 @@ and code are in English.
     proposed (at most 10 % `missing-info` among the no-links, at most 5 points less recall). The
     gate passes with them: 24 of 24, 2 of 19 (10.5 %), 0 of 590, 0 points. (2) **Notes from before
     S7** („Ja, weiter zeigen“): `list_open_questions` shows them to agents like REST does.
+64. **M6 S7 released, then the dependencies** (2026-12-30): (1) #102 („Ja, mergen“) as `0a08c35`.
+    (2) One pull request with Dependabot's
+    [#94 fix(deps): bump the npm-minor-patch group across 1 directory with 3 updates](https://github.com/Miragon/analyzr/pull/94)
+    (@hono/node-server 2.2.0, @hono/zod-openapi 1.7.0, @testcontainers/postgresql 12.2.4; its own CI
+    fails only on the stale notices, and the override pinned the first one, so it tested 2.1.13) and
+    the two new advisories (minimatch, @grpc/grpc-js; DEVELOPMENT.md "Dependencies"). The merge
+    needs its own OK.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
