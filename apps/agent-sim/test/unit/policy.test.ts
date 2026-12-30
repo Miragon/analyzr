@@ -146,6 +146,12 @@ describe('decide (sim-policy-1)', () => {
     }
     // Without the flow the mark speaks about nothing here.
     expect(decide({ ...input, answers }).relations).toEqual(d.relations);
+    // A mark on an element speaks about that element, not about the one its flow joins.
+    const other = ClaimFact.parse({ ref: pool, kind: 'evt_start', label: 'Kunde wartet' });
+    const facts = [...input.facts, other, flow(ORDERS.shipped, pool)];
+    expect(decide({ ...input, facts, answers }).relations).toEqual(
+      decide({ ...input, facts }).relations,
+    );
   });
 
   it('leaves the pairs of two ends a person linked by hand alone (M6 S7)', () => {

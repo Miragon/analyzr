@@ -251,9 +251,12 @@ function markedOutside(input: ClaimInput): Set<string> {
   const marked = new Set<string>(
     (input.answers ?? []).filter((a) => a.outside).map((a) => a.subject),
   );
+  // Flows join elements to pools or to each other; only a pool has no fact of its own.
+  const elements = new Set<string>(input.facts.map((f) => f.ref));
+  const pools = new Set([...marked].filter((ref) => !elements.has(ref)));
   const joined = input.facts.flatMap((f) => {
     if (f.kind !== 'message_flow' || f.from === undefined || f.to === undefined) return [];
-    return [marked.has(f.from) ? f.to : null, marked.has(f.to) ? f.from : null];
+    return [pools.has(f.from) ? f.to : null, pools.has(f.to) ? f.from : null];
   });
   return new Set([...marked, ...joined.filter((ref) => ref !== null)]);
 }
