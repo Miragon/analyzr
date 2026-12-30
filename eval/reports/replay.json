@@ -8492,6 +8492,7 @@
             "subject": "finanzen/gutschrift#Process_Gutschrift",
             "counts": false,
             "by": "no-link",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8500,6 +8501,7 @@
             "subject": "finanzen/zahlungslauf#Process_Zahlungslauf",
             "counts": false,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8508,6 +8510,7 @@
             "subject": "partner/customer-account-lock#Process_CustomerAccountLock",
             "counts": false,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8516,6 +8519,7 @@
             "subject": "finanzen/briefversand#Process_Briefversand",
             "counts": false,
             "by": null,
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8524,6 +8528,7 @@
             "subject": "lager/wareneingang#Process_Wareneingang",
             "counts": false,
             "by": null,
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8532,6 +8537,7 @@
             "subject": "service/reklamation#Task_RuecksendungVeranlassen",
             "counts": true,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8540,6 +8546,7 @@
             "subject": "logistik/shipping#Event_ShipmentDispatched",
             "counts": false,
             "by": null,
+            "linked": true,
             "otherKind": null
           },
           {
@@ -8548,6 +8555,7 @@
             "subject": "service/returns#Task_AwaitCreditNote",
             "counts": true,
             "by": "no-link",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8556,6 +8564,7 @@
             "subject": "finanzen/mahnwesen#Call_MahnungVersenden",
             "counts": true,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8564,6 +8573,7 @@
             "subject": "vertrieb/order-handling#Call_ShipOrder",
             "counts": true,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8572,6 +8582,7 @@
             "subject": "logistik/shipping#Event_DeliveryDelayed",
             "counts": true,
             "by": null,
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8580,6 +8591,7 @@
             "subject": "einkauf/bestellanforderung#Start_MindestbestandUnterschritten",
             "counts": true,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8588,6 +8600,7 @@
             "subject": "controlling/management-reporting#StartEvent_1",
             "counts": true,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           },
           {
@@ -8596,11 +8609,13 @@
             "subject": "einkauf/lieferantenanlage#StartEvent_1",
             "counts": true,
             "by": "gap",
+            "linked": false,
             "otherKind": null
           }
         ],
         "plantsCounted": 8,
         "plantsReported": 7,
+        "plantsLinked": 0,
         "notCounted": {
           "listed": 6,
           "reported": 3
@@ -8636,6 +8651,7 @@
         "plants": [],
         "plantsCounted": 0,
         "plantsReported": 0,
+        "plantsLinked": 0,
         "notCounted": {
           "listed": 0,
           "reported": 0

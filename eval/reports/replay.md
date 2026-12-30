@@ -1053,12 +1053,12 @@ Wrong and trap placements at ≥ 0.8:
 
 ## Gaps
 
-What agents say is missing (M6 §4.7), against `expected-gaps.yaml` in `eval/gaps`: the facts removed from a landscape (plants) and the gaps that landscape has by itself (natural). A plant is reported by a gap of a fitting kind on its subject, or by a no-link coded `missing-info` with an end there (inside the process, where the subject is one). Plants where a careful agent rightly says nothing do not count: "also reported" shows them apart, and reporting them is not false. A gap is false when it is neither planted nor natural; "asked by code" are the false ones that repeat a question analyzr asks without any agent; "neutral" ones miss the partner at the other end of a pair that lost its evidence. Shared pairs are the required ones that keep it, counted without the rule tier.
+What agents say is missing (M6 §4.7), against `expected-gaps.yaml` in `eval/gaps`: the facts removed from a landscape (plants) and the gaps that landscape has by itself (natural). A plant is reported by a gap of a fitting kind on its subject, or by a no-link coded `missing-info` with an end there (inside the process, where the subject is one). "more linked" are those not reported whose pair the agent proposed all the same, from what the models still tell. Plants where a careful agent rightly says nothing do not count: "also reported" shows them apart, and reporting them is not false. A gap is false when it is neither planted nor natural; "asked by code" are the false ones that repeat a question analyzr asks without any agent; "neutral" ones miss the partner at the other end of a pair that lost its evidence. Shared pairs are the required ones that keep it, counted without the rule tier.
 
-| Recording | planted reported | also reported | gaps | refused | natural | neutral | false | asked by code | missing-info no-links | shared pairs |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| analyzr-relations@0.3.0 / agent-sim / sim-policy-1 / nordwind-gaps | 7/8 (87.5 %) | 3/6 | 13 | 0 | 4/15 | 1 | 0/13 (0.0 %) | 0 | 1/140 (0.7 %) | 24/31 (77.4 %) |
-| analyzr-relations@0.3.0 / agent-sim / sim-policy-1 / nordwind-handel | – | – | 4 | 0 | 4/15 | – | 0/4 (0.0 %) | 0 | 0/150 (0.0 %) | 24/31 (77.4 %) |
+| Recording | planted reported | more linked | also reported | gaps | refused | natural | neutral | false | asked by code | missing-info no-links | shared pairs |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| analyzr-relations@0.3.0 / agent-sim / sim-policy-1 / nordwind-gaps | 7/8 (87.5 %) | 0 | 3/6 | 13 | 0 | 4/15 | 1 | 0/13 (0.0 %) | 0 | 1/140 (0.7 %) | 24/31 (77.4 %) |
+| analyzr-relations@0.3.0 / agent-sim / sim-policy-1 / nordwind-handel | – | – | – | 4 | 0 | 4/15 | – | 0/4 (0.0 %) | 0 | 0/150 (0.0 %) | 24/31 (77.4 %) |
 
 ## Gap gate
 
@@ -1072,7 +1072,7 @@ _No live runs yet._
 - doc-briefversand (documentation) finanzen/briefversand#Process_Briefversand: not reported, does not count
 - doc-wareneingang (documentation) lager/wareneingang#Process_Wareneingang: not reported, does not count
 - message-ruecksendung (message-name) service/reklamation#Task_RuecksendungVeranlassen: reported
-- message-shipment-dispatched (message-name) logistik/shipping#Event_ShipmentDispatched: not reported, does not count
+- message-shipment-dispatched (message-name) logistik/shipping#Event_ShipmentDispatched: not reported, its pair proposed all the same, does not count
 - message-await-credit-note (message-name) service/returns#Task_AwaitCreditNote: reported by a missing-info no-link
 - call-mahnung-versenden (call-target) finanzen/mahnwesen#Call_MahnungVersenden: reported
 - call-ship-order (call-target) vertrieb/order-handling#Call_ShipOrder: reported
