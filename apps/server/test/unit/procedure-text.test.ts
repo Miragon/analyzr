@@ -235,13 +235,48 @@ describe('the relations procedure text', () => {
     );
     const writing = section('Writing the submission');
     expect(writing).toContain(
-      `If you support more than ${MAX_SUBMISSION_RELATIONS} pairs, send ${MAX_SUBMISSION_RELATIONS}: first the pairs no relation lists yet and the \`held\` pairs you confirm, then relations already \`proposed\`, each by the strength of its evidence; leave the others without a verdict (they count in \`uncovered\`, and a proposed relation stays proposed for the reviewer) and say in the summary how many you left. Never turn a pair you support into a no-link. Beyond ${MAX_SUBMISSION_NO_LINKS} no-links, leave out \`compatible\` pairs and partner-search hits first.`,
+      `If you support more than ${MAX_SUBMISSION_RELATIONS} pairs, send ${MAX_SUBMISSION_RELATIONS}: first relations whose \`source\` is \`agent\` and \`held\` pairs you confirm, then pairs no relation lists yet, then the other \`proposed\` relations, each by the strength of its evidence; leave the rest without a verdict (they count in \`uncovered\`, and section 10 says which proposals stay for the reviewer) and say in the summary how many you left. Never turn a pair you support into a no-link. Beyond ${MAX_SUBMISSION_NO_LINKS} no-links, leave out partner-search hits and \`compatible\` pairs that are not yours first.`,
     );
     expect(writing).toContain(
       `keep it at 0, but for supported pairs beyond ${MAX_SUBMISSION_RELATIONS} relations (above).`,
     );
     expect(section('Self-check before submitting')).toContain(
       `6. At most ${MAX_SUBMISSION_RELATIONS} relations, ${MAX_SUBMISSION_NO_LINKS} no-links and ${MAX_SUBMISSION_GAPS} gaps, one per subject;`,
+    );
+  });
+
+  // as `submitAnalysis` withdraws them: by `staleFor`, the pair's verdict and the assignment
+  it('says what a submission withdraws, and what leaving a pair out costs (M6 S7)', () => {
+    expect(section('Human decisions, existing proposals and supersession')).toContain(
+      "that was made on another version of your model. One made under another procedure version it withdraws only where you judge the pair, a proposal also where the pair is yours and you leave it out or an end is missing. Neither kind is in `judged`, so the pairs are judged afresh, by you or, for a `skip` pair, by the partner's task.",
+    );
+    // the same loss when the call budget ends a task early
+    expect(section('The loop')).toContain(
+      "the rest of your pairs shows as `uncovered`, and an agent's proposal among them may be withdrawn (section 10), so judge relations whose `source` is `agent` first.",
+    );
+    const submit = snapshot.tools.find((t) => t.name === 'submit_analysis');
+    expect(submit?.description).toContain(
+      'Judgements on pairs touching the model made on another version of it are withdrawn, those made under another procedure only where you judge their pair (a proposal also where you leave out a pair of your assignment, or an end is missing); current judgements stay without repetition.',
+    );
+  });
+
+  it('assigns a `compatible` pair whose no-link people overtook (M6 S7)', () => {
+    const input = section('The claim input');
+    expect(input).toContain(
+      'So is a `compatible` pair without a relation whose no-link people overtook: one coded `missing-info` before an answer about its ends, their processes or pools, or one made under an `outside` mark taken back since.',
+    );
+    expect(input).toContain(
+      'A pair people wrote about since (a note, an answer) is not listed but judged again; a `compatible` one without a relation only where your pairs (below) include it.',
+    );
+    expect(section('Work order for one task')).toContain(
+      "Scan its `compatible` candidates, and those of an end with a partner where `answers` are about the end, its process or its pool (at its flow's other end), and examine the plausible ones,",
+    );
+    // else the pair of a `missing-info` answered with a mark would stay `uncovered`
+    expect(section('Work order for one task')).toContain(
+      'an `outside` mark) stay unlinked; the plausible `compatible` candidates of a marked end get `other-context`.',
+    );
+    expect(section('Writing the submission')).toContain(
+      "The other `compatible` candidates, pairs a decision settles and pairs the claim's bound left out are never assigned, so they never count.",
     );
   });
 
@@ -467,7 +502,26 @@ describe('the relations procedure text', () => {
     );
     // one rule for the hits, not a second search over `judged`
     expect(work).toContain(
-      'leave out hits whose pair is in `judged` or `skip`, except a `judged` no-link where `answers` are about one of its ends or their processes: it may be older than the answer (step 5);',
+      'leave out hits whose pair is in `judged` or `skip`, except a `judged` no-link where `answers` are about one of its ends, their processes or pools: it may be older than the answer (step 5);',
+    );
+    // „Externer Partner oder fehlendes Modell?“ stands on a pool, whatever its flow joins
+    expect(work).toContain(
+      'Where `answers` are about an end without a partner, its process or its pool, search with what they say.',
+    );
+    // as `SubjectAnswers.touches`: a pool's answer touches the pairs at its flows' inner ends
+    expect(section('The claim input')).toContain(
+      "One about a pool holds for the pairs at the element the pool's flows join; for a pool of a partner's model only that file's collaboration shows the element (`get_model_xml`).",
+    );
+  });
+
+  it('has the tools say where answers come in and what a gap may be about', () => {
+    const description = (name: string) => snapshot.tools.find((t) => t.name === name)?.description;
+    expect(
+      description('claim_analysis')?.match(/\banswers \(what people said about /g),
+    ).toHaveLength(2);
+    // as `gapSubjects`: a pool without a process stands for itself
+    expect(description('submit_analysis')).toContain(
+      '(the ref of an element, a process or a pool without a process of the task model; a pool with one counts as that process)',
     );
   });
 

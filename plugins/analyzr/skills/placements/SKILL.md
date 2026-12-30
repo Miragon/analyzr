@@ -95,7 +95,7 @@ Exactly the listed processes are your input: you place them or call them unsure,
 - `get_process({projectId, ref})`: a process's facts (tasks, events, calls, lanes) with documentation up to 2,000 characters and its live relations.
 - `get_relations({projectId, modelKey})`: relations with status, tier and endpoints.
 - `which_processes_use({projectId, kind: "call", name})`: every caller and definition of a process id.
-- `list_unplaced_processes({projectId, cursor})`: processes without a home step, as the claim shows them; outside a task only (section 13).
+- `list_unplaced_processes({projectId, cursor})`: processes without a home step, as the claim shows them but without `answers`, `proposals` and `decisions`; outside a task only (section 13).
 - `get_value_chain_document({projectId})`: the `.vc.json` document; rarely needed.
 - `get_procedure({id: "analyzr-placements"})`: this text.
 
@@ -231,7 +231,7 @@ Supersession: for the processes of your input, the submission withdraws every li
 
 Per unsure item, `invalid:<reason>` while the others apply: `malformed-ref`, `outside-task-input`, `unknown-process`, `reason-required`, `reason-too-long`, `control-characters`, `also-placed`. Other unsure outcomes: `stored`, with `warnings` where a wrong `kind` or `suggestedStep` was left out of the verdict; `duplicate` (an earlier unsure item names the process).
 
-**Skipped and follow-up.** `skipped` counts the processes of your input with neither a placement, an unsure item nor an invalid item; they are not offered again until their input changes. A process whose items were all invalid gets no verdict and is offered again. `followUp` is true when the submission queued a follow-up task for processes still due: the input was truncated (unless every process of your input had only invalid items), or the chain or the models changed during your lease.
+**Skipped and follow-up.** `skipped` counts the processes of your input with neither a placement, an unsure item nor an invalid item; they are not offered again until their input changes. A process whose items were all invalid gets no verdict and is offered again. `followUp` is true when the submission queued a follow-up task for processes still due: the input was truncated (unless every process of your input had only invalid items), or, during your lease, the chain or the models changed, or people wrote a note or an answer or took a mark back.
 
 **Refused as a whole**, nothing stored: more than 200 placements or 200 unsure items; a summary over 500 characters; a malformed `submissionId`; a body over 1 MiB; `relations` or `noLinks` in a placement submission (`wrong-task-kind`).
 
@@ -241,7 +241,7 @@ When a person asks you to place processes interactively, without a claimed task:
 
 1. Read the chain with `get_value_chain({projectId})`. Without a chain, stop and say so: a human creates it on the value chain page.
 2. Page through `list_unplaced_processes({projectId, cursor})`. Skip every process marked `judged` (an agent judged it on its current input) unless you have concrete new evidence, and every process marked `inTask` (an agent is judging it in the placement task it holds right now); say how many you skipped of each.
-3. Judge the others with sections 7 to 11, then call `propose_placement({projectId, procedure, llmModel, placements})` in batches of up to 50 items, declaring `procedure` (the id and version `get_procedure` returned) and `llmModel` (your exact model id) in every call. Report each batch's outcomes in one line.
+3. The list shows no `answers`: read what people said about the other processes with `list_open_questions({projectId, cursor})`, and judge them with sections 7 to 11. Then call `propose_placement({projectId, procedure, llmModel, placements})` in batches of up to 50 items, declaring `procedure` (the id and version `get_procedure` returned) and `llmModel` (your exact model id) in every call. Report each batch's outcomes in one line.
 4. Do not propose a process you cannot place with evidence; list it with a German reason in your final report instead. Your valid proposals count as your verdict on those processes, so the pipeline judges them again only when their input changes or a note or answer on them has reached no claim yet.
 
 ## 14. Self-check before submitting

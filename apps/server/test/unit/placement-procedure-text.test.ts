@@ -39,6 +39,7 @@ import {
   UNPLACED_HINTS,
   UNSURE_INVALID_REASONS,
   UNSURE_KINDS,
+  UnplacedProcess,
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 import { describe, expect, it } from 'vitest';
@@ -169,7 +170,23 @@ describe('the placements procedure text', () => {
       expect(text, outcome).toContain(`\`${outcome}\``);
     }
     expect(text).toContain('`skipped`');
-    expect(text).toContain('`followUp`');
+    // every cause of `requeue_after` and of `missedOfProcess`, not only a truncated claim
+    expect(text).toContain(
+      '`followUp` is true when the submission queued a follow-up task for processes still due: the input was truncated (unless every process of your input had only invalid items), or, during your lease, the chain or the models changed, or people wrote a note or an answer or took a mark back.',
+    );
+  });
+
+  it('sends an agent without a task to the answers the list does not show', () => {
+    for (const field of ['answers', 'proposals', 'decisions']) {
+      expect(Object.keys(UnplacedProcess.shape)).not.toContain(field);
+      expect(Object.keys(ClaimPlacementProcess.shape)).toContain(field);
+    }
+    expect(text).toContain(
+      'processes without a home step, as the claim shows them but without `answers`, `proposals` and `decisions`;',
+    );
+    expect(text).toContain(
+      'The list shows no `answers`: read what people said about the other processes with `list_open_questions({projectId, cursor})`, and judge them with sections 7 to 11.',
+    );
   });
 
   it('names only MCP tools that exist', () => {
