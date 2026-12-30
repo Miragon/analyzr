@@ -142,6 +142,10 @@ describe('the placements procedure text', () => {
       '`stored`, with `warnings` where a wrong `kind` or `suggestedStep` was left out of the verdict',
     );
     expect(section).toContain('A kind explains a doubt and is no reason for one');
+    // else processes 0.1.0 placed with a question, or on two steps (8.7), would turn unsure
+    expect(section).toContain(
+      'Where one step fits better, place it with a question (section 9); a process documented as serving both steps is 8.7.',
+    );
   });
 
   it('never sends what a relations task reports', () => {

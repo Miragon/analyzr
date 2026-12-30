@@ -41,7 +41,7 @@ const RELEASED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'analyzr-placements': {
     '0.1.0': '6fcb9822b2683eb9032eba93f3114854decdb948599791f0452ce65253e27ffb',
     // why an agent is unsure, the step it misses, and people's answers in the claim (M6 S7)
-    '0.2.0': '96032ecc24c3b4acf409e50e5b593b8bb0ec97ca97bbea7e4bef0d90982dbc6e',
+    '0.2.0': '43b68b26f4ce19a8820a26c988a3fced26294a176cc819b8275f917ec332521c',
   },
 };
 

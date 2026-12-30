@@ -178,7 +178,7 @@ Write an unsure item when no step fits with evidence, or when two steps fit equa
 
 - `no-fitting-step`: you know what the process does, and no step covers that work: „Kein Schritt beschreibt Fördermittelanträge.“ `suggestedStep` may name the step you miss, short and German like the names of the chain („Fördermittel“); a human decides whether to draw it.
 - `process-unclear`: nothing in your input or `get_process` says what the process does.
-- `several-steps`: „Passt zu „Zulassung“ und „Einschreibung“ gleichermaßen: Der Prozess prüft beides.“
+- `several-steps`: „Passt zu „Zulassung“ und „Einschreibung“ gleichermaßen; weder Dokumentation noch Nachbarn entscheiden.“ Where one step fits better, place it with a question (section 9); a process documented as serving both steps is 8.7.
 
 A kind explains a doubt and is no reason for one: a process with evidence for one step is placed, and an archived copy goes to `@outside` (8.4). People see the item under „Offene Fragen“. An unsure process is not offered again until its input changes (a new or changed step, a human decision, note or answer, a change to the process itself, a neighbour accepted on a step). A process with a valid placement must not also be unsure.
 
