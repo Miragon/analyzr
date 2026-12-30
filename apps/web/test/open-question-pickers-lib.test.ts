@@ -5,7 +5,7 @@
  * by name), the toast after it, what „Rückgängig“ rejects and the refusals
  * in German.
  */
-import type { OpenQuestionActionResult } from '@analyzr/client';
+import type { OpenQuestion, OpenQuestionActionResult, OpenQuestionAnswer } from '@analyzr/client';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -27,7 +27,7 @@ import {
   type ModelFacts,
 } from '../src/lib/open-question-pickers';
 import { buildRefIndex, resolverOf } from '../src/lib/refs';
-import { fact, placement, relation } from './support/fixtures';
+import { fact, openQuestion, openQuestionAnswer, placement, relation } from './support/fixtures';
 
 const facts: ModelFacts[] = [
   {
@@ -376,6 +376,31 @@ describe('what an action writes', () => {
     );
     expect(actionToast('outside', { ...result, result: 'unchanged' }, resolve).title).toBe(
       'Schon als außerhalb markiert',
+    );
+  });
+
+  it('says of an outside mark what it means to agents (M6 S7)', () => {
+    const told = (
+      state: OpenQuestionActionResult['result'],
+      q: Partial<OpenQuestion> = {},
+      a: Partial<OpenQuestionAnswer> = {},
+    ) => {
+      const question = openQuestion({ id: 'q-00000000000000a1', ...q });
+      const answer = openQuestionAnswer({ questionId: question.id, role: 'outside-mark', ...a });
+      const rest = { relations: [], placements: [], warnings: [] };
+      return actionToast('outside', { result: state, question, answer, ...rest }, resolve)
+        .description;
+    };
+    expect(told('applied')).toBe(
+      'Die Frage ist erledigt. Agenten berücksichtigen die Markierung, sobald du sie startest. „Rückgängig“ nimmt die Markierung zurück.',
+    );
+    const silent = 'Die Frage ist erledigt. „Rückgängig“ nimmt die Markierung zurück.';
+    expect(told('applied', { subject: { type: 'model', id: 'a/shop' } })).toBe(silent);
+    expect(told('applied', { agentsNever: true })).toBe(silent);
+    const known = 'Die Frage ist schon als außerhalb der Landschaft markiert; nichts geändert.';
+    expect(told('unchanged')).toBe(known);
+    expect(told('unchanged', {}, { beforeAgents: true })).toBe(
+      `${known} Agenten bekommen sie erst, wenn du die Markierung zurücknimmst und neu setzt.`,
     );
   });
 

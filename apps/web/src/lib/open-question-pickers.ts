@@ -14,6 +14,7 @@ import { endpointRole, processRefOf } from './endpoints';
 import { bestFits } from './generic-names';
 import { OUTSIDE_LABEL, RELATION_TYPES } from './labels';
 import { OUTSIDE_STEP } from './limits';
+import { reachesAgents, repeatedBeforeAgents } from './open-question-answers';
 import { splitRef, type RefResolver } from './refs';
 
 /**
@@ -435,13 +436,25 @@ export function actionToast(
         ? {
             tone: 'info',
             title: 'Schon als außerhalb markiert',
-            description:
+            description: [
               'Die Frage ist schon als außerhalb der Landschaft markiert; nichts geändert.',
+              repeatedBeforeAgents(result.answer, result.question),
+            ]
+              .filter((part) => part !== null)
+              .join(' '),
           }
         : {
             tone: 'success',
             title: 'Als außerhalb der Landschaft markiert',
-            description: 'Die Frage ist erledigt. „Rückgängig“ nimmt die Markierung zurück.',
+            description: [
+              'Die Frage ist erledigt.',
+              result.question && reachesAgents(result.question)
+                ? 'Agenten berücksichtigen die Markierung, sobald du sie startest.'
+                : null,
+              '„Rückgängig“ nimmt die Markierung zurück.',
+            ]
+              .filter((part) => part !== null)
+              .join(' '),
           };
     case 'place': {
       const placed = result.placements.map((p) => p.placement);

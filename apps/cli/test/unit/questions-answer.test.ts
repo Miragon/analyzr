@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   actionCommand,
+  answerEffect,
   describePersonalData,
   parseNoteText,
   readAtMost,
@@ -207,7 +208,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     );
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], step.io)).toBe(0);
     expect(step.out()).toContain(
-      '  no analysis uses it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
+      '  no agent sees it; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
     );
 
     const text = 'Liegt bei der Bank, Kontakt max.muster@example.org oder +49 30 1234567.';
@@ -229,7 +230,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, kept with the question`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  no analysis uses it yet; to change the analysis, change the model (e.g. its documentation) and import it again',
+        '  agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and the placement of its process, unless accepted somewhere already',
         `  a note leaves the question open; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
         '  warning: the note probably contains an e-mail address (characters 29–50) and a phone number (characters 57–70)',
         '  notes take no names or other personal data, and a recorded note cannot be deleted',
@@ -247,6 +248,44 @@ describe('analyzr questions answer <id> (one answer)', () => {
         '  „A“ → „B“: Wer verschickt die Mahnung?',
         '',
       ].join('\n'),
+    );
+  });
+
+  it('says what a note does to agents, by what it is about (M6 S7)', () => {
+    const effect = (kind: OpenQuestion['kind'], type: 'ref' | 'process' | 'model') =>
+      answerEffect({ kind, subject: { type, id: 'm/x#E' } });
+    expect(effect('undocumented-process', 'process')).toContain(
+      'every pair of the process an agent judged is queued',
+    );
+    expect(effect('black-box-partner', 'ref')).toContain('at the message flows of the pool');
+    expect(effect('missing-info', 'ref')).toContain(
+      'the question ends when the agent no longer reports it',
+    );
+    expect(effect('process-without-step', 'process')).toBe(
+      'agents see it: unless the process is accepted somewhere already, the placement task is queued to judge it again with the note',
+    );
+    const never = /^no agent sees it; .+ change the model/;
+    expect(effect('extractor-loss', 'model')).toMatch(never);
+    const gone = { kind: 'amendment-conflict', agentsNever: true } as const;
+    expect(answerEffect({ ...gone, subject: { type: 'ref', id: 'm/x#Msg' } })).toMatch(never);
+  });
+
+  it('says of an unchanged answer from before agents saw them how to reach them (M6 S7)', async () => {
+    const old = answer({ target: 'answer', note: null, beforeAgents: true });
+    const t = owner(
+      fakeApi({
+        [ONE]: () =>
+          json(
+            answered(old, 'unchanged', {
+              kind: 'call-target-unknown',
+              subject: { type: 'ref', id: 'finanzen/gutschrift#Call_Brief' },
+            }),
+          ),
+      }).fetch,
+    );
+    expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], t.io)).toBe(0);
+    expect(t.out()).toContain(
+      '  the note is from before agents saw answers, so none gets it: word it differently to have them see it\n',
     );
   });
 

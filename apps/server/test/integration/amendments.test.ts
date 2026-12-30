@@ -865,6 +865,8 @@ describe('re-import of amended models', () => {
       'the expression conflict',
     );
     expect(conflict.source).toBe('amendment');
+    // The facts know no `message`: an answer about it could go stale unseen, so no agent gets it.
+    expect(conflict.agentsNever).toBe(true);
     // The question first, the values in the detail (UX2a).
     expect(conflict.detail).toContain('${zahlung}');
     expect(conflict.actions.map((a) => `${a.type}${a.primary ? '*' : ''} ${a.label}`)).toEqual([
@@ -889,6 +891,7 @@ describe('re-import of amended models', () => {
       (q) => q.kind === 'amendment-conflict' && q.subject.id === CALL,
       'the value conflict',
     );
+    expect(conflict).not.toHaveProperty('agentsNever');
     expect(conflict.detail).toContain('Process_Andere');
     expect(conflict.detail).toContain('Process_Rechnung');
     expect(conflict.actions.map((a) => `${a.type}${a.primary ? '*' : ''} ${a.label}`)).toEqual([

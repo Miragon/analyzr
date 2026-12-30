@@ -127,6 +127,80 @@ export const NOTE_UNTIL_IMPORT =
 export const NOTE_UNTIL_JUDGED =
   'Die Frage bleibt offen, bis du entscheidest oder der Agent neu beurteilt hat; fragt er weiter, kann sie als neue Frage ohne die Notiz erscheinen.';
 
+/**
+ * What an agent found missing in the models: the note goes to the agent,
+ * which reports it again or not (M6 S7).
+ */
+export const NOTE_UNTIL_CHECKED =
+  'Die Frage bleibt offen, bis die Angabe im Modell steht oder der Agent sie mit der Notiz nicht mehr vermisst.';
+
+/** An answer agents never get. */
+export const AGENTS_NEVER = 'Agenten bekommen sie nicht.';
+
+/**
+ * Whether agents get to see the item's notes and outside marks that stay with
+ * the question (M6 S7): those on an element, a process or a pool. The server
+ * says where the facts do not know the subject (`agentsNever`).
+ */
+export function reachesAgents(
+  question: Pick<OpenQuestion, 'agentsNever'> & { subject: Pick<OpenQuestionSubject, 'type'> },
+): boolean {
+  const { type } = question.subject;
+  return (type === 'ref' || type === 'process') && question.agentsNever !== true;
+}
+
+/**
+ * What agents do with a note that stays with its question, by what the item
+ * asks (M6 S7): conditional, since the page does not know what an agent
+ * judged. A note about a process has its open relations judged again, all of
+ * them; one on „Prozess ohne Schritt“ or „Einordnung unsicher“ its placement
+ * alone.
+ */
+export function agentsEffect(
+  question: Pick<OpenQuestion, 'kind' | 'agentsNever'> & {
+    subject: Pick<OpenQuestionSubject, 'type'>;
+  },
+): string {
+  if (!reachesAgents(question)) return AGENTS_NEVER;
+  const start = 'Sobald du den Agenten startest,';
+  switch (question.kind) {
+    case 'missing-info':
+      return `${start} prüft er mit ihr, ob die Angabe noch fehlt.`;
+    case 'process-without-step':
+    case 'placement-unsure':
+      return `${start} beurteilt er mit ihr neu, auf welchen Schritt der Prozess gehört.`;
+    case 'black-box-partner':
+      return (
+        `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses ` +
+        'Pools neu, die er schon beurteilt hat, und die Platzierung der Prozesse, mit denen der ' +
+        'Pool Nachrichten austauscht, solange sie noch nirgends angenommen sind.'
+      );
+    default:
+      return question.subject.type === 'process'
+        ? `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, ` +
+            'die er schon beurteilt hat, und die Platzierung des Prozesses, solange er noch ' +
+            'nirgends angenommen ist.'
+        : `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, ` +
+            'die er schon beurteilt hat, und die Platzierung seines Prozesses, solange der noch ' +
+            'nirgends angenommen ist.';
+  }
+}
+
+/**
+ * Added where a client says that an answer was there already: one from before
+ * agents got to see answers still reaches none (`beforeAgents`), so saying
+ * the same again changes nothing for them; `null` for every other.
+ */
+export function repeatedBeforeAgents(
+  answer: Pick<OpenQuestionAnswer, 'role' | 'beforeAgents'> | null | undefined,
+  question: Parameters<typeof reachesAgents>[0] | null | undefined,
+): string | null {
+  if (answer?.beforeAgents !== true || !question || !reachesAgents(question)) return null;
+  return answer.role === 'outside-mark'
+    ? 'Agenten bekommen sie erst, wenn du die Markierung zurücknimmst und neu setzt.'
+    : 'Agenten bekommen sie erst, wenn du sie anders formulierst.';
+}
+
 /** Whether an item has an action besides the note that can end it (items without `actions` count as having one). */
 export function endsByAction(question: {
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
@@ -136,13 +210,16 @@ export function endsByAction(question: {
 
 /**
  * What a note leaves: the item open until its action, for an agent's question
- * also its next judgement, or for a note-only item the next import, ends it.
+ * also its next judgement, for what it found missing its next analysis, or for
+ * a note-only item the next import, ends it.
  */
 export function noteKeepsOpen(question: {
   kind?: OpenQuestion['kind'];
+  agentsNever?: OpenQuestion['agentsNever'];
   actions?: readonly Pick<OpenQuestionAction, 'type'>[];
 }): string {
   if (question.kind === 'agent-question') return NOTE_UNTIL_JUDGED;
+  if (question.kind === 'missing-info' && question.agentsNever !== true) return NOTE_UNTIL_CHECKED;
   return endsByAction(question) ? NOTE_KEEPS_OPEN : NOTE_UNTIL_IMPORT;
 }
 
@@ -172,14 +249,13 @@ function amendEntryLabel(actions: readonly NoteAction[] | undefined): string | n
  * a placement an agent asked about, the note has the process judged again
  * while no step holds it; a held placement keeps homing its process, so no agent gets it
  * until the reviewer decides the hold; every other note stays with the
- * question and goes into the export, and where the item can be amended, the
+ * question and goes into the export and, on an element, process or pool, to
+ * the agents ({@link agentsEffect}), and where the item can be amended, the
  * dialog names the entry that writes the missing value into the model. A
- * note itself never ends the item: its action does, an agent's question also
- * its next judgement, or, for an item whose only
- * action is the note, the model's next import.
+ * note itself never ends the item ({@link noteKeepsOpen}).
  */
 export function noteEffectText(
-  question: Pick<OpenQuestion, 'kind'> & {
+  question: Pick<OpenQuestion, 'kind' | 'agentsNever'> & {
     subject: Pick<OpenQuestionSubject, 'type'>;
     actions?: readonly NoteAction[];
   },
@@ -207,7 +283,7 @@ export function noteEffectText(
     case 'model': {
       const amend = amendEntryLabel(question.actions);
       return (
-        `Die Notiz bleibt bei der Frage und geht mit in den Export. ${keepsOpen}` +
+        `Die Notiz bleibt bei der Frage und geht mit in den Export. ${agentsEffect(question)} ${keepsOpen}` +
         (amend ? ` Fehlt ein Wert im Modell? Trag ihn mit „${amend}“ ein.` : '')
       );
     }

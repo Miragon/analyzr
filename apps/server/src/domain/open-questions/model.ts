@@ -45,7 +45,7 @@ import type {
   StoredOpenQuestionAnswer,
   StoredPlacementAssertion,
 } from '../ports.ts';
-import { SubjectAnswers } from '../subject-answers.ts';
+import { SubjectAnswers, subjectVersion } from '../subject-answers.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import type { ChainStructure } from '../value-chain/structure.ts';
@@ -625,6 +625,13 @@ export function openQuestionId(
 export const draftId = (d: Draft): string => d.id ?? openQuestionId(d.kind, d.subject, d.version);
 
 /**
+ * Whether answers about an element or process never reach an agent, which a
+ * client cannot tell: without a version nothing says that they still hold.
+ */
+const reachesNoAgent = (index: OpenQuestionIndex, subject: OpenQuestion['subject']): boolean =>
+  (subject.type === 'ref' || subject.type === 'process') && subjectVersion(index, subject) === null;
+
+/**
  * A draft as an open question: `answered` while a live outside mark names
  * its id (M6 S5c-1), with its answers (and the notes and withdrawn marks of
  * the items merged into it or it stands in for, oldest first) and its actions (`actionsOf`, the
@@ -650,6 +657,7 @@ export function finish(
     source: draft.source,
     group: groupOf(draft.kind, { source: draft.source, proposed: draft.proposed === true }),
     subject: draft.subject,
+    ...(reachesNoAgent(index, draft.subject) ? { agentsNever: true as const } : {}),
     subjectLabel: draft.subjectLabel,
     modelKeys: sorted(draft.modelKeys),
     text: draft.text,

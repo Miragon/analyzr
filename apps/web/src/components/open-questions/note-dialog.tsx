@@ -33,6 +33,7 @@ import {
   notesBeforeText,
   personalDataFindings,
   personalDataHint,
+  repeatedBeforeAgents,
 } from '@/lib/open-question-answers';
 import { toast } from '@/lib/toast';
 
@@ -130,7 +131,12 @@ export function NoteDialog({
                               question.kind === 'held'
                                 ? 'Antwort schon gespeichert'
                                 : 'Notiz schon gespeichert',
-                            description: 'Derselbe Text steht schon an der Frage; nichts geändert.',
+                            description: [
+                              'Derselbe Text steht schon an der Frage; nichts geändert.',
+                              repeatedBeforeAgents(result.answer, result.question),
+                            ]
+                              .filter((part) => part !== null)
+                              .join(' '),
                           },
                     );
                   },

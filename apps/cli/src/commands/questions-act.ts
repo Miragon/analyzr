@@ -57,9 +57,11 @@ import { CliError } from '../errors.ts';
 import type { CliIo } from '../io.ts';
 import {
   PERSONAL_DATA_NOTE,
+  beforeAgentsLine,
   describePersonalData,
   parseNoteText,
   parseQuestionId,
+  reachesAgents,
 } from './questions-answer.ts';
 import {
   findQuestion,
@@ -346,6 +348,17 @@ export function formatPlace(
   return `${[...lines, ...warningLines(r)].join('\n')}\n`;
 }
 
+/** What agents do with an outside mark (M6 S7): they see it like a note, or never. */
+function markLines(q: OpenQuestion, r: OpenQuestionActionResult): string[] {
+  if (r.result === 'applied') {
+    return reachesAgents(q)
+      ? ['  agents see the mark: what they judged without it is queued to be judged again']
+      : [];
+  }
+  const before = r.answer === null ? null : beforeAgentsLine(r.answer, q);
+  return before === null ? [] : [`  ${before}`];
+}
+
 /** An outside mark's result as text: the mark, the item and how to withdraw it. */
 export function formatOutside(
   project: string,
@@ -358,6 +371,7 @@ export function formatOutside(
       ? `${project}: ${q.id} marked outside the landscape (${mark})`
       : `${project}: ${q.id} unchanged: marked outside the landscape already (${mark})`,
     questionLine(q),
+    ...markLines(q, r),
     `  undo with: analyzr questions outside ${q.id} -p ${project} --undo ${mark}`,
   ];
   return `${[...lines, ...warningLines(r)].join('\n')}\n`;
@@ -374,6 +388,9 @@ export function formatWithdrawal(project: string, r: WithdrawOpenQuestionAnswerR
         ? `${head} withdrawn; another outside mark still answers the question`
         : `${head} withdrawn; the question is open again`,
     questionLine(question),
+    ...(r.result === 'withdrawn' && reachesAgents(question)
+      ? ['  agents no longer see the mark: what they judged with it is queued to be judged again']
+      : []),
   ];
   return `${lines.join('\n')}\n`;
 }

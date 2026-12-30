@@ -9,6 +9,7 @@
  * claims change in nothing but `answers` is in `claim-golden.test.ts`.
  */
 import type {
+  AnswerOpenQuestionResult,
   AnswerSheetResult,
   AutoAcceptPreview,
   ClaimInput,
@@ -523,6 +524,48 @@ describe('an owner’s auto-accept rule', () => {
       await post(f.owner, `${f.base}/auto-accept-rules/${rule.id}/apply?dryRun=true`, {}),
     );
     expect(apply.count).toBe(0);
+  });
+});
+
+describe('an answer from before agents saw them', () => {
+  it('stays with its question, and says so; only another text reaches agents', async () => {
+    const f = await create('earlier');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE)], [TRIGGER]);
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    // As migration 0026 left the rows: without the question they answer, and nothing queued.
+    await database.db.transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE open_question_answer DISABLE TRIGGER USER`);
+      await tx.execute(
+        sql`UPDATE open_question_answer
+            SET question_kind = NULL, question_text = NULL, subject_version = NULL
+            WHERE project_id = (SELECT id FROM project WHERE key = ${f.key})`,
+      );
+      await tx.execute(sql`ALTER TABLE open_question_answer ENABLE TRIGGER USER`);
+    });
+    expect(await f.pairsToJudge()).toBe(0);
+    for (const key of Object.keys(await f.open())) {
+      const c = await f.claim(agent, key);
+      expect(c.input).not.toHaveProperty('answers');
+      await f.submit(agent, c, []);
+    }
+
+    const question = await f.question('undocumented-process', P_SEND);
+    expect(question?.answers).toMatchObject([{ text: 'Versandlager.', beforeAgents: true }]);
+    const path = `${f.base}/open-questions/${question?.id ?? ''}/answers`;
+    const again = await json<AnswerOpenQuestionResult>(
+      await post(f.owner, path, { text: 'Versandlager.' }),
+    );
+    expect(again).toMatchObject({ result: 'unchanged', answer: { beforeAgents: true } });
+    expect(await f.open()).toEqual({});
+
+    const reworded = await json<AnswerOpenQuestionResult>(
+      await post(f.owner, path, { text: 'Das ist das Versandlager.' }),
+      201,
+    );
+    expect(reworded.answer).not.toHaveProperty('beforeAgents');
+    expect(await f.pairsToJudge()).toBe(2);
+    expect((await f.claim(agent, SENDER)).input.answers).toHaveLength(1);
   });
 });
 

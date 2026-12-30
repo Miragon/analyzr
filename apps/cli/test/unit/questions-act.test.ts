@@ -310,6 +310,7 @@ describe('analyzr questions outside', () => {
       [
         `p: ${Q1} marked outside the landscape (${MARK})`,
         '  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?',
+        '  agents see the mark: what they judged without it is queued to be judged again',
         `  undo with: analyzr questions outside ${Q1} -p p --undo ${MARK}`,
         '',
       ].join('\n'),
@@ -322,6 +323,19 @@ describe('analyzr questions outside', () => {
     expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], u.io)).toBe(0);
     expect(u.out()).toContain(
       `p: ${Q1} unchanged: marked outside the landscape already (${MARK})\n`,
+    );
+    expect(u.out()).not.toContain('agents');
+
+    // A mark from before agents saw answers (M6 S7): how they get it.
+    const old = result({
+      result: 'unchanged',
+      question: question(),
+      answer: mark({ beforeAgents: true }),
+    });
+    const o = owner(api([question()], () => json(old)).fetch);
+    expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], o.io)).toBe(0);
+    expect(o.out()).toContain(
+      '  the mark is from before agents saw answers, so none gets it: withdraw it and mark again to have them see it\n',
     );
 
     const warned = result({
@@ -368,8 +382,12 @@ describe('analyzr questions outside', () => {
       expect(await runCli(['questions', 'outside', Q1, '-p', 'p', '--undo', MARK], t.io)).toBe(0);
       // No list first: the server checks the mark.
       expect(a.seen.map((s) => s.path)).toEqual([WITHDRAW.slice('POST '.length)]);
+      const agents =
+        body.result === 'withdrawn'
+          ? '  agents no longer see the mark: what they judged with it is queued to be judged again\n'
+          : '';
       expect(t.out()).toBe(
-        `${line}  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?\n`,
+        `${line}  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?\n${agents}`,
       );
     }
     const note = owner(

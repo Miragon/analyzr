@@ -56,7 +56,11 @@ export function answerRole(a: {
     : 'note';
 }
 
-/** A stored answer as the API shows it. */
+/**
+ * A stored answer as the API shows it. One on an element, process or pool
+ * from before answers kept their question reaches no agent (M6 S7 step 1),
+ * and says so: repeating it is `unchanged` and changes nothing about that.
+ */
 export function toOpenQuestionAnswer(a: StoredOpenQuestionAnswer): OpenQuestionAnswer {
   return {
     id: a.id,
@@ -81,6 +85,9 @@ export function toOpenQuestionAnswer(a: StoredOpenQuestionAnswer): OpenQuestionA
             seq: a.withdrawal.seq,
             at: a.withdrawal.createdAt.toISOString(),
           },
+    ...(a.questionKind === null && (a.subjectType === 'ref' || a.subjectType === 'process')
+      ? { beforeAgents: true as const }
+      : {}),
   };
 }
 
