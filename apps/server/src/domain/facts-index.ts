@@ -58,6 +58,8 @@ export class FactsIndex {
   protected readonly lanesOfProcess = new Map<string, Set<string>>();
   /** The process (ref) of each pool a process fact names (`attrs.participantId`), by the pool's ref. */
   readonly poolProcess = new Map<string, string>();
+  /** The message flows at each of their ends, in the order of their file. */
+  private readonly flowsByEnd = new Map<string, MessageFlowInfo[]>();
 
   constructor(projectFacts: ProjectFacts) {
     this.projectFacts = projectFacts;
@@ -73,6 +75,13 @@ export class FactsIndex {
           fact: undefined,
           refs: new Set([info.ref]),
         });
+      }
+      for (const flow of model.messageFlows) {
+        for (const end of new Set([flow.from, flow.to])) {
+          const flows = this.flowsByEnd.get(end);
+          if (flows) flows.push(flow);
+          else this.flowsByEnd.set(end, [flow]);
+        }
       }
       const at = (id: string) => `${model.modelKey}#${id}`;
       // Flow nodes facts v1 only name: placed after the facts, which win.
@@ -158,9 +167,8 @@ export class FactsIndex {
   }
 
   /** The message flows of a ref's file with an end at it. */
-  messageFlowsAt(ref: string): MessageFlowInfo[] {
-    const model = this.projectFacts.models.find((m) => m.modelKey === this.modelOf(ref));
-    return (model?.messageFlows ?? []).filter((f) => f.from === ref || f.to === ref);
+  messageFlowsAt(ref: string): readonly MessageFlowInfo[] {
+    return this.flowsByEnd.get(ref) ?? [];
   }
 
   /** The message flows of a black box's file that end at it, as seen from their other end. */

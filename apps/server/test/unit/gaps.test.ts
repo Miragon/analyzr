@@ -20,10 +20,15 @@ import {
   reportedGaps,
 } from '../../src/domain/gaps.ts';
 import type { CurrentAnalysis } from '../../src/domain/ports.ts';
-import { NO_ANSWERS, type SubjectAnswers } from '../../src/domain/subject-answers.ts';
+import {
+  NO_ANSWERS,
+  subjectAnswers,
+  type SubjectAnswers,
+} from '../../src/domain/subject-answers.ts';
 import { libraryInput } from '../support/open-questions.ts';
 import { N, NOTIZ, TASK_NOTIZ } from '../support/open-questions-synthetic.ts';
-import { answersAt, type TestAnswer } from '../support/subject-answers.ts';
+import { answerRows, answersAt, factsOf, type TestAnswer } from '../support/subject-answers.ts';
+import { expectLinearTime } from '../support/timing.ts';
 
 const BANK = 'archiv/notiz#Participant_Bank';
 const POOL = 'archiv/notiz#Participant_Notiz';
@@ -248,5 +253,61 @@ describe('the gaps that are asked', () => {
     it('end by their own model’s analyses only: a partner’s says nothing about them', () => {
       expect(asked(say(), submitted(9, [], { ...shown, modelKey: 'b/m' }))).toEqual([5]);
     });
+
+    it('keep their order whichever of them end, those that come back last', () => {
+      const [F, G] = ['a/m#F', 'a/m#G'];
+      const answers = answersAt({ id: 'oqa_1', ref: E }, { id: 'oqa_2', ref: G });
+      const at = (seq: number, refs: string[], over: Partial<CurrentAnalysis> = {}) => {
+        const items = refs.map((subject) => ({ subject, kind: 'other', text: 'Was fehlt?' }));
+        const outcomes = checkGaps(items, 'a/m', itself(...([E, F, G] as Ref[])));
+        return submitted(seq, items, { outcomes, ...over });
+      };
+      const partner = { ...submitted(6, []), modelKey: 'b/m' };
+      const order = (...later: CurrentAnalysis[]) =>
+        reportedGaps([at(5, [E, F, G]), partner, ...later], [], answers).map((g) => g.subject);
+      expect(order()).toEqual([E, F, G]);
+      expect(order(at(9, [F], shown))).toEqual([F, G]);
+      expect(order(at(9, [E], shown))).toEqual([F, G, E]);
+      expect(order(at(8, [], shown), at(9, [G, E]))).toEqual([F, G, E]);
+    });
+
+    // Compared with every answer, for each later analysis again, they took seconds under the
+    // project's lock: 2,400 gaps and as many answers in 240 models of four analyses took 7 s.
+    it('are read in linear time over the models, their answers and their analyses', () => {
+      const landscape = (n: number) => {
+        const models = Array.from({ length: n / 10 }, (_, m) => {
+          const modelKey = `ordner/modell-${m}`;
+          const refs = Array.from({ length: 10 }, (_, e) => `${modelKey}#E${e}` as Ref);
+          return { modelKey, refs, ids: refs.map((_, e) => `oqa_${m}_${e}`) };
+        });
+        const analyses = models.flatMap(({ modelKey, refs, ids }, m) => {
+          const items = refs.map((subject) => ({ subject, kind: 'other', text: 'Was fehlt?' }));
+          const outcomes = checkGaps(items, modelKey, itself(...refs));
+          // The last agent of every second model read the answers.
+          const read = { modelKey, shownAnswers: m % 2 === 0 ? ids : [] };
+          return [
+            submitted(m, items, { modelKey, outcomes }),
+            submitted(n + m, [], { modelKey }),
+            submitted(2 * n + m, [], { modelKey }),
+            submitted(3 * n + m, [], read),
+          ];
+        });
+        const given = models.flatMap(({ refs, ids }) =>
+          refs.map((ref, e) => ({ id: ids[e] ?? '', ref })),
+        );
+        return { analyses, facts: factsOf(given.map((a) => a.ref)), rows: answerRows(given) };
+      };
+      const open = expectLinearTime(
+        landscape,
+        ({ analyses, facts, rows }) => {
+          const answers = subjectAnswers(facts, rows, []);
+          return reportedGaps(analyses, facts.models, answers).filter((g) =>
+            answers.unseenAtGap(g.view, g.subject),
+          );
+        },
+        { n: 300, capMs: 500, what: 'the gaps beside the answers' },
+      );
+      expect(open).toHaveLength(1200);
+    }, 30_000);
   });
 });

@@ -127,6 +127,8 @@ interface HeldRow {
   ends: ReadonlySet<string>;
   /** The processes it is about or whose elements it touches: whose placement it may bear on. */
   places: ReadonlySet<string>;
+  /** The other ends of its subject's message flows, where one of the two is a pool without a process. */
+  across: readonly string[];
 }
 
 const NOTHING: ReadonlySet<string> = new Set();
@@ -152,27 +154,38 @@ const NOTHING: ReadonlySet<string> = new Set();
 export class SubjectAnswers {
   /** The answers that count, oldest first. */
   readonly counting: readonly CountingAnswer[];
-  private readonly ix: FactsIndex | null;
   private readonly rows = new Map<string, HeldRow>();
   /** By each ref the rows about relations touch. */
   private readonly rowsAt = new Map<string, HeldRow[]>();
   /** By each process whose placement they may bear on, the rows of every kind. */
   private readonly rowsOfProcess = new Map<string, HeldRow[]>();
+  /** By each ref an agent may report a gap at, the rows about relations that speak of it. */
+  private readonly rowsAtGap = new Map<string, HeldRow[]>();
+  /** Where a counting outside mark stands ({@link markedOutside}). */
+  private readonly outside = new Set<string>();
 
   constructor(
     ix: FactsIndex | null,
     rows: readonly AnswerRow[],
     relations: Iterable<LinkRelation>,
   ) {
-    this.ix = ix;
     let links: LinkFacts | undefined;
     for (const row of ix === null ? [] : [...rows].sort((a, b) => a.seq - b.seq)) {
       const held =
         ix === null ? null : heldRow(ix, row, () => (links ??= linkFacts(ix, relations)));
       if (held === null) continue;
       this.rows.set(row.id, held);
+      const { subject, outside } = held.answer;
       for (const process of held.places) addTo(this.rowsOfProcess, process, held);
-      if (!held.placementOnly) for (const ref of held.ends) addTo(this.rowsAt, ref, held);
+      if (outside && held.withdrawnSeq === null) {
+        for (const ref of [subject, ...(ix?.isBlackBox(subject) ? held.across : [])]) {
+          this.outside.add(ref);
+        }
+      }
+      if (held.placementOnly) continue;
+      for (const ref of held.ends) addTo(this.rowsAt, ref, held);
+      const gaps = new Set([subject, ...held.processes, ...held.across]);
+      for (const ref of gaps) addTo(this.rowsAtGap, ref, held);
     }
     this.counting = countingOf(this.rows.values());
   }
@@ -338,12 +351,7 @@ export class SubjectAnswers {
    * been named, whatever question the mark answered.
    */
   markedOutside(subject: string): boolean {
-    return this.counting.some(
-      (a) =>
-        a.outside &&
-        (a.subject === subject ||
-          (this.ix?.isBlackBox(a.subject) === true && this.flowJoins(a.subject, subject))),
-    );
+    return this.outside.has(subject);
   }
 
   private rowsOf({ from, to }: { from: string; to: string }): readonly HeldRow[] {
@@ -352,23 +360,8 @@ export class SubjectAnswers {
     return b.length === 0 ? a : a.length === 0 ? b : [...new Set([...a, ...b])];
   }
 
-  private atGap(subject: string): HeldRow[] {
-    return [...this.rows.values()].filter(
-      (row) =>
-        !row.placementOnly &&
-        (row.answer.subject === subject ||
-          row.processes.includes(subject) ||
-          this.flowJoins(row.answer.subject, subject)),
-    );
-  }
-
-  /** Whether a message flow joins two refs, one of them a pool without a process. */
-  private flowJoins(a: string, b: string): boolean {
-    const { ix } = this;
-    if (ix === null || modelOf(a) !== modelOf(b) || ix.isBlackBox(a) === ix.isBlackBox(b)) {
-      return false;
-    }
-    return ix.messageFlowsAt(a).some((f) => f.from === b || f.to === b);
+  private atGap(subject: string): readonly HeldRow[] {
+    return this.rowsAtGap.get(subject) ?? [];
   }
 }
 
@@ -418,7 +411,8 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
       : questionKind === 'duplicate-process-id'
         ? [...ix.processes.values()].filter((p) => p.info.processId === own.info.processId)
         : [own];
-  const flows = ix.isBlackBox(row.subjectId) ? ix.boxFlows(row.subjectId) : [];
+  const box = ix.isBlackBox(row.subjectId);
+  const flows = box ? ix.boxFlows(row.subjectId) : [];
   const inside = flows.flatMap((f) => f.anchor ?? []);
   return {
     answer: {
@@ -440,6 +434,10 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
         ? [row.subjectId, ...inside].flatMap((ref) => ix.processOf(ref) ?? [])
         : processes.map((p) => p.ref),
     ),
+    across: ix
+      .messageFlowsAt(row.subjectId)
+      .flatMap((f) => [f.from, f.to])
+      .filter((end) => ix.isBlackBox(end) !== box),
   };
 }
 

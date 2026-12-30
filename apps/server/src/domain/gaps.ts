@@ -135,16 +135,18 @@ export function reportedGaps(
   answers: SubjectAnswers,
 ): ReportedGap[] {
   const bySubject = new Map<string, ReportedGap>();
+  // Their subjects by model: an analysis ends gaps of its own model only.
+  const subjectsOf = new Map<string, Set<string>>();
+  const facts = new Map(models.map((m) => [m.modelKey, m]));
   for (const s of [...submissions].sort((a, b) => a.seq - b.seq)) {
     if (s.revoked) continue;
-    for (const gap of answers.none ? [] : [...bySubject.values()]) {
-      if (gap.modelKey === s.modelKey && answers.shownAtGap(s, gap.view, gap.subject)) {
-        bySubject.delete(gap.subject);
-      }
+    for (const subject of (answers.none ? undefined : subjectsOf.get(s.modelKey)) ?? []) {
+      const gap = bySubject.get(subject);
+      if (gap && answers.shownAtGap(s, gap.view, subject)) bySubject.delete(subject);
     }
     if (s.outcomes === null || !Array.isArray(s.items)) continue;
     const items: readonly unknown[] = s.items;
-    const subjects = gapSubjects(models.find((m) => m.modelKey === s.modelKey));
+    const subjects = gapSubjects(facts.get(s.modelKey));
     for (const { index, result } of s.outcomes.items) {
       if (result !== 'stored') continue;
       // A stored item passed the checks; the payload keeps it as it was sent.
@@ -159,6 +161,9 @@ export function reportedGaps(
         seq: s.seq,
         view: { claimedSeq: s.claimedSeq, shownAnswers: s.shownAnswers },
       });
+      const asked = subjectsOf.get(s.modelKey);
+      if (asked) asked.add(subject);
+      else subjectsOf.set(s.modelKey, new Set([subject]));
     }
   }
   return [...bySubject.values()];
