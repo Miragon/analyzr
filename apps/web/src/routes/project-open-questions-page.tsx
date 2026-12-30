@@ -20,7 +20,7 @@ import { NoteDialog } from '@/components/open-questions/note-dialog';
 import type { QuestionActor } from '@/components/open-questions/question-actions';
 import {
   ClosedGroup,
-  DoneItem,
+  DoneGroup,
   InfoItem,
   QuestionItem,
 } from '@/components/open-questions/question-item';
@@ -365,7 +365,9 @@ export function OpenQuestionsPage() {
             <FileDownIcon data-icon="inline-start" />
             Für den Kunden exportieren …
           </Button>
-          {canReview ? <AnswerSheetDialog project={project} items={all} /> : null}
+          {canReview ? (
+            <AnswerSheetDialog project={project} hasChain={chain.data != null} items={all} />
+          ) : null}
         </div>
       </div>
 
@@ -380,7 +382,9 @@ export function OpenQuestionsPage() {
             </EmptyTitle>
             <EmptyDescription>
               {active > 0
-                ? `Die Filter schließen jede der ${view.total} Fragen aus.`
+                ? view.total === 0
+                  ? 'Unter diesen Filtern ist keine Frage offen.'
+                  : `Die Filter schließen jede der ${view.total} Fragen aus.`
                 : 'Was die Agenten zu ihren Vorschlägen fragen, steht bei den Vorschlägen; was ihnen in den Modellen fehlte, unter „Art“.'}
             </EmptyDescription>
           </EmptyHeader>
@@ -442,18 +446,14 @@ export function OpenQuestionsPage() {
           </ClosedGroup>
         ) : null}
         {view.done.length > 0 ? (
-          <ClosedGroup
-            title="Erledigte zeigen"
-            count={view.done.length}
+          <DoneGroup
+            items={view.done}
+            project={project}
+            canWithdraw={canReview}
             testId="open-questions-done"
             defaultOpen={filters.state === 'answered'}
-          >
-            <ul className="flex flex-col gap-1.5" aria-label="Erledigt">
-              {view.done.map((q) => (
-                <DoneItem key={q.id} q={q} project={project} canWithdraw={canReview} />
-              ))}
-            </ul>
-          </ClosedGroup>
+            emptiedFocusId="oq-count"
+          />
         ) : null}
         {findingsLink}
       </div>

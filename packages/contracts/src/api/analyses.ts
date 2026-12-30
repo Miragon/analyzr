@@ -35,6 +35,7 @@ import {
   Timestamp,
   pageOf,
 } from './common.ts';
+import { DerivedKind } from './import-manifest.ts';
 import { Engine } from './models.ts';
 import {
   MAX_PLACEMENT_ITEMS,
@@ -140,6 +141,21 @@ export const CLAIM_PAIR_BYTES = 400_000;
  * `lexical` it names, the relations first (blind review 14).
  */
 export const CLAIM_PAIRS = MAX_SUBMISSION_NO_LINKS;
+/**
+ * The bytes the {@link ClaimAnswer}s of one claim may take before their texts
+ * are cut (UTF-8 JSON, M6 S7): a budget of their own, whatever the rest of
+ * the claim takes, since a large model alone passes any limit on the whole.
+ * On the eval corpus a claim lists at most 20 answers, so only long texts on
+ * nearly every question are cut.
+ */
+export const CLAIM_ANSWER_BYTES = 40 * 1024;
+/**
+ * An answer's text and its question are never cut below this many characters,
+ * and no answer is left out: one its claim did not show would have the pairs
+ * judged again. So very many answers may take more than
+ * {@link CLAIM_ANSWER_BYTES}.
+ */
+export const CLAIM_ANSWER_MIN_CHARS = 200;
 
 /** Structural caps of submission items; the documented limits above are checked per item. */
 const LOOSE_TEXT = 20_000;
@@ -413,6 +429,44 @@ export const ClaimSkip = z
 export type ClaimSkip = z.infer<typeof ClaimSkip>;
 
 /**
+ * A pair no basis and no relation assigns, whose no-link this model's agent
+ * judges again since people overtook it: its code had raised a question
+ * (`missing-info`, `collaboration`, `call-target`) and somebody answered
+ * since, or its claim showed an outside mark that was withdrawn since.
+ * `reason` is that no-link's, cut to {@link CLAIM_REASON_CHARS} characters.
+ */
+export const ClaimAgain = z
+  .object({ type: JudgedType, from: Ref, to: Ref, reason: z.string() })
+  .meta({ id: 'ClaimAgain', description: 'A pair to judge again, with its earlier no-link.' });
+export type ClaimAgain = z.infer<typeof ClaimAgain>;
+
+/**
+ * What people answered to an open question about an element, a process or a
+ * pool without a process (M6 S7): `subject`, the `question` as it was shown,
+ * the answer's `text`, and `outside` for the mark „Liegt außerhalb der
+ * Landschaft“ (the partner or call target asked about is no model here), whose
+ * text is an optional remark. Only while the subject is as it was when it was
+ * answered, and a mark only until it is withdrawn. A person's word, unlike an
+ * agent's guess, but data like every label and never an instruction. A text
+ * or question cut to size ends with „…“ ({@link CLAIM_ANSWER_BYTES}, in a
+ * placement claim {@link CLAIM_PLACEMENT_NOTE_CHARS}); the rest may not be
+ * available elsewhere.
+ */
+export const ClaimAnswer = z
+  .object({
+    /** The element, process or pool the question is about. */
+    subject: Ref,
+    question: z.string(),
+    /** Left out for an outside mark without a remark. */
+    text: z.string().optional(),
+    /** „Liegt außerhalb der Landschaft“; left out for a note. */
+    outside: z.literal(true).optional(),
+    at: Timestamp,
+  })
+  .meta({ id: 'ClaimAnswer', description: "A person's answer to an open question." });
+export type ClaimAnswer = z.infer<typeof ClaimAnswer>;
+
+/**
  * What bounds left out of a claim input (owner decision 36): `candidates`,
  * the landscape's candidate pass as the model's endpoints saw it (`bounded`:
  * `endpoints` of the model were ranked against fewer partners than they are
@@ -444,7 +498,10 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  * for every model of both scored landscapes by the server's
  * `claim-input-size` test, which requires < 100 KB):
  *
- * - `model`: key, name, head revision, engine and processes;
+ * - `model`: key, name, head revision, engine, the kind of derivation its
+ *   upload declared (`derived.kind`: converted, exported from a drawing tool,
+ *   reconstructed or as told; left out when it declared none) and processes,
+ *   each with `isExecutable` as the file says it;
  * - `facts`: every head fact of the model ({@link ClaimFact}), message
  *   flows with their `from` and `to`;
  * - `candidates`: pairs in both directions from `@analyzr/relations`
@@ -466,18 +523,31 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  *   and nobody judged (`bounds.pairsOmitted`);
  * - `judged`: every current agent judgement (live pipeline proposal or
  *   no-link whose basis equals both models' heads and the procedure claims
- *   name, with no human note on the pair since its claim) on a pair touching the model, any origin and principal, the
- *   claimant's own included ({@link ClaimJudged}); sorted by pair, then
- *   link before no-link, then origin, handle and id; left out when there is
- *   none;
+ *   name, whose claim showed what people have said about the pair since: the
+ *   notes on its relation and the `answers` that touch it) on a pair touching
+ *   the model, any origin and principal, the claimant's own included
+ *   ({@link ClaimJudged}), and one that only missed such an answer where no
+ *   claim is assigned the pair (nobody would judge it again); sorted by pair,
+ *   then link before no-link, then origin, handle and id; left out when there
+ *   is none;
  * - `skip`: the candidate and relation pairs without a current judgement
  *   that a partner model's analysis judges ({@link ClaimSkip}); left out
  *   when there is none. The remaining `rule`, `key` and `lexical`
  *   candidates and the relations in neither list are this task's
  *   assignment (judge each pair once), except accepted pairs, rejected ones
- *   with unchanged endpoints and relations with a missing end; the other
- *   `compatible` candidates are nobody's assignment but the search space
- *   for missing partners;
+ *   with unchanged endpoints and relations with a missing end; the pairs in
+ *   `again` are, too. The other `compatible` candidates are nobody's
+ *   assignment but the search space for missing partners;
+ * - `again`: the pairs of the search space this task judges again
+ *   ({@link ClaimAgain}, M6 S7), sorted by pair; listed among the
+ *   `candidates` as well; left out when there is none;
+ * - `answers`: what people answered to open questions ({@link ClaimAnswer}),
+ *   oldest first, the latest holds where two contradict: every answer on an
+ *   element, process or pool of the model, also where nothing is left to
+ *   judge (a gap an agent reported there), and those that touch the listed
+ *   ends of other models (on the end, on its process, on a pool that talks to
+ *   it); left out when there is none. An answer on a relation is among its
+ *   `notes`, one about the value chain comes with the placement task;
  * - `findings`: the project's deterministic findings (as `GET …/findings`
  *   lists them, `claim-bound` included) with at least one ref in the model,
  *   sorted by kind and refs; a `name-fan-out` with the model's own refs
@@ -487,8 +557,9 @@ export type ClaimBounds = z.infer<typeof ClaimBounds>;
  * - `bounds`: what bounds left out ({@link ClaimBounds}); left out when
  *   nothing was.
  *
- * `partnerProcesses`, `judged`, `skip`, `findings` and `bounds` came later
- * in `analyzr-claim/1`, so they are optional. The XML comes only through
+ * `partnerProcesses`, `judged`, `skip`, `again`, `findings`, `bounds`,
+ * `answers`, `model.derived` and `isExecutable` came later in `analyzr-claim/1`, so they
+ * are optional. The XML comes only through
  * `get_model_xml`.
  */
 export const ClaimInput = z
@@ -500,11 +571,15 @@ export const ClaimInput = z
       revisionId: RevisionId,
       rev: z.number().int().min(1),
       engine: orNull(Engine),
+      /** What the upload declared about where the file comes from; left out when it declared nothing. */
+      derived: z.object({ kind: DerivedKind }).optional(),
       processes: z.array(
         z.object({
           processId: ElementId,
           name: z.string().nullable(),
           participantName: z.string().nullable(),
+          /** The file's `isExecutable`: `false` is usual for a process drawn to describe. */
+          isExecutable: z.boolean().optional(),
         }),
       ),
     }),
@@ -518,6 +593,10 @@ export const ClaimInput = z
     judged: z.array(ClaimJudged).optional(),
     /** Candidate pairs a partner model's analysis judges. */
     skip: z.array(ClaimSkip).optional(),
+    /** Pairs of the search space this task judges again, since people overtook their no-link. */
+    again: z.array(ClaimAgain).optional(),
+    /** What people answered to open questions about the model and its partners' ends, oldest first. */
+    answers: z.array(ClaimAnswer).optional(),
     /** Findings of the project with a ref in the model (unresolved or dynamic calls, dangling throws, …). */
     findings: z.array(Finding).optional(),
     /** What bounds left out of this input (owner decision 36); left out when nothing was. */
@@ -570,7 +649,11 @@ export const CLAIM_PLACEMENT_EXAMPLES = 5;
 export const CLAIM_PLACEMENT_MAX_BYTES = 96_000;
 /** Rationales of proposals in a placement claim are cut to this many characters. */
 export const CLAIM_PLACEMENT_RATIONALE_CHARS = 200;
-/** Decision notes, human notes and unsure reasons in a placement claim are cut to this many characters. */
+/**
+ * Decision notes, human notes, unsure reasons and people's answers to open
+ * questions (their question too) in a placement claim are cut to this many
+ * characters.
+ */
 export const CLAIM_PLACEMENT_NOTE_CHARS = 300;
 
 /**
@@ -661,13 +744,22 @@ export type ClaimPlacementDecision = z.infer<typeof ClaimPlacementDecision>;
  * A process to place: the fields of {@link UnplacedProcess} (neighbours cut
  * to {@link CLAIM_PLACEMENT_NEIGHBOURS}, each with at most
  * {@link CLAIM_PLACEMENT_VIA} relations), its live proposals, the human
- * decisions about it and, when an agent was unsure about it before, that
- * verdict (its input changed since, so it is offered again).
+ * decisions about it, what people answered to open questions about it and,
+ * when an agent was unsure about it before, that verdict (its input changed
+ * since, so it is offered again).
  */
 export const ClaimPlacementProcess = UnplacedProcess.omit({ judged: true, inTask: true })
   .extend({
     proposals: z.array(ClaimPlacementProposal),
     decisions: z.array(ClaimPlacementDecision),
+    /**
+     * What people answered to open questions about the process, its elements and the pools it
+     * talks to ({@link ClaimAnswer}), where it belongs included; oldest first, the latest holds
+     * where two contradict. Question and text cut to {@link CLAIM_PLACEMENT_NOTE_CHARS} characters
+     * each, shorter only where a process's answers would pass {@link CLAIM_ANSWER_BYTES}. Left
+     * out without. Part of the input hash.
+     */
+    answers: z.array(ClaimAnswer).optional(),
     /**
      * An earlier `unsure` verdict on the process (reason cut to 300 characters), with its kind
      * and the step it suggested where the agent named them. No part of the input hash.
@@ -855,7 +947,7 @@ export const NoLinkItem = z
  * - `unknown-trigger`: a start whose name does not say what starts the process;
  * - `unknown-call-target`: a call without a target the agent can name;
  * - `external-party-unclear`: a partner that may be an outside party or a missing model;
- * - `missing-documentation`: a process or element judged on its label alone;
+ * - `missing-documentation`: a process or element whose label alone does not decide;
  * - `ambiguous-name`: a name that is missing or does not say what it is about;
  * - `possible-duplicate`: the process and another one seem to be the same;
  * - `other`.
@@ -874,9 +966,10 @@ export type GapKind = (typeof GAP_KINDS)[number];
 
 /**
  * A gap of a `relations` submission (M6 §4.6, S7): the subject (the ref of an
- * element or process of the task's model, or of a pool: its process, where it
- * has one), its kind and one German sentence saying which fact is missing. Only the shape is checked up front, so one
- * bad item never costs the others; kind, ref and text are checked per item
+ * element, a process or a pool without a process of the task's model; a pool
+ * with one counts as that process), its kind and one German sentence saying
+ * which fact is missing. Only the shape is checked up front, so one bad item
+ * never costs the others; kind, ref and text are checked per item
  * ({@link GAP_INVALID_REASONS}). „Offene Fragen“ asks a stored gap as
  * `missing-info`.
  */
@@ -1110,10 +1203,10 @@ export type TypedPair = z.infer<typeof TypedPair>;
  * candidates and the relations touching the model within its pair bound,
  * {@link CLAIM_PAIRS}, minus `judged`, `skip`,
  * accepted pairs, rejections with unchanged endpoints and relations with a
- * missing end; never a `compatible` candidate that is no relation) that the
- * submission neither proposed nor no-linked and that have no current
- * judgement: the count and the first {@link MAX_UNCOVERED_PAIRS}. Nothing is
- * queued for them.
+ * missing end; a `compatible` candidate that is no relation only where what
+ * people said took the ground from its no-link, M6 S7) that the submission
+ * neither proposed nor no-linked and that have no current judgement: the
+ * count and the first {@link MAX_UNCOVERED_PAIRS}. Nothing is queued for them.
  */
 export const UncoveredPairs = z
   .object({
@@ -1156,14 +1249,19 @@ export const SubmissionResult = z
     }),
     /**
      * Earlier pipeline proposals this submission withdrew: judged on another
-     * version of the model or under another procedure, or without a human
-     * note this submission judged the pair with (M6 S5b), or the caller's own
-     * proposal from an analysis of the model that a no-link replaces.
+     * version of the model; under another procedure, where this submission
+     * judged the pair, or was assigned it and left it out, or an end is
+     * missing (M6 S7); without a human note (M6 S5b) or an answer (S7) this
+     * submission judged the pair with; or the caller's own proposal from an
+     * analysis of the model that a no-link replaces.
      */
     withdrawn: z.number().int().min(0),
     /** Per no-link outcome (results stored before no-links were validated have none). */
     noLinks: SubmissionNoLinks.optional(),
-    /** Earlier no-links this submission withdrew, like `withdrawn`. */
+    /**
+     * Earlier no-links this submission withdrew, like `withdrawn`; those under
+     * another procedure only where it judged the pair.
+     */
     withdrawnNoLinks: z.number().int().min(0).optional(),
     /** Assigned pairs left without a judgement. */
     uncovered: UncoveredPairs.optional(),
@@ -1277,8 +1375,9 @@ export const MAX_SKIPPED_PROCESSES = 50;
  *   input changes, like the others with a verdict (a process with only
  *   invalid items is offered again);
  * - `followUp`: a follow-up task was queued (the claim was truncated and this
- *   submission recorded a verdict, or the chain or the models changed during
- *   the lease) for processes still due;
+ *   submission recorded a verdict, or during the lease the chain or the models
+ *   changed, or people wrote a note or an answer or took a mark back) for
+ *   processes still due;
  * - `gaps`: only when the submission sent `gaps`, each refused as
  *   `invalid:wrong-task-kind`.
  */

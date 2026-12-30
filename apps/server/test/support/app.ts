@@ -60,6 +60,7 @@ export function startTestApp(
     clock?: Clock;
     ownerKey?: string;
     expectedProcedure?: () => DeclaredProcedure;
+    expectedPlacementProcedure?: () => DeclaredProcedure;
     parseBudgetMs?: number;
     candidateWaitMs?: number;
     /** The requests one caller may have in flight on the parse-heavy routes (owner decision 39). */
@@ -77,6 +78,9 @@ export function startTestApp(
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.ownerKey ? { ownerKey: options.ownerKey } : {}),
     ...(options.expectedProcedure ? { expectedProcedure: options.expectedProcedure } : {}),
+    ...(options.expectedPlacementProcedure
+      ? { expectedPlacementProcedure: options.expectedPlacementProcedure }
+      : {}),
     ...(options.parseBudgetMs === undefined ? {} : { parseBudgetMs: options.parseBudgetMs }),
     ...(options.candidateWaitMs === undefined ? {} : { candidateWaitMs: options.candidateWaitMs }),
     ...(options.callerLimit === undefined ? {} : { callerLimit: options.callerLimit }),

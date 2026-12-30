@@ -194,6 +194,27 @@ describe('open questions: the view (UX2b)', () => {
     expect(agentQuestionCount(all, {})).toBe(2);
   });
 
+  it('lists a marked „Angabe fehlt“ under „Erledigte zeigen“ in the default view, so its mark can be taken back (S7)', () => {
+    // the last one, marked: no option of „Art“ leads to it any more
+    const gone = { ...missing, state: 'answered' as const };
+    const all = [...items, gone];
+    expect(openQuestionFacets(all, {}).kinds.map((o) => o.value)).not.toContain('missing-info');
+    const done = (filters: Parameters<typeof questionView>[1]) =>
+      questionView(all, filters).done.map((q) => q.id.slice(-1));
+    expect(done({})).toEqual(['8', '9']);
+    expect(done({ state: 'answered' })).toEqual(['8', '9']);
+    // a chosen „Art“, like every filter, narrows it
+    expect(done({ kind: 'missing-info' })).toEqual(['9']);
+    expect(done({ kind: 'agent-question' })).toEqual([]);
+    expect(done({ kind: 'black-box-partner' })).toEqual(['8']);
+    expect(done({ model: 'vertrieb' })).toEqual([]);
+    // the cards and their count stay the open ones
+    expect(countText(questionView(all, {}))).toBe('4 zu klären');
+    // never the chain's proposals or what only informs
+    const others = [proposed, summary].map((q) => ({ ...q, state: 'answered' as const }));
+    expect(questionView(others, {}).done).toEqual([]);
+  });
+
   it('keeps the valid filters of a URL search and counts the set ones', () => {
     expect(
       parseOpenQuestionFilters({

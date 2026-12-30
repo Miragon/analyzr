@@ -1764,6 +1764,7 @@ export type OpenQuestion = {
   source: OpenQuestionSource;
   group: OpenQuestionGroup;
   subject: OpenQuestionSubject;
+  agentsNever?: true;
   subjectLabel: string;
   modelKeys: Array<ModelKey>;
   text: string;
@@ -1885,6 +1886,7 @@ export type OpenQuestionAnswer = {
   seq: number;
   at: Timestamp;
   withdrawal: OpenQuestionAnswerWithdrawal | null;
+  beforeAgents?: true;
 };
 
 /**
@@ -3079,10 +3081,14 @@ export type ClaimInput = {
     revisionId: RevisionId;
     rev: number;
     engine: Engine | null;
+    derived?: {
+      kind: DerivedKind;
+    };
     processes: Array<{
       processId: ElementId;
       name: string | null;
       participantName: string | null;
+      isExecutable?: boolean;
     }>;
   };
   facts: Array<ClaimFact>;
@@ -3096,6 +3102,8 @@ export type ClaimInput = {
   relations: Array<ClaimRelation>;
   judged?: Array<ClaimJudged>;
   skip?: Array<ClaimSkip>;
+  again?: Array<ClaimAgain>;
+  answers?: Array<ClaimAnswer>;
   findings?: Array<Finding>;
   bounds?: ClaimBounds;
 };
@@ -3221,6 +3229,27 @@ export type ClaimSkip = {
 };
 
 /**
+ * A pair to judge again, with its earlier no-link.
+ */
+export type ClaimAgain = {
+  type: 'call' | 'message' | 'signal' | 'trigger';
+  from: Ref;
+  to: Ref;
+  reason: string;
+};
+
+/**
+ * A person's answer to an open question.
+ */
+export type ClaimAnswer = {
+  subject: Ref;
+  question: string;
+  text?: string;
+  outside?: true;
+  at: Timestamp;
+};
+
+/**
  * What bounds left out of a claim input.
  */
 export type ClaimBounds = {
@@ -3327,6 +3356,7 @@ export type ClaimPlacementProcess = {
   }>;
   proposals: Array<ClaimPlacementProposal>;
   decisions: Array<ClaimPlacementDecision>;
+  answers?: Array<ClaimAnswer>;
   unsure?: {
     reason: string;
     kind?: UnsureKind;

@@ -584,10 +584,20 @@ export const analysisTask = pgTable(
     /**
      * A judgement this claim relied on was withdrawn (relations), or the chain or
      * the models changed during the lease (placement): its submit queues a follow-up task.
+     * While `queued`: more than what people said needs the task, so a mark taken back leaves it
+     * (relations, M6 S7). Cleared by the claim.
      */
     requeueAfter: boolean().notNull().default(false),
     /** `placement` tasks: what the latest claim showed; cleared when the task leaves `claimed` unsubmitted. */
     placementClaim: jsonb().$type<PlacementClaim>(),
+    /**
+     * `relations` tasks: the ids of the answers to open questions the latest
+     * claim showed (M6 S7), part of the basis of its judgements; `null` for
+     * none, so for every claim of a server from before (a placement claim
+     * keeps them per process, `placement_claim`). Cleared when the task leaves `claimed`
+     * unsubmitted. No foreign keys, like `assignment`: answers are never deleted.
+     */
+    shownAnswers: jsonb().$type<string[]>(),
     /** Seq of the `analysis.queued` event; orders tasks of a model (created_at ties within a transaction). */
     seq: seqColumn().notNull(),
     createdAt: createdAt(),
@@ -643,6 +653,10 @@ export const analysisTask = pgTable(
     check(
       'analysis_task_kind_subject_check',
       sql`(${t.kind} = 'relations') = (${t.subjectKind} = 'model')`,
+    ),
+    check(
+      'analysis_task_shown_answers_check',
+      sql`${t.shownAnswers} is null or jsonb_typeof(${t.shownAnswers}) = 'array'`,
     ),
   ],
 );
@@ -1631,7 +1645,7 @@ export const event = pgTable(
 );
 
 /** One-time steps a migration leaves to the server ({@link pendingStartStep}). */
-export const START_STEPS = ['requeue-noted-pairs'] as const;
+export const START_STEPS = ['requeue-noted-pairs', 'offer-release'] as const;
 
 /**
  * Work a migration leaves to the next server start, one row per project and
@@ -1640,6 +1654,9 @@ export const START_STEPS = ['requeue-noted-pairs'] as const;
  * its rows; the server deletes a row in the transaction that did the work,
  * so a crash repeats it and a restart does nothing. `requeue-noted-pairs`
  * (M6 S5b): the projects with human notes on relations at that migration.
+ * `offer-release` (M6 S7): the projects with live models at that migration,
+ * whose models and chains are offered once under the procedures the release
+ * brings.
  */
 export const pendingStartStep = pgTable(
   'pending_start_step',

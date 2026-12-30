@@ -389,10 +389,13 @@ export async function writeRelationAssertions(
 
 /**
  * Relations as API resources: provenance from their histories (one query)
- * and the live, current no-links on their typed pairs (one query, currency
- * in SQL against the heads and `procedure`).
+ * and the live no-links on their typed pairs judged on the head versions of
+ * both models (one query, in SQL against the heads). One made under an
+ * earlier procedure counts, too: a new version has the pair judged again, and
+ * until an agent did, a pair somebody disputes must not get easier to accept
+ * (M6 S7).
  *
- * @param procedure the procedure claims name now
+ * @param procedure the procedure claims name now (the listing computes currency; unused here)
  */
 export async function relationViews(
   tx: Tx,
@@ -413,7 +416,7 @@ export async function relationViews(
   const noLinks = new Map<string, StoredNoLink[]>();
   if (pairs.length > 0) {
     for (const n of await tx.noLinks.listLive(projectId, { pairs }, procedure)) {
-      if (!n.current) continue;
+      if (!n.factsCurrent) continue;
       const key = naturalKey(n.type, n.fromRef, n.toRef);
       noLinks.set(key, [...(noLinks.get(key) ?? []), n]);
     }

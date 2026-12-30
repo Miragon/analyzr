@@ -1,18 +1,26 @@
 # analyzr – M3 live runs
 
-Status: **the first live runs are done** (2026-12-29, owner decision 58, Claude Sonnet 5.6, three
-runs each): the live gates of `analyzr-relations@0.2.1` and of `analyzr-placements@0.1.0` **pass**
-on both landscapes ([Results](#results)); other clients are open ·
+Status: **live runs exist for both released generations** (Claude Sonnet 5.6, three runs each): the
+live gates of `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (2026-12-30, M6 S7) and of
+`0.2.1` and `0.1.0` before them (2026-12-29, owner decision 58) **pass** on both landscapes
+([Results](#results)); other clients are open ·
 Branch: `main` (up to date with `origin/main`) ·
 Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agents/README.md) ·
 Reference: [DEVELOPMENT.md](DEVELOPMENT.md)
 
-The owner's guide to the live runs of the relations procedure `analyzr-relations@0.2.1`
-(and, since M4 S5, of the placements procedure `analyzr-placements@0.1.0`: [step 6a](#6a-placements-m4b-analyzr-placements010))
-([`packages/procedures/relations.md`](../packages/procedures/relations.md)): an LLM agent
-(Claude Code or Claude Desktop on your Claude subscription) works a fresh project seeded from the
-eval corpus, `pnpm eval:live` records what it submitted and scores it, and the live gate decides
-over three runs per landscape and model. analyzr holds no API key and runs no model; every run is yours.
+The owner's guide to the live runs of the relations procedure `analyzr-relations@0.3.0`
+(and, since M4 S5, of the placements procedure `analyzr-placements@0.2.0`: [step
+6a](#6a-placements-m4b-analyzr-placements020))
+([`packages/procedures/relations.md`](../packages/procedures/relations.md)): an LLM agent (Claude
+Code or Claude Desktop on your Claude subscription) works a fresh project seeded from the eval
+corpus, `pnpm eval:live` records what it submitted and scores it, and the live gate decides over
+three runs per landscape and model. analyzr holds no API key and runs no model; every run is yours.
+
+**Since M6 S7 the checkout has `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0`**
+([what changed](M3-RELATIONS-PROCEDURE.md#procedure-030-what-the-models-lack-and-what-people-answered)):
+the agent also reports the facts a model lacks, reads what people answered and says why it is unsure
+about a process. The new versions have live runs of their own, recorded under their own folders and
+listed first in [Results](#results). How a run works is unchanged.
 
 **What `0.2.1` changes for you** (it replaced `0.2.0` before any live run, owner decision 40 in
 [HANDOFF.md](HANDOFF.md) §4; nothing in the run changes): the text tells the agent what it meets
@@ -44,6 +52,74 @@ of your analyzr checkout (`/path/to/analyzr` below; put in your own) unless a st
 http://127.0.0.1:7400 ([Quickstart](DEVELOPMENT.md#quickstart-docker)).
 
 ## Results
+
+### `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (M6 S7)
+
+Fifteen runs on 2026-12-30 (owner decision 62 (2)), with `run-headless.sh --allow-api-billing`,
+Claude Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of the release branch at `3943e21`,
+each run in a fresh project with a token of its own; the recordings are in `eval/recordings`, every
+number in `eval/reports/replay.md`.
+
+| Procedure, landscape | Runs | Live gate | Result | A run |
+|---|--:|---|---|---|
+| `analyzr-relations@0.3.0`, `nordwind-handel` (dev) | 3 | pass | each: 39 pairs, precision 100 %, recall 78.6 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 10 min, $4.02 |
+| `analyzr-relations@0.3.0`, `nordwind-gaps` (dev) | 3 | pass | each: 35 pairs, precision 100 %, recall 77.4 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 10 min, $3.88 |
+| `analyzr-relations@0.3.0`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: recall 90–95 % (∪ rules 95–100 %) in each run | 10 min, $4.12 |
+| `analyzr-placements@0.2.0`, `nordwind-handel` (dev) | 3 | pass | each: 32 of 32 processes on an expected step, recall@1 100 % (bar 66.9 %), no trap | 1 min, $0.27 |
+| `analyzr-placements@0.2.0`, `stadtwerke-auental` (holdout) | 3 | pass | headline view: status and runs only, as the landscape has too few processes for a range | 1 min, $0.25 |
+
+- **The new texts lose nothing.** Precision, recall, traps, questions and the steps on the dev
+  landscape are those of `0.2.1` and `0.1.0`. A relations run costs about 9 % more ($4.02 instead of
+  $3.70), since the text is longer and the agent also writes gaps.
+- **Gaps on `nordwind-gaps`**: in every run six of the eight plants that count are reported, always
+  the same six (both calls without a target, both partners without a model, both starts without a
+  name). At the other two, two messages without a name, the agent proposed the right pair from what
+  the models still tell, so nothing was missing for it. No plant was passed over in silence, and
+  none of the 35 gaps was false.
+- **Gaps on `nordwind-handel`**: 19 in three runs, 17 of them on the list of gaps the landscape has
+  by itself. The other two are one gap, reported twice: nobody receives „Einkauf informiert“ at the
+  end of „Wareneingang“. That is a fair question, but it was not on the list, which was settled
+  before the runs and stays as it is, so it counts as false.
+- **The gap gate passes** with the limits the owner confirmed on these numbers (HANDOFF decision
+  63): 24 of 24 planted gaps reported or linked (at least 80 %), 2 of 19 gaps false (at most 15 %),
+  no `missing-info` (at most 10 %), the recall over the shared pairs the same on both landscapes.
+- **`missing-info`**: in none of 590 no-links on `nordwind-handel` and 584 on `nordwind-gaps`. The
+  code is not misused, but nothing shows yet that agents use it where it fits.
+- **Answers**: the projects of the recorded runs hold none. So afterwards a person's answers were
+  given in two of them and the agent was started again (Claude Sonnet 5.6, not recorded: one look,
+  no measure). It used every one of them:
+
+  | Answer | What the agent did with it |
+  |---|---|
+  | a note on an uncertain relation („Ja: Das QM prüft jeden gemeldeten Serienfehler …“) | proposed it again at 0.9, without a question |
+  | a note naming both targets of a dynamic call | proposed the missing target, and the other one without its question; ruled out the four other callees |
+  | a note that the month-end closing writes the collective invoices | found no such step in that model and reported exactly that as the gap |
+  | a note that a step is done by hand | ruled the pair out with that reason |
+  | an outside mark on a gap | reported the gap no more |
+  | an outside mark on a start, then taken back | ruled out its five pairs with `other-context`; after the withdrawal it judged the five again and no reason mentions the mark |
+  | a pair linked by hand | was not given to the agent any more |
+  | notes on two processes and on a pool (placements) | moved both processes to the step the person had named; the third stayed, with the note in its reason |
+
+  Eleven tasks were queued by the first six answers and three by the withdrawal: $1.35 and $0.46;
+  the three processes cost $0.09.
+- **The server after the recorded runs**: those ran on `3943e21`; since then the queue, the
+  auto-accept rules and what a submission withdraws beside a manual link changed, the texts did not.
+  One more run each on `6eeb2ce`, not recorded: relations on a fresh `nordwind-handel` give the same
+  score, with 7 gaps and none false, placements 32 of 32. A search-space pair ruled out with
+  `call-target`, then answered and linked by hand, was left alone; once the link was taken back, the
+  agent was given that one pair again and proposed it from the answer.
+- **The update itself, with the real model**: `nordwind-handel` worked by the simulation agent on
+  the version before (`9b3910a`), with decisions, a note on a relation, two notes on questions, an
+  outside mark, a manual link and an auto-accept rule, was then started on the new one. All 31
+  models and the chain were offered once, not again after a second start. Claude Sonnet 5.6 judged
+  every pair, the held one too ($4.15, placements $0.25). What people had decided stood, the rule
+  accepted nothing, and eight borderline proposals of the simulation agent went with the agent's
+  no-links. Of the score, two pairs differ from a fresh run, both by the person's doing: one
+  accepted before is proposed no more, and one the golden file rules out was named in the answer.
+- **What an auto-accept rule would have done** (`eval:replay`, dev only): at 0.8 it accepts 31
+  relations and 26 to 28 placements per run on `nordwind-handel`, none of them wrong.
+
+### `analyzr-relations@0.2.1` and `analyzr-placements@0.1.0`
 
 Twelve runs on 2026-12-29 (owner decisions 58 and 59), with `run-headless.sh --allow-api-billing`,
 Claude Code 2.1.358 and `claude-sonnet-5-6`, on a fresh stack of `f7df461`, each run in a fresh
@@ -92,7 +168,7 @@ the same); the recordings are in `eval/recordings`, every number in `eval/report
   `claude-desktop-2`, … The name becomes the handle `agent:<name>` and the agent segment of the
   recording.
 - **One client with one model** works every task of the project until nothing is left.
-- **One recording**, `eval/recordings/analyzr-relations@0.2.1/<token name>/<llmModel>/<landscape>.jsonl`,
+- **One recording**, `eval/recordings/analyzr-relations@0.3.0/<token name>/<llmModel>/<landscape>.jsonl`,
   written by `pnpm eval:live` from the submissions the project stored.
 
 Never reuse a project across runs:
@@ -147,7 +223,7 @@ characters.
 cd /path/to/analyzr                # your checkout
 git switch main && git pull --ff-only && pnpm install
 grep -c maxResultSizeChars apps/server/src/mcp/server.ts # 1 or more: the M3 server
-grep -m1 '^version:' packages/procedures/relations.md   # version: 0.2.1
+grep -m1 '^version:' packages/procedures/relations.md   # version: 0.3.0
 echo "${ANTHROPIC_API_KEY:+ANTHROPIC_API_KEY is set}"    # prints an empty line
 ```
 
@@ -158,15 +234,15 @@ docker compose -p analyzr -f docker/compose.yaml up -d --build --wait   # or: pn
 curl -s http://127.0.0.1:7400/health
 # {"status":"ok","version":"0.1.0-alpha.0","db":"ok"}
 docker compose -p analyzr -f docker/compose.yaml exec server grep -m1 '^version:' /app/packages/procedures/relations.md
-# version: 0.2.1
+# version: 0.3.0
 docker compose -p analyzr -f docker/compose.yaml exec server grep -c maxResultSizeChars /app/apps/server/src/mcp/server.ts
 # 1 or more: the image has the M3 server
 ```
 
 The image carries the procedure: `get_procedure` serves it, the claim names it as the expected
 procedure, `work_pipeline` embeds it. Until the rebuild, the container serves the procedure of the
-commit it was built from. In a connected client, `get_procedure` answers `version: "0.2.1"`,
-`status: "released"`, and its tool description lists `analyzr-relations@0.2.1`. The server
+commit it was built from. In a connected client, `get_procedure` answers `version: "0.3.0"`,
+`status: "released"`, and its tool description lists `analyzr-relations@0.3.0`. The server
 applies pending database migrations at start. The rebuilt MCP server also declares `anthropic/maxResultSizeChars` on its tools: Claude
 Code otherwise saves a tool result above 50,000 characters to a file and shows the model only its
 path, which an agent without built-in tools cannot read, and claim inputs reach about 90 KB.
@@ -457,7 +533,7 @@ ANALYZR_TOKEN=$(node -p 'require(process.argv[1])[0].token.secret' "$RUN_FILE") 
 `--landscape` is needed because the run's key is no landscape name. `eval:live` reads the
 project's done analyses and their stored submissions over REST (`--url`/`ANALYZR_URL`, default
 http://127.0.0.1:7400), writes
-`eval/recordings/analyzr-relations@0.2.1/<token name>/<llmModel>/<landscape>.jsonl` afresh (one line
+`eval/recordings/analyzr-relations@0.3.0/<token name>/<llmModel>/<landscape>.jsonl` afresh (one line
 per task: declared procedure and model, the submission, the server's result per item and per
 no-link with the `uncovered` count; no claim input, which the server does not keep), scores it with
 the `eval:replay` scorer together with the other recordings of the procedure on that landscape, and
@@ -490,18 +566,19 @@ live gate analyzr-relations@0.2.1 / nordwind-handel / claude-sonnet-5-6 (dev): I
 | `INCOMPLETE` | fewer than 3 runs, or no baseline | 0 |
 | `pass` | at least 3 runs, a baseline, no failure | 0 |
 
-The baseline is the mean recall of the live runs of the highest earlier version of the procedure
-on that landscape with the same `llmModel`, else the `agent-sim` recording of the same version
-(whatever its model). No earlier version of the procedure has live runs (`0.1.0` and `0.2.0` never had one),
-so the baseline of every model is the simulation agent's 78.6 % on `nordwind-handel`: the mean
-recall of a model's live runs must stay at 73.6 % or above. Recall and precision are those of the
-proposals, without the rule tier. Exit 1 also for a runtime error (analyzr unreachable, 401, 404, no
-done analyses, invalid data); exit 2 for a usage error (unknown option, no `--project` or token, a
-landscape not in the corpus, analyses of models the landscape does not have), which prints the usage
-and writes nothing.
+The baseline is the mean recall of the live runs of the highest earlier version of the procedure on
+that landscape with the same `llmModel`, else the `agent-sim` recording of the same version
+(whatever its model). For `0.3.0` that is, with `claude-sonnet-5-6`, the three live runs of `0.2.1`
+on that landscape, with every other model the simulation agent under `0.3.0`. On `nordwind-handel`
+both are at 78.6 %, so the mean recall of a model's live runs must stay at 73.6 % or above.
+`nordwind-gaps` has no live run of an earlier version, so there every model is measured against the
+simulation agent. Recall and precision are those of the proposals, without the rule tier. Exit 1
+also for a runtime error (analyzr unreachable, 401, 404, no done analyses, invalid data); exit 2 for
+a usage error (unknown option, no `--project` or token, a landscape not in the corpus, analyses of
+models the landscape does not have), which prints the usage and writes nothing.
 
 A warning `eval:live: warning: the run declared analyzr-relations@…; the current procedure is
-analyzr-relations@0.2.1` means the container served another procedure than the checkout: rebuild
+analyzr-relations@0.3.0` means the container served another procedure than the checkout: rebuild
 ([step 1](#1-rebuild-the-stack)) and do not commit that recording.
 
 Numbers of the dev runs of `0.1.0` (Sonnet 5.5 subagents, `nordwind-handel`): `31 tasks, 39 pairs;
@@ -517,8 +594,8 @@ summarized procedure) rather than the procedure.
 
 ```sh
 pnpm eval:replay
-git add "eval/recordings/analyzr-relations@0.2.1/$RUN_AGENT" eval/reports/replay.md eval/reports/replay.json
-git commit -m "Live run $RUN_AGENT on $LANDSCAPE (analyzr-relations@0.2.1)"
+git add "eval/recordings/analyzr-relations@0.3.0/$RUN_AGENT" eval/reports/replay.md eval/reports/replay.json
+git commit -m "Live run $RUN_AGENT on $LANDSCAPE (analyzr-relations@0.3.0)"
 ```
 
 `eval:replay` rescores every recording and writes the "Live gate" section of `replay.md` (and
@@ -566,7 +643,7 @@ Holdout rules:
   no counts; [holdout headline view](../eval/README.md#holdout-headline-view)). Tune nothing
   against those ranges either.
 
-## 6a. Placements (M4b): `analyzr-placements@0.1.0`
+## 6a. Placements (M4b): `analyzr-placements@0.2.0`
 
 The value chain's placement pipeline (M4 S5, [M4-VALUE-CHAIN.md](M4-VALUE-CHAIN.md) §3.2) has
 its own procedure, skill and live gate; a placement run is a run of its own, in its own fresh
@@ -611,7 +688,7 @@ pnpm eval:replay                        # commit the recording with the reports
   chain, and `eval:live` refuses a run whose task saw another chain content ("not comparable
   (edited chain)"). Reviewing placements is fine afterwards; it does not change the recording.
 - The recording lands at
-  `eval/recordings/analyzr-placements@0.1.0/<agent>/<llmModel>/<landscape>.jsonl`; `eval:live`
+  `eval/recordings/analyzr-placements@0.2.0/<agent>/<llmModel>/<landscape>.jsonl`; `eval:live`
   prints the placement score line (precision, recall, recall@1 next to `baseline-prefix/1`,
   traps at ≥ 0.8, unsure, skipped) and the **placement live gate**: per procedure, landscape and
   model, **fail** if a run places a process on a must_not step at confidence ≥ 0.8 or the mean
@@ -669,15 +746,17 @@ Then go on with [step 3a](#3a-claude-code-recommended-first), [step 4](#4-watch-
 `eval:live` adds two lines for runs on `nordwind-gaps` and `nordwind-handel`, counts only:
 
 ```text
-gaps <recording>: planted reported …/8, also …/6 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
-gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: thresholds open; 1 and 0 runs; planted reported …, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
+gaps <recording>: planted reported …/8, … more linked, also …/6 not counted; … gaps, … false (… asked by code already); missing-info …/… no-links; shared pairs …/31
+gap gate <procedure> / nordwind-gaps and nordwind-handel / <llmModel>: INCOMPLETE; 1 and 0 runs; planted reported …, … more linked, also … not counted, false …, missing-info …, recall over the shared pairs … against …, … lower
+  - 1 of 3 runs on nordwind-gaps
+  - 0 of 3 runs on nordwind-handel
 ```
 
 The gap gate needs three runs on each of the two landscapes with one model. What it measures, and
-over what, is in [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). Its limits are
-proposals until you confirm them: **thresholds open** is neither a pass nor a failure, and the exit
-code stays that of the live gate. The live gate of `nordwind-gaps` itself is `INCOMPLETE` while no
-earlier version and no simulation agent has a recording there.
+over what, is in [eval/README.md](../eval/README.md#gap-landscapes-and-the-gap-gate). With fewer
+runs it is **incomplete** and leaves the exit code to the live gate, which takes the simulation
+agent as its baseline there ([step 5](#5-record-and-score)); a missed limit fails like the live
+gate's.
 
 Never change `eval/gaps/nordwind-gaps/expected-gaps.yaml` after a run, whatever the run says: its
 plants decide what an agent has to report, its natural gaps what counts as a false one. A second
@@ -752,5 +831,5 @@ ANALYZR_TOKEN=$(docker compose -p analyzr -f docker/compose.yaml exec -T server 
 | `eval:live: project … has analyses of N models not in landscape …; name the landscape the project was seeded from with --landscape` (exit 2) | `--landscape` (`$LANDSCAPE`) names another landscape than the one the project was seeded from. Nothing was written: set it right and record again. |
 | `eval:live: warning: project … was worked under N tokens (…)` | More than one agent token submitted in the project (also two tokens of one name): that is no run, whatever the files. Do not commit it; `--agent` does not fix it. Start the run again in a fresh project ([step 2](#2-seed-a-run-project)). |
 | `eval:live: warning: project … gives 2 recording files, …` (several files for one run) | The tasks declared different `llmModel`s or procedure versions; the gate would count each file as a run: do not commit ([step 3b](#3b-claude-desktop)). (Several tokens give several files too, with the warning above.) |
-| The run's token has the wrong name (the recording's agent segment) | Record again with `--agent <name>`, but first delete the file `eval:live` already wrote under the token name (`eval/recordings/analyzr-relations@0.2.1/<token name>/<llmModel>/<landscape>.jsonl`; if it replaced a committed run's file, `git checkout -- <file>` instead): the gate counts it as another run. |
+| The run's token has the wrong name (the recording's agent segment) | Record again with `--agent <name>`, but first delete the file `eval:live` already wrote under the token name (`eval/recordings/analyzr-relations@0.3.0/<token name>/<llmModel>/<landscape>.jsonl`; if it replaced a committed run's file, `git checkout -- <file>` instead): the gate counts it as another run. |
 | `eval:live: replacing <file> (n lines before, m now)` | The recording file existed with other content and was overwritten: fine when you record the same run again after it went on; if another run used the same token name, model and landscape, restore its file (`git checkout -- <file>`, if committed) and record this run again with `--agent <new name>`. |

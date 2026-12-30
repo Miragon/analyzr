@@ -1,12 +1,17 @@
-import { MAX_SUMMARY_CHARS, OUTSIDE_STEP, SubmitAnalysisBody } from '@analyzr/contracts';
+import {
+  ClaimAnswer,
+  MAX_SUMMARY_CHARS,
+  OUTSIDE_STEP,
+  SubmitAnalysisBody,
+} from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
-  NO_EVIDENCE,
   RULE_CONFIDENCE,
   WEAK_HINT_CONFIDENCE,
   decidePlacements,
   hintConfidence,
+  suggestedStep,
 } from '../../src/placement-policy.ts';
 import { P, placementInput, placementProcesses } from '../support/placement-fixtures.ts';
 
@@ -91,9 +96,90 @@ describe('decidePlacements (sim-policy-1, placements)', () => {
 
   it('is unsure without a hint left', () => {
     expect(d.unsure).toEqual([
-      { process: P.none, reason: NO_EVIDENCE },
-      { process: P.allRejected, reason: `${NO_EVIDENCE} (a reviewer rejected the hinted steps)` },
+      {
+        process: P.none,
+        reason:
+          'Was „Fördermittelantrag“ leistet, sagt das Modell nicht: Der Prozess hat keine Dokumentation, und sein Name passt zu keinem Schritt.',
+        kind: 'process-unclear',
+      },
+      {
+        process: P.allRejected,
+        reason:
+          'Was „Raumvergabe“ leistet, sagt das Modell nicht: Der Prozess hat keine Dokumentation, und die naheliegenden Schritte hat ein Mensch abgelehnt.',
+        kind: 'process-unclear',
+      },
     ]);
+  });
+
+  it('misses a step for a documented process, and names it after the process where it can', () => {
+    const documented = placementProcesses()
+      .filter((p) => [P.none, P.allRejected].some((ref) => ref === p.process))
+      .map((p) => ({ ...p, name: 'Fördermittel beantragen', doc: 'Beantragt Mittel beim Land.' }));
+    const { unsure } = decidePlacements(placementInput({ processes: documented }));
+    expect(unsure).toEqual([
+      {
+        process: P.none,
+        reason:
+          'Kein Schritt der Kette passt zu „Fördermittel beantragen“: Weder Name und Ordner noch die Nachbarprozesse weisen auf einen hin.',
+        kind: 'no-fitting-step',
+        suggestedStep: 'Fördermittel',
+      },
+      {
+        process: P.allRejected,
+        reason:
+          'Die naheliegenden Schritte für „Fördermittel beantragen“ hat ein Mensch abgelehnt, und auf einen anderen weist nichts hin.',
+        kind: 'no-fitting-step',
+        suggestedStep: 'Fördermittel',
+      },
+    ]);
+    const unnamed = documented.map((p) => ({ ...p, name: null }));
+    for (const u of decidePlacements(placementInput({ processes: unnamed })).unsure) {
+      expect(u).not.toHaveProperty('suggestedStep');
+      expect(u.kind).toBe('no-fitting-step');
+    }
+  });
+
+  it('does not call a process unclear about which a person said something (M6 S7)', () => {
+    const kinds = (subject: string) =>
+      decidePlacements(
+        placementInput({
+          processes: placementProcesses()
+            .filter((p) => p.process === P.none)
+            .map((p) => ({
+              ...p,
+              answers: [
+                ClaimAnswer.parse({
+                  subject,
+                  question: 'Was macht „Fördermittelantrag“?',
+                  text: 'Beantragt Mittel beim Land.',
+                  at: '2026-10-01T10:00:00.000Z',
+                }),
+              ],
+            })),
+        }),
+      ).unsure.map((u) => u.kind);
+    expect(kinds(P.none)).toEqual(['no-fitting-step']);
+    // On an element it says nothing about the process as a whole.
+    expect(kinds(`${P.none.slice(0, P.none.indexOf('#'))}#Task_1`)).toEqual(['process-unclear']);
+  });
+
+  it('names a missing step only from a short German noun phrase no step has', () => {
+    const steps = [{ name: 'Prüfungen' }];
+    expect(suggestedStep('Raumvergabe', steps)).toBe('Raumvergabe');
+    expect(suggestedStep('Prüfungsräume verriegeln', steps)).toBe('Prüfungsräume');
+    expect(suggestedStep('Räume und Geräte vergeben', steps)).toBe('Räume und Geräte');
+    for (const name of [
+      null,
+      '',
+      'Prüfungen durchführen', // the chain has the step
+      'Grant application', // not capitalized as German nouns are
+      'Case open',
+      'Antrag vom Land geprüft', // a state, no noun phrase
+      'Mittel für beantragen', // would end in a connector
+      `${'Sehr'.repeat(10)} Lang`,
+    ]) {
+      expect(suggestedStep(name, steps), String(name)).toBeNull();
+    }
   });
 
   it('places one home step per process, never @outside, with the process and step as evidence', () => {

@@ -193,7 +193,9 @@ export type OpenQuestionRaisedBy = z.infer<typeof OpenQuestionRaisedBy>;
  * withdrawn) is recorded for the item's id, else `open` (M6 §4.8 b, since
  * S5c-1: a note informs and leaves the item `open`; every other item ends
  * through its action, which takes it off the list). The web lists such items
- * under „Erledigte zeigen“ as „Außerhalb der Landschaft“ (UX2b).
+ * under „Erledigte zeigen“ as „Außerhalb der Landschaft“ (UX2b). A marked item
+ * stays listed while its mark lives, also when nothing raises the question
+ * any more since agents judged with the mark (M6 S7), so it can be withdrawn.
  */
 export const OpenQuestionState = z
   .enum(['open', 'answered'])
@@ -272,8 +274,11 @@ export function normalizeAnswerText(text: string): string {
  * case: on an agent's question the process becomes due and the chain's task
  * is queued (S5b); a held placement keeps homing its process, so it is not
  * due and no agent gets it until a human decides the hold), else the answer itself
- * (`answer`: shown and exported with its question, for every reader; no claim
- * carries it before S7's release). A note holds the text only, never the kind.
+ * (`answer`: shown and exported; on an element, process or pool the claims
+ * of the models it touches show it, and what agents judged without it is
+ * judged again (S7); on a model, a step or the chain no claim carries it). A
+ * note holds the text only, never the kind. Every reader sees it with its
+ * question, an agent's read token too.
  */
 export const OpenQuestionAnswerTarget = z
   .enum(['relation-note', 'placement-note', 'answer'])
@@ -313,7 +318,10 @@ export type OpenQuestionAnswerWithdrawal = z.infer<typeof OpenQuestionAnswerWith
  * mark's optional note, `null` without one) and the note it was recorded
  * as, who gave it, the event seq, and for an outside mark its withdrawal.
  * `questionId` is the question it answers: the item's own id, or that of one
- * merged into the item that shows it.
+ * merged into the item that shows it. `beforeAgents` marks an answer from
+ * before answers kept their question (M6 S7 step 1): no claim carries it, as
+ * people were told then, so only a new answer gets into the claims, and an
+ * identical one is none.
  */
 export const OpenQuestionAnswer = z
   .object({
@@ -334,6 +342,8 @@ export const OpenQuestionAnswer = z
     at: Timestamp,
     /** An outside mark's withdrawal; `null` while it counts, and always for a note. */
     withdrawal: orNull(OpenQuestionAnswerWithdrawal),
+    /** Recorded before claims carried answers, so none carries it; left out otherwise. */
+    beforeAgents: z.literal(true).optional(),
   })
   .meta({ id: 'OpenQuestionAnswer', description: 'An answer to an open question.' });
 export type OpenQuestionAnswer = z.infer<typeof OpenQuestionAnswer>;
@@ -562,6 +572,13 @@ export const OpenQuestion = z
     /** Where it is worked (UX2a): `ask`, `agent`, `proposal` or `info`. */
     group: OpenQuestionGroup,
     subject: OpenQuestionSubject,
+    /**
+     * No claim carries an answer to it although its subject is a `ref` or
+     * `process`: the model's facts do not know the subject (a `message` a name
+     * amendment writes), so nothing tells whether the answer still holds. Left
+     * out otherwise.
+     */
+    agentsNever: z.literal(true).optional(),
     /**
      * Display name of the subject (German), e.g. `„Kreditprüfung“`, `„A“ → „B“`
      * or, for a pool without a process, `Pool in „Nordwind Handel – Einkauf“`.
@@ -1063,7 +1080,9 @@ export const OpenQuestionAnswerParam = OpenQuestionParam.extend({ answer: OpenQu
 
 /**
  * The withdrawn outside mark („Rückgängig“): `withdrawn`, or `unchanged`
- * when it was withdrawn before; the item as the list now shows it.
+ * when it was withdrawn before; the item as it was, `open` without another
+ * live mark, even where the list asks it again only after an agent judged
+ * without the mark.
  */
 export const WithdrawOpenQuestionAnswerResult = z
   .object({

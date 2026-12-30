@@ -95,9 +95,10 @@ export interface ClaimedChainTask {
 /**
  * Renders the input of a freshly claimed placement task (M4 §3.2) at the
  * chain's head: the due processes in ref order, as many as fit one claim
- * (`selectClaimProcesses`), each with its proposals, the human decisions
- * and an earlier unsure verdict; the steps and the examples. Stores what the
- * claim showed (`placement_claim`, the head as the task's revision).
+ * (`selectClaimProcesses`), each with its proposals, the human decisions,
+ * what people answered to open questions about it and an earlier unsure
+ * verdict; the steps and the examples. Stores what the claim showed
+ * (`placement_claim`, the head as the task's revision).
  *
  * @returns `null` when nothing is due any more (or the chain is gone): the caller cancels the task
  */
@@ -139,6 +140,7 @@ export async function renderPlacementClaim(
       placements: placementsOf.get(d.process) ?? [],
       histories: inputs.histories,
       live: state.live,
+      answers: inputs.answers.ofProcess(d.process),
       row: inputs.rows.get(d.process),
       claimant: actor.principalId,
     });
@@ -178,7 +180,13 @@ export async function renderPlacementClaim(
       processes: selection.selected.map(({ due }) => {
         const processDigest = inputs.hashContext.processDigests.get(due.process);
         if (processDigest === undefined) throw new Error(`${due.process} is not a head process`);
-        return { process: due.process, inputHash: due.inputHash, processDigest };
+        const answers = inputs.hashContext.answers.get(due.process);
+        return {
+          process: due.process,
+          inputHash: due.inputHash,
+          processDigest,
+          ...(answers === undefined ? {} : { answers }),
+        };
       }),
     },
     state.head.id,
@@ -224,8 +232,10 @@ export interface PlacementSubmitContext {
  * (`proposed`, `unsure`, `skipped`; none after only invalid items, so it is
  * offered again), marks the task done, stores the submission and queues a
  * follow-up when the claim was truncated and the submission recorded a
- * verdict, or when the chain or the models changed or a human noted an open
- * proposal during the lease (`requeue_after`), and something is still due.
+ * verdict, or when the chain or the models changed, a human noted an open
+ * proposal or answered an open question about a process during the lease
+ * (`requeue_after`), or took back an outside mark the claim showed, and
+ * something is still due.
  * Gaps are for relations tasks: each is refused, the rest applies.
  *
  * @throws {DomainError} `wrong-task-kind` for relations items, `task-cancelled` when the chain is gone
@@ -458,6 +468,7 @@ export async function submitPlacementAnalysis(
           inputs.facts,
           inputs.relations,
           inputs.rows,
+          inputs.hashContext.answers,
           c.procedure,
         );
   const verdictRows: Omit<PlacementInputRecord, 'seq'>[] = [];
@@ -486,18 +497,27 @@ export async function submitPlacementAnalysis(
   }
 
   // 5. A follow-up for processes still due: after a truncated claim that made progress, or
-  //    when the chain, the models or a noted proposal changed during the lease. The rows carry
-  //    the only change an agent's writes make to an input hash (4.), so the due set follows from
-  //    the inputs as they leave them.
+  //    when the chain, the models or a noted proposal changed during the lease. Or when a process
+  //    was judged without what people say about it now (M6 S7): only this submission can tell of
+  //    a mark its claim showed and somebody took back since, for until now the verdict from
+  //    before the mark held again. The rows carry the only change an agent's writes make to an
+  //    input hash (4.), so the due set follows from the inputs as they leave them.
+  const missed = new Set(
+    claim.processes
+      .filter((p) => inputs.answers.missedOfProcess(p.answers, p.process))
+      .map((p) => p.process),
+  );
+  const owed = (claim.truncated && verdictRows.length > 0) || task.requeueAfter;
   let followUpDue: DueProcess[] = [];
-  if ((claim.truncated && verdictRows.length > 0) || task.requeueAfter) {
+  if (owed || missed.size > 0) {
     const rows = new Map<string, { inputHash: string }>(inputs.rows);
     for (const r of verdictRows) rows.set(r.processRef, { inputHash: r.inputHash });
-    followUpDue = dueProcesses(
+    const due = dueProcesses(
       inputs.open,
       new Map(inputs.open.map((ref) => [ref, after.hashOf(ref)])),
       rows,
     );
+    if (owed || due.some((d) => missed.has(d.process))) followUpDue = due;
   }
 
   const byId = new Map([...ctx.placements.values()].map((p) => [p.id, p]));
@@ -578,6 +598,7 @@ export async function submitPlacementAnalysis(
     hashOf: (ref) => inputs.hashOf(ref),
     priorRows: inputs.rows,
     live: state.live,
+    answers: inputs.answers,
   });
   return result;
 }

@@ -16,6 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, mock, test } from 'node:test';
 
+import { getProcedure } from '@analyzr/procedures';
+
 import { consoleLines as candidatesConsole, evaluate } from '../src/candidates.ts';
 import { CORPUS_DIR } from '../src/corpus.ts';
 import { descriptiveView, renderDescriptiveMarkdown } from '../src/descriptive-report.ts';
@@ -275,8 +277,11 @@ before(async () => {
   assert.match(text, /^split: dev$/m);
   await writeFile(yaml, text.replace(/^split: dev$/m, 'split: holdout'));
   recordings = path.join(tmp, 'recordings');
-  for (const procedure of await readdir(RECORDINGS_DIR)) {
-    const rel = path.join(procedure, 'agent-sim', 'sim-policy-1', `${NAME}.jsonl`);
+  // Of the current versions: an earlier one keeps its recordings only where a live gate needs them.
+  for (const id of ['analyzr-relations', 'analyzr-placements'] as const) {
+    const procedure = getProcedure(id);
+    assert.ok(procedure, id);
+    const rel = path.join(`${id}@${procedure.version}`, 'agent-sim', 'sim-policy-1', `${NAME}.jsonl`);
     await cp(path.join(RECORDINGS_DIR, rel), path.join(recordings, rel));
   }
 });

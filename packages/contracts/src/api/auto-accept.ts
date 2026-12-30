@@ -166,7 +166,10 @@ export const AUTO_ACCEPT_CURVE = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1] 
  * - `competing-call`: another proposed, held or accepted call leaves the same call element;
  * - `human-involved`: a human assertion on the pair (relations) or on any
  *   placement of the process: a decision, correction, hold, note, human
- *   proposal, an earlier auto-acceptance or its revocation;
+ *   proposal, an earlier auto-acceptance or its revocation; also an answer
+ *   to an open question that agents get to see, a live outside mark included
+ *   (M6 S7): for a pair about one of its ends, their process or pool, for a
+ *   placement about the process, its elements or the pools it talks to;
  * - `agent-question`: a live agent proposal asks the reviewer a question;
  * - `no-link`: a live no-link of any agent on the typed pair;
  * - `agent-unsure`: another agent's current `unsure` verdict on the process.

@@ -7,25 +7,21 @@
 import {
   AGENT_WORDS,
   isVerbatimSource,
+  type GapKind,
   type OpenQuestion,
   type OpenQuestionAnswer,
   type OpenQuestionFilter,
   type OpenQuestionKind,
   type OpenQuestionPage,
+  type OpenQuestionSource,
   type OpenQuestionTotals,
 } from '@analyzr/contracts';
 
 import { encodeCursor } from '../cursor.ts';
+import { answeredGap, resolvedByLink } from '../partner-links.ts';
 import type { StoredOpenQuestionAnswer } from '../ports.ts';
-import { askedText, subjectVersion } from '../subject-answers.ts';
-import {
-  actionsFor,
-  answeredGap,
-  decidedCopies,
-  offersName,
-  resolvedByLink,
-  resolvedCopies,
-} from './actions.ts';
+import { PLACEMENT_ONLY, askedText, subjectVersion } from '../subject-answers.ts';
+import { actionsFor, decidedCopies, offersName, resolvedCopies } from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
 import {
   answerRole,
@@ -34,13 +30,13 @@ import {
   type AnswerPlace,
   type AskedQuestion,
 } from './answers.ts';
-import { gapQuestions, missingInfoQuestions } from './gap-questions.ts';
+import { gapQuestions, missingInfoQuestions, subjectLabel } from './gap-questions.ts';
 import {
   OpenQuestionIndex,
   answerPlaces,
   comparePositions,
+  draftId,
   finish,
-  openQuestionId,
   positionOf,
   type Draft,
   type OpenQuestionInput,
@@ -73,7 +69,9 @@ export interface OpenQuestionOptions {
  * ({@link oneQuestionPerProcess}) are left out (M6 §4.8 a); an agent's
  * coded no-link or reported gap that another item asks already joins that item
  * ({@link mergeCodedNoLinks}); a partner or call gap a relation answers is left
- * out ({@link answeredGap}, S7).
+ * out ({@link answeredGap}, S7), and so is a question for a partner that an
+ * outside mark names ({@link partnerNamed}). A mark whose question went keeps
+ * its card ({@link keptMarks}).
  */
 export function openQuestions(
   input: OpenQuestionInput,
@@ -111,18 +109,19 @@ export function buildOpenQuestions(
       ...signalQuestions(ix, options.signals ?? SHIPPED_SIGNALS),
       ...amendmentQuestions(ix),
     ]),
-  );
+  ).filter((d) => !partnerNamed(ix, d));
   const byId = new Map<string, OpenQuestion>();
   const places = new Map<string, AnswerPlace>();
   const givenTo = notesByQuestion(ix);
-  for (const d of drafts) {
-    if (resolved(ix, d)) continue;
+  const add = (d: Draft) => {
     const joins = d.source === 'gap' || d.source === 'no-link';
     const q = finish(ix, joins ? { ...d, given: givenTo(askedBy(d)) } : d, actionsFor);
-    if (byId.has(q.id)) continue;
+    if (byId.has(q.id)) return;
     byId.set(q.id, q);
     for (const place of answerPlaces(d, q, givenTo)) places.set(place.sentTo, place);
-  }
+  };
+  for (const d of drafts) if (!resolved(ix, d)) add(d);
+  for (const d of keptMarks(ix, byId)) add(d);
   return {
     index: ix,
     items: [...byId.values()].sort((a, b) => comparePositions(positionOf(a), positionOf(b))),
@@ -160,7 +159,7 @@ export function oneQuestionPerProcess(ix: OpenQuestionIndex, drafts: readonly Dr
     if (d.kind === 'process-without-step') return doubt ?? placed.get(d.subject.id);
     return d.kind === 'undocumented-process' &&
       ix.unsure.get(d.subject.id)?.unsureKind === 'process-unclear' &&
-      !ix.answersOf(draftId(d)).some(isLiveMark)
+      !marked(ix, d)
       ? doubt
       : undefined;
   };
@@ -187,6 +186,84 @@ export function oneQuestionPerProcess(ix: OpenQuestionIndex, drafts: readonly Dr
 const resolved = (ix: OpenQuestionIndex, d: Draft): boolean =>
   resolvedByLink(ix, d) || (d.kind === 'duplicate-process-id' && resolvedCopies(ix, d.refs));
 
+/** Whether the item carries an outside mark that counts, under its own id. */
+const marked = (ix: OpenQuestionIndex, d: Draft): boolean =>
+  ix.answersOf(draftId(d)).some(isLiveMark);
+
+/** The gaps that ask for a partner. */
+const PARTNER_GAPS: ReadonlySet<GapKind | undefined> = new Set<GapKind>([
+  'missing-partner',
+  'external-party-unclear',
+]);
+
+/**
+ * Whether a question for a partner is answered by a mark on another question
+ * about the same element, or about the pool its message flow ends at (S7): an
+ * agent that judged with the mark says „extern“ of its pairs again
+ * (`collaboration`), and nobody should have to mark that, too. An item with a
+ * mark of its own stays, `answered`.
+ */
+const partnerNamed = (ix: OpenQuestionIndex, d: Draft): boolean =>
+  (d.kind === 'external-partner' ||
+    d.kind === 'message-partner-missing' ||
+    PARTNER_GAPS.has(d.gap)) &&
+  !marked(ix, d) &&
+  ix.heard.markedOutside(d.subject.id);
+
+/** The source a kind's items have, for a card built from its mark's row; a signal without one here. */
+const KEPT_SOURCE: Partial<Record<OpenQuestionKind, OpenQuestionSource>> = {
+  'call-target-unknown': 'finding',
+  'call-target-dynamic': 'finding',
+  'duplicate-process-id': 'finding',
+  'message-partner-missing': 'finding',
+  'process-without-step': 'value-chain-finding',
+  'placement-unsure': 'unsure',
+  'external-partner': 'no-link',
+  'missing-info': 'gap',
+  'amendment-conflict': 'amendment',
+};
+
+/**
+ * The cards of outside marks agents judge on whose question is not raised any
+ * more: the agent that saw the mark denied its pairs, or did not repeat its
+ * gap. Without its card nobody could take the mark back („Rückgängig“ needs
+ * a listed item), so it stays as the question it answered, `answered` and
+ * thus not in „Zu klären“, until it is withdrawn or stops counting.
+ *
+ * None for a mark that does nothing now: one on where a process belongs once
+ * it has its place. Nor for „Prozess ohne Dokumentation“ once it has one,
+ * which settles the question; that mark ends with the next change of the
+ * process.
+ */
+function keptMarks(ix: OpenQuestionIndex, listed: ReadonlyMap<string, unknown>): Draft[] {
+  const rows = new Map<string, StoredOpenQuestionAnswer>(ix.input.answers.map((a) => [a.id, a]));
+  return ix.heard.counting.flatMap((mark): Draft[] => {
+    const row = rows.get(mark.id);
+    if (!mark.outside || row === undefined || listed.has(row.questionId)) return [];
+    const kind = mark.questionKind;
+    const ref = mark.subject;
+    if (PLACEMENT_ONLY.has(kind) && !ix.openProcesses.has(ref)) return [];
+    if (kind === 'undocumented-process' && !ix.isUndocumented(ref)) return [];
+    const process = ix.processes.has(ref);
+    return [
+      {
+        kind,
+        source: KEPT_SOURCE[kind] ?? 'signal',
+        subject: { type: row.subjectType, id: ref },
+        subjectLabel: subjectLabel(ix, ref),
+        id: row.questionId,
+        version: '',
+        modelKeys: [ix.modelOf(ref)],
+        text: mark.question,
+        refs: [ref],
+        // The card stands for the mark now: who set it, and when.
+        raisedBy: { sourceKind: 'human', handle: row.handle, seq: row.seq },
+        anchors: process ? { processes: [ref] } : { refs: [ref] },
+      },
+    ];
+  });
+}
+
 /**
  * Whether a reported gap stays when the item it would join is
  * {@link resolved}: a possible duplicate while no person decided about the
@@ -198,9 +275,6 @@ function outlives(ix: OpenQuestionIndex, gap: Draft, item: Draft): boolean {
   if (gap.gap === 'possible-duplicate') return !decidedCopies(ix, item.refs);
   return gap.gap === 'unknown-call-target';
 }
-
-/** The draft's id, to look up what was recorded under it. */
-const draftId = (d: Draft): string => openQuestionId(d.kind, d.subject, d.version);
 
 /** What the draft asks, as an answer's row keeps it. */
 const askedBy = (d: Draft): AskedQuestion => ({
@@ -347,16 +421,16 @@ function askedAlready(
  * as they are.
  */
 export function mergeCodedNoLinks(ix: OpenQuestionIndex, drafts: readonly Draft[]): Draft[] {
-  const survivorOf = askedAlready(ix, drafts);
+  // A partner question that leaves the list takes nobody else's question with it.
+  const survivorOf = askedAlready(
+    ix,
+    drafts.filter((d) => !partnerNamed(ix, d)),
+  );
   const into = new Map<Draft, Draft[]>();
   const kept: Draft[] = [];
   for (const d of drafts) {
     const survivor = survivorOf(d);
-    if (
-      survivor === undefined ||
-      outlives(ix, d, survivor) ||
-      ix.answersOf(draftId(d)).some(isLiveMark)
-    ) {
+    if (survivor === undefined || outlives(ix, d, survivor) || marked(ix, d)) {
       kept.push(d);
       continue;
     }

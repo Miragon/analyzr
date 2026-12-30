@@ -7,7 +7,8 @@
  * client, every task kind — `nordwind-handel` over Streamable HTTP (the
  * programmatic API), `stadtwerke-auental` through the `analyzr mcp` stdio bridge
  * (the `analyzr-agent-sim` command line, which spawns the bridge as a child
- * process).
+ * process). The gap landscape of `eval/gaps` (`nordwind-gaps`, M6 §4.7) runs
+ * over HTTP too, relations tasks only: it has no value chain.
  *
  * Requires: every task ends `done` with its stored submission; every agent
  * proposal carries the provenance of the token (principal, client) and the
@@ -16,7 +17,7 @@
  * --no-record-ids` mode, and the files must equal the committed recordings
  * in `eval/recordings` (regenerate after an intended change with
  * `pnpm --filter @analyzr/server exec vitest run test/integration/agent-sim.test.ts -u`):
- * the dev landscape's recordings as file snapshots; the holdout's relations
+ * the dev and the gap landscape's recordings as file snapshots; the holdout's relations
  * and placement recordings by sha256, line and byte counts only, so no diff
  * of them is ever printed (`-u` writes them). `eval:live`'s
  * reader, run against the same server afterwards, must build the recorder's
@@ -61,6 +62,7 @@ import {
   corpusFiles,
   expectedImport,
   importAll,
+  libraryView,
   type CandidatesReport,
 } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
@@ -71,12 +73,15 @@ import { chainPath } from '../support/value-chain.ts';
 const HTTP = 'nordwind-handel';
 const STDIO = 'stadtwerke-auental';
 const DRY = 'sample';
+/** The dev landscape with facts removed (`eval/gaps`): what the agent says is missing there. */
+const GAPS = 'nordwind-gaps';
 /** The holdout: its recordings are compared by digest only. */
 const HOLDOUT = STDIO;
 /** The procedure the claims name, so the recordings move with every procedure release. */
 const PROCEDURE = RELATIONS_PROCEDURE;
 /** Relative to this file: `eval/recordings` (toMatchFileSnapshot resolves against the test file). */
 const RECORDINGS = '../../../../eval/recordings';
+const GAPS_DIR = fileURLToPath(new URL('../../../../eval/gaps', import.meta.url));
 /** `eval/value-chains`: each landscape's golden chain is read programmatically, never shown. */
 const VALUE_CHAINS = new URL('../../../../eval/value-chains/', import.meta.url);
 
@@ -102,7 +107,7 @@ function digest(text: string): { sha256: string; lines: number; bytes: number } 
 
 /**
  * Requires a run's recording `text` to equal the committed file `rel` under
- * eval/recordings: a file snapshot for the dev landscape; for the holdout
+ * eval/recordings: a file snapshot for a dev landscape; for the holdout
  * digests only, never a diff (`-u`, or a missing file locally, writes it).
  */
 async function expectRecording(project: string, rel: string, text: string): Promise<void> {
@@ -145,6 +150,15 @@ async function allRelations(project: string): Promise<Relation[]> {
   return out;
 }
 
+/** The relations the rule tier accepts at the import: `candidates.json` names no gap landscape. */
+async function rulesAccepted(project: string): Promise<number> {
+  if (project !== GAPS) {
+    return (await expectedImport(report, project)).counts.rules.accepted;
+  }
+  const { rules } = await libraryView(await corpusFiles(GAPS, GAPS_DIR));
+  return rules.relations.filter((x) => x.status === 'accepted').length;
+}
+
 /** The principal behind an agent token (`principal.subject` is the token id). */
 async function principalOf(tokenId: string): Promise<{ id: string; handle: string }> {
   const { rows } = await database.pool.query<{ id: string; handle: string }>(
@@ -163,13 +177,14 @@ beforeAll(async () => {
     [HTTP, HTTP],
     [STDIO, STDIO],
     [DRY, '_sample'],
+    [GAPS, GAPS],
   ] as const) {
     await t.createProject(project, project);
-    const files = await corpusFiles(landscape);
+    const files = await corpusFiles(landscape, project === GAPS ? GAPS_DIR : undefined);
     const outcomes = await importAll((p, init) => t.asOwner(p, init), project, files);
     expect(outcomes.every((o) => o.outcome === 'created')).toBe(true);
     models[project] = files.length;
-    if (project !== DRY) {
+    if (project !== DRY && project !== GAPS) {
       // As `analyzr seed --value-chains`: the golden chain after the import, without placements.
       const bytes = await readFile(new URL(`${project}/value-chain.vc.json`, VALUE_CHAINS));
       const saved = await t.asOwner(chainPath(project, '/content'), {
@@ -200,20 +215,24 @@ afterAll(async () => {
   if (recordDir) await rm(recordDir, { recursive: true, force: true });
 });
 
+/** Works a project over HTTP until no task is left, recording as the committed recordings were. */
+async function runOverHttp(project: string): Promise<AgentReport> {
+  const session = await connect(
+    { kind: 'http', url: server.url, token: tokens[project]?.secret ?? '' },
+    { name: 'analyzr-agent-sim', version: '0.0.0' },
+  );
+  try {
+    return await runAgent(session, {
+      recorder: createRecorder({ dir: recordDir, input: 'summary', ids: false }),
+    });
+  } finally {
+    await session.close();
+  }
+}
+
 describe('the simulation agent over MCP', () => {
   it(`works ${HTTP} over Streamable HTTP until no task is left`, async () => {
-    const session = await connect(
-      { kind: 'http', url: server.url, token: tokens[HTTP]?.secret ?? '' },
-      { name: 'analyzr-agent-sim', version: '0.0.0' },
-    );
-    try {
-      runs[HTTP] = await runAgent(session, {
-        recorder: createRecorder({ dir: recordDir, input: 'summary', ids: false }),
-      });
-    } finally {
-      await session.close();
-    }
-    const run = runs[HTTP];
+    const run = (runs[HTTP] = await runOverHttp(HTTP));
     expect(run.procedure).toEqual(PROCEDURE);
     expect(run.procedures).toEqual({ relations: PROCEDURE, placement: PLACEMENTS_PROCEDURE });
     expect(run.prompt).toBe(true);
@@ -286,7 +305,21 @@ describe('the simulation agent over MCP', () => {
     expect(err.join('')).toMatch(/stadtwerke-auental \S+ \(ana_\w+, attempt 1\): \d+ proposed/);
   }, 120_000);
 
-  for (const project of [HTTP, STDIO]) {
+  it(`works ${GAPS} over Streamable HTTP: relations only, and says what is missing`, async () => {
+    const run = (runs[GAPS] = await runOverHttp(GAPS));
+    expect(run.procedures).toMatchObject({ relations: PROCEDURE });
+    expect(run.stop).toBe('no-work');
+    expect(run.tasks.every((x) => x.kind === 'relations')).toBe(true);
+    expect(run.byKind.relations).toMatchObject({
+      tasks: models[GAPS],
+      submitted: models[GAPS],
+      failed: 0,
+    });
+    expect(run.byKind.relations.outcomes.invalid).toBe(0);
+    expect(run.byKind.relations.gaps).toBeGreaterThan(0);
+  }, 120_000);
+
+  for (const project of [HTTP, STDIO, GAPS]) {
     it(`${project}: every task ends done with its stored submission`, async () => {
       const page = await owner<AnalysisTaskPage>(
         `/api/v1/projects/${project}/analyses?kind=relations&limit=200`,
@@ -309,6 +342,9 @@ describe('the simulation agent over MCP', () => {
         });
         expect(sub.payload).not.toHaveProperty('leaseToken');
         expect('counts' in sub.result && sub.result.counts.invalid).toBe(0);
+        // Every gap was sent, checked and stored; none twice (assert by boolean: the holdout's too).
+        const gaps = 'gaps' in sub.result ? sub.result.gaps?.counts : undefined;
+        expect(gaps?.invalid === 0 && gaps.duplicate === 0, task.id).toBe(true);
       }
       // Every model is out of the agent's stages.
       const stages = await owner<{ items: { stage: string }[] }>(
@@ -316,52 +352,6 @@ describe('the simulation agent over MCP', () => {
       );
       expect(stages.items.filter((m) => m.stage.startsWith('waiting_for_agent'))).toEqual([]);
       expect(stages.items.filter((m) => m.stage === 'agent_working')).toEqual([]);
-    });
-
-    it(`${project}: the placement task ends done; the agent proposed, nothing was decided`, async () => {
-      const page = await owner<AnalysisTaskPage>(
-        `/api/v1/projects/${project}/analyses?kind=placement&limit=200`,
-      );
-      expect(page.items.map((x) => [x.state, x.attempts, x.claimedBy])).toEqual([
-        ['done', 1, 'agent:agent-sim'],
-      ]);
-      const [task] = page.items;
-      const sub = await owner<AnalysisSubmission>(
-        `/api/v1/projects/${project}/analyses/${task?.id}/submission`,
-      );
-      expect(sub).toMatchObject({
-        handle: 'agent:agent-sim',
-        clientId: tokens[project]?.id,
-        procedure: PLACEMENTS_PROCEDURE,
-        llmModel: SIM_POLICY,
-        result: { kind: 'placement', followUp: false, skipped: { count: 0 } },
-      });
-      expect(sub.payload).not.toHaveProperty('leaseToken');
-      // The stage: waiting for review, nothing due (judge each process once).
-      const detail = await owner<ValueChainDetail>(chainPath(project));
-      expect(detail.pipeline).toMatchObject({ stage: 'waiting_for_review', due: 0 });
-      expect(detail.pipeline.task?.state).toBe('done');
-      expect(detail.valueChain.contentHash).toBe(chains[project]);
-      // Agent proposals with the token's provenance; decisions only by nobody but the rule tier's proposals.
-      const placements = await owner<PlacementPage>(chainPath(project, '/placements?limit=200'));
-      const byAgent = placements.items.filter((p) => p.provenance?.sourceKind === 'agent');
-      expect(byAgent.length).toBeGreaterThan(0);
-      expect(byAgent.every((p) => p.status === 'proposed')).toBe(true);
-      expect(
-        byAgent.every(
-          (p) =>
-            p.provenance?.handle === 'agent:agent-sim' &&
-            p.provenance.clientId === tokens[project]?.id &&
-            p.provenance.llmModel === SIM_POLICY,
-        ),
-      ).toBe(true);
-      expect(placements.items.filter((p) => p.status !== 'proposed').length).toBe(0);
-      const { rows } = await database.pool.query<{ n: string }>(
-        `SELECT count(*) AS n FROM placement_assertion a JOIN project p ON p.id = a.project_id
-          WHERE p.key = $1 AND a.kind <> 'proposal'`,
-        [project],
-      );
-      expect(rows[0]?.n).toBe('0');
     });
 
     it(`${project}: agent proposals carry provenance: principal, client, declared procedure and model`, async () => {
@@ -417,8 +407,7 @@ describe('the simulation agent over MCP', () => {
       const relations = await allRelations(project);
       const counts: Record<string, number> = {};
       for (const r of relations) counts[r.status] = (counts[r.status] ?? 0) + 1;
-      const expected = await expectedImport(report, project);
-      expect(counts['accepted']).toBe(expected.counts.rules.accepted);
+      expect(counts['accepted']).toBe(await rulesAccepted(project));
       expect(counts['rejected'] ?? 0).toBe(0);
       expect(counts['held'] ?? 0).toBe(0);
       for (const r of relations.filter((x) => x.status === 'accepted')) {
@@ -464,6 +453,112 @@ describe('the simulation agent over MCP', () => {
       await expectRecording(project, rel, text);
     });
 
+    it(`${project}: eval:live builds the recorder's lines from the stored submissions (input aside)`, async () => {
+      // As eval:live reads a live run: over REST with the run's agent token.
+      const stored = await fetchStoredAnalyses({
+        url: server.url,
+        token: tokens[project]?.secret ?? '',
+        project,
+      });
+      expect(stored.filter((x) => !isStoredPlacement(x))).toHaveLength(models[project] ?? -1);
+      // The gap landscape has no value chain, so no placement task.
+      const kinds = project === GAPS ? [PROCEDURE] : [PLACEMENTS_PROCEDURE, PROCEDURE];
+      expect(stored.filter(isStoredPlacement)).toHaveLength(kinds.length - 1);
+      const built = buildRecordings(stored, { landscape: project });
+      // One file per kind, at the recorder's paths (agent from the token name, declared procedure and model).
+      expect(built.map((b) => b.path)).toEqual(
+        kinds.map((procedure) =>
+          recordingPath({
+            procedure,
+            agent: 'agent-sim',
+            llmModel: SIM_POLICY,
+            landscape: project,
+          }),
+        ),
+      );
+      const live = built.at(-1);
+      // The placement lines, byte for byte without the input (compared without printing the holdout's).
+      for (const placements of built.slice(0, -1)) {
+        const recordedPlacements = (await readFile(path.join(recordDir, placements.path), 'utf8'))
+          .trimEnd()
+          .split('\n')
+          .map((l) => {
+            const { input, ...line } = JSON.parse(l) as PlacementRecordingLine;
+            expect(input).toBeDefined();
+            return `${JSON.stringify(line)}\n`;
+          })
+          .join('');
+        for (const line of placements.lines) PlacementRecordingLine.parse(line);
+        expect(digest(placements.text)).toEqual(digest(recordedPlacements));
+      }
+      const recorded = (await readFile(path.join(recordDir, live?.path ?? ''), 'utf8'))
+        .trimEnd()
+        .split('\n')
+        .map((l) => {
+          const { input, ...line } = JSON.parse(l) as RelationRecordingLine;
+          expect(input).toBeDefined();
+          return line;
+        })
+        .sort((a, b) => (a.modelKey < b.modelKey ? -1 : a.modelKey > b.modelKey ? 1 : 0));
+      // Byte for byte, in the recorder's key order (the holdout's by digest, never a diff).
+      const recordedText = recorded.map((l) => `${JSON.stringify(l)}\n`).join('');
+      if (project === HOLDOUT) {
+        expect(digest(live?.text ?? '')).toEqual(digest(recordedText));
+      } else {
+        expect(live?.lines).toEqual(recorded);
+        expect(live?.text).toBe(recordedText);
+      }
+      for (const line of live?.lines ?? []) RelationRecordingLine.parse(line);
+    });
+  }
+
+  for (const project of [HTTP, STDIO]) {
+    it(`${project}: the placement task ends done; the agent proposed, nothing was decided`, async () => {
+      const page = await owner<AnalysisTaskPage>(
+        `/api/v1/projects/${project}/analyses?kind=placement&limit=200`,
+      );
+      expect(page.items.map((x) => [x.state, x.attempts, x.claimedBy])).toEqual([
+        ['done', 1, 'agent:agent-sim'],
+      ]);
+      const [task] = page.items;
+      const sub = await owner<AnalysisSubmission>(
+        `/api/v1/projects/${project}/analyses/${task?.id}/submission`,
+      );
+      expect(sub).toMatchObject({
+        handle: 'agent:agent-sim',
+        clientId: tokens[project]?.id,
+        procedure: PLACEMENTS_PROCEDURE,
+        llmModel: SIM_POLICY,
+        result: { kind: 'placement', followUp: false, skipped: { count: 0 } },
+      });
+      expect(sub.payload).not.toHaveProperty('leaseToken');
+      // The stage: waiting for review, nothing due (judge each process once).
+      const detail = await owner<ValueChainDetail>(chainPath(project));
+      expect(detail.pipeline).toMatchObject({ stage: 'waiting_for_review', due: 0 });
+      expect(detail.pipeline.task?.state).toBe('done');
+      expect(detail.valueChain.contentHash).toBe(chains[project]);
+      // Agent proposals with the token's provenance; decisions only by nobody but the rule tier's proposals.
+      const placements = await owner<PlacementPage>(chainPath(project, '/placements?limit=200'));
+      const byAgent = placements.items.filter((p) => p.provenance?.sourceKind === 'agent');
+      expect(byAgent.length).toBeGreaterThan(0);
+      expect(byAgent.every((p) => p.status === 'proposed')).toBe(true);
+      expect(
+        byAgent.every(
+          (p) =>
+            p.provenance?.handle === 'agent:agent-sim' &&
+            p.provenance.clientId === tokens[project]?.id &&
+            p.provenance.llmModel === SIM_POLICY,
+        ),
+      ).toBe(true);
+      expect(placements.items.filter((p) => p.status !== 'proposed').length).toBe(0);
+      const { rows } = await database.pool.query<{ n: string }>(
+        `SELECT count(*) AS n FROM placement_assertion a JOIN project p ON p.id = a.project_id
+          WHERE p.key = $1 AND a.kind <> 'proposal'`,
+        [project],
+      );
+      expect(rows[0]?.n).toBe('0');
+    });
+
     it(`${project}: the placement recording equals eval/recordings (reproducible)`, async () => {
       const rel = recordingPath({
         procedure: PLACEMENTS_PROCEDURE,
@@ -487,66 +582,6 @@ describe('the simulation agent over MCP', () => {
         expect(l.input).toMatchObject({ summary: true, truncated: false });
       }
       await expectRecording(project, rel, text);
-    });
-
-    it(`${project}: eval:live builds the recorder's lines from the stored submissions (input aside)`, async () => {
-      // As eval:live reads a live run: over REST with the run's agent token.
-      const stored = await fetchStoredAnalyses({
-        url: server.url,
-        token: tokens[project]?.secret ?? '',
-        project,
-      });
-      expect(stored.filter((x) => !isStoredPlacement(x))).toHaveLength(models[project] ?? -1);
-      expect(stored.filter(isStoredPlacement)).toHaveLength(1);
-      const built = buildRecordings(stored, { landscape: project });
-      // One file per kind, at the recorder's paths (agent from the token name, declared procedure and model).
-      expect(built.map((b) => b.path)).toEqual([
-        recordingPath({
-          procedure: PLACEMENTS_PROCEDURE,
-          agent: 'agent-sim',
-          llmModel: SIM_POLICY,
-          landscape: project,
-        }),
-        recordingPath({
-          procedure: PROCEDURE,
-          agent: 'agent-sim',
-          llmModel: SIM_POLICY,
-          landscape: project,
-        }),
-      ]);
-      const [placements, live] = built;
-      // The placement lines, byte for byte without the input (compared without printing the holdout's).
-      const recordedPlacements = (
-        await readFile(path.join(recordDir, placements?.path ?? ''), 'utf8')
-      )
-        .trimEnd()
-        .split('\n')
-        .map((l) => {
-          const { input, ...line } = JSON.parse(l) as PlacementRecordingLine;
-          expect(input).toBeDefined();
-          return `${JSON.stringify(line)}\n`;
-        })
-        .join('');
-      for (const line of placements?.lines ?? []) PlacementRecordingLine.parse(line);
-      expect(digest(placements?.text ?? '')).toEqual(digest(recordedPlacements));
-      const recorded = (await readFile(path.join(recordDir, live?.path ?? ''), 'utf8'))
-        .trimEnd()
-        .split('\n')
-        .map((l) => {
-          const { input, ...line } = JSON.parse(l) as RelationRecordingLine;
-          expect(input).toBeDefined();
-          return line;
-        })
-        .sort((a, b) => (a.modelKey < b.modelKey ? -1 : a.modelKey > b.modelKey ? 1 : 0));
-      // Byte for byte, in the recorder's key order (the holdout's by digest, never a diff).
-      const recordedText = recorded.map((l) => `${JSON.stringify(l)}\n`).join('');
-      if (project === HOLDOUT) {
-        expect(digest(live?.text ?? '')).toEqual(digest(recordedText));
-      } else {
-        expect(live?.lines).toEqual(recorded);
-        expect(live?.text).toBe(recordedText);
-      }
-      for (const line of live?.lines ?? []) RelationRecordingLine.parse(line);
     });
   }
 

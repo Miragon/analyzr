@@ -5,22 +5,51 @@ import {
   type CreateAgentTokenBody,
   type CreatedAgentToken,
   type DeclaredProcedure,
+  type ProjectId,
 } from '@analyzr/contracts';
 
 import { AGENT_TOKEN_ISSUER, type Actor } from '../actor.ts';
 import { generateAgentTokenSecret } from '../agent-token-secret.ts';
 import { DomainError } from '../errors.ts';
+import { gapsBack, reportedGaps } from '../gaps.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { withdrawNoLinks } from '../no-links.ts';
 import { policy } from '../policy.ts';
-import type { AgentTokenRecord, ProjectRecord, Tx } from '../ports.ts';
+import type { AgentTokenRecord, CurrentAnalysis, ProjectRecord, Tx } from '../ports.ts';
 import { withdrawRelationProposalsOf } from '../revocation.ts';
+import { loadSubjectAnswers } from '../subject-answers.ts';
 import { queuePlacementTasks } from '../value-chain/queue.ts';
 import { withdrawPlacementProposalsOf } from '../value-chain/revocation.ts';
 import { toAgentToken } from '../views.ts';
 import { ALL, type UseCaseDeps } from './deps.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The models with a gap that returns with the token's submissions, because
+ * one of them had read an answer there and named nothing missing any more
+ * (M6 S7), while the gap's own claim did not show what was said: somebody else
+ * has to read it.
+ *
+ * @param analyses as they are now, the token's marked as revoked
+ */
+async function gapsBackFrom(
+  tx: Tx,
+  projectId: ProjectId,
+  token: AgentTokenRecord,
+  analyses: readonly CurrentAnalysis[],
+): Promise<string[]> {
+  const answers = await loadSubjectAnswers(tx, projectId);
+  if (answers.none) return [];
+  const { models } = await tx.facts.headProjectFacts(projectId);
+  const before = analyses.map((a) =>
+    a.principalId === token.principalId ? { ...a, revoked: false } : a,
+  );
+  return gapsBack(
+    reportedGaps(before, models, answers),
+    reportedGaps(analyses, models, answers),
+  ).flatMap((gap) => (answers.unseenAtGap(gap.view, gap) ? [gap.modelKey] : []));
+}
 
 /**
  * What a revoked token leaves behind (CONCEPT §6, "revoking a token or
@@ -35,8 +64,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * pipeline proposals and every `placement_input` row it wrote), its claimed
  * placement task is queued again, and the placement task is queued when a
  * process is due (M4b). „Offene Fragen“ no longer asks its gaps
- * (`reportedGaps`), so the models it reported them on are judged again, too
- * (M6 S7). The relations' withdrawals come in natural key order, as the
+ * (`reportedGaps`), so the models it reported them on are judged again, too,
+ * and so are those where a gap returns with it ({@link gapsBackFrom}, M6 S7). The relations' withdrawals come in natural key order, as the
  * placements' do (owner decision 38), each side planned pure and written in
  * multi-row statements (`withdrawRelationProposalsOf`,
  * `withdrawPlacementProposalsOf`).
@@ -81,9 +110,11 @@ async function retractToken(
     relations,
   );
   for (const n of noLinks) lost.add(n.fromModel).add(n.toModel);
-  for (const s of await tx.submissions.currentGaps(project.id, procedure)) {
-    if (s.principalId === token.principalId) lost.add(s.modelKey);
+  const analyses = await tx.submissions.currentAnalyses(project.id, procedure);
+  for (const s of analyses) {
+    if (s.principalId === token.principalId && s.outcomes !== null) lost.add(s.modelKey);
   }
+  for (const key of await gapsBackFrom(tx, project.id, token, analyses)) lost.add(key);
 
   let released = 0;
   const claimed = await tx.tasks.list(

@@ -4,20 +4,29 @@
  * dialog says about it, how stored answers count, the reading of a
  * filled-in sheet and the German texts of its preview.
  */
-import type { AnswerSheetRowResult, OpenQuestionSubjectType } from '@analyzr/client';
+import type {
+  AnswerSheetRowResult,
+  OpenQuestionKind,
+  OpenQuestionSubjectType,
+} from '@analyzr/client';
 import { personalDataWarnings } from '@analyzr/contracts/personal-data';
 import { describe, expect, it } from 'vitest';
 
 import {
+  AGENTS_NEVER,
   AGENTS_SENTENCE,
   AGENTS_SENTENCE_ANSWER,
   ANSWER_ROLE_LABELS,
   ANSWER_TARGET_LABELS,
   HOLD_STAYS,
   NOTE_KEEPS_OPEN,
+  NOTE_UNTIL_CHECKED,
+  NOTE_UNTIL_CHECKED_OR_ACTION,
   NOTE_UNTIL_IMPORT,
   NOTE_UNTIL_JUDGED,
+  NOTE_UNTIL_JUDGED_OR_ACTION,
   SHEET_KIND_LABELS,
+  agentsEffect,
   answerTargetOf,
   answersSummaryText,
   endsByAction,
@@ -29,11 +38,13 @@ import {
   personalDataFindings,
   readSheet,
   readSheetBytes,
+  repeatedBeforeAgents,
   sheetBodyBytes,
   sheetGroups,
   sheetPersonalDataText,
   sheetResult,
   sheetSummaryText,
+  withdrawnMarkText,
 } from '../src/lib/open-question-answers';
 
 const SUBJECTS: OpenQuestionSubjectType[] = [
@@ -65,14 +76,17 @@ describe('where an answer lands', () => {
 
   it('says the agents sentence for relations only, and that a note leaves the item open', () => {
     for (const type of SUBJECTS) {
-      const text = noteEffectText({ kind: 'call-target-unknown', subject: { type } });
+      const text = noteEffectText({ kind: 'call-target-unknown', subject: { type } }, true);
       expect(text.includes(AGENTS_SENTENCE)).toBe(type === 'relation');
       expect(text).toContain(NOTE_KEEPS_OPEN);
       // neither a relation nor a placement: the note stays at the question (UX4)
       if (type !== 'relation' && type !== 'placement') {
+        const agents = agentsEffect({ kind: 'call-target-unknown', subject: { type } }, true);
         expect(text).toBe(
-          `Die Notiz bleibt bei der Frage und geht mit in den Export. ${NOTE_KEEPS_OPEN}`,
+          `Die Notiz bleibt bei der Frage und geht mit in den Export. ${agents} ${NOTE_KEEPS_OPEN}`,
         );
+        // Since the release of S7 those on what the models hold reach agents.
+        expect(agents === AGENTS_NEVER).toBe(type !== 'ref' && type !== 'process');
       }
       // the stale path through the source tool went with S5c-2's amendments
       expect(text).not.toContain('Quellwerkzeug');
@@ -81,6 +95,101 @@ describe('where an answer lands', () => {
     expect(AGENTS_SENTENCE).toBe(
       'Hat ein Agent die Relation in einer Analyse beurteilt, beurteilt er sie mit der Notiz neu, sobald du den Agenten startest.',
     );
+  });
+
+  it('says what agents do with a note that stays with its question, by what is asked (M6 S7)', () => {
+    const effect = (kind: OpenQuestionKind, type: OpenQuestionSubjectType, hasChain = true) =>
+      agentsEffect({ kind, subject: { type } }, hasChain);
+    const start = 'Sobald du den Agenten startest,';
+    expect(effect('message-partner-missing', 'ref')).toBe(
+      `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, die er schon beurteilt hat, und die Platzierung seines Prozesses, solange der noch nirgends angenommen oder vorgemerkt ist.`,
+    );
+    expect(effect('black-box-partner', 'ref')).toBe(
+      `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses Pools neu, die er schon beurteilt hat, und die Platzierung der Prozesse, mit denen der Pool Nachrichten austauscht, solange sie noch nirgends angenommen oder vorgemerkt sind.`,
+    );
+    expect(effect('undocumented-process', 'process')).toBe(
+      `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, die er schon beurteilt hat, und die Platzierung des Prozesses, solange er noch nirgends angenommen oder vorgemerkt ist.`,
+    );
+    // Without a value chain there is no placement to judge (owner decision 56: the usual case).
+    expect(effect('message-partner-missing', 'ref', false)).toBe(
+      `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, die er schon beurteilt hat.`,
+    );
+    expect(effect('black-box-partner', 'ref', false)).toBe(
+      `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses Pools neu, die er schon beurteilt hat.`,
+    );
+    expect(effect('undocumented-process', 'process', false)).toBe(
+      `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, die er schon beurteilt hat.`,
+    );
+    for (const type of ['ref', 'process'] as const) {
+      expect(effect('missing-info', type)).toBe(
+        `${start} prüft er mit ihr, ob die Angabe noch fehlt.`,
+      );
+    }
+    for (const kind of ['process-without-step', 'placement-unsure'] as const) {
+      expect(effect(kind, 'process')).toBe(
+        `${start} beurteilt er mit ihr neu, auf welchen Schritt der Prozess gehört.`,
+      );
+    }
+    for (const [kind, type] of [
+      ['extractor-loss', 'model'],
+      ['step-without-process', 'step'],
+      ['summary-note', 'value-chain'],
+    ] as const) {
+      expect(effect(kind, type)).toBe(AGENTS_NEVER);
+    }
+    // What the facts do not know: the server says so, the page cannot tell.
+    const unknown = { subject: { type: 'ref' }, agentsNever: true } as const;
+    expect(agentsEffect({ kind: 'amendment-conflict', ...unknown }, true)).toBe(
+      'Die Analysen der Agenten berücksichtigen sie nicht.',
+    );
+    expect(noteEffectText({ kind: 'missing-info', ...unknown }, true)).not.toContain('Sobald');
+  });
+
+  it('says of an answer from before agents saw them, given again, how to reach them (M6 S7)', () => {
+    const question = { subject: { type: 'ref' } } as const;
+    expect(repeatedBeforeAgents({ role: 'note', beforeAgents: true }, question)).toBe(
+      'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.',
+    );
+    expect(repeatedBeforeAgents({ role: 'outside-mark', beforeAgents: true }, question)).toBe(
+      'Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.',
+    );
+    expect(repeatedBeforeAgents({ role: 'note' }, question)).toBeNull();
+    expect(repeatedBeforeAgents(undefined, question)).toBeNull();
+    // No wording helps where agents never get it.
+    expect(
+      repeatedBeforeAgents(
+        { role: 'note', beforeAgents: true },
+        { ...question, agentsNever: true },
+      ),
+    ).toBeNull();
+  });
+
+  it('says what taking a mark back does: agents judge again, and only then may the question be back (M6 S7)', () => {
+    const text = (
+      state: 'open' | 'answered',
+      { beforeAgents, agentsNever }: { beforeAgents?: true; agentsNever?: true } = {},
+      kind: OpenQuestionKind = 'external-partner',
+    ) =>
+      withdrawnMarkText(
+        { ...(beforeAgents ? { beforeAgents } : {}) },
+        { kind, state, subject: { type: 'ref' }, ...(agentsNever ? { agentsNever } : {}) },
+      );
+    const again =
+      'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest.';
+    expect(text('open')).toBe(
+      `${again} Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.`,
+    );
+    expect(text('answered')).toBe(`${again} Eine andere Markierung gilt noch.`);
+    // „Angabe fehlt“ is on no list but the tab's, under its „Art“: the text leads there, from the
+    // tab and from the model view.
+    expect(text('open', {}, 'missing-info')).toBe(
+      `${again} Stellt sich die Frage noch, steht sie spätestens danach wieder in „Offene Fragen“ unter „Art“, „Angabe fehlt“.`,
+    );
+    // No agent ever judged with it: the question never left the list, and nothing is judged again.
+    for (const never of [{ beforeAgents: true }, { agentsNever: true }] as const) {
+      expect(text('open', never)).toBe('Die Frage ist wieder offen.');
+      expect(text('answered', never)).toBe('Eine andere Markierung gilt noch.');
+    }
   });
 
   it('names the entry an amendment is set with (UX4)', () => {
@@ -102,9 +211,9 @@ describe('where an answer lands', () => {
       pick,
     });
     const text = (actions: Parameters<typeof noteEffectText>[0]['actions']) =>
-      noteEffectText({ kind: 'call-target-unknown', subject: { type: 'ref' }, actions });
+      noteEffectText({ kind: 'call-target-unknown', subject: { type: 'ref' }, actions }, true);
     expect(text([amend('call-target', 'Ziel im Modell eintragen …'), link('process')])).toBe(
-      `Die Notiz bleibt bei der Frage und geht mit in den Export. ${NOTE_KEEPS_OPEN} Fehlt ein Wert im Modell? Trag ihn mit „Ziel wählen …“ ein.`,
+      `Die Notiz bleibt bei der Frage und geht mit in den Export. ${agentsEffect({ kind: 'call-target-unknown', subject: { type: 'ref' } }, true)} ${NOTE_KEEPS_OPEN} Fehlt ein Wert im Modell? Trag ihn mit „Ziel wählen …“ ein.`,
     );
     expect(text([amend('message-name', 'Nachrichtennamen …'), link('endpoint')])).toContain(
       'Trag ihn mit „Partner wählen …“ ein.',
@@ -117,23 +226,37 @@ describe('where an answer lands', () => {
 
   it('says how a note-only item ends: with the next import, not by an action (S5c-1)', () => {
     const noteOnly = [{ type: 'note' as const }];
-    const text = noteEffectText({
-      kind: 'undocumented-process',
-      subject: { type: 'process' },
-      actions: noteOnly,
-    });
+    const text = noteEffectText(
+      { kind: 'undocumented-process', subject: { type: 'process' }, actions: noteOnly },
+      true,
+    );
     expect(text).toContain(NOTE_UNTIL_IMPORT);
     expect(text).not.toContain(NOTE_KEEPS_OPEN);
     expect(endsByAction({ actions: noteOnly })).toBe(false);
     expect(noteKeepsOpen({ actions: [{ type: 'outside' }, { type: 'note' }] })).toBe(
       NOTE_KEEPS_OPEN,
     );
-    // What an agent found missing (S7): the same, by what the item offers.
-    expect(noteKeepsOpen({ kind: 'missing-info', actions: noteOnly })).toBe(NOTE_UNTIL_IMPORT);
+    // What an agent found missing (S7): the note goes to the agent, which reports it again or not.
+    expect(noteKeepsOpen({ kind: 'missing-info', actions: noteOnly })).toBe(NOTE_UNTIL_CHECKED);
+    expect(NOTE_UNTIL_CHECKED).toBe(
+      'Die Frage bleibt offen, bis die Angabe im Modell steht oder der Agent sie mit der Notiz nicht mehr vermisst.',
+    );
+    // A no-link's „Paar verknüpfen …“ and a partner gap's actions end it, too.
+    for (const type of ['link', 'outside'] as const) {
+      expect(noteKeepsOpen({ kind: 'missing-info', actions: [{ type }, { type: 'note' }] })).toBe(
+        NOTE_UNTIL_CHECKED_OR_ACTION,
+      );
+    }
+    expect(NOTE_UNTIL_CHECKED_OR_ACTION).toBe(
+      'Die Frage bleibt offen, bis ihre Aktion sie erledigt, die Angabe im Modell steht oder der Agent sie mit der Notiz nicht mehr vermisst.',
+    );
+    expect(noteKeepsOpen({ kind: 'missing-info', agentsNever: true, actions: noteOnly })).toBe(
+      NOTE_UNTIL_IMPORT,
+    );
     // An agent's question: the note has the agent judge again, which ends or replaces it (S5b).
     const asked = { kind: 'agent-question', actions: [{ type: 'decide' }] } as const;
     expect(noteKeepsOpen(asked)).toBe(NOTE_UNTIL_JUDGED);
-    expect(noteEffectText({ ...asked, subject: { type: 'relation' } })).toContain(
+    expect(noteEffectText({ ...asked, subject: { type: 'relation' } }, true)).toContain(
       `${AGENTS_SENTENCE} ${NOTE_UNTIL_JUDGED}`,
     );
     expect(NOTE_UNTIL_JUDGED).toBe(
@@ -144,14 +267,42 @@ describe('where an answer lands', () => {
     );
   });
 
+  it("says that an agent's next verdict ends its doubt and its coded no-link, too (M6 S7)", () => {
+    expect(NOTE_UNTIL_JUDGED_OR_ACTION).toBe(
+      'Die Frage bleibt offen, bis ihre Aktion sie erledigt oder der Agent mit der Notiz neu beurteilt hat und sie nicht mehr stellt.',
+    );
+    const actions = [{ type: 'outside' as const }, { type: 'note' as const }];
+    const unsure = { kind: 'placement-unsure', source: 'unsure', actions } as const;
+    const partner = { kind: 'external-partner', source: 'no-link', actions } as const;
+    const target = { kind: 'call-target-unknown', source: 'no-link', actions } as const;
+    for (const question of [unsure, partner, target]) {
+      expect(noteKeepsOpen(question)).toBe(NOTE_UNTIL_JUDGED_OR_ACTION);
+      // No agent gets the note where the facts do not know the subject.
+      expect(noteKeepsOpen({ ...question, agentsNever: true })).toBe(NOTE_KEEPS_OPEN);
+    }
+    expect(noteEffectText({ ...unsure, subject: { type: 'process' } }, true)).toContain(
+      `auf welchen Schritt der Prozess gehört. ${NOTE_UNTIL_JUDGED_OR_ACTION}`,
+    );
+    // A finding on the call stays until the call has its target, and a process without a step
+    // until a person decides about its placement.
+    expect(noteKeepsOpen({ ...target, source: 'finding' })).toBe(NOTE_KEEPS_OPEN);
+    expect(
+      noteKeepsOpen({ kind: 'process-without-step', source: 'value-chain-finding', actions }),
+    ).toBe(NOTE_KEEPS_OPEN);
+    // What the agent missed about a pair keeps its own sentence.
+    expect(noteKeepsOpen({ kind: 'missing-info', source: 'no-link', actions })).toBe(
+      NOTE_UNTIL_CHECKED_OR_ACTION,
+    );
+  });
+
   it("has the process judged again on an agent's placement question only; a held placement stays held", () => {
-    const asked = noteEffectText({ kind: 'agent-question', subject: { type: 'placement' } });
+    const asked = noteEffectText({ kind: 'agent-question', subject: { type: 'placement' } }, true);
     expect(asked).toContain(
       'beurteilt ihn der Platzierungsagent mit der Notiz neu, sobald du den Agenten startest. ' +
         NOTE_UNTIL_JUDGED,
     );
     // A held placement homes its process: it never becomes due, no agent gets it.
-    const held = noteEffectText({ kind: 'held', subject: { type: 'placement' } });
+    const held = noteEffectText({ kind: 'held', subject: { type: 'placement' } }, true);
     expect(held).not.toContain('fällig');
     expect(held).not.toContain('Platzierungsagent');
     // A hold's note is its answer: „Antwort“ throughout, and the decision named without a
@@ -160,7 +311,7 @@ describe('where an answer lands', () => {
       'Die Antwort wird an der Platzierung gespeichert. Die Platzierung bleibt vorgemerkt, bis du ' +
         'sie entscheidest; solange bekommt kein Agent den Prozess.',
     );
-    const heldRelation = noteEffectText({ kind: 'held', subject: { type: 'relation' } });
+    const heldRelation = noteEffectText({ kind: 'held', subject: { type: 'relation' } }, true);
     expect(heldRelation).toBe(
       `Die Antwort wird an der Relation gespeichert. ${AGENTS_SENTENCE_ANSWER} ${HOLD_STAYS}`,
     );
@@ -171,9 +322,9 @@ describe('where an answer lands', () => {
     for (const text of [held, heldRelation]) {
       expect(text).not.toMatch(/Notiz|Paar|Jetzt entscheiden/);
     }
-    expect(noteEffectText({ kind: 'agent-question', subject: { type: 'relation' } })).not.toContain(
-      'Vormerkung',
-    );
+    expect(
+      noteEffectText({ kind: 'agent-question', subject: { type: 'relation' } }, true),
+    ).not.toContain('Vormerkung');
   });
 
   it('names how stored answers count: notes, and the outside mark (S5c-1)', () => {

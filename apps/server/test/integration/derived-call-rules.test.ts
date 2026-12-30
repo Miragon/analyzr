@@ -34,6 +34,7 @@ import {
   type Me,
   type Model,
   type ModelPage,
+  type OpenQuestionPage,
   type Relation,
   type RelationPage,
   type SaveAutoAcceptRuleResult,
@@ -340,6 +341,32 @@ describe('a rule for derived calls at ingest', () => {
         )
       ).system.proposed,
     ).toBe(0);
+  });
+});
+
+describe('a call somebody answered a question about (M6 S7)', () => {
+  it('stays proposed when its target is imported, as the dry run says', async () => {
+    const p = 'dc-answered';
+    await t.createProject(p);
+    await callsRule(p, 'export');
+    const manifest = declaring({ kind: 'export' });
+    await importAs(p, 'web', [caller()], manifest);
+    const { items } = await json<OpenQuestionPage>(
+      await t.asOwner(`/api/v1/projects/${p}/open-questions?limit=200`),
+    );
+    const question = items.find((q) => q.kind === 'call-target-unknown' && q.subject.id === CALL);
+    await json(
+      await send(`/api/v1/projects/${p}/open-questions/${question?.id ?? ''}/answers`, {
+        text: 'Vielleicht die Rechnungsstellung, das klärt die Buchhaltung.',
+      }),
+      201,
+    );
+    const dry = await importAs(p, 'web', [callee], undefined, true);
+    expect(dry.impact?.callsProposed.count).toBe(1);
+    expect(dry.impact?.autoAcceptedCalls?.count).toBe(0);
+    await importAs(p, 'web', [callee]);
+    expect((await relationOf(p, CALL, PROCESS_RECHNUNG))?.status).toBe('proposed');
+    expect(await ledger(p)).toEqual([]);
   });
 });
 

@@ -58,6 +58,40 @@ import {
 import { currentStances, type StanceView } from '../status.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 
+export const isAgentProposal = (a: { sourceKind: string; kind: string }): boolean =>
+  a.sourceKind === 'agent' && a.kind === 'proposal';
+
+/**
+ * Whether a submission's proposal takes the place of one that an agent had
+ * open from a submission on the same facts: judged once more after a release,
+ * an answer or a mark taken back (M6 S7). Rules act on new proposals; what was
+ * open before stays open for "apply", whatever confidence and wording it comes
+ * back with, for a placement also once a neighbour of its process was placed.
+ * One that a submission withdrew in between, such as the no-link made under a
+ * mark that was taken back since, counts as open; one that went with its token
+ * does not.
+ *
+ * @param history the subject's assertions, also those after the trigger
+ */
+export function wasOpen<T extends StanceView & { submissionId: string | null }>(
+  history: readonly T[],
+  trigger: T,
+  sameFacts: (earlier: T) => boolean,
+): boolean {
+  if (trigger.submissionId === null) return false;
+  const before = history.filter((a) => a.seq < trigger.seq);
+  const open = before.filter((a) => isAgentProposal(a) && a.submissionId !== null && sameFacts(a));
+  if (open.length === 0) return false;
+  const live = new Set(currentStances(before));
+  return open.some((a) => {
+    if (live.has(a)) return true;
+    const next = before
+      .filter((b) => b.principalId === a.principalId && b.kind !== 'note' && b.seq > a.seq)
+      .reduce<T | null>((first, b) => (first && first.seq < b.seq ? first : b), null);
+    return next?.kind === 'withdrawal' && next.submissionId !== null;
+  });
+}
+
 /** A rule (its head revision) as the evaluator applies it. */
 export interface AutoAcceptRuleRev {
   ruleId: AutoAcceptRuleId;
@@ -371,7 +405,8 @@ function liveAgentProposals<T extends HistoryView>(history: readonly T[]): T[] {
  * common ones: `competing-call` (another proposed, held or accepted call
  * leaves the same call element, or an accepted or held manual relation to
  * another target, M6 S5c-1: a call has one target), `human-involved`
- * (any human assertion on the relation), `agent-question` (a live agent
+ * (any human assertion on the relation, or an answer to an open question
+ * about one of its ends, M6 S7), `agent-question` (a live agent
  * proposal asks a question, the trigger's included) and `no-link` (a live
  * no-link of any agent on the typed pair, current or stale).
  */
@@ -381,6 +416,11 @@ export function evaluateRelationAutoAccept(src: {
   trigger: TriggerView;
   /** Live no-links on the typed pair (any principal, current or stale). */
   liveNoLinks: number;
+  /**
+   * An answer to an open question that counts touches the pair (`SubjectAnswers.ofPair`, M6 S7):
+   * a person said something here, so a person decides.
+   */
+  answered: boolean;
   /**
    * Another proposed, held or accepted call relation leaves the same call
    * element, or an accepted or held manual relation to another target.
@@ -402,7 +442,9 @@ export function evaluateRelationAutoAccept(src: {
   );
   if (!verdict.accept) return verdict;
   if (src.relation.type === 'call' && src.competingCall) return blocked('competing-call');
-  if (src.history.some((a) => a.sourceKind === 'human')) return blocked('human-involved');
+  if (src.answered || src.history.some((a) => a.sourceKind === 'human')) {
+    return blocked('human-involved');
+  }
   if (liveAgentProposals(src.history).some(asks)) return blocked('agent-question');
   if (src.liveNoLinks > 0) return blocked('no-link');
   return verdict;
@@ -427,8 +469,10 @@ export interface PlacementSubjectView {
  * decision 18), `competing-step` (a live proposal of any principal, the rule
  * tier included, on another step generation; this also covers an agent's
  * own second step and "more than one step meets the rule"),
- * `human-involved`, `agent-question` and `agent-unsure` (another agent's
- * `unsure` verdict on the process's current input, before this write).
+ * `human-involved` (any human assertion on them, or an answer to an open
+ * question about the process, one of its elements or a pool it talks to, M6
+ * S7), `agent-question` and `agent-unsure` (another agent's `unsure` verdict
+ * on the process's current input, before this write).
  */
 export function evaluatePlacementAutoAccept(src: {
   placement: PlacementSubjectView;
@@ -440,6 +484,11 @@ export function evaluatePlacementAutoAccept(src: {
     history: readonly HistoryView[];
   }[];
   trigger: TriggerView;
+  /**
+   * An answer to an open question that counts bears on the process
+   * (`SubjectAnswers.touchingProcess`, M6 S7): a person decides, as for a relation.
+   */
+  answered: boolean;
   /** The process's `placement_input` row before this write; `current`: its hash is the current one. */
   priorVerdict: { principalId: PrincipalId; outcome: string; current: boolean } | null;
   /**
@@ -473,7 +522,7 @@ export function evaluatePlacementAutoAccept(src: {
     return blocked('competing-step');
   }
   const histories = src.processPlacements.map((p) => p.history);
-  if (histories.some((h) => h.some((a) => a.sourceKind === 'human'))) {
+  if (src.answered || histories.some((h) => h.some((a) => a.sourceKind === 'human'))) {
     return blocked('human-involved');
   }
   if (histories.some((h) => liveAgentProposals(h).some(asks))) return blocked('agent-question');

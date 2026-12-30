@@ -64,6 +64,12 @@ function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): str
   }
 }
 
+/** What an item about an element, process or pool names on its card. */
+export const subjectLabel = (ix: OpenQuestionIndex, ref: string): string =>
+  ix.isBlackBox(ref)
+    ? `Pool in ${quoteDe(ix.modelTitle(ix.modelOf(ref)))}`
+    : quoteDe(ix.elementName(ref));
+
 /** One question per reported gap; which of them an existing item asks already, the read model decides. */
 export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
   return [...ix.gapAt.values()].map((gap): Draft => {
@@ -74,9 +80,7 @@ export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
       source: 'gap',
       gap: gap.kind,
       subject: { type: process ? 'process' : 'ref', id: ref },
-      subjectLabel: ix.isBlackBox(ref)
-        ? `Pool in ${quoteDe(ix.modelTitle(gap.modelKey))}`
-        : quoteDe(ix.elementName(ref)),
+      subjectLabel: subjectLabel(ix, ref),
       version: `gap:${gap.kind}|${ix.factVersion([ref])}`,
       modelKeys: [gap.modelKey],
       text: gapQuestion(ix, ref, gap.kind),

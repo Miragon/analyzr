@@ -4,9 +4,13 @@ import {
   MAX_SUBMISSION_NO_LINKS,
   MAX_SUBMISSION_RELATIONS,
   MAX_SUMMARY_CHARS,
+  ClaimAgain,
+  ClaimAnswer,
+  ClaimFact,
   SubmitAnalysisBody,
   type ClaimCandidate,
   type ClaimInput,
+  type ClaimRelation,
 } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -97,11 +101,106 @@ describe('decide (sim-policy-1)', () => {
     ]);
   });
 
+  it('links no end a person marked as outside the landscape, whatever the score (M6 S7)', () => {
+    const answer = (outside: boolean) =>
+      ClaimAnswer.parse({
+        subject: ORDERS.shipped,
+        question: 'Welcher Prozess nimmt „Order shipped“ entgegen?',
+        at: '2026-10-01T10:00:00.000Z',
+        ...(outside ? { outside } : { text: 'Vermutlich das Lager.' }),
+      });
+    const ends = ({ from, to }: { from: string; to: string }) =>
+      from === ORDERS.shipped || to === ORDERS.shipped;
+    const marked = decide({ ...claimInput(), answers: [answer(true)] });
+    expect(d.relations.filter(ends)).not.toEqual([]);
+    expect(marked.relations).toEqual(d.relations.filter((r) => !ends(r)));
+    const reasons = new Set(marked.noLinks.filter(ends).map((n) => n.reason));
+    expect([...reasons]).toEqual([
+      'other-context: Den Partner von „Order shipped“ hat ein Mensch als außerhalb der Landschaft markiert.',
+    ]);
+    expect(marked.counts['not-judged']).toBe(d.counts['not-judged']);
+    // A note alone rules nothing out.
+    expect(decide({ ...claimInput(), answers: [answer(false)] }).relations).toEqual(d.relations);
+  });
+
+  it('reads a mark on a pool as one on the element its flow joins (M6 S7)', () => {
+    const pool = 'vertrieb/orders#Participant_Customer';
+    const input = claimInput();
+    const flow = (from: string, to: string) =>
+      ClaimFact.parse({ ref: 'vertrieb/orders#Flow_1', kind: 'message_flow', label: '', from, to });
+    const answers = [
+      ClaimAnswer.parse({
+        subject: pool,
+        question: 'Wer ist „Kunde“?',
+        outside: true,
+        at: '2026-10-01T10:00:00.000Z',
+      }),
+    ];
+    const left = d.relations.filter((r) => r.from !== ORDERS.shipped);
+    for (const [from, to] of [
+      [ORDERS.shipped, pool],
+      [pool, ORDERS.shipped],
+    ] as const) {
+      const facts = [...input.facts, flow(from, to)];
+      expect(decide({ ...input, facts, answers }).relations).toEqual(left);
+    }
+    // Without the flow the mark speaks about nothing here.
+    expect(decide({ ...input, answers }).relations).toEqual(d.relations);
+    // A mark on an element speaks about that element, not about the one its flow joins.
+    const other = ClaimFact.parse({ ref: pool, kind: 'evt_start', label: 'Kunde wartet' });
+    const facts = [...input.facts, other, flow(ORDERS.shipped, pool)];
+    expect(decide({ ...input, facts, answers }).relations).toEqual(
+      decide({ ...input, facts }).relations,
+    );
+  });
+
+  it('leaves the pairs of two ends a person linked by hand alone (M6 S7)', () => {
+    const input = claimInput();
+    const [accepted] = input.relations.filter((r) => r.status === 'accepted');
+    if (!accepted) throw new Error('no accepted relation');
+    const link = (extra: Partial<ClaimRelation>): ClaimRelation => ({
+      ...accepted,
+      id: 'rel_01jz0000000000000000000009',
+      type: 'manual',
+      from: BILLING.shipped,
+      to: ORDERS.shipped,
+      ...extra,
+    });
+    const drawn = decide({ ...input, relations: [...input.relations, link({})] });
+    expect(drawn.counts['skip-accepted']).toBe(d.counts['skip-accepted'] + 1);
+    expect(drawn.relations.map(key)).not.toContain(`${ORDERS.shipped} -> ${BILLING.shipped}`);
+    const taken = link({ status: 'rejected' });
+    expect(decide({ ...input, relations: [...input.relations, taken] }).relations).toEqual(
+      d.relations,
+    );
+  });
+
+  it('judges a pair of the search space the claim asks about again (M6 S7)', () => {
+    const [left] = d.judgements.filter((j) => j.verdict === 'not-judged');
+    if (!left) throw new Error('no pair left out');
+    const { type, from, to } = left;
+    const asked = ClaimAgain.parse({ type, from, to, reason: 'missing-info: Empfänger fehlt.' });
+    const again = decide({ ...claimInput(), again: [asked] });
+    expect(again.counts['not-judged']).toBe(d.counts['not-judged'] - 1);
+    expect(again.relations).toEqual(d.relations);
+    expect(again.noLinks.filter((n) => n.from === from && n.to === to)).toHaveLength(1);
+  });
+
   it('summarizes what it did', () => {
     expect(d.summary).toBe(
       `${SIM_POLICY} (propose at ≥ 0.65, ask at ≥ 0.50): 4 proposed, 1 of them with a question; ` +
-        '1 no-links; 3 skipped (accepted, rejected or held); 1 compatible candidates not judged.',
+        '1 no-links, 0 of them for want of a fact; 1 gaps; 3 skipped (accepted, rejected or held); 1 compatible candidates not judged.',
     );
+  });
+
+  it('reports what kept it from judging a pair', () => {
+    expect(d.gaps).toEqual([
+      {
+        subject: 'vertrieb/orders#Process_Orders',
+        kind: 'missing-documentation',
+        text: '„Order handling“ hat keine Dokumentation; ob „Order shipped“ und „Shipment sent“ dasselbe Ereignis sind, entscheiden die Bezeichnungen allein nicht.',
+      },
+    ]);
   });
 
   it('builds a valid submission body', () => {
@@ -112,6 +211,7 @@ describe('decide (sim-policy-1)', () => {
       llmModel: SIM_POLICY,
       relations: d.relations,
       noLinks: d.noLinks,
+      gaps: d.gaps,
       summary: d.summary,
       costUsd: 0,
     });

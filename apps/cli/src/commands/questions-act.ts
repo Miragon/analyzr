@@ -9,7 +9,8 @@
  * - **outside:** `analyzr questions outside <id> -p <project> [--note]`
  *   records the outside mark „Liegt außerhalb der Landschaft“ (the item
  *   turns `answered`; a second mark is `unchanged`); `--undo <answer id>`
- *   withdraws a mark, and the item is open again.
+ *   withdraws a mark, and the item is open again if it still arises (where
+ *   agents judged with the mark, at the latest once one has judged without it).
  * - **link:** `analyzr questions link <id> -p <project> --to <target>…
  *   [--note]` links the item's anchor to each target: a live typed proposal
  *   between them is accepted as the human's decision, else an accepted
@@ -57,9 +58,11 @@ import { CliError } from '../errors.ts';
 import type { CliIo } from '../io.ts';
 import {
   PERSONAL_DATA_NOTE,
+  beforeAgentsLine,
   describePersonalData,
   parseNoteText,
   parseQuestionId,
+  reachesAgents,
 } from './questions-answer.ts';
 import {
   findQuestion,
@@ -346,6 +349,17 @@ export function formatPlace(
   return `${[...lines, ...warningLines(r)].join('\n')}\n`;
 }
 
+/** What agents do with an outside mark (M6 S7): they see it like a note, or never. */
+function markLines(q: OpenQuestion, r: OpenQuestionActionResult): string[] {
+  if (r.result === 'applied') {
+    return reachesAgents(q)
+      ? ['  agents see the mark: what they judged without it is queued to be judged again']
+      : [];
+  }
+  const before = r.answer === null ? null : beforeAgentsLine(r.answer, q);
+  return before === null ? [] : [`  ${before}`];
+}
+
 /** An outside mark's result as text: the mark, the item and how to withdraw it. */
 export function formatOutside(
   project: string,
@@ -358,22 +372,39 @@ export function formatOutside(
       ? `${project}: ${q.id} marked outside the landscape (${mark})`
       : `${project}: ${q.id} unchanged: marked outside the landscape already (${mark})`,
     questionLine(q),
+    ...markLines(q, r),
     `  undo with: analyzr questions outside ${q.id} -p ${project} --undo ${mark}`,
   ];
   return `${[...lines, ...warningLines(r)].join('\n')}\n`;
 }
 
-/** A withdrawal's result as text. */
+/**
+ * A withdrawal's result as text. Where agents judged with the mark, it may be
+ * all that kept the question listed (one ruled the pair out, M6 S7), and the
+ * result does not tell: so it says when the question is back. A mark no agent
+ * ever got (`beforeAgents`, `agentsNever`) changed nothing for them.
+ */
 export function formatWithdrawal(project: string, r: WithdrawOpenQuestionAnswerResult): string {
   const { answer, question } = r;
   const head = `${project}: outside mark ${answer.id} on ${question.id}`;
+  const agents = answer.beforeAgents !== true && reachesAgents(question);
   const lines = [
     r.result === 'unchanged'
       ? `${head} unchanged: withdrawn before`
       : question.state === 'answered'
         ? `${head} withdrawn; another outside mark still answers the question`
-        : `${head} withdrawn; the question is open again`,
+        : `${head} withdrawn${agents ? '' : '; the question is open again'}`,
     questionLine(question),
+    ...(r.result === 'withdrawn' && agents
+      ? [
+          '  agents no longer see the mark: what they judged with it is queued to be judged again',
+          ...(question.state === 'open'
+            ? [
+                '  if the question still arises, it is on the list again, at the latest once an agent has judged',
+              ]
+            : []),
+        ]
+      : []),
   ];
   return `${lines.join('\n')}\n`;
 }

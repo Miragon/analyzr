@@ -6,11 +6,14 @@
  */
 import {
   type ClaimBounds,
+  CLAIM_ANSWER_BYTES,
+  CLAIM_ANSWER_MIN_CHARS,
   CLAIM_DOC_CHARS,
   CLAIM_INPUT_FORMAT,
   CLAIM_REASON_CHARS,
   RELATION_ENDPOINT_KINDS,
   type Candidate,
+  type ClaimAnswer,
   type ClaimCandidate,
   type ClaimDecision,
   type ClaimEndpoint,
@@ -19,7 +22,9 @@ import {
   type ClaimJudged,
   type ClaimPartnerProcess,
   type ClaimRelation,
+  type ClaimAgain,
   type ClaimSkip,
+  type DerivedKind,
   type Engine,
   type Fact,
   type FactKind,
@@ -34,7 +39,9 @@ import type { ClaimPair, PairCost } from '@analyzr/relations';
 import { sortJudgements, type Judgement } from './judgements.ts';
 import type { RelationRecord, StoredAssertion } from './ports.ts';
 import { currentStances, decisionsInForce } from './status.ts';
+import type { CountingAnswer } from './subject-answers.ts';
 import { basisOf } from './views.ts';
+import { cutText } from './warnings.ts';
 
 export interface ClaimModel {
   key: string;
@@ -42,6 +49,8 @@ export interface ClaimModel {
   revisionId: RevisionId;
   rev: number;
   engine: Engine | null;
+  /** The derivation its uploaded revision declared (`ModelTrust`). */
+  derivedKind: DerivedKind | null;
   processes: readonly ProcessInfo[];
 }
 
@@ -64,6 +73,8 @@ export interface ClaimInputSource {
   judged?: readonly Judgement[];
   /** The candidate pairs partner analyses judge (`planClaim`). */
   skip?: readonly ClaimSkip[];
+  /** The assigned pairs of the search space (`reopenedPairs`), sorted by pair. */
+  again?: readonly ClaimAgain[];
   /** The claiming principal (`mine` on its own judgements). */
   claimant?: PrincipalId;
   /** What bounds left out (owner decision 36); listed only where it is not empty. */
@@ -334,6 +345,10 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
 
   const judged = sortJudgements(src.judged ?? []).map((j) => compactJudgement(j, src.claimant));
   const skip = [...(src.skip ?? [])];
+  const again = (src.again ?? []).map((a) => ({
+    ...a,
+    reason: truncate(a.reason, CLAIM_REASON_CHARS),
+  }));
 
   return {
     format: CLAIM_INPUT_FORMAT,
@@ -343,10 +358,12 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
       revisionId: model.revisionId,
       rev: model.rev,
       engine: model.engine,
+      ...(model.derivedKind === null ? {} : { derived: { kind: model.derivedKind } }),
       processes: model.processes.map((p) => ({
         processId: p.processId,
         name: p.name,
         participantName: p.participantName,
+        isExecutable: p.isExecutable,
       })),
     },
     facts: (own?.facts ?? []).map(compactFact),
@@ -356,10 +373,62 @@ export function renderClaimInput(src: ClaimInputSource): ClaimInput {
     relations,
     ...(judged.length > 0 ? { judged } : {}),
     ...(skip.length > 0 ? { skip } : {}),
+    ...(again.length > 0 ? { again } : {}),
     ...(findings.length > 0 ? { findings } : {}),
     ...(src.bounds !== undefined && Object.keys(src.bounds).length > 0
       ? { bounds: src.bounds }
       : {}),
+  };
+}
+
+const compactAnswer = (a: CountingAnswer, max: number): ClaimAnswer => ({
+  subject: a.subject,
+  question: cutText(a.question, max),
+  ...(a.text === null ? {} : { text: cutText(a.text, max) }),
+  ...(a.outside ? { outside: true as const } : {}),
+  at: a.at.toISOString(),
+});
+
+/**
+ * A claim's `answers`: whole, unless together they take more than `budget`
+ * bytes. Then the longest texts and questions are cut first, all to one
+ * length, the largest with which they fit, but never below
+ * {@link CLAIM_ANSWER_MIN_CHARS}: every answer is listed, since one a claim
+ * does not show would have its pairs judged again.
+ *
+ * @param longest no text or question is longer, whatever the budget leaves (a placement claim)
+ */
+export function claimAnswers(
+  answers: readonly CountingAnswer[],
+  budget: number = CLAIM_ANSWER_BYTES,
+  longest: number = Infinity,
+): ClaimAnswer[] {
+  const cut = (max: number) => answers.map((a) => compactAnswer(a, max));
+  const fits = (list: readonly ClaimAnswer[]) => jsonBytes(list) <= budget;
+  let over = Math.min(
+    longest,
+    Math.max(0, ...answers.map((a) => Math.max(a.question.length, a.text?.length ?? 0))),
+  );
+  const whole = cut(over);
+  if (fits(whole) || over <= CLAIM_ANSWER_MIN_CHARS) return whole;
+  let max = CLAIM_ANSWER_MIN_CHARS;
+  while (over - max > 1) {
+    const middle = Math.floor((max + over) / 2);
+    if (fits(cut(middle))) max = middle;
+    else over = middle;
+  }
+  return cut(max);
+}
+
+/** A rendered input with what people answered to open questions, in the contract's place. */
+export function withAnswers(input: ClaimInput, answers: readonly CountingAnswer[]): ClaimInput {
+  if (answers.length === 0) return input;
+  const { findings, bounds, ...before } = input;
+  return {
+    ...before,
+    answers: claimAnswers(answers),
+    ...(findings === undefined ? {} : { findings }),
+    ...(bounds === undefined ? {} : { bounds }),
   };
 }
 

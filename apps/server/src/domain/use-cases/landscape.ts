@@ -250,8 +250,9 @@ export function landscapeUseCases(deps: UseCaseDeps) {
     /**
      * Agents' live, current no-links (CONCEPT §3 "judge each pair once"),
      * also on pairs without a relation, oldest first; `modelKey` keeps those
-     * with an endpoint in that model. Current as on `Relation.noLinks`: both
-     * models unchanged since the judgement, the procedure claims name now.
+     * with an endpoint in that model. Current: both models unchanged since the
+     * judgement, the procedure claims name now (`Relation.noLinks` also keeps
+     * those of an earlier procedure, until their pair is judged again).
      */
     async listNoLinks(actor: Actor, projectRef: string, query: NoLinkQuery): Promise<NoLinkList> {
       return deps.store.read(async (tx) => {

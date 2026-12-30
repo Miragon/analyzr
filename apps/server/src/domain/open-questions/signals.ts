@@ -11,6 +11,7 @@
 import type { ExtractWarning, Fact, MessageFlowInfo, OpenQuestionKind } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
+import { isUnnamedBoundary } from '../facts-index.ts';
 import { isAssigned } from '../judgements.ts';
 import type { Draft, OpenQuestionIndex } from './model.ts';
 
@@ -144,12 +145,6 @@ function blackBoxPartners(ix: OpenQuestionIndex): Draft[] {
   return out;
 }
 
-/** A none start or none end event directly in a process (a trigger endpoint, if labelled). */
-const isBoundary = (f: Fact): boolean =>
-  (f.kind === 'evt_start' || f.kind === 'evt_end') &&
-  f.eventDef === 'none' &&
-  f.scope === 'process';
-
 /**
  * `unlabelled-boundary`: a process with a none start or none end event
  * without a label. Trigger relations (labelled none end → labelled none
@@ -160,7 +155,7 @@ function unlabelledBoundaries(ix: OpenQuestionIndex): Draft[] {
   for (const model of ix.input.projectFacts.models) {
     const byProcess = new Map<string, Fact[]>();
     for (const f of model.facts) {
-      if (!isBoundary(f) || f.label !== '' || f.processId === null) continue;
+      if (!isUnnamedBoundary(f) || f.processId === null) continue;
       const process = `${model.modelKey}#${f.processId}`;
       byProcess.set(process, [...(byProcess.get(process) ?? []), f]);
     }

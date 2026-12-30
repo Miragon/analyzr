@@ -2,8 +2,8 @@
  * `@analyzr/agent-sim`: the LLM-free simulation agent of M2 (item 8) and M4b.
  * It works the analyzr analysis pipeline over MCP with an agent token — claim →
  * decide → submit until no task is left — with the deterministic policy
- * `sim-policy-1`: {@link decide} for relations tasks, {@link decidePlacements}
- * for placement tasks, and records claim inputs and submissions in the eval
+ * `sim-policy-1`: {@link decide} for relations tasks (with the gaps of
+ * `gap-policy.ts`), {@link decidePlacements} for placement tasks, and records claim inputs and submissions in the eval
  * layout for `eval:replay`.
  */
 export {
@@ -30,12 +30,12 @@ export type {
 } from './agent.ts';
 export {
   MAX_HINT_CONFIDENCE,
-  NO_EVIDENCE,
   RULE_CONFIDENCE,
   STRONG_HINT_SCORE,
   WEAK_HINT_CONFIDENCE,
   decidePlacements,
   hintConfidence,
+  suggestedStep,
 } from './placement-policy.ts';
 export type {
   PlacementDecision,
@@ -46,6 +46,8 @@ export type {
 } from './placement-policy.ts';
 export { CHECKOUT_BRIDGE, bridgeCommand, connect, mcpUrl } from './connect.ts';
 export type { ClientInfo, Connection } from './connect.ts';
+export { MISSING_INFO, OUTSIDE_PARTIES } from './gap-policy.ts';
+export type { Gap } from './gap-policy.ts';
 export { DEFAULT_POLICY, SIM_POLICY, decide, normalizeLabel } from './policy.ts';
 export type { Decision, Judgement, NoLink, PolicyOptions, Proposal, Verdict } from './policy.ts';
 export {

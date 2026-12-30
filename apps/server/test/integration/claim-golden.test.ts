@@ -10,10 +10,14 @@
  *
  * A second project, seeded the same way, first gets a note and an outside
  * mark on every open question whose subject is neither a relation nor a
- * placement (S5a, S5c-1: no claim carries those before S7's release), the mark through
- * the actions route where the item offers it and through the sheet's
- * „Liegt außerhalb der Landschaft“ elsewhere: its claims must equal the
- * first project's.
+ * placement, the mark through the actions route where the item offers it and
+ * through the sheet's „Liegt außerhalb der Landschaft“ elsewhere. Since the
+ * release (S7) agents get those answers: its relations claims list them, its
+ * placement claim on each process they are about, and without `answers` they
+ * must equal the first project's
+ * (`__snapshots__/claims-nordwind-handel-answered.json` pins them with it).
+ * The same answers from before migration 0026, which keep no question, reach
+ * no agent: there the claims equal the first project's as they are.
  *
  * A third project pins the claims of a project agents have judged (M6 S5b
  * widens a judgement's basis by the pair's last human note): an agent
@@ -74,15 +78,11 @@ async function seed(project: string): Promise<string[]> {
 const TYPED_ID = /\b([a-z]{3})_[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g;
 const TIMESTAMP = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/g;
 
-/**
- * Every claim input of the project as `label → sha256` of its normalized
- * JSON: relations tasks by model key, then the placement task(s). Since
- * owner decision 27 a claim sorts its relations by type and ends, so the
- * digest no longer follows the database's physical row order (two projects
- * seeded alike got different orders on CI).
- */
-async function claimDigests(project: string, keys: readonly string[]) {
-  const inputs: [string, unknown][] = [];
+type Input = ClaimedAnalysis['input'];
+
+/** Claims every task: relations tasks by model key, then the placement task(s). */
+async function claimInputs(project: string, keys: readonly string[]): Promise<[string, Input][]> {
+  const inputs: [string, Input][] = [];
   for (const modelKey of keys) {
     const items = await claimKinds(owner, { projectId: project, modelKey, kinds: ['relations'] });
     expect(items, modelKey).toHaveLength(1);
@@ -93,6 +93,16 @@ async function claimDigests(project: string, keys: readonly string[]) {
     if (items.length === 0) break;
     for (const item of items) inputs.push([`placement ${i}`, item.input]);
   }
+  return inputs;
+}
+
+/**
+ * Claim inputs as `label → sha256` of their normalized JSON. Since owner
+ * decision 27 a claim sorts its relations by type and ends, so the digest no
+ * longer follows the database's physical row order (two projects seeded
+ * alike got different orders on CI).
+ */
+function digests(inputs: readonly (readonly [string, Input])[]) {
   const ids = new Map<string, string>();
   const out: Record<string, string> = {};
   for (const [label, input] of inputs) {
@@ -109,6 +119,46 @@ async function claimDigests(project: string, keys: readonly string[]) {
     out[label] = createHash('sha256').update(normalized).digest('hex');
   }
   return out;
+}
+
+const claimDigests = async (project: string, keys: readonly string[]) =>
+  digests(await claimInputs(project, keys));
+
+/**
+ * A note and an outside mark on every open question about neither a relation
+ * nor a placement (findings, chain findings and signals on a seeded project).
+ */
+async function answerAll(project: string): Promise<void> {
+  const base = `/api/v1/projects/${project}/open-questions`;
+  const page = (await (await owner(`${base}?limit=200`)).json()) as OpenQuestionPage;
+  const subjects = page.items.filter(
+    (q) => q.subject.type !== 'relation' && q.subject.type !== 'placement',
+  );
+  expect(subjects.length).toBeGreaterThan(50);
+  const notes = await post(owner, `${base}/answers`, {
+    rows: subjects.map((q) => ({ id: q.id, text: `Antwort zu ${q.subjectLabel}`, kind: '' })),
+  });
+  expect(notes.status).toBe(200);
+  // The one-click mark where the item offers it, S5a's sheet column elsewhere.
+  const clickable = subjects.filter((q) => q.actions.some((a) => a.type === 'outside'));
+  expect(clickable.length).toBeGreaterThan(0);
+  for (const q of clickable) {
+    expect((await post(owner, `${base}/${q.id}/actions`, { type: 'outside' })).status).toBe(201);
+  }
+  const marks = await post(owner, `${base}/answers`, {
+    rows: subjects
+      .filter((q) => !clickable.includes(q))
+      .map((q) => ({
+        id: q.id,
+        text: `Außerhalb: ${q.subjectLabel}`,
+        kind: 'Liegt außerhalb der Landschaft',
+      })),
+  });
+  expect(marks.status).toBe(200);
+  const after = (await (
+    await owner(`${base}?state=answered&limit=200`)
+  ).json()) as OpenQuestionPage;
+  expect(after.total).toBe(subjects.length);
 }
 
 /** The assigned pairs of a claim, as the server stored them, in its order. */
@@ -171,42 +221,49 @@ describe('claims of a seeded project without notes', () => {
     );
   }, 180_000);
 
-  it('stay byte-identical with notes and outside marks on the open questions', async () => {
+  it('list the answers to open questions and are else byte-identical', async () => {
     expect(Object.keys(golden).length).toBeGreaterThan(0);
-    // The same landscape with a note and an outside mark on every question about neither
-    // a relation nor a placement (findings, chain findings and signals on a seeded project).
     await seed('answered');
-    const base = '/api/v1/projects/answered/open-questions';
-    const page = (await (await owner(`${base}?limit=200`)).json()) as OpenQuestionPage;
-    const subjects = page.items.filter(
-      (q) => q.subject.type !== 'relation' && q.subject.type !== 'placement',
-    );
-    expect(subjects.length).toBeGreaterThan(50);
-    const notes = await post(owner, `${base}/answers`, {
-      rows: subjects.map((q) => ({ id: q.id, text: `Antwort zu ${q.subjectLabel}`, kind: '' })),
-    });
-    expect(notes.status).toBe(200);
-    // The one-click mark where the item offers it, S5a's sheet column elsewhere.
-    const clickable = subjects.filter((q) => q.actions.some((a) => a.type === 'outside'));
-    expect(clickable.length).toBeGreaterThan(0);
-    for (const q of clickable) {
-      expect((await post(owner, `${base}/${q.id}/actions`, { type: 'outside' })).status).toBe(201);
+    await answerAll('answered');
+    const inputs = await claimInputs('answered', keys);
+    const listed = {
+      relations: inputs.flatMap(([, input]) => ('processes' in input ? [] : (input.answers ?? []))),
+      placement: inputs.flatMap(([, input]) =>
+        'processes' in input ? input.processes.flatMap((p) => p.answers ?? []) : [],
+      ),
+    };
+    for (const [kind, answers] of Object.entries(listed)) {
+      expect(answers.filter((a) => a.outside).length, kind).toBeGreaterThan(20);
+      expect(answers.filter((a) => !a.outside).length, kind).toBeGreaterThan(20);
     }
-    const marks = await post(owner, `${base}/answers`, {
-      rows: subjects
-        .filter((q) => !clickable.includes(q))
-        .map((q) => ({
-          id: q.id,
-          text: `Außerhalb: ${q.subjectLabel}`,
-          kind: 'Liegt außerhalb der Landschaft',
-        })),
+    const bare = <T extends { answers?: unknown }>({ answers: _, ...rest }: T) => rest;
+    const without = inputs.map(
+      ([label, input]) =>
+        [
+          label,
+          'processes' in input ? { ...input, processes: input.processes.map(bare) } : bare(input),
+        ] as const,
+    );
+    expect(digests(without)).toEqual(golden);
+    await expect(`${JSON.stringify(digests(inputs), null, 2)}\n`).toMatchFileSnapshot(
+      '__snapshots__/claims-nordwind-handel-answered.json',
+    );
+  }, 180_000);
+
+  it('stay byte-identical with answers from before migration 0026', async () => {
+    await seed('earlier');
+    await answerAll('earlier');
+    // As the migration left them, without the question they answer; the rows are append-only.
+    await database.db.transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE open_question_answer DISABLE TRIGGER USER`);
+      await tx.execute(
+        sql`UPDATE open_question_answer
+            SET question_kind = NULL, question_text = NULL, subject_version = NULL
+            WHERE project_id = (SELECT id FROM project WHERE key = 'earlier')`,
+      );
+      await tx.execute(sql`ALTER TABLE open_question_answer ENABLE TRIGGER USER`);
     });
-    expect(marks.status).toBe(200);
-    const after = (await (
-      await owner(`${base}?state=answered&limit=200`)
-    ).json()) as OpenQuestionPage;
-    expect(after.total).toBe(subjects.length);
-    expect(await claimDigests('answered', keys)).toEqual(golden);
+    expect(await claimDigests('earlier', keys)).toEqual(golden);
   }, 180_000);
 
   it('stay byte-identical where agents judged every pair', async () => {
@@ -218,7 +275,7 @@ describe('claims of a seeded project without notes', () => {
       modelKeys: all,
     });
     expect(requeued.status).toBe(200);
-    const digests = await claimDigests('judged', all);
+    const again = await claimDigests('judged', all);
     // Nothing is left to judge: every pair is in `judged`.
     const { rows } = await database.db.execute(
       sql`SELECT coalesce(sum(jsonb_array_length(t.assignment)), 0)::int AS n
@@ -226,7 +283,7 @@ describe('claims of a seeded project without notes', () => {
           WHERE p.key = 'judged' AND t.kind = 'relations' AND t.state = 'claimed'`,
     );
     expect(rows[0]).toEqual({ n: 0 });
-    await expect(`${JSON.stringify(digests, null, 2)}\n`).toMatchFileSnapshot(
+    await expect(`${JSON.stringify(again, null, 2)}\n`).toMatchFileSnapshot(
       '__snapshots__/claims-nordwind-handel-judged.json',
     );
   }, 180_000);

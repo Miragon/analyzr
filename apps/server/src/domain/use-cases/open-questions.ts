@@ -10,9 +10,9 @@
  * of the append-only `open_question_answer`. The actions delegate to the
  * use cases that exist (`recordDecision`, `acceptManual`,
  * `acceptManualPlacement`), in one transaction under the project lock.
- * No claim carries notes on other subjects and outside marks before S7's
- * release, so they queue nothing; the list shows them to every reader, an
- * agent's read token too (REST and the MCP tool `list_open_questions`).
+ * Notes and outside marks on elements, processes and pools have agents judge
+ * again what they touch, in the same transaction (S7, `../rejudge.ts`); those
+ * on a model, a step or the chain queue nothing.
  */
 import {
   MAX_ANSWER_CHARS,
@@ -55,14 +55,16 @@ import { decodeCursor } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints } from '../fingerprints.ts';
 import { visibleFindings } from '../findings.ts';
-import { reportedGaps } from '../gaps.ts';
+import { reportedGaps, type ReportedGap } from '../gaps.ts';
 import {
   isCurrent,
   lastHumanNotes,
   linkJudgements,
   noLinkJudgement,
   pairKey,
+  reopenedPairs,
   type HumanNote,
+  type ReopenedPair,
 } from '../judgements.ts';
 import { actionRationale, copyTexts, linkPlan, linkSteps } from '../open-questions/actions.ts';
 import {
@@ -99,6 +101,7 @@ import {
 import { policy, type ProjectAccess } from '../policy.ts';
 import type {
   CandidatesUnavailable,
+  CurrentAnalysis,
   DoneChainTask,
   DoneModelTask,
   OpenQuestionAnswerRecord,
@@ -106,14 +109,27 @@ import type {
   PlacementRecord,
   RelationRecord,
   StoredAssertion,
+  StoredNoLink,
   StoredSubmission,
   SubmissionOrigin,
   Tx,
 } from '../ports.ts';
-import { requeueNotedRelations } from '../rejudge.ts';
+import {
+  analysedModels,
+  requeueAnswered,
+  requeueNotedRelations,
+  takeBackQueued,
+  type AnsweredLandscape,
+  type JudgingProcedures,
+} from '../rejudge.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { sameProcedure } from '../status.ts';
-import { askedText, subjectVersion } from '../subject-answers.ts';
+import {
+  askedText,
+  subjectAnswers,
+  subjectVersion,
+  type SubjectAnswers,
+} from '../subject-answers.ts';
 import { liveChain, loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { acceptManualPlacement, addPlacementNote } from '../value-chain/placements.ts';
@@ -134,21 +150,26 @@ export interface OpenQuestionExport {
   candidatesUnavailable?: CandidatesUnavailable;
 }
 
-/** The live value chain `main` with its findings, open processes and current unsure verdicts. */
+/**
+ * The live value chain `main` with its findings, open processes and unsure
+ * verdicts: the current ones and those a person answered since (M6 S7). An
+ * answer has the process judged again but takes no question off the list; the
+ * agent's next verdict does.
+ */
 async function loadChain(
   tx: Tx,
   deps: UseCaseDeps,
   projectId: ProjectId,
+  answers: SubjectAnswers,
 ): Promise<{ chain: ChainInput; id: ValueChainId; head: ValueChainRevisionId } | null> {
   const record = await tx.valueChains.findByKey(projectId, VALUE_CHAIN_KEY);
   if (!record || record.deletedSeq !== null || record.headRevisionId === null) return null;
   const state = await loadChainState(tx, record);
-  const inputs = await loadPipelineInputs(tx, state, deps.expectedPlacementProcedure());
+  const inputs = await loadPipelineInputs(tx, state, deps.expectedPlacementProcedure(), answers);
   const unsure: UnsureVerdict[] = [];
   for (const process of inputs.open) {
     const row = inputs.rows.get(process);
-    if (row?.outcome !== 'unsure' || row.reason === null) continue;
-    if (row.inputHash !== inputs.hashOf(process)) continue;
+    if (row?.outcome !== 'unsure' || row.reason === null || !inputs.verdictStands(row)) continue;
     unsure.push({
       process,
       reason: row.reason,
@@ -277,16 +298,25 @@ const BUSY_REFUSED = { busy: 'refuse' } as const;
  * clients see them, without `claim-bound`, which raises no question.
  */
 export interface LoadedOpenQuestionInput extends OpenQuestionInput {
+  noLinks: readonly StoredNoLink[];
+  gaps: readonly ReportedGap[];
   /**
    * Pair keys with a current agent judgement as a claim reads them: `judged`
-   * without the pairs a human noted since their judgement (M6 S5b).
+   * without the pairs a human noted, or an answer to an open question touched,
+   * since their judgement (M6 S5b, S7).
    */
   current: ReadonlySet<string>;
   /** The last human note per pair ({@link lastHumanNotes}). */
   notes: ReadonlyMap<string, HumanNote>;
+  /** Of `answers`, those agents judge on, on the head (M6 S7). */
+  subjectAnswers: SubjectAnswers;
+  /** The submissions that count, which the gaps come from ({@link reportedGaps}). */
+  analyses: readonly CurrentAnalysis[];
   /** The origin of every stored submission. */
   origins: ReadonlyMap<SubmissionId, SubmissionOrigin>;
   named: (modelKey: string) => readonly TypedPair[];
+  /** The pairs of the search space agents judge again ({@link reopenedPairs}, M6 S7). */
+  reopened: readonly ReopenedPair[];
   pass: { ok: true; bounds: PassBounds } | { ok: false; reason: CandidatesUnavailable };
 }
 
@@ -331,21 +361,25 @@ export async function loadOpenQuestionInput(
   const histories = byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId));
   const hashes = new Map([...models].map(([k, m]) => [k, m.factsHash]));
   const noLinks = (await tx.noLinks.listLive(projectId, {}, procedure)).filter((n) => n.current);
-  // What agents judged on the facts as they are: a human note since (M6 S5b) has the pair judged
-  // again (`current` below), but takes no item off the list and puts none on it.
+  // What agents judged on the facts as they are: a human note since (M6 S5b), or an answer about
+  // one of the ends (S7), has the pair judged again (`current` below), but takes no item off the
+  // list and puts none on it.
   const origins = await tx.submissions.origins(projectId);
   const notes = lastHumanNotes(relations, histories);
+  const answers = await tx.openQuestionAnswers.list(projectId);
+  const onSubjects = subjectAnswers(projectFacts, answers, relations);
   const judgements = [
-    ...linkJudgements(relations, histories, origins, hashes, procedure),
-    ...noLinks.map((n) => noLinkJudgement(n, origins, notes)),
+    ...linkJudgements(relations, histories, origins, hashes, procedure, onSubjects),
+    ...noLinks.map((n) => noLinkJudgement(n, origins, notes, onSubjects)),
   ];
   const judged = new Set(
     judgements.filter((j) => isCurrent(j, j.procedure, hashes, procedure)).map(pairKey),
   );
-  const chain = await loadChain(tx, deps, projectId);
+  const chain = await loadChain(tx, deps, projectId, onSubjects);
   const amendments = await readModelAmendments(tx, projectId);
   const pass = outcome.ok ? outcome.pass : null;
   const pairs = claimPairs(projectFacts, outcome, relations);
+  const analyses = await tx.submissions.currentAnalyses(projectId, procedure);
   return {
     projectFacts,
     models,
@@ -360,11 +394,20 @@ export async function loadOpenQuestionInput(
     candidates: pass?.all() ?? [],
     ...(outcome.ok ? {} : { candidatesUnavailable: outcome.reason }),
     named: (modelKey) => pairs.named(modelKey),
+    reopened: reopenedPairs({
+      judgements,
+      named: (modelKey) => pairs.named(modelKey),
+      heads: hashes,
+      procedure,
+      answers: onSubjects,
+    }),
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),
-    gaps: reportedGaps(await tx.submissions.currentGaps(projectId, procedure), projectFacts.models),
-    answers: await tx.openQuestionAnswers.list(projectId),
+    gaps: reportedGaps(analyses, projectFacts.models, onSubjects),
+    answers,
+    subjectAnswers: onSubjects,
+    analyses,
     ...(amendments.size > 0 ? { amendments } : {}),
   };
 }
@@ -475,20 +518,69 @@ export async function recordAnswers(
 }
 
 /**
- * {@link recordAnswers} for notes, then what they have agents judge again
- * (M6 S5b), once for all of them: the origin models of the judgements on
- * the noted relations ({@link requeueNotedRelations}) and the task of the
- * chain whose open proposals were noted ({@link queueNotedPlacements}).
+ * The project as answers just written leave it, for what agents judge again:
+ * what the read model read, with the answers now stored and the relations the
+ * same write decided (`choose-copy` accepts and rejects calls first).
+ */
+async function answeredLandscape(
+  tx: Tx,
+  projectId: ProjectId,
+  input: LoadedOpenQuestionInput,
+  decided: readonly RelationRecord[] = [],
+): Promise<AnsweredLandscape> {
+  const now = new Map(decided.map((r) => [r.id, r]));
+  const relations = input.relations.map((r) => now.get(r.id) ?? r);
+  const rows = await tx.openQuestionAnswers.list(projectId);
+  const answers = subjectAnswers(input.projectFacts, rows, relations);
+  return {
+    ...input,
+    relations,
+    gaps: reportedGaps(input.analyses, input.projectFacts.models, answers),
+    gapsBefore: input.gaps,
+    analysed: analysedModels(input.analyses),
+    subjectAnswers: answers,
+    // Without its candidate pass a claim names the relations alone: that says nothing about pairs.
+    named: input.pass.ok ? input.named : null,
+  };
+}
+
+const judgingProcedures = (deps: UseCaseDeps): JudgingProcedures => ({
+  relations: deps.expectedProcedure(),
+  placements: deps.expectedPlacementProcedure(),
+});
+
+/**
+ * {@link recordAnswers}, then what the answers have agents judge again, once
+ * for all of them (one sheet, one round): for notes on relations the origin
+ * models of the judgements on them ({@link requeueNotedRelations}, M6 S5b),
+ * for those on placements the task of the chain whose open proposals were
+ * noted ({@link queueNotedPlacements}), and for notes and outside marks on
+ * elements, processes and pools the models that judged a pair, or reported a
+ * gap, without them, and the chain's task for the open processes they are
+ * about ({@link requeueAnswered}, S7).
+ *
+ * @param decided relations the same write decided before
  */
 async function recordNotes(
   tx: Tx,
   deps: UseCaseDeps,
   projectId: ProjectId,
   actor: Actor,
-  index: OpenQuestionIndex,
+  { input, index }: { input: LoadedOpenQuestionInput; index: OpenQuestionIndex },
   drafts: readonly AnswerDraft[],
+  decided: readonly RelationRecord[] = [],
 ): Promise<OpenQuestionAnswer[]> {
   const answers = await recordAnswers(tx, projectId, actor, index, drafts);
+  if (drafts.some((d) => ['ref', 'process'].includes(recordedUnder(d).subject.type))) {
+    await requeueAnswered(
+      tx,
+      actor,
+      projectId,
+      await answeredLandscape(tx, projectId, input, decided),
+      new Set(answers.map((a) => a.id)),
+      judgingProcedures(deps),
+    );
+  }
   const noted = (type: 'relation' | 'placement'): Set<string> =>
     new Set(
       drafts
@@ -555,7 +647,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
     tx: Tx,
     passes: PassLookup,
     projectId: ProjectId,
-  ): Promise<{ input: OpenQuestionInput } & BuiltOpenQuestions> {
+  ): Promise<{ input: LoadedOpenQuestionInput } & BuiltOpenQuestions> {
     const input = await loadOpenQuestionInput(tx, deps, projectId, passes);
     return { input, ...buildOpenQuestions(input) };
   }
@@ -750,7 +842,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
     tx: Tx,
     projectId: ProjectId,
     actor: Actor,
-    ctx: { input: OpenQuestionInput; index: OpenQuestionIndex; question: OpenQuestion },
+    ctx: { input: LoadedOpenQuestionInput; index: OpenQuestionIndex; question: OpenQuestion },
     body: Extract<OpenQuestionActionBody, { type: 'choose-copy' }>,
     note: string | null,
   ): Promise<ActionWrites & { state: ChainState | null }> {
@@ -835,9 +927,15 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       }
     }
     if (note !== null) {
-      [writes.answer = null] = await recordNotes(tx, deps, projectId, actor, index, [
-        { question, kind: 'answer', text: note },
-      ]);
+      [writes.answer = null] = await recordNotes(
+        tx,
+        deps,
+        projectId,
+        actor,
+        ctx,
+        [{ question, kind: 'answer', text: note }],
+        writes.relations.map((w) => w.record),
+      );
     }
     return { ...writes, state };
   }
@@ -921,8 +1019,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
      * is written. The id of an item merged into another one records it on
      * that one, the `question` of the result. The text is normalized first
      * (LF line breaks, NFC), as for a sheet. A note leaves the item's state as
-     * it is; one on a relation or placement queues what agents judge again
-     * with it (S5b). The personal-data check warns and never blocks.
+     * it is; it queues what agents judge again with it (S5b, S7). The
+     * personal-data check warns and never blocks.
      *
      * @throws {DomainError} `not-found` for an id that names neither a current item nor one
      *   merged into it; policy errors
@@ -939,8 +1037,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
         async (tx, passes) => {
           const { project } = await requireAnswering(tx, actor, projectRef);
           await tx.projects.lockForWrite(project.id);
-          const { index, places } = await built(tx, passes, project.id);
-          const place = places.get(questionId);
+          const read = await built(tx, passes, project.id);
+          const place = read.places.get(questionId);
           if (!place) throw gone();
           const { question } = place;
           const text = normalizeAnswerText(body.text);
@@ -955,7 +1053,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
           const warnings = personalDataWarnings(text);
           const same = sameAnswer(draft);
           if (same) return { result: 'unchanged', answer: same, question, warnings };
-          const [answer] = await recordNotes(tx, deps, project.id, actor, index, [draft]);
+          const [answer] = await recordNotes(tx, deps, project.id, actor, read, [draft]);
           if (!answer) throw new Error('the note was not recorded');
           // A note changes neither the status nor what the item rests on, so it keeps its id,
           // its state and everything but its answers until an agent judged with the note.
@@ -989,15 +1087,15 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
       const run = async (tx: Tx, passes: PassLookup): Promise<AnswerSheetResult> => {
         const { project } = await requireAnswering(tx, actor, projectRef);
         if (!options.dryRun) await tx.projects.lockForWrite(project.id);
-        const { index, places } = await built(tx, passes, project.id);
-        const { counts, rows, record } = checkSheet(body.rows, places);
+        const read = await built(tx, passes, project.id);
+        const { counts, rows, record } = checkSheet(body.rows, read.places);
         if (!options.dryRun) {
           const recorded = await recordNotes(
             tx,
             deps,
             project.id,
             actor,
-            index,
+            read,
             record.map((r) => r.draft),
           );
           for (const [i, r] of record.entries()) {
@@ -1064,7 +1162,7 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
                   warnings,
                 };
               }
-              const [answer] = await recordAnswers(tx, project.id, actor, index, [
+              const [answer] = await recordNotes(tx, deps, project.id, actor, { input, index }, [
                 { question, kind: 'outside-landscape', text: note },
               ]);
               if (!answer) throw new Error('the outside mark was not recorded');
@@ -1152,8 +1250,9 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
      * Withdraws an outside mark („Rückgängig“, M6 §4.8 b): one row in
      * `open_question_answer_withdrawal` and an
      * `open_question.answer_withdrawn` event naming the question and the
-     * answer (no text). A withdrawn mark no longer counts; one withdrawn
-     * before is `unchanged`.
+     * answer (no text). A withdrawn mark no longer counts: agents that judged
+     * with it judge again, and work queued for nothing else is cancelled (S7).
+     * One withdrawn before is `unchanged`.
      *
      * @throws {DomainError} `not-found` for an id that names no current
      *   item or an answer of another item; `validation-failed` (`reason:
@@ -1180,7 +1279,8 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
             );
           }
           await tx.projects.lockForWrite(project.id);
-          const question = currentItem(await itemsOf(tx, passes, project.id), questionId);
+          const { input, items } = await built(tx, passes, project.id);
+          const question = currentItem(items, questionId);
           const answer = question.answers.find((a) => a.id === answerId);
           if (!answer) throw new DomainError('not-found', 'answer not found on this open question');
           if (answer.role !== 'outside-mark') {
@@ -1205,6 +1305,12 @@ export function openQuestionUseCases(deps: UseCaseDeps) {
             (a) => a.id === answer.id,
           );
           if (!stored) throw new Error('an answer vanished inside its transaction');
+          // Who judged with the mark judges again; what only it had queued is taken back.
+          const on = await answeredLandscape(tx, project.id, input);
+          const changed = new Set([answer.id]);
+          const procedures = judgingProcedures(deps);
+          await requeueAnswered(tx, actor, project.id, on, changed, procedures);
+          await takeBackQueued(tx, actor, project.id, on, changed, procedures);
           const withdrawn = toOpenQuestionAnswer(stored);
           const answers = question.answers.map((a) => (a.id === answer.id ? withdrawn : a));
           return {

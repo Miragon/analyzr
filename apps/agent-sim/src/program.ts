@@ -178,7 +178,7 @@ function summaryText(report: AgentReport): string {
   const r = report.byKind.relations;
   if (report.kinds.includes('relations')) {
     lines.push(
-      `  relations: ${r.tasks} tasks, ${r.proposed} proposals (${r.questions} with a question), ${r.noLinks} no-links`,
+      `  relations: ${r.tasks} tasks, ${r.proposed} proposals (${r.questions} with a question), ${r.noLinks} no-links, ${r.gaps} gaps`,
       `    ${results(r.outcomes, r.withdrawn)}`,
     );
   }

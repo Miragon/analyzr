@@ -178,6 +178,21 @@ test('scores the committed recordings: the simulation agent whole, the holdout b
   const dir = `${current.id}@${current.version}/agent-sim/sim-policy-1`;
   assert.ok(files.includes(`${dir}/nordwind-handel.jsonl`), files.join(', '));
   assert.ok(files.includes(`${dir}/stadtwerke-auental.jsonl`), files.join(', '));
+  // And the gap landscape (M6 S7), with the gap scores of both dev landscapes.
+  assert.ok(files.includes(`${dir}/nordwind-gaps.jsonl`), files.join(', '));
+  const gapScores = (report.gaps?.scores ?? []).filter((s) => s.file.startsWith(dir));
+  assert.deepEqual(
+    gapScores.map((s) => s.file),
+    [`${dir}/nordwind-gaps.jsonl`, `${dir}/nordwind-handel.jsonl`],
+  );
+  for (const s of gapScores) {
+    // Gaps the server takes and none that is wrong; no-links for want of a fact stay the exception.
+    assert.ok(s.gaps > 0 && s.refused === 0, s.file);
+    assert.deepEqual(s.false, [], s.file);
+    assert.ok(s.missingInfo.pairs <= s.missingInfo.noLinks / 20, s.file);
+  }
+  const planted = gapScores[0];
+  assert.ok(planted && planted.plantsReported > planted.plantsCounted / 2);
   for (const s of report.recordings.filter((r) => r.agent === 'agent-sim')) {
     // Every model analysed once and submitted; the server found nothing invalid (assert.ok: no holdout value printed).
     assert.ok(s.tasks.lines === s.tasks.landscapeModels, s.file);

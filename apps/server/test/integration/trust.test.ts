@@ -403,6 +403,35 @@ describe('the trust class at ingest', () => {
     expect((await getJson<{ system: { proposed: number } }>(rules)).system.proposed).toBe(0);
   });
 
+  it('is known to the agents: a claim names the declared derivation, also of an amended head (S7)', async () => {
+    const P = 'told';
+    const claimed = async () => {
+      const as = asAgent(t, (await t.createToken(P, ['analyzr:read', 'analyzr:propose'])).secret);
+      const [task] = await claim(as, { projectId: P, modelKey: AUFTRAG_KEY });
+      return task?.input.model;
+    };
+    await project(P);
+    const file = { path: `${AUFTRAG_KEY}.bpmn`, bytes: auftrag({ engineless: true }) };
+    const derived = { kind: 'converted', converter: 'normalize-bpmn@0.1.0' };
+    const manifest = manifestOf([{ path: file.path, key: AUFTRAG_KEY, derived }]);
+    await importAs(P, 'web', [file, callee], manifest);
+    const uploaded = await claimed();
+    expect(uploaded?.derived).toEqual({ kind: 'converted' });
+    expect(uploaded?.processes.map((p) => p.isExecutable)).toEqual([true]);
+    const model = (await models(P)).find((m) => m.key === AUFTRAG_KEY);
+    const amended = await t.asOwner(`/api/v1/projects/${P}/models/${model?.id ?? ''}/amendments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'if-match': `"r${model?.headRev ?? 0}"` },
+      body: JSON.stringify({
+        items: [{ elementId: 'Call_Rechnung', op: 'call-target', target: PROCESS_RECHNUNG }],
+      }),
+    });
+    expect(amended.status, await amended.clone().text()).toBe(201);
+    const after = await claimed();
+    expect(after?.rev).toBe((uploaded?.rev ?? 0) + 1);
+    expect(after?.derived).toEqual({ kind: 'converted' });
+  });
+
   it('leaves a unique call an agent objects to out of the system rule’s count; it stays proposed (S2c-2)', async () => {
     const P = 'objected';
     const rules = `/api/v1/projects/${P}/auto-accept-rules`;

@@ -17,6 +17,8 @@ import {
   CLAIM_PLACEMENT_NOTE_CHARS,
   CLAIM_PLACEMENT_RATIONALE_CHARS,
   CLAIM_PLACEMENT_VIA,
+  ClaimAnswer,
+  ClaimPlacementProcess,
   LEASE_MINUTES,
   MAX_ATTEMPTS,
   MAX_CLAIM_PLACEMENT_PROCESSES,
@@ -26,6 +28,7 @@ import {
   MAX_QUESTION_CHARS,
   MAX_RATIONALE_CHARS,
   MAX_SUBMISSION_BYTES,
+  MAX_SUGGESTED_STEP_CHARS,
   MAX_SUMMARY_CHARS,
   MAX_UNSURE_ITEMS,
   MAX_UNSURE_REASON_CHARS,
@@ -35,6 +38,8 @@ import {
   UNPLACED_EVENT_LABELS,
   UNPLACED_HINTS,
   UNSURE_INVALID_REASONS,
+  UNSURE_KINDS,
+  UnplacedProcess,
 } from '@analyzr/contracts';
 import { getProcedure } from '@analyzr/procedures';
 import { describe, expect, it } from 'vitest';
@@ -85,6 +90,7 @@ describe('the placements procedure text', () => {
     expect(text).toMatch(phrase`\`evidence\`: at most ${MAX_EVIDENCE_ITEMS} entries`);
     expect(text).toMatch(phrase`German reason of at most ${MAX_UNSURE_REASON_CHARS} characters`);
     expect(text).toMatch(phrase`confidence\` lies in ${0}–${1}`);
+    expect(text).toMatch(phrase`is one line of at most ${MAX_SUGGESTED_STEP_CHARS} characters`);
   });
 
   it('states the whole-submission refusals', () => {
@@ -114,6 +120,16 @@ describe('the placements procedure text', () => {
     expect(text).toMatch(phrase`documentation up to ${MAX_DOCUMENTATION_LENGTH} characters`);
   });
 
+  it('names exactly the fields of `answers`, on the process, its elements and its pools (M6 S7)', () => {
+    expect(ClaimPlacementProcess.shape.answers.unwrap().element).toBe(ClaimAnswer);
+    const listed = /^ {2}- `answers`, absent when empty: (.*?), `\{([^}]*)\}`: (.*)$/m.exec(text);
+    expect(listed?.[1]).toBe(
+      'what people said about the process, an element of it or a pool it talks to',
+    );
+    expect(listed?.[2]?.split(', ').sort()).toEqual(Object.keys(ClaimAnswer.shape).sort());
+    expect(listed?.[3]).toMatch(phrase`both cut at ${CLAIM_PLACEMENT_NOTE_CHARS} characters`);
+  });
+
   it('names exactly the pipeline placement reasons the server answers, in its order', () => {
     expect(
       reasonsBetween('Per item, `invalid:<reason>` while the others apply:', 'Other outcomes:'),
@@ -129,12 +145,48 @@ describe('the placements procedure text', () => {
     ).toEqual([...UNSURE_INVALID_REASONS]);
   });
 
+  it('names exactly the unsure kinds, the suggested step only with its own', () => {
+    const start = text.indexOf('## 10.');
+    const section = text.slice(start, text.indexOf('## 11.', start));
+    expect([...section.matchAll(/^- `([a-z-]+)`:/gm)].map((m) => m[1])).toEqual([...UNSURE_KINDS]);
+    expect(text).toContain('`suggestedStep`, only with `no-fitting-step`,');
+    // a wrong kind or step costs the item nothing but that field (`UNSURE_WARNINGS`)
+    expect(text).toContain(
+      '`stored`, with `warnings` where a wrong `kind` or `suggestedStep` was left out of the verdict',
+    );
+    expect(section).toContain('A kind explains a doubt and is no reason for one');
+    // else processes 0.1.0 placed with a question, or on two steps (8.7), would turn unsure
+    expect(section).toContain(
+      'Where one step fits better, place it with a question (section 9); a process documented as serving both steps is 8.7.',
+    );
+  });
+
+  it('never sends what a relations task reports', () => {
+    expect(text).toContain('Never send `relations`, `noLinks` or `gaps`.');
+  });
+
   it('names the other outcomes, skipped and the follow-up', () => {
     for (const outcome of ['applied', 'duplicate', 'suppressed', 'reopened', 'stored']) {
       expect(text, outcome).toContain(`\`${outcome}\``);
     }
     expect(text).toContain('`skipped`');
-    expect(text).toContain('`followUp`');
+    // every cause of `requeue_after` and of `missedOfProcess`, not only a truncated claim
+    expect(text).toContain(
+      '`followUp` is true when the submission queued a follow-up task for processes still due: the input was truncated (unless every process of your input had only invalid items), or, during your lease, the chain or the models changed, or people wrote a note or an answer or took a mark back.',
+    );
+  });
+
+  it('sends an agent without a task to the answers the list does not show', () => {
+    for (const field of ['answers', 'proposals', 'decisions']) {
+      expect(Object.keys(UnplacedProcess.shape)).not.toContain(field);
+      expect(Object.keys(ClaimPlacementProcess.shape)).toContain(field);
+    }
+    expect(text).toContain(
+      'processes without a home step, as the claim shows them but without `answers`, `proposals` and `decisions`;',
+    );
+    expect(text).toContain(
+      'The list shows no `answers`: read what people said about the other processes with `list_open_questions({projectId, cursor})`, and judge them with sections 7 to 11.',
+    );
   });
 
   it('names only MCP tools that exist', () => {

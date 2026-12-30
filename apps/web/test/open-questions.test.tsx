@@ -625,8 +625,21 @@ describe('tab „Offene Fragen“', () => {
     expect(screen.queryAllByTestId('open-question')).toEqual([]);
     // the selected kind without items stays selectable
     expect(screen.getByLabelText<HTMLSelectElement>('Art').value).toBe('unjudged');
+    expect(empty.textContent).toContain('Die Filter schließen jede der 4 Fragen aus.');
     await user.click(within(empty).getByRole('button', { name: 'Filter zurücksetzen' }));
     expect(await ids()).toHaveLength(4);
+  });
+
+  it('says under „Angabe fehlt“ that none is open once the last one is marked (S7)', async () => {
+    setup('/projects/demo/open-questions?kind=missing-info', {
+      list: [...items, openQuestion({ ...gap, state: 'answered' })],
+    });
+    const empty = await screen.findByTestId('open-questions-empty');
+    expect(screen.getByTestId('open-questions-count').textContent).toBe('0 fehlende Angaben');
+    expect(empty.textContent).toContain('Unter diesen Filtern ist keine Frage offen.');
+    expect(screen.getByTestId('open-questions-done').querySelector('summary')?.textContent).toBe(
+      'Erledigte zeigen (1)',
+    );
   });
 
   it('says so when there is no open question, and when nothing is left to clarify', async () => {
@@ -886,7 +899,8 @@ describe('model view section „Fragen“', () => {
     const request = calls.find((c) => c.path === BASE && c.search.includes('modelKey'));
     const query = new URLSearchParams(request?.search);
     expect(query.get('modelKey')).toBe('a/order');
-    expect(query.get('state')).toBe('open');
+    // open and answered ones: the marked stand below the cards
+    expect(query.get('state')).toBeNull();
     expect(query.getAll('group')).toEqual(['ask', 'agent', 'info']);
     // the agents' questions: one link to them (they sit on their proposals until UX3 shows
     // them on the relation cards); the summary read-only, closed (decision 24.8)
@@ -908,6 +922,44 @@ describe('model view section „Fragen“', () => {
     const show = within(rows[1]!).getByTestId('question-open');
     expect(show.textContent).toBe('Im Diagramm zeigen');
     expect(show.getAttribute('href')).toBe('/projects/demo/models/a/order?element=Call_1');
+  });
+
+  it('lists the marked ones, an agent’s „Angabe fehlt“ too, under „Erledigte zeigen“ (S7)', async () => {
+    const mark = (q: OpenQuestion) =>
+      openQuestion({
+        ...q,
+        state: 'answered',
+        answers: [
+          openQuestionAnswer({
+            id: `oqa_${q.id.slice(-2)}`,
+            questionId: q.id,
+            kind: 'outside-landscape',
+            role: 'outside-mark',
+            text: null,
+          }),
+        ],
+      });
+    const list = [items[0]!, mark(items[2]!), mark(gap)];
+    const { user } = setup('/projects/demo/models/a/order', { list });
+    const section = await screen.findByTestId('model-open-questions');
+    const done = await within(section).findByTestId('model-questions-done');
+    expect(done.hasAttribute('open')).toBe(false);
+    expect(done.querySelector('summary')?.textContent).toBe('Erledigte zeigen (2)');
+    // they are no cards and in no count
+    expect(within(section).getByRole('heading', { name: 'Fragen (1)' })).toBeDefined();
+    expect(within(section).queryByTestId('model-missing-info')).toBeNull();
+    await user.click(done.querySelector('summary')!);
+    const lines = within(done).getAllByTestId('open-question');
+    expect(lines.map((l) => l.dataset['questionId']?.slice(-2))).toEqual(['a3', 'a7']);
+    expect(within(lines[1]!).getByTestId('question-withdraw-mark')).toBeDefined();
+  });
+
+  it('shows only the marked ones of the selected element', async () => {
+    const marked = [items[2]!, gap].map((q) => openQuestion({ ...q, state: 'answered' }));
+    setup('/projects/demo/models/a/order?element=Task_Check', { list: marked });
+    const section = await screen.findByTestId('model-open-questions');
+    const done = await within(section).findByTestId('model-questions-done');
+    expect(done.querySelector('summary')?.textContent).toBe('Erledigte zeigen (1)');
   });
 
   it('says when nothing about the model is to clarify', async () => {
@@ -1238,6 +1290,30 @@ describe('notes (M6 S5a, S5c-1; a hold’s answer since UX2b)', () => {
     expect(
       within(all[4]!).getByRole('link', { name: 'Jetzt entscheiden' }).getAttribute('href'),
     ).toBe('/projects/demo/value-chain?placement=plc_01HELD&from=open-questions');
+  });
+
+  it('speaks of a placement only where the project has a value chain (S7)', async () => {
+    const chain = 'GET /api/v1/projects/demo/value-chains/main';
+    const effect = async (path: string, routes: Parameters<typeof stubApi>[0]) => {
+      const { calls, user } = setup(path, { routes });
+      const box = await openNote(user, (await rows())[1]!);
+      const text = () => within(box).getByTestId('note-effect').textContent;
+      return { text, asked: () => calls.filter((c) => `${c.method} ${c.path}` === chain).length };
+    };
+    const has = { [chain]: () => json(chainDetail()) };
+    const tab = await effect('/projects/demo/open-questions', has);
+    expect(tab.text()).toContain('und die Platzierung seines Prozesses');
+    // the tab knows the chain already: the dialog asks for nothing
+    expect(tab.asked()).toBe(1);
+    cleanup();
+    const none = await effect('/projects/demo/open-questions', {});
+    expect(none.text()).toContain('beurteilt er mit ihr die offenen möglichen Relationen');
+    expect(none.text()).not.toContain('Platzierung');
+    cleanup();
+    // the model view does not load the chain: its dialog asks once
+    const model = await effect('/projects/demo/models/a/order', has);
+    await waitFor(() => expect(model.text()).toContain('und die Platzierung seines Prozesses'));
+    expect(model.asked()).toBe(1);
   });
 
   it('starts every dialog afresh, says when a note was there already, and keeps the text on a refusal', async () => {
@@ -1593,6 +1669,23 @@ describe('„Antworten aus CSV übernehmen“ (M6 S5a, S5c-1)', () => {
     expect(box.textContent).toContain('in der die Spalte „Antwort“ ausgefüllt ist');
     expect(box.textContent).toContain('Jede Antwort wird als Notiz an ihrer Frage gespeichert');
     expect(box.textContent).toContain('Eine ältere Datei mit der Spalte „Antwortart“ geht auch');
+    // what agents do with them: no word of placements without a value chain
+    expect(box.textContent).toContain(
+      'Antworten zu Elementen, Prozessen, Pools und Relationen berücksichtigen Agenten, sobald du sie startest.',
+    );
+  });
+
+  it('names proposed placements among what agents take into account, where there is a chain (S7)', async () => {
+    const { user } = setup('/projects/demo/open-questions', {
+      routes: { 'GET /api/v1/projects/demo/value-chains/main': () => json(chainDetail()) },
+    });
+    await rows();
+    await user.click(screen.getByRole('button', { name: 'Antworten aus CSV übernehmen …' }));
+    await waitFor(async () =>
+      expect((await dialog()).textContent).toContain(
+        'Antworten zu Elementen, Prozessen, Pools, Relationen und vorgeschlagenen Platzierungen berücksichtigen Agenten, sobald du sie startest.',
+      ),
+    );
   });
 
   it('refuses a file without the export’s columns before sending anything', async () => {

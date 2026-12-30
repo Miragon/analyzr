@@ -168,7 +168,10 @@ describe('recordingLine', () => {
     const t = task();
     const result = t.result;
     if (!result) throw new Error('no result');
-    const before = recordingLine(t, { input: 'summary', ids: false });
+    // As a policy that knows no gaps sends it.
+    const { relations: proposed, noLinks: unlinked, summary } = t.decision;
+    const decision = { relations: proposed, noLinks: unlinked, summary };
+    const before = recordingLine({ ...t, decision }, { input: 'summary', ids: false });
     expect(before.submission).not.toHaveProperty('gaps');
     const line = recordingLine(
       {
@@ -376,15 +379,19 @@ describe('placementRecordingLine', () => {
 
   it('records why the agent was unsure and what the server left out only where there is one (M6 S7)', () => {
     const t = placementTask();
-    // The policy names no kind: its lines are the ones from before.
-    const plain = placementRecordingLine(t, { input: 'summary', ids: false });
+    // Without a kind the lines are the ones from before.
+    const bare = t.decision.unsure.map(({ process, reason }) => ({ process, reason }));
+    const plain = placementRecordingLine(
+      { ...t, decision: { ...t.decision, unsure: bare } },
+      { input: 'summary', ids: false },
+    );
     expect(plain.submission.unsure.map((u) => Object.keys(u))).toEqual(
       t.decision.unsure.map(() => ['process', 'reason']),
     );
     expect(plain.result?.unsure.items.map((i) => Object.keys(i))).toEqual(
       t.decision.unsure.map(() => ['index', 'result']),
     );
-    const [first, second] = t.decision.unsure;
+    const [first, second] = bare;
     if (!first || !second || !t.result) throw new Error('two unsure verdicts expected');
     const unsure = [
       { ...first, suggestedStep: 'Fördermittel', kind: 'no-fitting-step' },

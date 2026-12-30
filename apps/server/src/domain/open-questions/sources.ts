@@ -19,7 +19,7 @@ import {
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
-import { pairKey } from '../judgements.ts';
+import { noLinkCode, pairKey } from '../judgements.ts';
 import type {
   PlacementRecord,
   RelationRecord,
@@ -31,6 +31,8 @@ import { placementBasisOf } from '../value-chain/placement-state.ts';
 import { descendantsOf, linkTarget } from '../value-chain/structure.ts';
 import { basisOf } from '../views.ts';
 import type { Draft, OpenQuestionIndex } from './model.ts';
+
+export { noLinkCode };
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort(byCodePoint);
@@ -530,12 +532,6 @@ export const GAP_NO_LINK_CODES: ReadonlyMap<string, OpenQuestionKind> = new Map(
   ['call-target', 'call-target-unknown'],
   ['collaboration', 'external-partner'],
 ]);
-
-/** The code of a no-link reason (`<code>: <sentence>`), lowercased; `null` without one. */
-export function noLinkCode(reason: string): string | null {
-  const m = /^\s*([A-Za-z][A-Za-z-]*)\s*:/.exec(reason);
-  return m?.[1] ? m[1].toLowerCase() : null;
-}
 
 /**
  * No-links coded `call-target` or `collaboration` (`no-evidence` mixes

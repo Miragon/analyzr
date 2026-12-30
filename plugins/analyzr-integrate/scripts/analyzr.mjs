@@ -7200,6 +7200,183 @@ const ProjectRef = string().min(1).max(64).regex(new RegExp(`^(?:${PROJECT_REF_P
 	example: "nordwind-handel"
 });
 const ProjectParam = object({ project: ProjectRef });
+//#endregion
+//#region @analyzr/contracts@0.0.0/src/api/import-manifest.ts
+const IMPORT_MANIFEST_FILE = "analyzr-import.json";
+const IMPORT_MANIFEST_FORMAT = "analyzr-import/1";
+const MAX_MANIFEST_FILES = 1e4;
+const MAX_MANIFEST_HEADER_CHARS = 8192;
+const SOURCE_SYSTEM_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
+function declared(max) {
+	return string().min(1).max(max).refine((value) => !UNSTORABLE.test(value), "must not contain control characters or lone surrogates");
+}
+function informational(max) {
+	return string().max(max);
+}
+function tidyDeclared(value) {
+	if (value == null) return null;
+	const tidy = value.replace(/\p{Cs}/gu, "�").replace(/\p{Cc}/gu, " ").trim();
+	return tidy === "" ? null : tidy;
+}
+const SourceSystem = string().max(64).regex(new RegExp(`^${SOURCE_SYSTEM_PATTERN}$`), "must be a lowercase slug such as signavio or aris").meta({
+	id: "SourceSystem",
+	description: "Source system of a bundle: a lowercase slug such as `signavio` or `aris`.",
+	example: "signavio"
+});
+const ExportedAt = string().max(40).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/, "must be an ISO 8601 date-time such as 2026-10-14T09:12:00Z").refine((value) => !Number.isNaN(Date.parse(value)), "must be a valid date-time").meta({
+	id: "ExportedAt",
+	description: "ISO 8601 date-time of the export (declared)."
+});
+const ManifestImporter = object({
+	name: declared(100),
+	version: declared(50)
+}).meta({
+	id: "ManifestImporter",
+	description: "The program that wrote a bundle (declared)."
+});
+const DerivedKind = _enum([
+	"export",
+	"converted",
+	"reconstructed",
+	"as-told"
+]).meta({
+	id: "DerivedKind",
+	description: "How a file was derived (declared)."
+});
+const SourceId = string().regex(/^[A-Za-z0-9._:-]{1,64}$/, "must be an opaque id ([A-Za-z0-9._:-], at most 64)");
+const ManifestDerived = object({
+	kind: DerivedKind,
+	converter: orNull(informational(120)).optional(),
+	llmModel: orNull(informational(120)).optional(),
+	from: array(SourceId).max(100).optional()
+}).refine((d) => d.kind !== "reconstructed" || tidyDeclared(d.llmModel) !== null, "a reconstructed file names its llmModel").meta({
+	id: "ManifestDerived",
+	description: "How a file was derived (declared)."
+});
+const ManifestLoss = object({
+	code: string().regex(/^[a-z][a-z0-9-]{0,49}$/, "must be a lowercase slug such as element-dropped").meta({
+		id: "LossCode",
+		description: `What a conversion dropped: ${[
+			"element-dropped",
+			"attribute-dropped",
+			"link-unresolved",
+			"layout-generated",
+			"layout-missing",
+			"id-rewritten",
+			"text-truncated"
+		].join(", ")}, or a newer converter's code (a lowercase slug, stored as declared).`
+	}),
+	count: number$1().int().min(0).max(1e9)
+}).meta({
+	id: "ManifestLoss",
+	description: "What a conversion dropped, counted (declared)."
+});
+function withoutCredentials(value) {
+	try {
+		const url = new URL(value);
+		return url.username === "" && url.password === "";
+	} catch {
+		return true;
+	}
+}
+const HttpUrl = url({ protocol: /^https?$/ }).max(2048).refine((value) => !UNSTORABLE.test(value), "must not contain control characters or lone surrogates").refine(withoutCredentials, "must not contain a user name or password");
+const ManifestSource = object({
+	system: SourceSystem,
+	systemVersion: orNull(informational(100)).optional(),
+	exportedAt: orNull(ExportedAt).optional(),
+	importer: orNull(ManifestImporter).optional(),
+	scope: array(declared(1024)).max(100).optional()
+});
+const ManifestFile = object({
+	path: declared(1024),
+	key: ModelKey.optional(),
+	externalId: orNull(declared(255)).optional(),
+	externalPath: orNull(informational(1024)).optional(),
+	url: orNull(HttpUrl).optional(),
+	derived: ManifestDerived.optional(),
+	losses: array(ManifestLoss).max(20).optional(),
+	sha256: Sha256Hex.optional()
+});
+const ImportManifest = object({
+	format: literal(IMPORT_MANIFEST_FORMAT),
+	source: ManifestSource,
+	files: array(ManifestFile).max(MAX_MANIFEST_FILES),
+	valueChain: object({
+		path: declared(1024),
+		derived: ManifestDerived.optional()
+	}).optional(),
+	inventory: object({ path: declared(1024) }).optional()
+}).superRefine((m, ctx) => {
+	const paths = new Set();
+	const keys = new Set();
+	for (const [i, f] of m.files.entries()) {
+		if (paths.has(f.path)) ctx.addIssue({
+			code: "custom",
+			path: [
+				"files",
+				i,
+				"path"
+			],
+			message: `path ${f.path} twice`
+		});
+		paths.add(f.path);
+		if (f.key === void 0) continue;
+		if (keys.has(f.key)) ctx.addIssue({
+			code: "custom",
+			path: [
+				"files",
+				i,
+				"key"
+			],
+			message: `key ${f.key} pinned twice`
+		});
+		keys.add(f.key);
+	}
+});
+const ImportWarningCode = _enum([
+	"manifest-sha-mismatch",
+	"external-id-moved",
+	"external-id-changed",
+	"provenance-kept",
+	"trust-kept"
+]).meta({
+	id: "ImportWarningCode",
+	description: "Kind of an import warning."
+});
+const ExternalIdentity = object({
+	system: SourceSystem,
+	externalId: string()
+}).meta({
+	id: "ExternalIdentity",
+	description: "A model's identity in its source system."
+});
+const ImportWarning = object({
+	code: ImportWarningCode,
+	message: string().max(500),
+	system: SourceSystem.optional(),
+	externalId: string().optional(),
+	otherKeys: array(ModelKey).max(20).optional(),
+	previous: ExternalIdentity.optional(),
+	manifestSha256: Sha256Hex.optional(),
+	fileSha256: Sha256Hex.optional()
+}).meta({
+	id: "ImportWarning",
+	description: "A warning about a file against its manifest or the landscape; it was imported."
+});
+const ExternalIdList = object({ items: array(object({
+	key: ModelKey,
+	system: SourceSystem,
+	externalId: string().nullable(),
+	externalPath: string().nullable()
+}).meta({
+	id: "ExternalIdEntry",
+	description: "A live model's identity in its source system."
+})) }).meta({
+	id: "ExternalIdList",
+	description: "The live models with a declared source system."
+});
+const ExternalIdQuery = object({ system: SourceSystem.optional() });
 const TRUST_REASON_ORDER = [
 	"no-engine",
 	"agent-upload",
@@ -7550,183 +7727,6 @@ const AmendmentCounts = object({
 	id: "AmendmentCounts",
 	description: "What became of a model's live amendments."
 });
-//#endregion
-//#region @analyzr/contracts@0.0.0/src/api/import-manifest.ts
-const IMPORT_MANIFEST_FILE = "analyzr-import.json";
-const IMPORT_MANIFEST_FORMAT = "analyzr-import/1";
-const MAX_MANIFEST_FILES = 1e4;
-const MAX_MANIFEST_HEADER_CHARS = 8192;
-const SOURCE_SYSTEM_PATTERN = "[a-z0-9]+(?:-[a-z0-9]+)*";
-const UNSTORABLE = /[\p{Cc}\p{Cs}]/u;
-function declared(max) {
-	return string().min(1).max(max).refine((value) => !UNSTORABLE.test(value), "must not contain control characters or lone surrogates");
-}
-function informational(max) {
-	return string().max(max);
-}
-function tidyDeclared(value) {
-	if (value == null) return null;
-	const tidy = value.replace(/\p{Cs}/gu, "�").replace(/\p{Cc}/gu, " ").trim();
-	return tidy === "" ? null : tidy;
-}
-const SourceSystem = string().max(64).regex(new RegExp(`^${SOURCE_SYSTEM_PATTERN}$`), "must be a lowercase slug such as signavio or aris").meta({
-	id: "SourceSystem",
-	description: "Source system of a bundle: a lowercase slug such as `signavio` or `aris`.",
-	example: "signavio"
-});
-const ExportedAt = string().max(40).regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/, "must be an ISO 8601 date-time such as 2026-10-14T09:12:00Z").refine((value) => !Number.isNaN(Date.parse(value)), "must be a valid date-time").meta({
-	id: "ExportedAt",
-	description: "ISO 8601 date-time of the export (declared)."
-});
-const ManifestImporter = object({
-	name: declared(100),
-	version: declared(50)
-}).meta({
-	id: "ManifestImporter",
-	description: "The program that wrote a bundle (declared)."
-});
-const DerivedKind = _enum([
-	"export",
-	"converted",
-	"reconstructed",
-	"as-told"
-]).meta({
-	id: "DerivedKind",
-	description: "How a file was derived (declared)."
-});
-const SourceId = string().regex(/^[A-Za-z0-9._:-]{1,64}$/, "must be an opaque id ([A-Za-z0-9._:-], at most 64)");
-const ManifestDerived = object({
-	kind: DerivedKind,
-	converter: orNull(informational(120)).optional(),
-	llmModel: orNull(informational(120)).optional(),
-	from: array(SourceId).max(100).optional()
-}).refine((d) => d.kind !== "reconstructed" || tidyDeclared(d.llmModel) !== null, "a reconstructed file names its llmModel").meta({
-	id: "ManifestDerived",
-	description: "How a file was derived (declared)."
-});
-const ManifestLoss = object({
-	code: string().regex(/^[a-z][a-z0-9-]{0,49}$/, "must be a lowercase slug such as element-dropped").meta({
-		id: "LossCode",
-		description: `What a conversion dropped: ${[
-			"element-dropped",
-			"attribute-dropped",
-			"link-unresolved",
-			"layout-generated",
-			"layout-missing",
-			"id-rewritten",
-			"text-truncated"
-		].join(", ")}, or a newer converter's code (a lowercase slug, stored as declared).`
-	}),
-	count: number$1().int().min(0).max(1e9)
-}).meta({
-	id: "ManifestLoss",
-	description: "What a conversion dropped, counted (declared)."
-});
-function withoutCredentials(value) {
-	try {
-		const url = new URL(value);
-		return url.username === "" && url.password === "";
-	} catch {
-		return true;
-	}
-}
-const HttpUrl = url({ protocol: /^https?$/ }).max(2048).refine((value) => !UNSTORABLE.test(value), "must not contain control characters or lone surrogates").refine(withoutCredentials, "must not contain a user name or password");
-const ManifestSource = object({
-	system: SourceSystem,
-	systemVersion: orNull(informational(100)).optional(),
-	exportedAt: orNull(ExportedAt).optional(),
-	importer: orNull(ManifestImporter).optional(),
-	scope: array(declared(1024)).max(100).optional()
-});
-const ManifestFile = object({
-	path: declared(1024),
-	key: ModelKey.optional(),
-	externalId: orNull(declared(255)).optional(),
-	externalPath: orNull(informational(1024)).optional(),
-	url: orNull(HttpUrl).optional(),
-	derived: ManifestDerived.optional(),
-	losses: array(ManifestLoss).max(20).optional(),
-	sha256: Sha256Hex.optional()
-});
-const ImportManifest = object({
-	format: literal(IMPORT_MANIFEST_FORMAT),
-	source: ManifestSource,
-	files: array(ManifestFile).max(MAX_MANIFEST_FILES),
-	valueChain: object({
-		path: declared(1024),
-		derived: ManifestDerived.optional()
-	}).optional(),
-	inventory: object({ path: declared(1024) }).optional()
-}).superRefine((m, ctx) => {
-	const paths = new Set();
-	const keys = new Set();
-	for (const [i, f] of m.files.entries()) {
-		if (paths.has(f.path)) ctx.addIssue({
-			code: "custom",
-			path: [
-				"files",
-				i,
-				"path"
-			],
-			message: `path ${f.path} twice`
-		});
-		paths.add(f.path);
-		if (f.key === void 0) continue;
-		if (keys.has(f.key)) ctx.addIssue({
-			code: "custom",
-			path: [
-				"files",
-				i,
-				"key"
-			],
-			message: `key ${f.key} pinned twice`
-		});
-		keys.add(f.key);
-	}
-});
-const ImportWarningCode = _enum([
-	"manifest-sha-mismatch",
-	"external-id-moved",
-	"external-id-changed",
-	"provenance-kept",
-	"trust-kept"
-]).meta({
-	id: "ImportWarningCode",
-	description: "Kind of an import warning."
-});
-const ExternalIdentity = object({
-	system: SourceSystem,
-	externalId: string()
-}).meta({
-	id: "ExternalIdentity",
-	description: "A model's identity in its source system."
-});
-const ImportWarning = object({
-	code: ImportWarningCode,
-	message: string().max(500),
-	system: SourceSystem.optional(),
-	externalId: string().optional(),
-	otherKeys: array(ModelKey).max(20).optional(),
-	previous: ExternalIdentity.optional(),
-	manifestSha256: Sha256Hex.optional(),
-	fileSha256: Sha256Hex.optional()
-}).meta({
-	id: "ImportWarning",
-	description: "A warning about a file against its manifest or the landscape; it was imported."
-});
-const ExternalIdList = object({ items: array(object({
-	key: ModelKey,
-	system: SourceSystem,
-	externalId: string().nullable(),
-	externalPath: string().nullable()
-}).meta({
-	id: "ExternalIdEntry",
-	description: "A live model's identity in its source system."
-})) }).meta({
-	id: "ExternalIdList",
-	description: "The live models with a declared source system."
-});
-const ExternalIdQuery = object({ system: SourceSystem.optional() });
 //#endregion
 //#region @analyzr/contracts@0.0.0/src/api/models.ts
 const ModelStage = _enum([
@@ -8958,6 +8958,25 @@ const ClaimSkip = object({
 	id: "ClaimSkip",
 	description: "A candidate pair a partner analysis judges."
 });
+const ClaimAgain = object({
+	type: JudgedType,
+	from: Ref,
+	to: Ref,
+	reason: string()
+}).meta({
+	id: "ClaimAgain",
+	description: "A pair to judge again, with its earlier no-link."
+});
+const ClaimAnswer = object({
+	subject: Ref,
+	question: string(),
+	text: string().optional(),
+	outside: literal(true).optional(),
+	at: Timestamp
+}).meta({
+	id: "ClaimAnswer",
+	description: "A person's answer to an open question."
+});
 const ClaimBounds = object({
 	candidates: CandidatePassState.optional(),
 	compatibleOmitted: number$1().int().min(1).optional(),
@@ -8974,10 +8993,12 @@ const ClaimInput = object({
 		revisionId: RevisionId,
 		rev: number$1().int().min(1),
 		engine: orNull(Engine),
+		derived: object({ kind: DerivedKind }).optional(),
 		processes: array(object({
 			processId: ElementId,
 			name: string().nullable(),
-			participantName: string().nullable()
+			participantName: string().nullable(),
+			isExecutable: boolean().optional()
 		}))
 	}),
 	facts: array(ClaimFact),
@@ -8987,6 +9008,8 @@ const ClaimInput = object({
 	relations: array(ClaimRelation),
 	judged: array(ClaimJudged).optional(),
 	skip: array(ClaimSkip).optional(),
+	again: array(ClaimAgain).optional(),
+	answers: array(ClaimAnswer).optional(),
 	findings: array(Finding).optional(),
 	bounds: ClaimBounds.optional()
 }).meta({
@@ -9068,6 +9091,7 @@ const ClaimPlacementProcess = UnplacedProcess.omit({
 }).extend({
 	proposals: array(ClaimPlacementProposal),
 	decisions: array(ClaimPlacementDecision),
+	answers: array(ClaimAnswer).optional(),
 	unsure: object({
 		reason: string(),
 		kind: UnsureKind.optional(),
@@ -10964,7 +10988,8 @@ const OpenQuestionAnswer = object({
 	sourceKind: literal("human"),
 	seq: number$1().int().min(1),
 	at: Timestamp,
-	withdrawal: orNull(OpenQuestionAnswerWithdrawal)
+	withdrawal: orNull(OpenQuestionAnswerWithdrawal),
+	beforeAgents: literal(true).optional()
 }).meta({
 	id: "OpenQuestionAnswer",
 	description: "An answer to an open question."
@@ -11072,6 +11097,7 @@ const OpenQuestion = object({
 	source: OpenQuestionSource,
 	group: OpenQuestionGroup,
 	subject: OpenQuestionSubject,
+	agentsNever: literal(true).optional(),
 	subjectLabel: string(),
 	modelKeys: array(ModelKey),
 	text: string(),
@@ -12424,7 +12450,7 @@ withDemoReadOnly({
 		operationId: "answerOpenQuestion",
 		tags: ["open-questions"],
 		summary: "Add a note to an open question (humans only)",
-		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by \`addRelationNote\`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by \`addPlacementNote\` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer (shown and exported with its question, for agents' read tokens too; no claim carries it and no judgement uses it before M6 S7's release). A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing. The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. Where another question took over the one the id names (an unsure verdict, a hold or an agent's question on a placement the process's own, any item what an agent's no-link or reported gap asks as well), the note is recorded on that one, the \`question\` of the answer (\`unchanged\` when a note for that id says the same already). An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
+		description: `Records the note („Notiz hinzufügen“, M6 §4.8 b) in the append-only \`open_question_answer\`; a note informs and leaves the item \`open\` (only an outside mark makes it \`answered\`, \`actOnOpenQuestion\`). The body is \`{text}\` only: S5a's \`kind\` is gone and gets 422. Where the text lands: on a relation (held, or proposed with an agent's question) a human note as by \`addRelationNote\`, which has agents judge again a pair they judged in an analysis (a hold stays until a human decides it); on a placement a human note as by \`addPlacementNote\` (on an agent's question the process becomes due and the chain's task is queued; a held placement keeps homing its process, so nothing is due until a human decides the hold); anything else stays with the answer, shown and exported with its question, for agents' read tokens too. On an element, a process or a pool the claims of the models it touches show it too (\`answers\`), and the same transaction queues what agents judged without it (M6 S7): the pairs at the element, at the ends of the message flows of the pool or anywhere in the process, as far as a claim would assign them, and the model an agent reported a gap there for, which ends once an agent that read the note reports it no more, and the value chain's placement task where the process is still open. On \`process-without-step\` and \`placement-unsure\` only the placement is judged again; where the item says \`agentsNever\`, and on a model, a step or the chain, no claim carries the note. A question an agent asked ends with its judgement: once agents judged again, it may be gone or a new item with a new id. A note identical to the id's latest note answers 200 \`unchanged\` and writes nothing (one from before claims carried answers stays so, \`beforeAgents\`: only another text gets into them). The text is compared and stored with LF line breaks and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a deterministic check for e-mail addresses, phone numbers and IBANs returns \`warnings\` and never blocks. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. Where another question took over the one the id names (an unsure verdict, a hold or an agent's question on a placement the process's own, any item what an agent's no-link or reported gap asks as well), the note is recorded on that one, the \`question\` of the answer (\`unchanged\` when a note for that id says the same already). An id that names no current open question (its source changed, which changes the id) is 404 \`not-found\`. ${BUSY_REFUSED}`,
 		request: {
 			params: openQuestionParams,
 			body: jsonBody(AnswerOpenQuestionBody)
@@ -12458,7 +12484,7 @@ withDemoReadOnly({
 		operationId: "actOnOpenQuestion",
 		tags: ["open-questions"],
 		summary: "Act on an open question: link, place, choose the valid copy, mark outside (humans)",
-		description: "Runs one of the item's `actions` (M6 §4.8 a) in one transaction under the project lock, through the use cases that exist. `link`: per target a live typed relation between the anchor and the target (proposed or held: a rule-tier or key-tier proposal, an agent's) is accepted as the human's decision, else an accepted `manual` relation is written (a pool's flows: one per anchor, directed like its flow); the rationale is German and from code („Aus „Offene Fragen“: …“) plus the note. `place`: a manual placement, accepted at once. `choose-copy`: the calls towards the copies are accepted towards the valid copy and rejected towards the others, all or nothing with their versions (409 `conflict` otherwise); with `placeOthersOutside` the other copies without a home step go to `@outside`; the note is a note on the item. `outside`: an outside mark (an `open_question_answer` of kind `outside-landscape`, its text the note or null); while a live mark exists, 200 `unchanged`. The answer names the relations and placements written (`manual`: „Rückgängig“ rejects them through the decision routes) or decided, and the item as the list now shows it (`null` when the action took it off). An id that names no current item is 404 `not-found`; an action the item does not offer is 422 `validation-failed` with `reason: 'action-not-offered'`. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`. " + BUSY_REFUSED,
+		description: "Runs one of the item's `actions` (M6 §4.8 a) in one transaction under the project lock, through the use cases that exist. `link`: per target a live typed relation between the anchor and the target (proposed or held: a rule-tier or key-tier proposal, an agent's) is accepted as the human's decision, else an accepted `manual` relation is written (a pool's flows: one per anchor, directed like its flow); the rationale is German and from code („Aus „Offene Fragen“: …“) plus the note. `place`: a manual placement, accepted at once. `choose-copy`: the calls towards the copies are accepted towards the valid copy and rejected towards the others, all or nothing with their versions (409 `conflict` otherwise); with `placeOthersOutside` the other copies without a home step go to `@outside`; the note is a note on the item. `outside`: an outside mark (an `open_question_answer` of kind `outside-landscape`, its text the note or null), which reaches agents as a note does (`answerOpenQuestion`); while it lives, nobody is asked for the partner of what it marks again, whatever the question, and the marked item stays listed so the mark can be withdrawn; while a live mark exists, 200 `unchanged`. The answer names the relations and placements written (`manual`: „Rückgängig“ rejects them through the decision routes) or decided, and the item as the list now shows it (`null` when the action took it off). An id that names no current item is 404 `not-found`; an action the item does not offer is 422 `validation-failed` with `reason: 'action-not-offered'`. Owner or editor on an interactive client: agent tokens get 403 `human-decision-required` with `reviewUrl`. " + BUSY_REFUSED,
 		request: {
 			params: openQuestionParams,
 			body: jsonBody(OpenQuestionActionBody)
@@ -12475,7 +12501,7 @@ withDemoReadOnly({
 		operationId: "withdrawOpenQuestionAnswer",
 		tags: ["open-questions"],
 		summary: "Withdraw an outside mark („Rückgängig“; humans only)",
-		description: `Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only \`open_question_answer_withdrawal\` and an \`open_question.answer_withdrawn\` event; the mark no longer counts, so the item is \`open\` again unless another live mark names it, and marking again records a new mark. A mark withdrawn before answers 200 \`unchanged\`. Only outside marks are withdrawn (a note is 422 \`validation-failed\` with \`reason: 'not-an-outside-mark'\`); an id that names no current item, or an answer of another item, is 404 \`not-found\`. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. ${BUSY_REFUSED}`,
+		description: `Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only \`open_question_answer_withdrawal\` and an \`open_question.answer_withdrawn\` event; the mark no longer counts, and marking again records a new mark. \`question\` is the item as it was, \`open\` unless another live mark names it. The list asks it again at once while something raises it; where agents judged with the mark and nothing does any more, it leaves the list and comes back once an agent judged again and still misses the fact (M6 S7). Agents no longer see the mark: what they judged with it is queued to be judged again, and what only the mark had queued is taken back. A mark withdrawn before answers 200 \`unchanged\`. Only outside marks are withdrawn (a note is 422 \`validation-failed\` with \`reason: 'not-an-outside-mark'\`); an id that names no current item, or an answer of another item, is 404 \`not-found\`. Owner or editor on an interactive client: agent tokens get 403 \`human-decision-required\` with \`reviewUrl\`. ${BUSY_REFUSED}`,
 		request: { params: openQuestionAnswerParams },
 		responses: {
 			200: json$1(WithdrawOpenQuestionAnswerResult, "The mark was withdrawn before"),
@@ -12871,7 +12897,7 @@ withDemoReadOnly({
 		operationId: "claimAnalyses",
 		tags: ["analyses"],
 		summary: "Claim up to 5 queued analysis tasks (15-minute lease, analyzr:propose)",
-		description: "Claims queued tasks (and tasks whose lease expired with attempts left), oldest first, in the projects where the caller may propose (`projectId` narrows it), of the kinds the caller handles (`kinds`, default `[\"relations\"]`), with `FOR UPDATE SKIP LOCKED`. Each item carries its `kind`, a lease token (shown once, bound to the task and the caller) and the compact claim input, rendered in the claim transaction. A `relations` item: the current agent judgements on pairs touching the model (`judged`) and the pairs a partner analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and `lexical` candidates and the relations in neither list, accepted pairs, unchanged rejections and missing ends aside, are the task’s assignment, and the other `compatible` candidates the search space for missing partners. A `placement` item (`analyzr-claim-placement/1`): the chain’s steps, the open processes whose input changed since an agent last judged them (at most 50, `truncated` when more are due) with their proposals and the human decisions, and accepted placements as examples. Empty when nothing is claimable.",
+		description: "Claims queued tasks (and tasks whose lease expired with attempts left), oldest first, in the projects where the caller may propose (`projectId` narrows it), of the kinds the caller handles (`kinds`, default `[\"relations\"]`), with `FOR UPDATE SKIP LOCKED`. Each item carries its `kind`, a lease token (shown once, bound to the task and the caller) and the compact claim input, rendered in the claim transaction. A `relations` item: the current agent judgements on pairs touching the model (`judged`) and the pairs a partner analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and `lexical` candidates and the relations in neither list, accepted pairs, unchanged rejections and missing ends aside, are the task’s assignment, with the pairs in `again`, whose `missing-info` no-link somebody answered since or whose no-link rests on an outside mark withdrawn since; the other `compatible` candidates are the search space for missing partners. `answers` is what people said about the model and its partners’ ends (M6 S7). A `placement` item (`analyzr-claim-placement/1`): the chain’s steps, the open processes whose input changed since an agent last judged them (at most 50, `truncated` when more are due) with their proposals and the human decisions, and accepted placements as examples. Empty when nothing is claimable.",
 		request: { body: jsonBody(ClaimAnalysisBody) },
 		responses: {
 			200: json$1(ClaimResult, "The claimed tasks"),
@@ -12896,7 +12922,7 @@ withDemoReadOnly({
 		operationId: "submitAnalysis",
 		tags: ["analyses"],
 		summary: "Submit the result of a claimed task (idempotent by submissionId)",
-		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, the assigned pairs left unjudged (`uncovered`), and per gap, when the submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model or under another procedure are withdrawn, and so are those on a pair this submission judged with a human note they missed; current judgements stay, and so do all proposals on a relation noted since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind; `gaps` on a placement task are refused per item instead); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
+		description: "A `relations` task: validates every item (refs in the head facts, one endpoint in the task model, endpoint kinds, limits) and answers per relation `applied`, `duplicate`, `suppressed`, `reopened` or `invalid:<reason>`, per no-link `stored`, `duplicate` or `invalid:<reason>`, the assigned pairs left unjudged (`uncovered`), and per gap, when the submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline proposals and no-links on pairs touching the model that were judged on another version of the model are withdrawn, those judged under another procedure only where this submission judges their pair (a proposal also where the pair was assigned and left out, or an end is missing); so are those on a pair this submission judged with a human note or an answer they missed. Current judgements stay, and so do all proposals on a relation that a note or an answer reached since the claim, for the follow-up task the submission queues. A `placement` task (`kind: \"placement\"` in the result): per placement and unsure item an outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not taken), the withdrawn stale or replaced pipeline proposals, the input processes left without a verdict (`skipped`) and whether a follow-up task was queued. 422 `wrong-task-kind` (items of the other kind; `gaps` on a placement task are refused per item instead); 409 `lease-lost` (another holder, a release, a wrong token), `task-cancelled` (new revision), `already-submitted` (another submissionId).",
 		request: {
 			params: analysisParams,
 			body: jsonBody(SubmitAnalysisBody)
@@ -15608,16 +15634,34 @@ function storedAs(target, subjectId) {
 	const what = target === "relation-note" ? "relation" : "placement";
 	return subjectId === void 0 ? `as a note on the ${what}` : `as a note on ${what} ${subjectId}`;
 }
+function reachesAgents(question) {
+	const { type } = question.subject;
+	return (type === "ref" || type === "process") && question.agentsNever !== true;
+}
+function agentsEffect(question) {
+	const place = (whose) => `and, with a value chain, ${whose}, unless accepted or held somewhere already`;
+	switch (question.kind) {
+		case "missing-info": return "agents see it: the model is queued to be analysed again with the note, and the question ends when the agent misses nothing there any more";
+		case "process-without-step":
+		case "placement-unsure": return "agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note";
+		case "black-box-partner": return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, ${place("the placement of the processes it talks to")}`;
+		default: return question.subject.type === "process" ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, ${place("its placement")}` : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, ${place("the placement of its process")}`;
+	}
+}
+function beforeAgentsLine(answer, question) {
+	if (answer.beforeAgents !== true || !reachesAgents(question)) return null;
+	return answer.role === "outside-mark" ? "the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it" : "the note is from before analyses used answers, so none uses it: word it differently to have them use it";
+}
 function answerEffect(question) {
 	const held = question.kind === "held";
 	switch (question.subject.type) {
 		case "relation": return held ? "if an agent judged the pair in an analysis, it is queued to be judged again with the note; the hold stays until a human decides it" : "if an agent judged the pair in an analysis, it is queued to be judged again with the note";
 		case "placement": return held ? "the placement stays held, so no agent gets the process: decide the hold in the review screen of the web UI" : "unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note";
 		case "step":
-		case "value-chain": return "no analysis uses it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model";
+		case "value-chain": return "no analysis uses it; to change the analysis, adjust the value chain or place processes on it, or import the missing model";
 		case "ref":
 		case "process":
-		case "model": return "no analysis uses it yet; to change the analysis, change the model (e.g. its documentation) and import it again";
+		case "model": return reachesAgents(question) ? agentsEffect(question) : "no analysis uses it; to change the analysis, change the model (e.g. its documentation) and import it again";
 	}
 }
 function actionCommand(project, q, a) {
@@ -15648,7 +15692,10 @@ function resolvedBy(project, q) {
 	const primary = q.actions.find((a) => a.primary);
 	if (q.state === "answered" || primary === void 0 || primary.type === "note") return null;
 	const how = actionCommand(project, q, primary);
-	return `${q.kind === "agent-question" ? "the question stays open until an agent judged again (what it asks then may be a new question) or you decide" : "a note leaves the question open"}; its action „${oneLine(primary.label)}“: ${how === "the web UI" ? "in the web UI" : how}`;
+	let until = "a note leaves the question open";
+	if (q.kind === "agent-question") until = "the question stays open until an agent judged again (what it asks then may be a new question) or you decide";
+	else if ((q.kind === "placement-unsure" || q.source === "no-link" && q.kind !== "missing-info") && q.agentsNever !== true) until = "the question stays open until an agent judged again with the note and no longer asks it, or you act";
+	return `${until}; its action „${oneLine(primary.label)}“: ${how === "the web UI" ? "in the web UI" : how}`;
 }
 function formatAnswer(project, r) {
 	const { answer, question } = r;
@@ -15657,6 +15704,9 @@ function formatAnswer(project, r) {
 		lines.push(`  ${answerEffect(question)}`);
 		const next = resolvedBy(project, question);
 		if (next !== null) lines.push(`  ${next}`);
+	} else {
+		const before = beforeAgentsLine(answer, question);
+		if (before !== null) lines.push(`  ${before}`);
 	}
 	if (r.warnings.length > 0) lines.push(`  warning: the note probably contains ${describePersonalData(r.warnings)}`, `  ${PERSONAL_DATA_NOTE}`);
 	return `${lines.join("\n")}\n`;
@@ -15746,11 +15796,12 @@ function rowOutcome(r, dryRun) {
 function rowDetail(r, sheet) {
 	switch (r.outcome) {
 		case "recorded":
-		case "unchanged": return r.kind === "outside-landscape" ? "outside mark (the Antwortart of an earlier sheet), kept with the question" : `note, ${storedAs(r.target ?? "answer", r.answer?.note?.subjectId)}`;
+		case "unchanged": return r.kind === "outside-landscape" ? "outside mark (the Antwortart of an earlier sheet), kept with the question" : `note, ${storedAs(r.target ?? "answer", r.answer?.note?.subjectId)}${r.outcome === "unchanged" && r.answer?.beforeAgents ? " (from before analyses used answers: word it differently to have them use it)" : ""}`;
 		case "unknown": return "no current open question: a wrong id, or its source changed since the export";
 		case "invalid": return invalidWhy(r, sheet);
 	}
 }
+const SHEET_FOR_AGENTS = "agents see the answers on elements, processes, pools, relations and proposed placements: what they judged without them is queued to be judged again, so start an agent";
 function formatSheet(project, file, result, sheet) {
 	const { dryRun, counts: c } = result;
 	const shown = result.rows.map((r) => ({
@@ -15772,7 +15823,7 @@ function formatSheet(project, file, result, sheet) {
 	}
 	lines.push(`${project}: ${file}${dryRun ? " (dry run, nothing recorded)" : ""}: ${c.recorded} ${dryRun ? "to record" : "recorded"}, ${c.unchanged} unchanged, ${c.unknown} unknown, ${c.invalid} invalid, ${plural$4(c.ignored, "row")} without an answer`);
 	if (result.rows.some((r) => r.warnings.length > 0)) lines.push(`${dryRun ? "check the warned notes before recording them" : "check the warned notes"}: ${PERSONAL_DATA_NOTE}`);
-	if (dryRun && c.recorded > 0) lines.push("run again without --dry-run to record them");
+	if (c.recorded > 0) lines.push(dryRun ? "run again without --dry-run to record them" : SHEET_FOR_AGENTS);
 	return `${lines.join("\n")}\n`;
 }
 function refuseLeftOut(project, result) {
@@ -15953,18 +16004,29 @@ function formatPlace(project, q, r, url) {
 		...undoLines(url, project, r)
 	], ...warningLines(r)].join("\n")}\n`;
 }
+function markLines(q, r) {
+	if (r.result === "applied") return reachesAgents(q) ? ["  agents see the mark: what they judged without it is queued to be judged again"] : [];
+	const before = r.answer === null ? null : beforeAgentsLine(r.answer, q);
+	return before === null ? [] : [`  ${before}`];
+}
 function formatOutside(project, q, r) {
 	const mark = r.answer?.id ?? "?";
 	return `${[...[
 		r.result === "applied" ? `${project}: ${q.id} marked outside the landscape (${mark})` : `${project}: ${q.id} unchanged: marked outside the landscape already (${mark})`,
 		questionLine(q),
+		...markLines(q, r),
 		`  undo with: analyzr questions outside ${q.id} -p ${project} --undo ${mark}`
 	], ...warningLines(r)].join("\n")}\n`;
 }
 function formatWithdrawal(project, r) {
 	const { answer, question } = r;
 	const head = `${project}: outside mark ${answer.id} on ${question.id}`;
-	return `${[r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn; the question is open again`, questionLine(question)].join("\n")}\n`;
+	const agents = answer.beforeAgents !== true && reachesAgents(question);
+	return `${[
+		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,
+		questionLine(question),
+		...r.result === "withdrawn" && agents ? ["  agents no longer see the mark: what they judged with it is queued to be judged again", ...question.state === "open" ? ["  if the question still arises, it is on the list again, at the latest once an agent has judged"] : []] : []
+	].join("\n")}\n`;
 }
 function print(io, opts, result, text) {
 	io.stdout(opts.json ? `${JSON.stringify(result, null, 2)}\n` : text());

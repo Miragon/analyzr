@@ -42,6 +42,7 @@ import {
   type AnswerSheetRowResult,
   type OpenQuestion,
   type OpenQuestionAction,
+  type OpenQuestionAnswer,
   type OpenQuestionAnswerTarget,
   type PersonalDataWarning,
 } from '@analyzr/client';
@@ -149,17 +150,62 @@ function storedAs(target: OpenQuestionAnswerTarget, subjectId?: string): string 
 }
 
 /**
- * What a recorded note does today (M6 §4.5 "Where the text lands", S5b),
+ * Whether claims carry the item's answers that stay with the question (M6 S7;
+ * agents may read every one with its question, `list_open_questions`): those on an element, a process or a pool, unless the server says
+ * that the facts do not know the subject.
+ */
+export function reachesAgents(question: Pick<OpenQuestion, 'subject' | 'agentsNever'>): boolean {
+  const { type } = question.subject;
+  return (type === 'ref' || type === 'process') && question.agentsNever !== true;
+}
+
+/**
+ * What an answer on an element, process or pool does, by what the item asks
+ * (M6 S7). Its placement half says „with a value chain“: most projects have
+ * none (owner decision 56), and the command does not know.
+ */
+function agentsEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string {
+  const place = (whose: string) =>
+    `and, with a value chain, ${whose}, unless accepted or held somewhere already`;
+  switch (question.kind) {
+    case 'missing-info':
+      return 'agents see it: the model is queued to be analysed again with the note, and the question ends when the agent misses nothing there any more';
+    case 'process-without-step':
+    case 'placement-unsure':
+      return 'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note';
+    case 'black-box-partner':
+      return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, ${place('the placement of the processes it talks to')}`;
+    default:
+      return question.subject.type === 'process'
+        ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, ${place('its placement')}`
+        : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, ${place('the placement of its process')}`;
+  }
+}
+
+/** Added where an answer was there already and is from before analyses used answers: none uses it. */
+export function beforeAgentsLine(
+  answer: Pick<OpenQuestionAnswer, 'role' | 'beforeAgents'>,
+  question: Pick<OpenQuestion, 'subject' | 'agentsNever'>,
+): string | null {
+  if (answer.beforeAgents !== true || !reachesAgents(question)) return null;
+  return answer.role === 'outside-mark'
+    ? 'the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it'
+    : 'the note is from before analyses used answers, so none uses it: word it differently to have them use it';
+}
+
+/**
+ * What a recorded note does (M6 §4.5 "Where the text lands", S5b, S7),
  * by the item's subject and kind: a relation's note has the pair judged again
  * where an agent judged it (a hold stays for a human to decide); on a
  * placement an agent asked about, the chain's task is queued while no step
  * holds the process; a held placement keeps homing its process, so no agent gets it until a human
- * decides the hold. No claim carries any other note yet, though agents may read
- * it with its question (`list_open_questions`): for steps and the value chain,
- * which no model documents, the chain is the way in; else the model's
- * documentation.
+ * decides the hold; one on an element, process or pool goes to the agents
+ * ({@link agentsEffect}); for steps and the value chain, which no model
+ * documents, the chain is the way in; else the model's documentation.
  */
-export function answerEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string {
+export function answerEffect(
+  question: Pick<OpenQuestion, 'kind' | 'subject' | 'agentsNever'>,
+): string {
   const held = question.kind === 'held';
   switch (question.subject.type) {
     case 'relation':
@@ -172,11 +218,13 @@ export function answerEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): 
         : 'unless the process is accepted (outside the chain too) or held already, the placement task is queued to judge it again with the note';
     case 'step':
     case 'value-chain':
-      return 'no analysis uses it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
+      return 'no analysis uses it; to change the analysis, adjust the value chain or place processes on it, or import the missing model';
     case 'ref':
     case 'process':
     case 'model':
-      return 'no analysis uses it yet; to change the analysis, change the model (e.g. its documentation) and import it again';
+      return reachesAgents(question)
+        ? agentsEffect(question)
+        : 'no analysis uses it; to change the analysis, change the model (e.g. its documentation) and import it again';
   }
 }
 
@@ -240,16 +288,23 @@ export function actionCommand(
  */
 export function resolvedBy(
   project: string,
-  q: Pick<OpenQuestion, 'id' | 'kind' | 'subject' | 'state' | 'actions'>,
+  q: Pick<OpenQuestion, 'id' | 'kind' | 'source' | 'subject' | 'state' | 'actions' | 'agentsNever'>,
 ): string | null {
   const primary = q.actions.find((a) => a.primary);
   if (q.state === 'answered' || primary === undefined || primary.type === 'note') return null;
   const how = actionCommand(project, q, primary);
   // An agent's question ends with its judgement, which the note has made again (M6 S5b).
-  const until =
-    q.kind === 'agent-question'
-      ? 'the question stays open until an agent judged again (what it asks then may be a new question) or you decide'
-      : 'a note leaves the question open';
+  let until = 'a note leaves the question open';
+  if (q.kind === 'agent-question')
+    until =
+      'the question stays open until an agent judged again (what it asks then may be a new question) or you decide';
+  // So do its doubt about a placement and what its coded no-link asks (M6 S7).
+  else if (
+    (q.kind === 'placement-unsure' || (q.source === 'no-link' && q.kind !== 'missing-info')) &&
+    q.agentsNever !== true
+  )
+    until =
+      'the question stays open until an agent judged again with the note and no longer asks it, or you act';
   return `${until}; its action „${oneLine(primary.label)}“: ${how === 'the web UI' ? 'in the web UI' : how}`;
 }
 
@@ -266,6 +321,9 @@ export function formatAnswer(project: string, r: AnswerOpenQuestionResult): stri
     lines.push(`  ${answerEffect(question)}`);
     const next = resolvedBy(project, question);
     if (next !== null) lines.push(`  ${next}`);
+  } else {
+    const before = beforeAgentsLine(answer, question);
+    if (before !== null) lines.push(`  ${before}`);
   }
   if (r.warnings.length > 0) {
     lines.push(
@@ -409,7 +467,11 @@ function rowDetail(r: AnswerSheetRowResult, sheet: Sheet): string {
       // An S5a sheet's „Liegt außerhalb der Landschaft“ records an outside mark.
       return r.kind === 'outside-landscape'
         ? 'outside mark (the Antwortart of an earlier sheet), kept with the question'
-        : `note, ${storedAs(r.target ?? 'answer', r.answer?.note?.subjectId)}`;
+        : `note, ${storedAs(r.target ?? 'answer', r.answer?.note?.subjectId)}${
+            r.outcome === 'unchanged' && r.answer?.beforeAgents
+              ? ' (from before analyses used answers: word it differently to have them use it)'
+              : ''
+          }`;
     case 'unknown':
       return 'no current open question: a wrong id, or its source changed since the export';
     case 'invalid':
@@ -417,10 +479,15 @@ function rowDetail(r: AnswerSheetRowResult, sheet: Sheet): string {
   }
 }
 
+/** What agents do with a recorded sheet, whose rows land on all kinds of subjects (M6 S7). */
+const SHEET_FOR_AGENTS =
+  'agents see the answers on elements, processes, pools, relations and proposed placements: what they judged without them is queued to be judged again, so start an agent';
+
 /**
  * The sheet's outcome as text: one line per filled row (row, id, outcome,
  * note or outside mark and where the text lands, or why it is left out) with its
- * personal-data warning, the counts, the hint once, and how to go on.
+ * personal-data warning, the counts, the hint once, what agents do with it
+ * and how to go on.
  */
 export function formatSheet(
   project: string,
@@ -454,7 +521,9 @@ export function formatSheet(
       `${dryRun ? 'check the warned notes before recording them' : 'check the warned notes'}: ${PERSONAL_DATA_NOTE}`,
     );
   }
-  if (dryRun && c.recorded > 0) lines.push('run again without --dry-run to record them');
+  if (c.recorded > 0) {
+    lines.push(dryRun ? 'run again without --dry-run to record them' : SHEET_FOR_AGENTS);
+  }
   return `${lines.join('\n')}\n`;
 }
 

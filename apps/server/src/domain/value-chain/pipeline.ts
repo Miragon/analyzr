@@ -6,9 +6,10 @@
  * last verdict (`placement_input`), so the same input is never judged twice.
  * Agent assertions are no part of the hash, so the pipeline never
  * re-triggers itself; the human decisions and notes and the rule tier's
- * proposals the claim shows, the chain's steps as the claim lists them and
- * their generations, the process's own fields and its accepted neighbours'
- * steps are.
+ * proposals the claim shows, people's answers to open questions about the
+ * process (M6 S7), the chain's steps as the claim lists them and their
+ * generations, the process's own fields and its accepted neighbours' steps
+ * are.
  *
  * Also here: which processes are open and due, which of them fit one claim,
  * the claim input, and which pipeline proposals a submission supersedes.
@@ -19,6 +20,7 @@ import { normalizeKey } from '@analyzr/bpmn-facts';
 import {
   CLAIM_PLACEMENT_EXAMPLES,
   CLAIM_PLACEMENT_FORMAT,
+  CLAIM_ANSWER_BYTES,
   CLAIM_PLACEMENT_MAX_BYTES,
   CLAIM_PLACEMENT_NEIGHBOURS,
   CLAIM_PLACEMENT_NOTE_CHARS,
@@ -45,15 +47,17 @@ import type {
   ValueChainRecord,
   ValueChainRevisionRecord,
 } from '../ports.ts';
+import { claimAnswers } from '../claim-input.ts';
 import { jsonBytes } from '../payload.ts';
 import { currentStances, decisionsInForce, sameProcedure } from '../status.ts';
+import type { CountingAnswer } from '../subject-answers.ts';
 import { processHomes } from './findings.ts';
 import { linkTarget, type ChainStructure } from './structure.ts';
 import type { ProcessOwnFields } from './unplaced.ts';
 import { unsureWhyFields } from './unsure.ts';
 
-/** Version prefix of the input hash; a change to what it covers needs a new one. */
-export const PLACEMENT_INPUT_VERSION = 'analyzr-placement-input/1';
+/** Version prefix of the input hash; a change to what it covers needs a new one (`/2`: the answers, M6 S7). */
+export const PLACEMENT_INPUT_VERSION = 'analyzr-placement-input/2';
 /** Version prefix of {@link chainInputDigest}. */
 export const CHAIN_INPUT_VERSION = 'analyzr-placement-chain/1';
 /** Version prefix of {@link processInputDigest}. */
@@ -130,18 +134,28 @@ export interface InputHashContext {
   acceptedSteps: ReadonlyMap<string, readonly string[]>;
   /** Highest seq of a non-agent assertion per process ({@link lastNonAgentSeqs}). */
   lastNonAgentSeq: ReadonlyMap<string, number>;
+  /** The ids of the answers to open questions a claim shows per process (`SubjectAnswers.idsByProcess`). */
+  answers: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
- * The input hash of a process (`analyzr-placement-input/1`): sha256 of the
+ * The input hash of a process (`analyzr-placement-input/2`): sha256 of the
  * canonical JSON of the expected procedure, the process ref, its
  * {@link processInputDigest}, the chain's {@link chainInputDigest}, its
- * accepted neighbours with the steps they are accepted on, and the last seq
+ * accepted neighbours with the steps they are accepted on, the last seq
  * of the non-agent placement assertions the claim shows
  * ({@link lastNonAgentSeqs}: human decisions and notes, rule proposals and
- * withdrawals).
+ * withdrawals), and the ids of the answers to open questions it shows (an
+ * answer never changes, so its id stands for its text; one that ends with
+ * its element or a mark taken back leaves the list).
+ *
+ * @param answers the hash with these answers instead of those that count now
  */
-export function placementInputHash(ctx: InputHashContext, processRef: string): string {
+export function placementInputHash(
+  ctx: InputHashContext,
+  processRef: string,
+  answers: readonly string[] = ctx.answers.get(processRef) ?? [],
+): string {
   const neighbours = [...(ctx.neighbours.get(processRef) ?? [])]
     .sort(byCodePoint)
     .map((n) => [n, [...(ctx.acceptedSteps.get(n) ?? [])].sort(byCodePoint)]);
@@ -154,6 +168,7 @@ export function placementInputHash(ctx: InputHashContext, processRef: string): s
       ctx.chainDigest,
       neighbours,
       ctx.lastNonAgentSeq.get(processRef) ?? 0,
+      [...answers].sort(byCodePoint),
     ]),
   );
 }
@@ -338,6 +353,8 @@ export interface ClaimProcessSource {
   placements: readonly PlacementRecord[];
   histories: ReadonlyMap<PlacementId, readonly StoredPlacementAssertion[]>;
   live: ReadonlyMap<string, number>;
+  /** What people answered to open questions about it, oldest first (`SubjectAnswers.ofProcess`). */
+  answers: readonly CountingAnswer[];
   /** The process's `placement_input` row, if any. */
   row: StoredPlacementInput | undefined;
   claimant: PrincipalId;
@@ -349,10 +366,11 @@ const iso = (d: Date): string => d.toISOString();
  * A process as a claim lists it: the unplaced view with neighbours capped,
  * its live proposals on live generations (one per proposing principal, any
  * source; on an undecided placement with the human notes on it), the human
- * rejections, holds and acceptances on removed steps with their notes, and
- * an earlier `unsure` verdict with its kind and suggested step. So every human
- * note a process's input hash counts reaches the agent; the verdict itself is
- * no part of that hash.
+ * rejections, holds and acceptances on removed steps with their notes, what
+ * people answered to open questions about it, and an earlier `unsure` verdict
+ * with its kind and suggested step. So every human note and answer a process's
+ * input hash counts reaches the agent; the verdict itself is no part of that
+ * hash.
  */
 export function claimProcess(src: ClaimProcessSource): ClaimPlacementProcess {
   const proposals: ClaimPlacementProposal[] = [];
@@ -415,6 +433,9 @@ export function claimProcess(src: ClaimProcessSource): ClaimPlacementProcess {
     neighbours,
     proposals,
     decisions,
+    ...(src.answers.length > 0
+      ? { answers: claimAnswers(src.answers, CLAIM_ANSWER_BYTES, CLAIM_PLACEMENT_NOTE_CHARS) }
+      : {}),
     ...(row?.outcome === 'unsure' && row.reason !== null
       ? {
           unsure: {
@@ -474,7 +495,8 @@ export type SupersessionReason = 'stale' | 'replaced';
  * each process once), for the processes of its claim only:
  * - `stale`: any principal's live pipeline proposal whose basis (the chain's
  *   and the process's input digests, what its claim showed) differs from
- *   the claim's, or that was made under another procedure;
+ *   the claim's, or that was made under another procedure, unless the caller
+ *   repeats it as it is (a claim from before a release confirms it so);
  * - `replaced`: the caller's own live pipeline proposals on a process it gave
  *   a verdict (a valid placement or an unsure item) that this submission
  *   does not repeat.
@@ -502,19 +524,17 @@ export function planPlacementSupersession(src: {
     if (stance.submissionId === null || stance.submissionId === src.submissionId) continue;
     const input = src.inputProcesses.get(placement.processRef);
     if (!input) continue;
+    const own = stance.principalId === src.caller;
+    const repeated = own && src.repeated.has(placement.id);
     const stale =
       stance.stepHash !== src.chainDigest ||
       stance.processHash !== input.processDigest ||
-      !sameProcedure(stance.declared?.procedure ?? null, src.procedure);
+      (!repeated && !sameProcedure(stance.declared?.procedure ?? null, src.procedure));
     if (stale) {
       out.push({ ...p, reason: 'stale' });
       continue;
     }
-    if (
-      stance.principalId === src.caller &&
-      src.verdicts.has(placement.processRef) &&
-      !src.repeated.has(placement.id)
-    ) {
+    if (own && src.verdicts.has(placement.processRef) && !repeated) {
       out.push({ ...p, reason: 'replaced' });
     }
   }

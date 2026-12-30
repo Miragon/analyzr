@@ -37,8 +37,10 @@ import type {
   StoredPlacementAssertion,
 } from '../../src/domain/ports.ts';
 import { recomputeStatus } from '../../src/domain/status.ts';
+import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
 import { recomputePlacementStatus } from '../../src/domain/value-chain/placement-state.ts';
 
+import { answersAt, type TestAnswer } from '../support/subject-answers.ts';
 import { expectLinearTime } from '../support/timing.ts';
 
 const OWNER = 'prn_00000000000000000000OWNER' as PrincipalId;
@@ -120,6 +122,7 @@ function relationSide(
   }[],
   noLinks: NoLinkHistoryRecord[] = [],
   trust: RelationSide['trust'] = new Map(),
+  answers = NO_ANSWERS,
 ): RelationSide {
   return {
     relations: rels.map((r) => ({
@@ -132,6 +135,7 @@ function relationSide(
     })),
     histories: new Map(rels.map((r) => [r.id, r.history])),
     noLinks,
+    answers,
     heads: new Map([
       ['a', 'h-a'],
       ['b', 'h-b'],
@@ -208,6 +212,30 @@ describe('history replay (relations)', () => {
     expect(history).toMatchObject({ autoUnreviewed: 1, rejected: 1, accepted: 0, precision: 0 });
   });
 
+  it('leaves one that takes the place of an open one on the same facts, as the rule does (M6 S7)', () => {
+    const fires = (between: StoredAssertion[], over: Partial<StoredAssertion> = {}) => {
+      const first = ra('r1', AGENT, 'proposal', { confidence: 0.6 });
+      const rest = between.map((a) => ({ ...a, seq: ++seq }));
+      const history = [
+        first,
+        ...rest,
+        ra('r1', AGENT, 'proposal', over),
+        ra('r1', OWNER, 'decision'),
+      ];
+      const side = relationSide([{ id: 'r1', history }]);
+      return replayHistory({ kind: 'relation', relations: side }, rule()).history.wouldAccept;
+    };
+    const withdrawn = (submissionId: string | null) => [
+      ra('r1', AGENT, 'withdrawal', { submissionId } as Partial<StoredAssertion>),
+    ];
+    expect(fires([])).toBe(0);
+    // A submission withdrew it in between, as under a mark taken back since; or its token went.
+    expect(fires(withdrawn('sbm_2'))).toBe(0);
+    expect(fires(withdrawn(null))).toBe(1);
+    // Another version of the model is new.
+    expect(fires([], { fromHash: 'h-a2' })).toBe(1);
+  });
+
   it('ignores proposals after the first human assertion, and blocked ones', () => {
     const side = relationSide([
       {
@@ -267,6 +295,33 @@ describe('history replay (relations)', () => {
     expect(fired([noLink(p.seq - 1, p.seq + 1)])).toBe(0);
     expect(fired([noLink(p.seq - 2, p.seq - 1)])).toBe(1);
     expect(fired([noLink(p.seq + 1, null)])).toBe(1);
+  });
+
+  it('takes an answer about an end for a human from when it was given (M6 S7)', () => {
+    const p = ra('r1', AGENT, 'proposal');
+    const history = [p, ra('r1', OWNER, 'decision')];
+    const fired = (...answers: TestAnswer[]) =>
+      replayHistory(
+        {
+          kind: 'relation',
+          relations: relationSide([{ id: 'r1', history }], [], new Map(), answersAt(...answers)),
+        },
+        rule(),
+      ).history.wouldAccept;
+    const at = (seq: number, outside?: TestAnswer['outside']): TestAnswer => ({
+      id: 'oqa_1',
+      ref: 'b#r1',
+      seq,
+      ...(outside === undefined ? {} : { outside }),
+    });
+    expect(fired(at(p.seq - 1))).toBe(0);
+    expect(fired(at(p.seq + 1))).toBe(1);
+    // A mark until it was taken back.
+    expect(fired(at(p.seq - 2, {}))).toBe(0);
+    expect(fired(at(p.seq - 2, { withdrawn: p.seq + 1 }))).toBe(0);
+    expect(fired(at(p.seq - 2, { withdrawn: p.seq - 1 }))).toBe(1);
+    // Another element's answer says nothing here.
+    expect(fired({ id: 'oqa_1', ref: 'b#r2', seq: p.seq - 1 })).toBe(1);
   });
 
   it('checks competing calls as of the proposal', () => {
@@ -425,6 +480,19 @@ describe('open now (relations)', () => {
       'stale-proposal': 1,
     });
   });
+
+  it('leaves a pair with an answer at one of its ends to a person (M6 S7)', () => {
+    const rels = ['r1', 'r2'].map((id) => ({ id, history: [ra(id, AGENT, 'proposal')] }));
+    const said = (outside?: TestAnswer['outside']) =>
+      answersAt({ id: 'oqa_1', ref: 'a#r1', ...(outside === undefined ? {} : { outside }) });
+    for (const answers of [said(), said({})]) {
+      const open = openRelationCandidates(relationSide(rels, [], new Map(), answers), rule());
+      expect(open.accept.map((o) => o.relation.id)).toEqual(['r2']);
+      expect(Object.fromEntries(open.blocked)).toEqual({ 'human-involved': 1 });
+    }
+    const back = relationSide(rels, [], new Map(), said({ withdrawn: 20 }));
+    expect(openRelationCandidates(back, rule()).accept).toHaveLength(2);
+  });
 });
 
 function placementRecord(
@@ -512,6 +580,7 @@ function placementSide(
     ]),
     rows: new Map(),
     hashOf: () => 'input',
+    answers: NO_ANSWERS,
     chainDigest: 'chain',
     processDigests: new Map(items.map((i) => [i.process, 'proc'])),
     procedure: PPROC,
@@ -552,6 +621,47 @@ describe('placements', () => {
         placementRule,
       ).accept,
     ).toHaveLength(1);
+  });
+
+  /** An answer about a process from a seq, a mark until its withdrawal. */
+  const said = (process: string, from: number, until = Infinity): PlacementSide['answers'] => ({
+    touchingProcess: (p) => p === process && until === Infinity,
+    processTouchedAt: (p, at) => p === process && from <= at && at < until,
+  });
+
+  it('leaves a process with an answer to a person (M6 S7)', () => {
+    const items = ['P1', 'P2'].map((p) => ({
+      id: p,
+      step: 'step-a',
+      process: `m#${p}`,
+      history: [pa(p, AGENT, 'proposal')],
+    }));
+    const open = (answers: PlacementSide['answers']) =>
+      openPlacementCandidates(placementSide(items, { answers }), placementRule);
+    const answered = open(said('m#P1', 1));
+    expect(answered.accept.map((o) => o.placement.id)).toEqual(['P2']);
+    expect(Object.fromEntries(answered.blocked)).toEqual({ 'human-involved': 1 });
+    expect(open(said('m#P1', 1, 2)).accept).toHaveLength(2);
+  });
+
+  it('takes an answer about a process for a human from when it was given (M6 S7)', () => {
+    const p = pa('p1', AGENT, 'proposal');
+    const history = [p, pa('p1', OWNER, 'decision')];
+    const fired = (answers: PlacementSide['answers']) =>
+      replayHistory(
+        {
+          kind: 'placement',
+          placements: [
+            placementSide([{ id: 'p1', step: 'step-a', process: 'm#P1', history }], { answers }),
+          ],
+        },
+        placementRule,
+      ).history.wouldAccept;
+    expect(fired(said('m#P1', p.seq - 1))).toBe(0);
+    expect(fired(said('m#P1', p.seq + 1))).toBe(1);
+    expect(fired(said('m#P1', p.seq - 2, p.seq + 1))).toBe(0);
+    expect(fired(said('m#P1', p.seq - 2, p.seq - 1))).toBe(1);
+    expect(fired(said('m#P2', p.seq - 1))).toBe(1);
   });
 
   it('replays the history per placement with the process-level safeguards', () => {

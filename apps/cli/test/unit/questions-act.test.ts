@@ -310,6 +310,7 @@ describe('analyzr questions outside', () => {
       [
         `p: ${Q1} marked outside the landscape (${MARK})`,
         '  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?',
+        '  agents see the mark: what they judged without it is queued to be judged again',
         `  undo with: analyzr questions outside ${Q1} -p p --undo ${MARK}`,
         '',
       ].join('\n'),
@@ -322,6 +323,19 @@ describe('analyzr questions outside', () => {
     expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], u.io)).toBe(0);
     expect(u.out()).toContain(
       `p: ${Q1} unchanged: marked outside the landscape already (${MARK})\n`,
+    );
+    expect(u.out()).not.toContain('agents');
+
+    // A mark from before analyses used answers (M6 S7): how they get it.
+    const old = result({
+      result: 'unchanged',
+      question: question(),
+      answer: mark({ beforeAgents: true }),
+    });
+    const o = owner(api([question()], () => json(old)).fetch);
+    expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], o.io)).toBe(0);
+    expect(o.out()).toContain(
+      '  the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it\n',
     );
 
     const warned = result({
@@ -342,12 +356,12 @@ describe('analyzr questions outside', () => {
     expect(JSON.parse(j.out())).toEqual(warned);
   });
 
-  it('--undo withdraws the mark: open again, still answered by another mark, or withdrawn before', async () => {
+  it('--undo withdraws the mark: judged again without it, still answered by another mark, or withdrawn before', async () => {
     const withdrawn = mark({ withdrawal: { by: 'owner', seq: 14, at: AT } });
     const answers: [WithdrawOpenQuestionAnswerResult, string][] = [
       [
         { result: 'withdrawn', answer: withdrawn, question: question({ answers: [withdrawn] }) },
-        `p: outside mark ${MARK} on ${Q1} withdrawn; the question is open again\n`,
+        `p: outside mark ${MARK} on ${Q1} withdrawn\n`,
       ],
       [
         {
@@ -368,8 +382,30 @@ describe('analyzr questions outside', () => {
       expect(await runCli(['questions', 'outside', Q1, '-p', 'p', '--undo', MARK], t.io)).toBe(0);
       // No list first: the server checks the mark.
       expect(a.seen.map((s) => s.path)).toEqual([WITHDRAW.slice('POST '.length)]);
+      const agents =
+        body.result === 'withdrawn'
+          ? '  agents no longer see the mark: what they judged with it is queued to be judged again\n' +
+            // Until then the question may be off the list: an agent that judged with the mark
+            // ruled the pair out, and only the mark kept the card.
+            (body.question.state === 'open'
+              ? '  if the question still arises, it is on the list again, at the latest once an agent has judged\n'
+              : '')
+          : '';
       expect(t.out()).toBe(
-        `${line}  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?\n`,
+        `${line}  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?\n${agents}`,
+      );
+    }
+    // A mark no agent ever got: from before analyses used answers, or on what no claim names.
+    const never: Partial<WithdrawOpenQuestionAnswerResult>[] = [
+      { answer: { ...withdrawn, beforeAgents: true } },
+      { question: question({ answers: [withdrawn], agentsNever: true }) },
+    ];
+    for (const over of never) {
+      const body = { result: 'withdrawn', answer: withdrawn, question: question(), ...over };
+      const t = owner(fakeApi({ [WITHDRAW]: () => json(body, 201) }).fetch);
+      expect(await runCli(['questions', 'outside', Q1, '-p', 'p', '--undo', MARK], t.io)).toBe(0);
+      expect(t.out()).toBe(
+        `p: outside mark ${MARK} on ${Q1} withdrawn; the question is open again\n  „Run fraud check“ in „Order handling“: Welchen Prozess ruft „Run fraud check“ auf?\n`,
       );
     }
     const note = owner(

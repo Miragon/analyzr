@@ -101,7 +101,7 @@ async function pipelineOf(
       ...unsureWhyFields(row),
       by: row.handle,
       at: row.updatedAt.toISOString(),
-      current: row.inputHash === inputs.hashOf(ref),
+      current: inputs.verdictStands(row),
     });
   }
   return {

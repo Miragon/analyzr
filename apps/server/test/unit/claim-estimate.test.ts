@@ -100,6 +100,7 @@ async function compareClaims(files: readonly CorpusFile[]) {
         revisionId: ESTIMATE_REVISION_ID,
         rev: 1,
         engine,
+        derivedKind: null,
         processes,
       },
       projectFacts,

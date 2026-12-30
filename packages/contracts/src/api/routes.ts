@@ -1326,13 +1326,21 @@ export const apiRoutes = withDemoReadOnly({
       'decides it); on a placement a ' +
       "human note as by `addPlacementNote` (on an agent's question the process becomes due and " +
       "the chain's task is queued; a held placement keeps homing its process, so nothing is " +
-      'due until a human decides the hold); anything else stays with the answer ' +
-      "(shown and exported with its question, for agents' read tokens too; no claim carries it " +
-      "and no judgement uses it before M6 S7's release). A question an agent asked ends " +
+      'due until a human decides the hold); anything else stays with the answer, shown and ' +
+      "exported with its question, for agents' read tokens too. On an element, a process or a " +
+      'pool the claims of the models it touches show it too (`answers`), and the same transaction queues what agents judged without it (M6 S7): ' +
+      'the pairs at the element, at the ends of the message flows of the pool or anywhere in ' +
+      'the process, as far as a claim would assign them, and the model an agent reported a gap ' +
+      'there for, which ends once an agent that read the note reports it no more, and the ' +
+      "value chain's placement task where the process is still open. On `process-without-step` " +
+      'and `placement-unsure` only the placement is judged again; where the item says ' +
+      '`agentsNever`, and on a model, a step or the chain, no claim carries the note. A ' +
+      'question an agent asked ends ' +
       'with its judgement: once agents judged again, it may be gone or a new item with a new id. ' +
       'A note identical to the ' +
       "id's latest note answers " +
-      '200 `unchanged` and writes nothing. The text is compared and stored with LF line breaks ' +
+      '200 `unchanged` and writes nothing (one from before claims carried answers stays so, ' +
+      '`beforeAgents`: only another text gets into them). The text is compared and stored with LF line breaks ' +
       `and in Unicode NFC, trimmed; it has at most ${MAX_ANSWER_CHARS} characters; a ` +
       'deterministic check for e-mail ' +
       'addresses, phone numbers and IBANs returns `warnings` and never blocks. Owner or editor ' +
@@ -1410,7 +1418,10 @@ export const apiRoutes = withDemoReadOnly({
       'towards the valid copy and rejected towards the others, all or nothing with their ' +
       'versions (409 `conflict` otherwise); with `placeOthersOutside` the other copies without ' +
       'a home step go to `@outside`; the note is a note on the item. `outside`: an outside mark ' +
-      '(an `open_question_answer` of kind `outside-landscape`, its text the note or null); ' +
+      '(an `open_question_answer` of kind `outside-landscape`, its text the note or null), which ' +
+      'reaches agents as a note does (`answerOpenQuestion`); while it lives, nobody is asked for ' +
+      'the partner of what it marks again, whatever the question, and the marked item stays ' +
+      'listed so the mark can be withdrawn; ' +
       'while a live mark exists, 200 `unchanged`. The answer names the relations and ' +
       'placements written (`manual`: „Rückgängig“ rejects them through the decision routes) or ' +
       'decided, and the item as the list now shows it (`null` when the action took it off). ' +
@@ -1440,8 +1451,13 @@ export const apiRoutes = withDemoReadOnly({
     description:
       'Ends an outside mark of the item (M6 §4.8 b) with a row in the append-only ' +
       '`open_question_answer_withdrawal` and an `open_question.answer_withdrawn` event; the ' +
-      'mark no longer counts, so the item is `open` again unless another live mark names it, ' +
-      'and marking again records a new mark. A mark withdrawn before answers 200 `unchanged`. ' +
+      'mark no longer counts, and marking again records a new mark. `question` is the item as it ' +
+      'was, `open` unless another live mark names it. The list asks it again at once while ' +
+      'something raises it; where agents judged with the mark and nothing does any more, it ' +
+      'leaves the list and comes back once an agent judged again and still misses the fact ' +
+      '(M6 S7). Agents no longer see the mark: what they judged with it is queued to be judged ' +
+      'again, and what only the mark had queued is taken back. ' +
+      'A mark withdrawn before answers 200 `unchanged`. ' +
       'Only outside marks are withdrawn (a note is 422 `validation-failed` with `reason: ' +
       "'not-an-outside-mark'`); an id that names no current item, or an answer of another item, " +
       'is 404 `not-found`. Owner or editor on an interactive client: agent tokens get 403 ' +
@@ -1855,8 +1871,11 @@ export const apiRoutes = withDemoReadOnly({
       'current agent judgements on pairs touching the model (`judged`) and the pairs a partner ' +
       'analysis judges (`skip`), both left out of `candidates`; the remaining `rule`, `key` and ' +
       '`lexical` candidates and the relations in neither list, accepted pairs, unchanged ' +
-      'rejections and missing ends aside, are the task’s assignment, and the other ' +
-      '`compatible` candidates the search space for missing partners. A `placement` item ' +
+      'rejections and missing ends aside, are the task’s assignment, with the pairs in `again`, ' +
+      'whose `missing-info` no-link somebody answered since or whose no-link rests on an outside ' +
+      'mark withdrawn since; the other `compatible` candidates are the search space for missing ' +
+      'partners. `answers` is what people said about the model and its partners’ ends (M6 S7). ' +
+      'A `placement` item ' +
       '(`analyzr-claim-placement/1`): the chain’s steps, the open processes whose input changed ' +
       'since an agent last judged them (at most 50, `truncated` when more are due) with their ' +
       'proposals and the human decisions, and accepted placements as examples. ' +
@@ -1893,10 +1912,11 @@ export const apiRoutes = withDemoReadOnly({
       'submission sent `gaps`, `stored` (asked under „Offene Fragen“), `duplicate` (one per ' +
       'subject; a pool and its process are one) or `invalid:<reason>`. Earlier pipeline ' +
       'proposals and no-links on pairs touching the model that were judged on another version of ' +
-      'the model or under another procedure are withdrawn, and so are those on a pair this ' +
-      'submission judged with a human note they missed; current judgements stay, and so do all ' +
-      'proposals on a relation noted since the claim, for the follow-up task the submission ' +
-      'queues. A ' +
+      'the model are withdrawn, those judged under another procedure only where this submission ' +
+      'judges their pair (a proposal also where the pair was assigned and left out, or an end is ' +
+      'missing); so are those on a pair this submission judged with a human note or an answer ' +
+      'they missed. Current judgements stay, and so do all proposals on a relation that a note ' +
+      'or an answer reached since the claim, for the follow-up task the submission queues. A ' +
       '`placement` task (`kind: "placement"` in the result): per placement and unsure item an ' +
       'outcome (a `stored` unsure item with `warnings` where its kind or suggested step was not ' +
       'taken), the withdrawn stale or replaced pipeline proposals, the input processes left ' +

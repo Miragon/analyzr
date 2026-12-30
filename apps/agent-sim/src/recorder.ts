@@ -26,7 +26,6 @@ import {
   type PlacementSubmissionResult,
   type RecordedPlacementResult,
   type RecordedResult,
-  type RecordedSubmission,
   type RecordingLine,
   type RelationRecordingLine,
   type SubmissionGaps,
@@ -52,8 +51,8 @@ export interface RecordedTask {
   agent: string;
   llmModel: string | null;
   claimed: ClaimedRelationsAnalysis;
-  /** The simulation policy reports no gaps (S7's release adds them); recorded only when sent. */
-  decision: Pick<Decision, 'relations' | 'noLinks' | 'summary'> & Pick<RecordedSubmission, 'gaps'>;
+  /** The gaps are recorded only where a decision has them, as it was sent. */
+  decision: Pick<Decision, 'relations' | 'noLinks' | 'summary'> & Partial<Pick<Decision, 'gaps'>>;
   submissionId: string | null;
   outcome: RelationRecordingLine['outcome'];
   result: SubmissionResult | null;

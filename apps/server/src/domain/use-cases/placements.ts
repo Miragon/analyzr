@@ -284,8 +284,9 @@ export function placementUseCases(deps: ValueChainDeps) {
       // Another agent's current `unsure` verdict stays instead (the process is judged either
       // way): it is a doubt the auto-accept safeguard `agent-unsure` keeps honouring, in
       // this write, in later writes, in the preview and in "apply" alike (owner decision 19).
-      // Nor does it settle a process that waits for a claim showing a human's note (M6 S5b):
-      // nothing showed this agent the note, and the task the note queued would find nothing due.
+      // Nor does it settle a process that waits for a claim showing a human's note (M6 S5b) or
+      // an answer to an open question about it (S7): nothing showed this agent either, and the
+      // task they queued would find nothing due.
       if (sourceKind === 'agent') {
         const noted = new Set<string>(
           inputs.placements
@@ -308,7 +309,9 @@ export function placementUseCases(deps: ValueChainDeps) {
             row.outcome === 'unsure' &&
             row.principalId !== actor.principalId &&
             row.inputHash === inputs.hashOf(process);
-          const noteWaits = noted.has(process) && row?.inputHash !== inputs.hashOf(process);
+          const noteWaits =
+            (noted.has(process) || inputs.answers.touchingProcess(process)) &&
+            row?.inputHash !== inputs.hashOf(process);
           if (!othersDoubt && !noteWaits) judged.add(process);
         }
         if (judged.size > 0) {
@@ -338,6 +341,7 @@ export function placementUseCases(deps: ValueChainDeps) {
         hashOf: (ref) => inputs.hashOf(ref),
         priorRows: inputs.rows,
         live: state.live,
+        answers: inputs.answers,
       });
       return { kind: 'propose', items, counts };
     });

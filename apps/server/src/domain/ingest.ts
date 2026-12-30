@@ -106,6 +106,7 @@ import {
   type Tx,
 } from './ports.ts';
 import { recomputeProject } from './recompute.ts';
+import { subjectAnswers } from './subject-answers.ts';
 import { callTargets, storedTrust, trustByModel, trustOf, type ModelTrust } from './trust.ts';
 import { headRevision, revisionStructure } from './value-chain/chain-state.ts';
 import type { ChainRead } from './value-chain/model-impact.ts';
@@ -742,12 +743,17 @@ export async function queueAnalysis(
 
 /**
  * After pipeline judgements were withdrawn outside an analysis (a revoked
- * token, `withdraw_proposal`) or outdated by a human note (M6 S5b,
- * `requeueNotedRelations`), the live models among `modelKeys` judge
+ * token, `withdraw_proposal`), outdated by a human note (M6 S5b,
+ * `requeueNotedRelations`) or by the procedures of a release (S7,
+ * `offerRelease`), the live models among `modelKeys` judge
  * their pairs again: a model without an open task gets a queued one, a
  * claimed task gets `requeue_after` (its submit queues a follow-up, since
  * its claim may have skipped the lost pairs or did not show the note); a
- * queued task's claim sees the change anyway.
+ * queued task's claim sees the change anyway. A queued one a lost judgement
+ * needs, too, is marked with it as well: what was lost may be a gap, which
+ * leaves no pair to judge, and the task must not go with a mark that is taken
+ * back (`takeBackQueued`). A release needs no such mark: until the task is
+ * done, the model has no analysis under the new procedure.
  */
 export async function requeueAfterLoss(
   tx: Tx,
@@ -760,7 +766,9 @@ export async function requeueAfterLoss(
     const model = await tx.models.findByKey(projectId, key);
     if (!model?.headRevisionId || model.deletedSeq !== null) continue;
     const open = await tx.tasks.latest(projectId, model.id, ['queued', 'claimed']);
-    if (open?.state === 'claimed') await tx.tasks.setRequeueAfter(projectId, open.id);
+    if (open?.state === 'claimed' || (open && reason === 'judgement withdrawn')) {
+      await tx.tasks.setRequeueAfter(projectId, open.id);
+    }
     if (open) continue;
     const head = await tx.revisions.findInProject(projectId, model.id, model.headRevisionId);
     if (head) await queueTask(tx, actor, projectId, model, head, reason);
@@ -775,7 +783,9 @@ export type RelationsQueueReason =
   /** A human noted a pair since the claim that judged it (M6 S5b). */
   | 'human note'
   /** The one-time step after S5b's migration: notes written before it. */
-  | 'server start';
+  | 'server start'
+  /** The one-time step after S7's migration: every model under the release's procedure. */
+  | 'procedure release';
 
 /** Inserts a queued `relations` task for `revision` and records `analysis.queued`. */
 export async function queueTask(
@@ -926,14 +936,14 @@ export async function derivedCallRulesFor(
 ): Promise<DerivedCallRules | null> {
   if (evaluate(actor, 'admin', await roleIn(tx, actor, project)) !== null) return null;
   const rules = await enabledDerivedCallRules(tx, project.id);
-  if (rules.length === 0) return { rules, liveNoLinks: new Map() };
+  if (rules.length === 0) return { rules, liveNoLinks: new Map(), answers: [] };
   const liveNoLinks = new Map<string, number>();
   for (const n of await tx.noLinks.listHistory(project.id)) {
     if (n.withdrawnSeq !== null) continue;
     const key = naturalKey(n.type, n.fromRef, n.toRef);
     liveNoLinks.set(key, (liveNoLinks.get(key) ?? 0) + 1);
   }
-  return { rules, liveNoLinks };
+  return { rules, liveNoLinks, answers: await tx.openQuestionAnswers.list(project.id) };
 }
 
 /** What a dry run reads in one transaction: the head, its trust, relations, histories and findings. */
@@ -946,6 +956,8 @@ async function readHead(tx: Tx, projectId: ProjectId) {
     history,
     findings: await tx.findings.list(projectId),
     rulesPrincipalId: rulesPrincipalOf(history),
+    /** What people answered to open questions (M6 S7), read on both sides of the write. */
+    answers: await tx.openQuestionAnswers.list(projectId),
   };
 }
 
@@ -1046,10 +1058,13 @@ async function readChain(
  * the models it may change), the head hashes, the open tasks, and the
  * candidates over the would-be head (the landscape indexed once, when a
  * task is queued) that the queued models' claims name (`claimPairs`).
+ *
+ * @param projectFacts the head facts after the write
  */
 function taskInput(
   deps: Pick<IngestDeps, 'expectedProcedure'>,
   head: Awaited<ReturnType<typeof readHead>>,
+  projectFacts: ProjectFacts,
   tasks: TaskReads | null,
   pass: {
     outcome: CandidatePassOutcome;
@@ -1059,18 +1074,24 @@ function taskInput(
   deleted?: string,
 ): TaskInput {
   const procedure = deps.expectedProcedure();
+  const answers = {
+    before: subjectAnswers(head.projectFacts, head.answers, head.relations),
+    after: (relations: Iterable<RelationState>) =>
+      subjectAnswers(projectFacts, head.answers, relations),
+  };
   const judgements = (t: TaskReads) => {
     const relations = head.relations.filter((r) => r.status !== 'obsolete');
     const histories = byRelation<StoredAssertion>(head.history);
     const notes = lastHumanNotes(relations, histories);
     return [
-      ...linkJudgements(relations, histories, t.origins, t.heads, procedure),
-      ...t.noLinks.map((n) => noLinkJudgement(n, t.origins, notes)),
+      ...linkJudgements(relations, histories, t.origins, t.heads, procedure, answers.before),
+      ...t.noLinks.map((n) => noLinkJudgement(n, t.origins, notes, answers.before)),
     ];
   };
   return {
     judgements: tasks ? judgements(tasks) : [],
     before: tasks?.heads ?? new Map(),
+    answers,
     procedure,
     open: tasks?.open ?? new Map(),
     doneFactsHash: (key) => done.get(key) ?? null,
@@ -1297,6 +1318,7 @@ export async function previewIngest(
     taskInput(
       deps,
       read.head,
+      projectFacts,
       read.tasks,
       pass === null
         ? null
@@ -1366,7 +1388,7 @@ export async function deletionImpact(
     [],
     [],
     read.auto ?? undefined,
-    taskInput(deps, read.head, read.tasks, null, new Map(), read.model.key),
+    taskInput(deps, read.head, projectFacts, read.tasks, null, new Map(), read.model.key),
     // `deleteModel` syncs the chain, but never queues the placement task (M4 §3.2).
     chainInput(read.chain, read.head.projectFacts, { headChange: true, triggered: false }),
     // A finding above MAX_FINDING_REFS lists the deleted model's refs first.

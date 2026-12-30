@@ -37,7 +37,7 @@ describe('analyzr-agent-sim', () => {
     expect(t.out()).toBe(
       [
         'agent-sim: 2 tasks (2 submitted, 0 dry run, 0 failed); stopped: no-work',
-        '  relations: 2 tasks, 8 proposals (2 with a question), 2 no-links',
+        '  relations: 2 tasks, 8 proposals (2 with a question), 2 no-links, 2 gaps',
         '    results: applied 8, duplicate 0, suppressed 0, reopened 0, invalid 0; withdrawn by supersession 0',
         '  placement: 0 tasks, 0 placements (0 with a question), 0 unsure, 0 skipped, 0 follow-ups',
         '    results: applied 0, duplicate 0, suppressed 0, reopened 0, invalid 0; withdrawn by supersession 0',

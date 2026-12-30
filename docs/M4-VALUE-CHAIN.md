@@ -301,7 +301,10 @@ placements; §9 "S5 as delivered" lists the decisions):
   an open proposal, which the claim lists on that proposal; rule-tier proposals and withdrawals;
   not notes on obsolete placements). The two digests are the `step_hash` and `process_hash`
   basis of a pipeline proposal. Agent proposals and withdrawals and relation proposals are left
-  out, so neither pipeline re-triggers itself or the other.
+  out, so neither pipeline re-triggers itself or the other. Since M6 S7 it is
+  `analyzr-placement-input/2` and also covers what people answered to open questions about the
+  process, its elements and the pools it talks to, which the claim lists as `answers`
+  ([M6-INTEGRATION-AND-GAPS.md](M6-INTEGRATION-AND-GAPS.md) §8 "S7 step 7 as delivered").
 - **Open** processes have no accepted or held placement on a live step generation (an accepted
   placement on a removed step counts as open, as for the findings); a process with only proposals
   is open. **Due** = open and its input hash differs from its `placement_input` row (or it has
@@ -319,7 +322,9 @@ placements; §9 "S5 as delivered" lists the decisions):
   reason `server start`, recorded under `analyzr-rules`). A trigger while the task is claimed sets
   `requeue_after`; the submission then queues the follow-up. A human note on a
   proposal whose process is still open queues too (M6 S5b, owner decision 60, reason
-  `human note`); a submission whose claim did not show the note keeps that proposal. Deleting a
+  `human note`); a submission whose claim did not show the note keeps that proposal. An
+  answer to an open question about an open process queues, too (M6 S7), and the first start after
+  that release offers a chain with due processes once (reason `procedure release`). Deleting a
   model or a human decision never queues: the next task picks them up, and a reviewer can queue one
   at once. Deleting the chain cancels its task.
 - **One open placement task per chain** (partial unique index `analysis_task_open_chain_unique`
@@ -351,9 +356,9 @@ placements; §9 "S5 as delivered" lists the decisions):
   never superseded. Every input process gets its verdict row (`proposed`, `unsure` with the
   reason, `skipped`); a process with only invalid items gets none. **Follow-up** at submit when
   the claim was truncated and the submission wrote a verdict row (the progress guard: an agent
-  that sends only invalid items cannot loop), or `requeue_after` is set, and only if something is
-  still due. The result: per item and counts, `withdrawn`, `skipped` (count and up to 50 refs),
-  `followUp`.
+  that sends only invalid items cannot loop), or `requeue_after` is set, or a process was judged
+  without what people answered about it meanwhile (M6 S7), and only if something is still due. The
+  result: per item and counts, `withdrawn`, `skipped` (count and up to 50 refs), `followUp`.
 - **Ad hoc counts as a verdict:** a valid agent item of `propose_placement` writes or refreshes the
   process's `placement_input` row (`proposed`, no task, the current hash), and
   `list_unplaced_processes` marks processes with a current row as `judged` (outcome, reason, by,
@@ -444,7 +449,8 @@ Contracts type the document as a JSON object; schema-model's `loadDocument` vali
 server, so two zod instances never mix.
 
 **Prompts and procedures.** `packages/procedures/placements.md` (`analyzr-placements@0.1.0`,
-released in S5 with frontmatter `kind: placement`; its 14 sections: ground rules, the failure
+`0.2.0` since M6 S7, released in S5 with frontmatter `kind: placement`; its 14 sections: ground
+rules, the failure
 modes of `baseline-prefix/1`, the loop, the claim input, the read tools, valid placements, the
 work order, the judgement rules, confidence bands and questions, unsure, human decisions and
 supersession, writing the submission, work without a task, the self-check) follows CONCEPT §7: the most specific step; every process its own home, called subprocesses
@@ -1526,7 +1532,7 @@ recordings, `eval/reports` relations sections and the released relations skill u
   only: a live `analyzr-rules` proposal no reviewer rejected → that step at 0.95; else the top hint
   not rejected for the process: score ≥ 3 → min(0.9, 0.5 + 0.1 · score) (a question when the next
   hint ties), score < 3 → 0.5 with a question; no hint left → unsure "no lexical evidence for any
-  step"; one home per process, never `@outside`, evidence `[process, step:<id>]`, English texts.
+  step" (since M6 S7 a German reason with its `kind`); one home per process, never `@outside`, evidence `[process, step:<id>]`, English texts.
   The bands follow the score alone, and the rationale states only the score (a score of 3 can come
   from folder and parent-step words or from neighbours' votes, not only from a name word on the
   step's own name).

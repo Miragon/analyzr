@@ -91,6 +91,7 @@ const gap = (subject: Ref, kind: GapKind, text = 'Das fehlt.', seq = 300): Repor
   text,
   handle: 'agent:claude',
   seq,
+  view: { claimedSeq: seq - 1, shownAnswers: null },
 });
 
 const landscape = (): Promise<OpenQuestionInput> => synthetic(EXTRA);
@@ -485,6 +486,107 @@ describe('an answer to a gap that joined a card', () => {
       const without = openQuestions({ ...input, answers: [row] });
       expect(texts(without.find((q) => q.id === card.id))).toEqual(['Ja.']);
     }
+  });
+
+  it('given on the card of nameless starts and ends, reaches the gaps that join it, no others', async () => {
+    const events = `
+      <bpmn:startEvent id="Start_Leer"/>
+      <bpmn:startEvent id="Start_Name" name="Anruf"/>
+      <bpmn:startEvent id="Start_Zeit"><bpmn:timerEventDefinition id="T"/></bpmn:startEvent>
+      <bpmn:task id="Task" name="Anruf annehmen"/>
+      <bpmn:subProcess id="Sub" name="Rückfrage"><bpmn:startEvent id="Start_Innen"/></bpmn:subProcess>
+      <bpmn:endEvent id="End_Leer"/>`;
+    const RAND = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS} ${C7}>
+  <bpmn:process id="P_Beides" name="Annahme" isExecutable="true">${events}</bpmn:process>
+  <bpmn:process id="P_Ende" name="Ablage" isExecutable="true">
+    <bpmn:startEvent id="Start_Ablage" name="Akte da"/>
+    <bpmn:endEvent id="End_Ablage"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+    const input = await synthetic([{ key: 'service/rand', bytes: RAND }]);
+    const at = (id: string) => `service/rand#${id}` as Ref;
+    const elements = [
+      ...['Start_Leer', 'Start_Name', 'Start_Zeit', 'Task', 'Start_Innen', 'End_Leer'],
+      ...['Start_Ablage', 'End_Ablage'],
+    ];
+    const gaps = elements.flatMap((id) => GAP_KINDS.map((kind) => gap(at(id), kind)));
+    const joins: Record<string, string[]> = {};
+    for (const process of ['P_Beides', 'P_Ende']) {
+      const { index, items } = buildOpenQuestions(input);
+      const card = items.find(
+        (q) => q.kind === 'unlabelled-boundary' && q.subject.id === at(process),
+      );
+      if (!card) throw new Error(`no card for ${process}`);
+      const row = {
+        ...answerTo(input, gap(START_LEER, 'other'), 'Der Vertrieb.').row,
+        questionId: card.id,
+        questionKind: card.kind,
+        questionText: card.text,
+        subjectType: card.subject.type,
+        subjectId: card.subject.id,
+        subjectVersion: subjectVersion(index, card.subject),
+      };
+      const named = (list: ReportedGap[]) =>
+        list.map((g) => `${g.kind} ${g.subject.replace('service/rand#', '')}`);
+      const joined = gaps.filter((g) =>
+        openQuestions({ ...input, gaps: [g] })
+          .find((q) => q.id === card.id)
+          ?.detail?.includes('Laut Agent'),
+      );
+      const { heard } = buildOpenQuestions({ ...input, answers: [row] }).index;
+      expect(named(gaps.filter((g) => heard.unseenAtGap(g.view, g)))).toEqual(named(joined));
+      joins[process] = named(joined);
+    }
+    expect(joins).toEqual({
+      P_Beides: [
+        'unknown-trigger Start_Leer',
+        'ambiguous-name Start_Leer',
+        'unknown-trigger End_Leer',
+        'ambiguous-name End_Leer',
+      ],
+      P_Ende: ['ambiguous-name End_Ablage'],
+    });
+  });
+
+  it('given on a pool’s card, reaches the partner gaps of the process its flow joins', async () => {
+    const AMT = `<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions ${DEFS} ${C7}>
+  <bpmn:collaboration id="Collab_Amt">
+    <bpmn:participant id="Participant_Antrag" name="Antrag" processRef="P_Antrag"/>
+    <bpmn:participant id="Participant_Amt" name="Amt"/>
+    <bpmn:messageFlow id="Flow_Amt" name="Bescheid" sourceRef="Participant_Amt" targetRef="Participant_Antrag"/>
+  </bpmn:collaboration>
+  <bpmn:process id="P_Antrag" name="Antrag" isExecutable="true">
+    <bpmn:startEvent id="Start_Antrag" name="Antrag gestellt"/>
+  </bpmn:process>
+</bpmn:definitions>`;
+    const input = await synthetic([{ key: 'service/amt', bytes: AMT }]);
+    const process = 'service/amt#P_Antrag' as Ref;
+    const { index, items } = buildOpenQuestions(input);
+    const card = items.find((q) => q.subject.id === 'service/amt#Participant_Amt');
+    if (!card) throw new Error('no card for the pool');
+    const row = {
+      ...answerTo(input, gap(START_LEER, 'other'), 'Das Bauamt.').row,
+      questionId: card.id,
+      questionKind: card.kind,
+      questionText: card.text,
+      subjectType: card.subject.type,
+      subjectId: card.subject.id,
+      subjectVersion: subjectVersion(index, card.subject),
+    };
+    const { heard } = buildOpenQuestions({ ...input, answers: [row] }).index;
+    const joined = GAP_KINDS.filter((kind) =>
+      openQuestions({ ...input, gaps: [gap(process, kind)] })
+        .find((q) => q.id === card.id)
+        ?.detail?.includes('Laut Agent'),
+    );
+    expect(joined).toEqual(['missing-partner', 'external-party-unclear']);
+    const reached = GAP_KINDS.filter((kind) => {
+      const g = gap(process, kind);
+      return heard.unseenAtGap(g.view, g);
+    });
+    expect(reached).toEqual(joined);
   });
 
   it('shows on the gap once the card is gone', async () => {

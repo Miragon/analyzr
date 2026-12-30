@@ -17,6 +17,7 @@ import {
   type Ref,
   type RelationType,
   type SubmissionId,
+  type TypedPair,
 } from '@analyzr/contracts';
 import type { LinkType, ProposalTier } from '@analyzr/relations';
 
@@ -137,10 +138,10 @@ export interface ProposalContext {
    */
   basisOf?: (from: Ref, to: Ref) => { fromHash: string; toHash: string };
   /**
-   * Pipeline proposals: whether the claim behind `submissionId` missed a
-   * human note on the pair (its key) that this submission's claim showed.
+   * Pipeline proposals: whether the claim behind `submissionId` missed what
+   * this submission's claim showed of what people said about the pair.
    */
-  missedNote?: (submissionId: string, pairKey: string) => boolean;
+  missedInput?: (submissionId: string, pair: TypedPair) => boolean;
 }
 
 export function endpointFingerprints(
@@ -186,7 +187,7 @@ export async function applyProposal(
     toFp,
     ...(basis && procedure
       ? {
-          basis: { ...basis, procedure, missedNote: (id) => ctx.missedNote?.(id, key) ?? false },
+          basis: { ...basis, procedure, missedInput: (id) => ctx.missedInput?.(id, p) ?? false },
         }
       : {}),
   });

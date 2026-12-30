@@ -235,9 +235,11 @@ pairs). Two writers produce them:
 
 - the LLM-free simulation agent (`apps/agent-sim`,
   `pnpm agent-sim --record eval/recordings …`, see `docs/DEVELOPMENT.md`)
-  records as it works, claim input included; the committed ones under
-  `analyzr-relations@0.2.1/agent-sim/sim-policy-1/` are reproduced byte for byte
-  by the server test `apps/server/test/integration/agent-sim.test.ts`;
+  records as it works, claim input included; the committed ones of the current
+  versions (`analyzr-relations@0.3.0` and `analyzr-placements@0.2.0`, folder
+  `agent-sim/sim-policy-1/`) are reproduced byte for byte by the server test
+  `apps/server/test/integration/agent-sim.test.ts`, whose `-u` writes them;
+  those of `analyzr-relations@0.2.1` stay as the baseline of its live gates;
 - `pnpm eval:live` (below) builds them afterwards from the submissions a live
   project stored. The server keeps no claim inputs, so these lines have no
   `input`; the same server test checks that eval:live rebuilds the simulation
@@ -292,8 +294,8 @@ at ≥ 0.8, unsure, skipped and invalid items, next to `baseline-prefix/1` with
 and without votes. The dev landscape adds traps, wrong top-1 and the musts
 missed; a holdout recording shows its headline ranges only, and the holdout no
 baseline rows ([below](#holdout-headline-view)). The simulation
-agent under `analyzr-placements@0.1.0` on `nordwind-handel`: 29 placements and 3
-unsure for 32 processes, precision 57.7 %, recall (= recall@1) 46.9 %, area
+agent under `analyzr-placements@0.2.0` (as under `0.1.0`) on `nordwind-handel`: 29
+placements and 3 unsure (`no-fitting-step`) for 32 processes, precision 57.7 %, recall (= recall@1) 46.9 %, area
 recall@1 56.3 %, F1 51.7 %, trap rate 29.2 %, 6 traps at ≥ 0.8 (the baseline:
 43.8 % with votes, 46.9 % without). The placement live gate per procedure,
 landscape and `llmModel` over the live runs: **fail** if a run has a trap at
@@ -363,7 +365,7 @@ recordings' summary (never tune on them); afterwards the rule's preview in the t
 own empirical precision.
 
 The simulation agent under `analyzr-relations@0.2.1` (as under `0.2.0`, identical apart from the
-version): `nordwind-handel` 48 pairs,
+version, and on `nordwind-handel` the same proposals under `0.3.0`): `nordwind-handel` 48 pairs,
 precision 73.3 %, recall 78.6 %, F1 75.9 %, must_not_link 12 (3 at ≥ 0.8), no pair
 judged twice and none uncovered; `stadtwerke-auental` (holdout) precision 60–65 %,
 recall 80–85 %, F1 70–75 %. These are the scores of `0.1.0`, under which it judged
@@ -604,19 +606,22 @@ at least three on each. Counts are summed over the runs, then divided:
 
 | Measure | Landscape | Numerator | Denominator | Limit |
 |---|---|---|---|---|
-| planted gaps reported | nordwind-gaps | counting plants reported | 8 × runs | at least 80 % |
+| planted gaps noticed | nordwind-gaps | counting plants reported, or their pair proposed all the same | 8 × runs | at least 80 % |
 | false gaps | nordwind-handel | gaps neither planted nor natural | stored gaps | at most 15 % |
 | missing-info share | nordwind-handel | pairs no-linked with `missing-info` in at least one task | pairs no-linked and never proposed | at most 10 % |
 | lost recall | both | proposed pairs of the 31 both landscapes require, without the rule tier | 31 × runs, on each side | at most 5 points less on nordwind-gaps |
 
 Without any gap none is false, and without a no-link none is one too many: an
-empty denominator meets its limit. **The limits are proposals**: until the owner
-confirms them (`confirmed` in `GAP_THRESHOLDS`) every gap gate is **open**. An
-open gate shows its numbers and what would miss a limit, never counts as passed
-and fails nothing. Once they are confirmed, a missed limit is **fail**
-(eval:live then exits 1), fewer runs **incomplete**, everything else **pass**.
-Beside the first measure stand the plants that do not count, reported of
-6 × runs: they have no limit. Not every plant that counts is equally hard to
+empty denominator meets its limit. The owner confirmed the limits after the
+first live runs (decision 63 (1)): a missed one is **fail** (eval:live then
+exits 1), fewer runs **incomplete**, everything else **pass**. Limits nobody
+confirmed (`confirmed: false` in `GAP_THRESHOLDS`) leave the gate **open**: it
+shows its numbers and what would miss a limit, never counts as passed and fails
+nothing. The first measure adds up two numbers shown apart, the plants reported
+and those not reported whose pair the agent proposed all the same, from what the
+models still tell ("more linked"): whoever finds the partner has no gap to
+report. Without a limit stand the plants that do not count, reported of
+6 × runs. Not every plant that counts is equally hard to
 infer from what is left
 ([its README](gaps/nordwind-gaps/README.md#what-the-landscape-still-tells)).
 
@@ -628,6 +633,25 @@ that says nothing counts as well. The ordinary live gate applies to
 nordwind-gaps like to any landscape, with a baseline only once a recording gives
 one. No other landscape has a gap truth, and a landscape marked as holdout gets
 no gap number anywhere, as a gap landscape or as its base.
+
+The simulation agent under `analyzr-relations@0.3.0` is no live run, so it opens no
+gap gate; it shows that the measures work before a run costs anything:
+
+| | nordwind-gaps | nordwind-handel |
+|---|---|---|
+| gaps, none refused | 13 | 4 |
+| planted reported | 7 of 8, also 3 of 6 that do not count | – |
+| natural / neutral / false | 4 / 1 / 0 | 4 / 0 / 0 |
+| of a question code asks already | 12 | 3 |
+| `missing-info` no-links | 1 of 140 | 0 of 150 |
+| of the 31 shared pairs, without the rule tier | 24 | 24 |
+
+Read it as a check of the plumbing, not as a bar for an agent: its rules were
+written by an author who knew `expected-gaps.yaml`, and all but one of its
+gaps repeat what a finding, a signal or an empty field already tells analyzr. The
+plant it misses (`partner-kundenbenachrichtigung`) hides behind a wrong pair it asks
+about. Its recall on nordwind-gaps (77.4 %) is the baseline of the ordinary live
+gate there.
 
 ### Holdout hygiene for live runs
 

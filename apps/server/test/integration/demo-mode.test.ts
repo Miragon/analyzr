@@ -11,10 +11,15 @@
  * visitor, a viewer; every GET contract route answers 2xx over the read-only
  * role, or 403 where it needs more than reading, never 500; a direct write
  * as that role fails in PostgreSQL; `/mcp` is 404; credentials are 401; the
- * walk changes nothing in the database; local mode is unchanged.
+ * walk changes nothing in the database; its start leaves the one-time steps
+ * of a migration alone (M6 S7); local mode is unchanged.
  */
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { connect, runAgent, type AgentReport } from '@analyzr/agent-sim';
 import {
@@ -53,6 +58,7 @@ const PROJECT = 'nordwind-handel';
 const ORIGIN = 'https://analyzr-demo.example';
 const HOST = 'analyzr-demo.example';
 const VALUE_CHAINS = new URL('../../../../eval/value-chains/', import.meta.url);
+const SERVER_MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));
 
 let database: TestDatabase;
 let t: TestApp;
@@ -115,6 +121,32 @@ async function fingerprint(): Promise<string> {
            (SELECT count(*) FROM principal)::text AS principals,
            (SELECT string_agg(coalesce(last_used_at::text, '-'), ',') FROM agent_token) AS used`);
   return JSON.stringify(rows[0]);
+}
+
+/** Starts `main.ts` until it listens and stops it again; returns what it wrote. */
+async function startOnce(env: Record<string, string>): Promise<string> {
+  const inherited = Object.entries(process.env).filter(
+    ([k]) => !k.startsWith('ANALYZR_') && k !== 'DATABASE_URL',
+  );
+  const child = spawn(process.execPath, [SERVER_MAIN], {
+    env: { ...Object.fromEntries(inherited), ANALYZR_PORT: '0', ANALYZR_WEB_DIST: '', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const listening = new Promise<void>((resolve) => {
+    const read = (chunk: Buffer) => {
+      output += chunk.toString('utf8');
+      if (output.includes('listening on')) resolve();
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+  });
+  await Promise.race([listening, exited]);
+  child.kill('SIGTERM');
+  await exited;
+  expect(output).toContain('listening on');
+  return output;
 }
 
 beforeAll(async () => {
@@ -429,5 +461,46 @@ describe('local mode next to it', () => {
       await demoRequest('/api/v1/projects', { headers: { cookie: visitorCookie } }),
     );
     expect(projects.items.map((p) => p.key)).toEqual([PROJECT]);
+  });
+});
+
+describe('the server start with a one-time step left by a migration', () => {
+  it('leaves it alone in the demo, and offers the release where the server writes', async () => {
+    const { rows } = await database.pool.query<{ id: string }>(
+      `INSERT INTO pending_start_step (project_id, step)
+       SELECT id, 'offer-release' FROM project WHERE key = $1 RETURNING project_id AS id`,
+      [PROJECT],
+    );
+    expect(rows).toHaveLength(1);
+    const pending = async () =>
+      (await database.pool.query<{ step: string }>('SELECT step FROM pending_start_step')).rows;
+    const { connectionString } = demoDatabase.pool.options as { connectionString: string };
+    const before = await fingerprint();
+    const demoStart = await startOnce({
+      DATABASE_URL: connectionString,
+      ANALYZR_DEMO: 'readonly',
+      ANALYZR_PUBLIC_ORIGIN: ORIGIN,
+    });
+    expect(demoStart).not.toMatch(/queue/);
+    expect(await pending()).toEqual([{ step: 'offer-release' }]);
+    expect(await fingerprint()).toBe(before);
+
+    const keys = await mkdtemp(join(tmpdir(), 'analyzr-start-'));
+    try {
+      const start = () =>
+        startOnce({
+          DATABASE_URL: database.url,
+          ANALYZR_OWNER_KEY_FILE: join(keys, 'owner-key'),
+        });
+      const said = 'queued every model and value chain for the new procedures in 1 project(s)';
+      expect(await start()).toContain(said);
+      expect(await pending()).toEqual([]);
+      const offered = await fingerprint();
+      expect(offered).not.toBe(before);
+      expect(await start()).not.toMatch(/queue/);
+      expect(await fingerprint()).toBe(offered);
+    } finally {
+      await rm(keys, { recursive: true, force: true });
+    }
   });
 });

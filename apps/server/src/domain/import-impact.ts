@@ -52,13 +52,17 @@ import {
   currentPairs,
   judgementShift,
   pairsToJudge,
+  reopenedPairs,
+  withReopened,
   type JudgementBasis,
   type RelationState,
+  type Sides,
 } from './judgements.ts';
 import type { CandidatesUnavailable, ModelTaskDetail, RelationRecord } from './ports.ts';
 import { planQueue } from './queue-plan.ts';
 import { planRecompute, type RecomputeInput, type RecomputePlan } from './recompute.ts';
 import { naturalKey } from './relation-state.ts';
+import { subjectAnswers, type AnswerRow, type SubjectAnswers } from './subject-answers.ts';
 import { placementImpact, type ChainRead } from './value-chain/model-impact.ts';
 
 /** The first {@link MAX_IMPACT_ITEMS} with their count. */
@@ -100,6 +104,8 @@ export interface DerivedCallRules {
   rules: readonly AutoAcceptRuleRev[];
   /** Live no-links (current or stale) per natural key. */
   liveNoLinks: ReadonlyMap<string, number>;
+  /** Every recorded answer: which count depends on the elements as the write leaves them (M6 S7). */
+  answers: readonly AnswerRow[];
 }
 
 /** A relation as a plan leaves it ({@link relationsAfter}). */
@@ -162,6 +168,7 @@ function autoAcceptedCalls(
         byCodePoint(a.fromRef, b.fromRef) ||
         byCodePoint(a.toRef, b.toRef),
     );
+  const answers = subjectAnswers(input.projectFacts, auto.answers, after.values());
   const accepted: ImpactAutoAcceptedCall[] = [];
   const byRule = new Map<AutoAcceptRuleId, { ruleName: string; count: number; order: number }>();
   for (const target of proposals) {
@@ -191,6 +198,7 @@ function autoAcceptedCalls(
         agentUploadedCaller: agentUploadedCaller(target, input.trust),
       },
       liveNoLinks: auto.liveNoLinks.get(key) ?? 0,
+      answered: answers.touching({ from: target.fromRef, to: target.toRef }),
       competingCall: [...after.values()].some((r) => competesWithCall(relation, r)),
       // The incoming file's declaration for a created or revised callee (`incomingTrust`).
       reconstructedEndpoint: hasReconstructedEndpoint([target.fromRef, target.toRef], input.trust),
@@ -451,13 +459,21 @@ export type OpenRelationsTask = Pick<
 
 /**
  * What the relations tasks of a dry run read (M6 S2b follow-up), in the
- * dry run's snapshot.
+ * dry run's snapshot; its `answers` serve the placement task, too.
  */
 export interface TaskInput {
   /** Every live agent judgement (pipeline proposals and no-links) with its basis. */
   judgements: readonly JudgementBasis[];
   /** The head `facts_hash` of every live model now (`headHashes`). */
   before: ReadonlyMap<string, string>;
+  /**
+   * What people answered to open questions (M6 S7) on the head as it is and,
+   * given the relations after the write, on the head it leaves: a changed
+   * element takes its answers out, a reverted one brings them back.
+   */
+  answers: Pick<Sides<SubjectAnswers>, 'before'> & {
+    after: (relations: Iterable<RelationState>) => SubjectAnswers;
+  };
   /** The procedure relations claims name. */
   procedure: DeclaredProcedure;
   /** The open (queued or claimed) relations task of each model, by key. */
@@ -506,6 +522,7 @@ function relationsTasks(
   files: readonly FileHeads[],
   tasks: TaskInput,
   relations: ReadonlyMap<string, RelationAfter>,
+  answers: Sides<SubjectAnswers>,
 ): ImpactRelationsTasks {
   const after = new Map(tasks.before);
   for (const f of files) after.set(f.modelKey, f.factsHash);
@@ -525,18 +542,22 @@ function relationsTasks(
   }
   const gone = tasks.deleted === undefined ? undefined : tasks.open.get(tasks.deleted);
   if (tasks.deleted !== undefined && gone) cancelled.push(cancelledTask(tasks.deleted, gone));
+  const { judgements, procedure } = tasks;
+  const named = queued.length === 0 ? () => [] : tasks.namedAfter(relations.values());
+  const reopened = reopenedPairs({
+    judgements,
+    named,
+    heads: after,
+    procedure,
+    answers: answers.after,
+  });
   const pairs = pairsToJudge({
     models: queued,
-    namedOf: queued.length === 0 ? () => [] : tasks.namedAfter(relations.values()),
+    namedOf: withReopened(named, reopened),
     relations: relations.values(),
-    judged: currentPairs(tasks.judgements, after, tasks.procedure),
+    judged: currentPairs(judgements, after, procedure, answers.after),
   });
-  const lost = judgementShift({
-    judgements: tasks.judgements,
-    before: tasks.before,
-    after,
-    procedure: tasks.procedure,
-  });
+  const lost = judgementShift({ judgements, before: tasks.before, after, procedure, answers });
   const rejudged = [...pairs]
     .filter(([key]) => lost.has(key))
     .map(([, p]) => p)
@@ -604,16 +625,25 @@ export function importImpact(
     'proposed',
     about,
   );
+  const answers = { before: tasks.answers.before, after: tasks.answers.after(relations.values()) };
   return {
     files: fileImpact(files),
     ...relationPart,
     absentKeys: capped(absent),
-    relationsTasks: relationsTasks(files, tasks, relations),
+    relationsTasks: relationsTasks(files, tasks, relations, answers),
     ...(chain
       ? placementImpact({
           ...chain,
-          before: { projectFacts: chain.headFacts, relations: input.relations },
-          after: { projectFacts: input.projectFacts, relations: [...relations.values()] },
+          before: {
+            projectFacts: chain.headFacts,
+            relations: input.relations,
+            answers: answers.before,
+          },
+          after: {
+            projectFacts: input.projectFacts,
+            relations: [...relations.values()],
+            answers: answers.after,
+          },
         })
       : {}),
   };

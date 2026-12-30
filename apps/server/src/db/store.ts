@@ -1088,6 +1088,7 @@ function repos(db: Conn): Tx {
         lastError: r.task.lastError,
         submissionId: r.submissionId,
         claimedSeq: r.task.claimedSeq,
+        shownAnswers: r.task.shownAnswers,
         requeueAfter: r.task.requeueAfter,
         createdAt: r.task.createdAt,
         updatedAt: r.task.updatedAt,
@@ -1111,16 +1112,31 @@ function repos(db: Conn): Tx {
     });
   }
 
-  /** `placement_input` rows with the agent's handle, by process ref (code points). */
+  /** `placement_input` rows with the agent's handle and the answers its claim showed, by process ref (code points). */
   async function placementInputRows(where: SQL | undefined): Promise<StoredPlacementInput[]> {
     const rows = await db
-      .select({ row: s.placementInput, handle: s.principal.handle })
+      .select({
+        row: s.placementInput,
+        handle: s.principal.handle,
+        // What the claim showed on this process (`PlacementClaim`).
+        shownAnswers: sql<
+          string[] | null
+        >`jsonb_path_query_first(${s.analysisTask.placementClaim}, '$.processes[*] ? (@.process == $ref).answers', jsonb_build_object('ref', ${s.placementInput.processRef}))`,
+      })
       .from(s.placementInput)
       .innerJoin(s.principal, eq(s.principal.id, s.placementInput.principalId))
+      .leftJoin(
+        s.analysisTask,
+        and(
+          eq(s.analysisTask.projectId, s.placementInput.projectId),
+          eq(s.analysisTask.id, s.placementInput.taskId),
+        ),
+      )
       .where(where);
     return rows
       .map((r) => ({
         ...toPlacementInput(r.row),
+        shownAnswers: r.shownAnswers ?? [],
         handle: r.handle,
         createdAt: r.row.createdAt,
         updatedAt: r.row.updatedAt,
@@ -1917,7 +1933,9 @@ function repos(db: Conn): Tx {
             updatedAt: sql`now()`,
             ...(lastError === undefined ? {} : { lastError }),
             // A cancelled claim judges nothing any more.
-            ...(state === 'cancelled' ? { assignment: null, placementClaim: null } : {}),
+            ...(state === 'cancelled'
+              ? { assignment: null, placementClaim: null, shownAnswers: null }
+              : {}),
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
@@ -2091,6 +2109,7 @@ function repos(db: Conn): Tx {
             // The claim renders its input and assignment next; it sees every loss so far.
             assignment: null,
             placementClaim: null,
+            shownAnswers: null,
             requeueAfter: false,
             updatedAt: sql`now()`,
           })
@@ -2129,6 +2148,12 @@ function repos(db: Conn): Tx {
           .set({ placementClaim: claim, valueChainRevisionId })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
+      async setShownAnswers(projectId, id, answers) {
+        await db
+          .update(s.analysisTask)
+          .set({ shownAnswers: answers.length === 0 ? null : [...answers] })
+          .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
+      },
       async setRequeueAfter(projectId, id) {
         await db
           .update(s.analysisTask)
@@ -2146,7 +2171,9 @@ function repos(db: Conn): Tx {
             lastError: reason,
             assignment: null,
             placementClaim: null,
-            requeueAfter: false,
+            shownAnswers: null,
+            // The claim cleared it and its result never came: what set it still needs a run.
+            requeueAfter: true,
             updatedAt: sql`now()`,
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
@@ -2196,11 +2223,54 @@ function repos(db: Conn): Tx {
       },
       findByTasks: storedSubmissions,
       async origins(projectId) {
+        const nl = s.noLink;
+        const a = s.relationAssertion;
+        const later = alias(a, 'later_stance');
+        const shown = s.analysisTask.shownAnswers;
+        const liveNoLinks = db
+          .selectDistinct({ id: nl.submissionId })
+          .from(nl)
+          .leftJoin(s.noLinkWithdrawal, eq(s.noLinkWithdrawal.noLinkId, nl.id))
+          .where(and(eq(nl.projectId, projectId), isNull(s.noLinkWithdrawal.noLinkId)));
+        // As `currentStances` reads them: those their principal followed by no other stance. A note
+        // is none, and a marked withdrawal ends a rule's acceptance only.
+        const liveProposals = db
+          .selectDistinct({ id: a.submissionId })
+          .from(a)
+          .where(
+            and(
+              eq(a.projectId, projectId),
+              eq(a.kind, 'proposal'),
+              isNotNull(a.submissionId),
+              notExists(
+                db
+                  .select({ id: later.id })
+                  .from(later)
+                  .where(
+                    and(
+                      eq(later.projectId, a.projectId),
+                      eq(later.relationId, a.relationId),
+                      eq(later.principalId, a.principalId),
+                      gt(later.seq, a.seq),
+                      ne(later.kind, 'note'),
+                      or(ne(later.kind, 'withdrawal'), isNull(later.autoAcceptRuleId)),
+                    ),
+                  ),
+              ),
+            ),
+          );
         const rows = await db
           .select({
             id: s.analysisSubmission.id,
             key: s.model.key,
             claimedSeq: s.analysisTask.claimedSeq,
+            // Every claim stores its whole list again: only those a live judgement rests on are
+            // sent. A project without answers does not look for them.
+            shownAnswers: sql<string[] | null>`case
+              when ${shown} is null then null
+              when ${inArray(s.analysisSubmission.id, liveNoLinks)}
+                or ${inArray(s.analysisSubmission.id, liveProposals)} then ${shown}
+            end`,
           })
           .from(s.analysisSubmission)
           .innerJoin(
@@ -2224,11 +2294,16 @@ function repos(db: Conn): Tx {
             ),
           );
         return new Map(
-          rows.map((r) => [r.id as SubmissionId, { modelKey: r.key, claimedSeq: r.claimedSeq }]),
+          rows.map(({ id, key, claimedSeq, shownAnswers }) => [
+            id as SubmissionId,
+            { modelKey: key, claimedSeq, shownAnswers },
+          ]),
         );
       },
-      async currentGaps(projectId, procedure) {
+      async currentAnalyses(projectId, procedure) {
         const sub = s.analysisSubmission;
+        // The gaps of a submission that stored one; the others only tell what their claim showed.
+        const stored = sql`coalesce(${sub.result}->'gaps'->'counts'->>'stored', '0') <> '0'`;
         const rows = await db
           .select({
             modelKey: s.model.key,
@@ -2236,8 +2311,10 @@ function repos(db: Conn): Tx {
             handle: s.principal.handle,
             revokedAt: s.agentToken.revokedAt,
             seq: sub.seq,
-            items: sql<unknown>`${sub.payload}->'gaps'`,
-            outcomes: sql<SubmissionGaps>`${sub.result}->'gaps'`,
+            claimedSeq: s.analysisTask.claimedSeq,
+            shownAnswers: s.analysisTask.shownAnswers,
+            items: sql<unknown>`case when ${stored} then ${sub.payload}->'gaps' end`,
+            outcomes: sql<SubmissionGaps | null>`case when ${stored} then ${sub.result}->'gaps' end`,
           })
           .from(sub)
           .innerJoin(
@@ -2267,7 +2344,6 @@ function repos(db: Conn): Tx {
               eq(sub.projectId, projectId),
               sql`${sub.declared}->'procedure'->>'id' = ${procedure.id}`,
               sql`${sub.declared}->'procedure'->>'version' = ${procedure.version}`,
-              sql`${sub.result}->'gaps'->'counts'->>'stored' <> '0'`,
             ),
           )
           .orderBy(asc(sub.seq));
@@ -2277,6 +2353,8 @@ function repos(db: Conn): Tx {
           handle: r.handle,
           revoked: r.revokedAt !== null,
           seq: r.seq,
+          claimedSeq: r.claimedSeq,
+          shownAnswers: r.shownAnswers,
           items: r.items,
           outcomes: r.outcomes,
         }));
@@ -2296,7 +2374,10 @@ function repos(db: Conn): Tx {
             nl,
             handle: s.principal.handle,
             origin: noLinkOrigin.key,
-            // Current: both bases are the heads, and the procedure is the one asked for.
+            // Both bases are the heads; current: under the procedure asked for, too.
+            factsCurrent: sql<boolean>`coalesce(
+              ${noLinkFromHead.factsHash} = ${nl.fromHash}
+              and ${noLinkToHead.factsHash} = ${nl.toHash}, false)`,
             current: sql<boolean>`coalesce(
               ${noLinkFromHead.factsHash} = ${nl.fromHash}
               and ${noLinkToHead.factsHash} = ${nl.toHash}
@@ -2390,6 +2471,7 @@ function repos(db: Conn): Tx {
             seq: r.nl.seq,
             handle: r.handle,
             origin: r.origin,
+            factsCurrent: r.factsCurrent,
             current: r.current,
             createdAt: r.nl.createdAt,
           }));

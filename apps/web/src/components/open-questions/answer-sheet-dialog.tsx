@@ -29,6 +29,7 @@ import {
   notesBeforeText,
   emptySheetResult,
   readSheetBytes,
+  repeatedBeforeAgents,
   sheetGroups,
   sheetPersonalDataText,
   sheetResult,
@@ -66,9 +67,12 @@ const tooLarge = (error: unknown) => error instanceof ApiError && error.status =
  */
 export function AnswerSheetDialog({
   project,
+  hasChain,
   items,
 }: {
   project: string;
+  /** Whether the project has a value chain, so placements agents proposed can be answered. */
+  hasChain: boolean;
   /** The current items, for the subjects and earlier answers in the preview. */
   items: readonly OpenQuestion[];
 }) {
@@ -197,8 +201,13 @@ export function AnswerSheetDialog({
           <DialogDescription>
             Nimm die Datei aus „Für den Kunden exportieren …“ (CSV), in der die Spalte „Antwort“
             ausgefüllt ist. Jede Antwort wird als Notiz an ihrer Frage gespeichert; erledigt wird
-            eine Frage durch ihre Aktion. Zuerst siehst du, was gespeichert würde; gespeichert wird
-            erst nach deiner Bestätigung. Zeilen ohne Antwort bleiben unberührt. {ANSWER_PERMANENT}
+            eine Frage durch ihre Aktion. Antworten zu Elementen, Prozessen,{' '}
+            {hasChain
+              ? 'Pools, Relationen und vorgeschlagenen Platzierungen'
+              : 'Pools und Relationen'}{' '}
+            berücksichtigen Agenten, sobald du sie startest. Zuerst siehst du, was gespeichert
+            würde; gespeichert wird erst nach deiner Bestätigung. Zeilen ohne Antwort bleiben
+            unberührt. {ANSWER_PERMANENT}
           </DialogDescription>
         </DialogHeader>
 
@@ -378,7 +387,14 @@ function SheetPreview({
         title="Schon gespeichert, bleibt unverändert"
         outcome="unchanged"
         rows={groups.unchanged}
-        render={(row) => <AnswerRow row={row} subject={subjectOf(row)} text={textOf(row)} />}
+        render={(row) => (
+          <AnswerRow
+            row={row}
+            subject={subjectOf(row)}
+            text={textOf(row)}
+            question={items.get(row.id.trim())}
+          />
+        )}
       />
       <RowGroup
         title="Unbekannte Kennungen, nicht gespeichert"
@@ -467,15 +483,19 @@ function AnswerRow({
   row,
   subject,
   text,
+  question,
   answersBefore = 0,
 }: {
   row: AnswerSheetRowResult;
   subject: string | undefined;
   text: string;
+  /** The question of an `unchanged` row, for what its answer means to agents. */
+  question?: OpenQuestion | undefined;
   /** Notes the question has already: the new one joins them (append-only). */
   answersBefore?: number;
 }) {
   const before = row.kind === 'outside-landscape' ? null : notesBeforeText(answersBefore, 'Diese');
+  const beforeAgents = repeatedBeforeAgents(row.answer, question);
   return (
     <>
       <RowHead row={row} subject={subject} />
@@ -505,6 +525,14 @@ function AnswerRow({
       {before ? (
         <span className="text-xs text-muted-foreground" data-testid="answer-sheet-row-before">
           {before}
+        </span>
+      ) : null}
+      {beforeAgents ? (
+        <span
+          className="text-xs text-muted-foreground"
+          data-testid="answer-sheet-row-before-agents"
+        >
+          {beforeAgents}
         </span>
       ) : null}
     </>

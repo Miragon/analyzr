@@ -338,7 +338,7 @@ export function cardGroup(filters: Pick<OpenQuestionFilters, 'kind'>): 'ask' | '
  * What the tab shows (UX-SIMPLIFICATION.md §2.4, §3.3): the open items of
  * the card group („Zu klären“, or the agents' kind chosen under „Art“), the
  * informational items for the closed group „Zur Information“, and the
- * answered items (a live outside mark) for „Erledigte zeigen“, each under the
+ * answered items ({@link isDone}) for „Erledigte zeigen“, each under the
  * filters. `proposal` items are never shown (the chain's badge counts them).
  * `total` counts the open items of the card group without filters, the
  * badge's number for `ask`; for the agents those of the chosen kind, which
@@ -353,6 +353,15 @@ export interface QuestionView {
   total: number;
 }
 
+/**
+ * Whether „Erledigte zeigen“ lists the item: one with a live outside mark, an
+ * agent's („Angabe fehlt“, S7) also while the cards are „Zu klären“. „Art“ has no
+ * option for a kind without an open item, so nobody would find its last mark.
+ */
+export function isDone(q: Pick<OpenQuestion, 'group' | 'state'>): boolean {
+  return q.state === 'answered' && (q.group === 'ask' || q.group === 'agent');
+}
+
 export function questionView(
   items: readonly OpenQuestion[],
   filters: OpenQuestionFilters,
@@ -364,7 +373,7 @@ export function questionView(
     group,
     counted: agentKind ? AGENT_KINDS[agentKind] : 'zu klären',
     cards: matching.filter((q) => q.group === group && q.state === 'open'),
-    done: matching.filter((q) => q.group === group && q.state === 'answered'),
+    done: matching.filter(isDone),
     info: matching.filter((q) => q.group === 'info'),
     total: items.filter(
       (q) =>

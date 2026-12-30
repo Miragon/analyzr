@@ -16,10 +16,8 @@ import {
   type CandidatesUnavailable,
   type Engine,
   type ExtractWarning,
-  type Fact,
   type Finding,
   type GapKind,
-  type MessageFlowInfo,
   type ModelAmendmentId,
   type ModelId,
   type OpenQuestion,
@@ -28,7 +26,6 @@ import {
   type OpenQuestionRaisedBy,
   type OpenQuestionSource,
   type OpenQuestionSubject,
-  type ProcessInfo,
   type ProjectFacts,
   type Ref,
   type TypedPair,
@@ -36,8 +33,10 @@ import {
 } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
+import { FactsIndex } from '../facts-index.ts';
 import type { ReportedGap } from '../gaps.ts';
-import { isAssigned, pairKey, settles } from '../judgements.ts';
+import { isAssigned, pairKey, settledPairs } from '../judgements.ts';
+import { relationsByEnd } from '../partner-links.ts';
 import type {
   PlacementRecord,
   RelationRecord,
@@ -46,6 +45,7 @@ import type {
   StoredOpenQuestionAnswer,
   StoredPlacementAssertion,
 } from '../ports.ts';
+import { SubjectAnswers, subjectVersion } from '../subject-answers.ts';
 import { processHomes } from '../value-chain/findings.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import type { ChainStructure } from '../value-chain/structure.ts';
@@ -213,18 +213,6 @@ export interface Anchors {
   chain?: boolean;
 }
 
-/** A message flow end outside every process (a black box) seen from inside its file. */
-export interface BoxFlow {
-  /** The flow's other end. */
-  inside: string;
-  /** The flow goes from the inside end to the box. */
-  outgoing: boolean;
-  /** The flow's name, else its message's name. */
-  name: string | null;
-  /** The relation anchor of the inside end ({@link OpenQuestionIndex.anchorOf}), if any. */
-  anchor: string | undefined;
-}
-
 /** One source's item before the id, `askWho` and `unlocks` are computed. */
 export interface Draft {
   kind: OpenQuestionKind;
@@ -233,6 +221,8 @@ export interface Draft {
   subjectLabel: string;
   /** The source version: the id changes with it. */
   version: string;
+  /** The id itself, where the card stands for a question that is not raised any more (`keptMarks`). */
+  id?: string;
   modelKeys: readonly string[];
   /** The question, short (UX2a). */
   text: string;
@@ -273,46 +263,18 @@ export interface Draft {
   standsFor?: readonly AskedQuestion[];
 }
 
-interface ProcessEntry {
-  ref: string;
-  modelKey: string;
-  info: ProcessInfo;
-  /** The process fact (documentation, participant), if extracted. */
-  fact: Fact | undefined;
-  /** The process ref and the ref of every fact of the process. */
-  refs: Set<string>;
-}
-
-/** Lookups over the input, built once per read. */
-export class OpenQuestionIndex {
+/** Lookups over the input, built once per read: the head facts', and what stands at them. */
+export class OpenQuestionIndex extends FactsIndex {
   readonly input: OpenQuestionInput;
-  readonly factsByRef = new Map<string, Fact[]>();
-  readonly processes = new Map<string, ProcessEntry>();
-  /**
-   * The process (ref) of each flow node the facts know: every fact's ref,
-   * and the ids facts v1 only name (lane members, enclosing subprocesses,
-   * boundary hosts, data store readers and writers), so that a message flow
-   * to a collapsed subprocess or an intermediate none event is placed in its
-   * process.
-   */
-  readonly processOfRef = new Map<string, string>();
-  /** The enclosing (event) subprocess of an element, by ref. */
-  private readonly parentOf = new Map<string, string>();
-  /** Every fact ref and process ref of a model, by model key. */
-  private readonly refsOfModel = new Map<string, Set<string>>();
-  private readonly lanesOfRef = new Map<string, Set<string>>();
-  private readonly lanesOfProcess = new Map<string, Set<string>>();
   /** Open decisions (pair keys) at each ref. */
   private readonly openPairs = new Map<string, Set<string>>();
   readonly openProcesses: ReadonlySet<string>;
   /** The current unsure verdict on each process that has one, by process ref. */
   readonly unsure: ReadonlyMap<string, UnsureVerdict>;
-  /** Pair keys of relations a decision settles. */
+  /** The keys of the pairs decisions settle ({@link settledPairs}). */
   readonly settled: ReadonlySet<string>;
   /** Every relation that is not obsolete, at each of its two refs. */
-  readonly relationsAt = new Map<string, RelationRecord[]>();
-  /** The process (ref) of each pool a process fact names (`attrs.participantId`), by the pool's ref. */
-  readonly poolProcess = new Map<string, string>();
+  readonly relationsAt: ReadonlyMap<string, readonly RelationRecord[]>;
   /** The reported gap at each subject, one at most (`reportedGaps`). */
   readonly gapAt: ReadonlyMap<string, ReportedGap>;
   /** Live step generations each process is accepted on. */
@@ -320,88 +282,21 @@ export class OpenQuestionIndex {
   private readonly orgUnitNames = new Map<string, string>();
   /** The recorded answers by item id, oldest first. */
   private readonly answersById = new Map<string, OpenQuestionAnswer[]>();
+  /** The answers agents judge on (M6 S7). */
+  readonly heard: SubjectAnswers;
 
   constructor(input: OpenQuestionInput) {
+    super(input.projectFacts);
     this.input = input;
     for (const a of input.answers) {
       const list = this.answersById.get(a.questionId) ?? [];
       list.push(toOpenQuestionAnswer(a));
       this.answersById.set(a.questionId, list);
     }
-    for (const r of input.relations) {
-      for (const ref of new Set([r.fromRef, r.toRef])) {
-        const list = this.relationsAt.get(ref);
-        if (list) list.push(r);
-        else this.relationsAt.set(ref, [r]);
-      }
-    }
-    for (const model of input.projectFacts.models) {
-      const modelRefs = new Set<string>();
-      this.refsOfModel.set(model.modelKey, modelRefs);
-      for (const info of model.processes) {
-        modelRefs.add(info.ref);
-        this.processes.set(info.ref, {
-          ref: info.ref,
-          modelKey: model.modelKey,
-          info,
-          fact: undefined,
-          refs: new Set([info.ref]),
-        });
-      }
-      const at = (id: string) => `${model.modelKey}#${id}`;
-      // Flow nodes facts v1 only name: placed after the facts, which win.
-      const named: [string, string][] = [];
-      for (const f of model.facts) {
-        this.factsByRef.set(f.ref, [...(this.factsByRef.get(f.ref) ?? []), f]);
-        if (f.kind === 'process') {
-          const entry = this.processes.get(f.ref);
-          if (entry) entry.fact = f;
-          if (f.attrs.participantId !== undefined) {
-            this.poolProcess.set(at(f.attrs.participantId), f.ref);
-          }
-          continue;
-        }
-        if (f.processId === null) continue;
-        const process = at(f.processId);
-        const entry = this.processes.get(process);
-        if (!entry) continue;
-        const subprocess = f.attrs.subprocessId;
-        if (subprocess !== undefined) named.push([at(subprocess), process]);
-        if (f.kind === 'lane') {
-          const lanes = this.lanesOfProcess.get(process) ?? new Set<string>();
-          if (f.label !== '') lanes.add(f.label);
-          this.lanesOfProcess.set(process, lanes);
-          for (const id of f.attrs.flowNodeRefs ?? []) {
-            const ref = at(id);
-            const of = this.lanesOfRef.get(ref) ?? new Set<string>();
-            if (f.label !== '') of.add(f.label);
-            this.lanesOfRef.set(ref, of);
-            named.push([ref, process]);
-            // A lane of a subprocess lists that subprocess's elements.
-            if (subprocess !== undefined && ref !== at(subprocess)) {
-              this.parentOf.set(ref, at(subprocess));
-            }
-          }
-          continue;
-        }
-        modelRefs.add(f.ref);
-        entry.refs.add(f.ref);
-        this.processOfRef.set(f.ref, process);
-        if (subprocess !== undefined && f.ref !== at(subprocess)) {
-          this.parentOf.set(f.ref, at(subprocess));
-        }
-        if (f.attrs.attachedTo !== undefined) named.push([at(f.attrs.attachedTo), process]);
-        for (const id of [...(f.attrs.readBy ?? []), ...(f.attrs.writtenBy ?? [])]) {
-          named.push([at(id), process]);
-        }
-      }
-      for (const [ref, process] of named) {
-        if (!this.processOfRef.has(ref)) this.processOfRef.set(ref, process);
-      }
-    }
-
+    this.heard = new SubjectAnswers(this, input.answers, input.relations);
+    this.relationsAt = relationsByEnd(input.relations);
     this.gapAt = new Map((input.gaps ?? []).map((gap) => [gap.subject, gap]));
-    this.settled = new Set(input.relations.filter(settles).map((r) => pairKey(relationPair(r))));
+    this.settled = settledPairs(input.relations);
     const open = (ref: string, key: string) => {
       const keys = this.openPairs.get(ref) ?? new Set<string>();
       keys.add(key);
@@ -447,96 +342,6 @@ export class OpenQuestionIndex {
       ?.live.find(
         (a) => a.op === op && (a.elementId === elementId || a.viaElementId === elementId),
       );
-  }
-
-  /** The process (ref) a ref lies in: its own for a process ref; `undefined` when unknown. */
-  processOf(ref: string): string | undefined {
-    return this.processOfRef.get(ref) ?? (this.processes.has(ref) ? ref : undefined);
-  }
-
-  /**
-   * The ref that can carry a relation for a message flow end (M6 §4.8 a
-   * "Anchors of a pool's flows"): the end itself when it has a head fact,
-   * else its process (a flow node the facts name, through
-   * {@link processOfRef}; a pool, through the process fact naming it as its
-   * participant); `undefined` for an end without either (a flow between
-   * two boxes).
-   */
-  anchorOf(end: string): string | undefined {
-    if (this.factsAt(end).length > 0) return end;
-    return this.processOfRef.get(end) ?? this.poolProcess.get(end);
-  }
-
-  /**
-   * Whether a message flow end is a black box (a pool without a process), as
-   * far as facts v1 tell: neither an element with a fact, nor a flow node the
-   * facts name ({@link processOfRef}), nor a participant some process fact
-   * names ({@link poolProcess}).
-   */
-  isBlackBox(end: string): boolean {
-    return (
-      this.factsAt(end).length === 0 && !this.processOfRef.has(end) && !this.poolProcess.has(end)
-    );
-  }
-
-  /** The message flows of a ref's file with an end at it. */
-  messageFlowsAt(ref: string): MessageFlowInfo[] {
-    const model = this.input.projectFacts.models.find((m) => m.modelKey === this.modelOf(ref));
-    return (model?.messageFlows ?? []).filter((f) => f.from === ref || f.to === ref);
-  }
-
-  /** The message flows of a black box's file that end at it, as seen from their other end. */
-  boxFlows(box: string): BoxFlow[] {
-    const out: BoxFlow[] = [];
-    for (const flow of this.messageFlowsAt(box)) {
-      for (const [end, other, outgoing] of [
-        [flow.to, flow.from, true],
-        [flow.from, flow.to, false],
-      ] as const) {
-        if (end !== box) continue;
-        const anchor = other === box ? undefined : this.anchorOf(other);
-        out.push({ inside: other, outgoing, name: flow.name ?? flow.messageName, anchor });
-      }
-    }
-    return out;
-  }
-
-  /**
-   * The source version of an item by what it asks about (M6 §4.2, S5c-1):
-   * each ref with the kinds and fingerprints of its head facts (`-` without
-   * one), sorted, then the extras (what the question reads beyond the
-   * facts). A change elsewhere in the model keeps it; a change at these refs
-   * changes it.
-   */
-  factVersion(refs: Iterable<string>, extras: readonly string[] = []): string {
-    const facts = sorted(refs).map((ref) => {
-      const fps = this.factsAt(ref)
-        .map((f) => `${f.kind}:${f.fingerprint}`)
-        .sort(byCodePoint);
-      return `${ref}=${fps.length === 0 ? '-' : fps.join('+')}`;
-    });
-    return [facts.join(','), ...extras].join('|');
-  }
-
-  /**
-   * {@link factVersion} of a black box, which has no fact of its own (S5c-1):
-   * the facts at its message flows' other ends, the box and its flows' ends
-   * and names, in any order.
-   */
-  boxVersion(box: string, flows: readonly MessageFlowInfo[]): string {
-    const inside = flows.map((f) => (f.to === box ? f.from : f.to)).filter((r) => r !== box);
-    const keys = flows.map((f) => `${f.from}>${f.to}:${f.name ?? ''}:${f.messageName ?? ''}`);
-    return this.factVersion(inside, [`box=${box}`, ...keys.sort(byCodePoint)]);
-  }
-
-  /** The model key of a ref. */
-  modelOf(ref: string): string {
-    return parseRef(ref).modelKey;
-  }
-
-  /** The facts at a ref (several kinds may share one element). */
-  factsAt(ref: string): readonly Fact[] {
-    return this.factsByRef.get(ref) ?? [];
   }
 
   /** Whether a process has no documentation (nor one of white space only). */
@@ -816,6 +621,16 @@ export function openQuestionId(
   return `q-${digest.slice(0, 16)}`;
 }
 
+/** The draft's id, to look up what was recorded under it. */
+export const draftId = (d: Draft): string => d.id ?? openQuestionId(d.kind, d.subject, d.version);
+
+/**
+ * Whether answers about an element or process never reach an agent, which a
+ * client cannot tell: without a version nothing says that they still hold.
+ */
+const reachesNoAgent = (index: OpenQuestionIndex, subject: OpenQuestion['subject']): boolean =>
+  (subject.type === 'ref' || subject.type === 'process') && subjectVersion(index, subject) === null;
+
 /**
  * A draft as an open question: `answered` while a live outside mark names
  * its id (M6 S5c-1), with its answers (and the notes and withdrawn marks of
@@ -827,7 +642,7 @@ export function finish(
   draft: Draft,
   actionsOf: (item: OpenQuestion, index: OpenQuestionIndex) => OpenQuestion['actions'] = () => [],
 ): OpenQuestion {
-  const id = openQuestionId(draft.kind, draft.subject, draft.version);
+  const id = draftId(draft);
   const merged = [...(draft.merged ?? []), ...(draft.standsFor ?? [])].flatMap((q) =>
     index.answersOf(q.id).filter((a) => !isLiveMark(a)),
   );
@@ -842,6 +657,7 @@ export function finish(
     source: draft.source,
     group: groupOf(draft.kind, { source: draft.source, proposed: draft.proposed === true }),
     subject: draft.subject,
+    ...(reachesNoAgent(index, draft.subject) ? { agentsNever: true as const } : {}),
     subjectLabel: draft.subjectLabel,
     modelKeys: sorted(draft.modelKeys),
     text: draft.text,
@@ -865,7 +681,10 @@ export function finish(
  * of {@link Draft.merged} and {@link Draft.standsFor}. A note for a merged
  * question keeps that question, under the id the item's own note would have,
  * so it stays on the item when the agent's part goes; on a relation or
- * placement it becomes the note there and answers the item's question.
+ * placement it becomes the note there and answers the item's question. A note
+ * on an unsure item keeps the item's own question under the id of the one it
+ * stands in for: agents read it as a word on the placement, which it answers,
+ * and not as one on the whole process.
  *
  * @param givenTo the notes that answer a question, on whichever item they were recorded
  */
@@ -875,7 +694,8 @@ export function answerPlaces(
   givenTo: (asked: AskedQuestion) => readonly OpenQuestionAnswer[],
 ): AnswerPlace[] {
   const { merged = [], standsFor = [] } = draft;
-  const own = standsFor[0] ?? question;
+  const { kind, text, subject } = question;
+  const own: AskedQuestion = { id: standsFor[0]?.id ?? question.id, kind, text, subject };
   const notes = question.answers.filter((a) => a.role === 'note');
   return [
     { sentTo: question.id, question, noteUnder: own, given: notes },

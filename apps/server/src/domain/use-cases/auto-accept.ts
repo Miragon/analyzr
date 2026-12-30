@@ -85,7 +85,7 @@ import {
 import { DomainError } from '../errors.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { modelOf } from '../judgements.ts';
-import { requeueNotedRelations } from '../rejudge.ts';
+import { requeueMarksBack, requeueNotedRelations } from '../rejudge.ts';
 import { policy } from '../policy.ts';
 import type {
   AutoAcceptRuleHead,
@@ -99,6 +99,7 @@ import type {
 } from '../ports.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { currentStances, recomputeStatus, type StanceView } from '../status.ts';
+import { loadSubjectAnswers } from '../subject-answers.ts';
 import { isOpenDerivedCall, preTrustAcceptances, trustByModel } from '../trust.ts';
 import { loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { byPlacement, recomputePlacementStatus } from '../value-chain/placement-state.ts';
@@ -205,6 +206,7 @@ async function loadRelations(
       relations: records,
       histories,
       noLinks: await tx.noLinks.listHistory(projectId),
+      answers: await loadSubjectAnswers(tx, projectId, { relations: records }),
       heads: await tx.revisions.headHashes(projectId),
       procedure,
       // What a rule for derived calls reads of a caller (M6 S2c-3) and every rule of an
@@ -245,6 +247,7 @@ async function loadChains(
         live: state.live,
         rows: inputs.rows,
         hashOf: (ref) => inputs.hashOf(ref),
+        answers: inputs.answers,
         chainDigest: inputs.hashContext.chainDigest,
         processDigests: inputs.hashContext.processDigests,
         procedure,
@@ -1017,9 +1020,16 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
           }
         }
         // A lost judgement is judged again (as a withdrawn pipeline proposal is), and so is one a
-        // human noted while the acceptance settled its pair (M6 S5b).
+        // human noted while the acceptance settled its pair (M6 S5b), and one that an outside mark
+        // touches which was silent as long as the acceptance stood (S7).
         if (lostModels.size > 0) await requeueAfterLoss(tx, actor, project.id, lostModels);
         await requeueNotedRelations(tx, actor, project.id, revoked, procedureOf('relation'));
+        const ids = new Set<string>(revoked.map((r) => r.id));
+        const accepted = relations.filter((r) => ids.has(r.id));
+        await requeueMarksBack(tx, deps, actor, project.id, accepted, {
+          relations: procedureOf('relation'),
+          placements: procedureOf('placement'),
+        });
         if (placementsRevoked) {
           await queuePlacementTasks(
             tx,

@@ -4,8 +4,9 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 /**
  * After an action the item leaves the list (or turns „Erledigt
  * (außerhalb)“), and the focus moves to the next item (M6 §4.8 a): its
- * primary action, else its first action, else the item itself; after the
- * last item to the one before; in an empty list to `fallback`. The order is
+ * primary action, else its first action, a done item's „Markierung
+ * zurücknehmen“, else the item itself; after the last item to the one
+ * before; in an empty list to `fallback`. The order is
  * the one shown when the action started: the item may already be gone from
  * the current render when its action reports back.
  */
@@ -40,7 +41,7 @@ export function useActionFocus(
               '[data-testid="question-action"][data-primary="true"]',
             ) ??
             item.querySelector<HTMLElement>(
-              '[data-testid="question-actions"] button, [data-testid="question-actions"] a',
+              '[data-testid="question-actions"] button, [data-testid="question-actions"] a, [data-testid="question-withdraw-mark"]',
             ) ??
             item;
           target.focus();

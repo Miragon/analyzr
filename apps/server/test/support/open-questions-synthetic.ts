@@ -179,6 +179,7 @@ export function noLink(n: number, from: Ref, to: Ref, reason: string): StoredNoL
     seq: 200 + n,
     handle: 'agent:claude',
     origin: from.split('#')[0] ?? '',
+    factsCurrent: true,
     current: true,
     createdAt: AT,
   };

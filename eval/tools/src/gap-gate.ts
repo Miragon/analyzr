@@ -9,9 +9,10 @@
 // not weigh as much as one with twenty. The four measures:
 //
 //   measure          landscape      numerator                       denominator
-//   plantsReported   gap landscape  counting plants reported (a     counting plants
+//   plantsNoticed    gap landscape  counting plants reported (a     counting plants
 //                                   fitting gap or a                × runs
-//                                   `missing-info` no-link)
+//                                   `missing-info` no-link), or
+//                                   linked all the same
 //   falseGaps        base           gaps neither planted nor        stored gaps
 //                                   natural
 //   missingInfo      base           pairs no-linked `missing-info`  pairs no-linked
@@ -23,8 +24,8 @@
 // of them: `notCounted` shows how many were reported all the same.
 //
 // No gap means none is false, and no no-link that none is one too many: an
-// empty denominator of these two meets its limit. A gate is `open` until the
-// owner confirms the thresholds: it shows the measures, never counts as
+// empty denominator of these two meets its limit. A gate whose thresholds the
+// owner has not confirmed is `open`: it shows the measures, never counts as
 // passed and fails nothing.
 import type { GapScore } from './gap-score.ts';
 import { MAX_RECALL_DROP, MIN_LIVE_RUNS, isLiveRun } from './live-gate.ts';
@@ -33,8 +34,8 @@ import { formatRatio } from './score.ts';
 export interface GapThresholds {
   /** The owner said yes to these numbers. Until then the gate stays open. */
   confirmed: boolean;
-  /** At least this share of the counting plants reported. */
-  plantsReported: number;
+  /** At least this share of the counting plants reported, or their pair proposed all the same. */
+  plantsNoticed: number;
   /** At most this share of the gaps on the base false. */
   falseGaps: number;
   /** At most this share of the no-links on the base coded `missing-info`. */
@@ -43,10 +44,10 @@ export interface GapThresholds {
   recallDrop: number;
 }
 
-/** The proposed thresholds (M6 §8 "S7 step 6 as delivered"); the owner confirms or changes them after the first runs. */
+/** The owner's thresholds (decision 63 (1), after the first three runs on each landscape). */
 export const GAP_THRESHOLDS: GapThresholds = {
-  confirmed: false,
-  plantsReported: 0.8,
+  confirmed: true,
+  plantsNoticed: 0.8,
   falseGaps: 0.15,
   missingInfo: 0.1,
   recallDrop: MAX_RECALL_DROP,
@@ -74,7 +75,12 @@ export interface GapGate {
   status: GapGateStatus;
   /** Live runs on each landscape. */
   runs: { gaps: number; base: number };
+  /** Counting plants reported, over the runs. */
   plantsReported: GapMeasure;
+  /** Counting plants not reported whose pair was proposed all the same, over the runs. */
+  plantsLinked: number;
+  /** Both together: whoever finds the pair has no gap to report. */
+  plantsNoticed: GapMeasure;
   /** The plants that do not count, over the runs: no measure, so no limit. */
   notCounted: GapScore['notCounted'];
   falseGaps: GapMeasure;
@@ -100,6 +106,9 @@ export const formatMeasure = (m: GapMeasure): string => `${m.count}/${m.of} (${m
 /** `also 2/6 not counted`: the plants that do not count, reported of listed; without a ratio, since it is no measure. */
 export const formatNotCounted = (n: GapScore['notCounted']): string => `also ${n.reported}/${n.listed} not counted`;
 
+/** `2 more linked`: the plants not reported whose pair was proposed all the same. */
+export const formatLinked = (n: number): string => `${n} more linked`;
+
 /** `3.2 points`, negative when the gap landscape's recall is higher; `–` without runs on both. */
 export const formatDrop = (drop: number | null): string => (drop === null ? '–' : `${(drop * 100).toFixed(1)} points`);
 
@@ -120,13 +129,15 @@ export function gapGates(scores: readonly GapScore[], thresholds: GapThresholds 
       listed: sum(onGaps, (s) => s.notCounted.listed),
       reported: sum(onGaps, (s) => s.notCounted.reported),
     };
+    const plantsLinked = sum(onGaps, (s) => s.plantsLinked);
+    const plantsNoticed = measure(plantsReported.count + plantsLinked, plantsReported.of);
     const falseGaps = measure(sum(onBase, (s) => s.false.length), sum(onBase, (s) => s.gaps));
     const missingInfo = measure(sum(onBase, (s) => s.missingInfo.pairs), sum(onBase, (s) => s.missingInfo.noLinks));
 
     const missed: string[] = [];
     const t = thresholds;
-    if (plantsReported.ratio !== null && plantsReported.ratio < t.plantsReported - EPSILON) {
-      missed.push(`planted gaps reported ${formatMeasure(plantsReported)}, at least ${percent(t.plantsReported)} wanted`);
+    if (plantsNoticed.ratio !== null && plantsNoticed.ratio < t.plantsNoticed - EPSILON) {
+      missed.push(`planted gaps reported or linked ${formatMeasure(plantsNoticed)}, at least ${percent(t.plantsNoticed)} wanted`);
     }
     if (falseGaps.ratio !== null && falseGaps.ratio > t.falseGaps + EPSILON) {
       missed.push(`false gaps ${formatMeasure(falseGaps)}, at most ${percent(t.falseGaps)} allowed`);
@@ -151,6 +162,8 @@ export function gapGates(scores: readonly GapScore[], thresholds: GapThresholds 
       status: !t.confirmed ? 'open' : missed.length > 0 ? 'fail' : incomplete.length > 0 ? 'incomplete' : 'pass',
       runs: { gaps: onGaps.length, base: onBase.length },
       plantsReported,
+      plantsLinked,
+      plantsNoticed,
       notCounted,
       falseGaps,
       missingInfo,
@@ -181,7 +194,7 @@ const STATUS: Record<GapGateStatus, string> = {
 export function formatGapGate(g: GapGate): string {
   const head =
     `gap gate ${gapGateLabel(g)}: ${STATUS[g.status]}; ${g.runs.gaps} and ${g.runs.base} runs; ` +
-    `planted reported ${formatMeasure(g.plantsReported)}, ${formatNotCounted(g.notCounted)}, ` +
+    `planted reported ${formatMeasure(g.plantsReported)}, ${formatLinked(g.plantsLinked)}, ${formatNotCounted(g.notCounted)}, ` +
     `false ${formatMeasure(g.falseGaps)}, missing-info ${formatMeasure(g.missingInfo)}, ` +
     `recall over the shared pairs ${formatMeasure(g.recall.gaps)} against ${formatMeasure(g.recall.base)}, ${formatDrop(g.recall.drop)} lower`;
   return [head, ...g.missed, ...g.incomplete].map((line, i) => (i === 0 ? line : `  - ${line}`)).join('\n');

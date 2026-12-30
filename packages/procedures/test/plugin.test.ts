@@ -35,9 +35,13 @@ const RELEASED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     // the claim's bounds, `deferred`, `name-fan-out`, the 200 relations of a submission and a
     // derived caller's proposed call (HANDOFF §4 decision 40)
     '0.2.1': '6811639def79162759ef46c45934c1311ddc5128850dcfd886e70697a300daf5',
+    // gaps, `missing-info`, people's answers in the claim and models that are not executed (M6 S7)
+    '0.3.0': '600ffb8eba550a89704d303e26b3256cb64ecac460cd116d87e24590801a21b9',
   },
   'analyzr-placements': {
     '0.1.0': '6fcb9822b2683eb9032eba93f3114854decdb948599791f0452ce65253e27ffb',
+    // why an agent is unsure, the step it misses, and people's answers in the claim (M6 S7)
+    '0.2.0': '0c964074bc22ab74180ce16f98c5e9d5888b01fcf519ba6dc7a1aa68a3288553',
   },
 };
 
@@ -55,6 +59,10 @@ const PLUGIN_RELEASES: Readonly<Record<string, Readonly<Record<string, string>>>
   '0.3.1': {
     relations: RELEASED['analyzr-relations']?.['0.2.1'] ?? '',
     placements: RELEASED['analyzr-placements']?.['0.1.0'] ?? '',
+  },
+  '0.4.0': {
+    relations: RELEASED['analyzr-relations']?.['0.3.0'] ?? '',
+    placements: RELEASED['analyzr-placements']?.['0.2.0'] ?? '',
   },
 };
 

@@ -53,11 +53,11 @@ export const RelationProvenance = z
 export type RelationProvenance = z.infer<typeof RelationProvenance>;
 
 /**
- * A live, current no-link of an agent on a relation's typed pair (CONCEPT §3
- * "judge each pair once"): an objection the reviewer sees next to the
- * proposals. Current: judged on the head versions of both models under the
- * procedure claims name now. One a human note outdated (M6 S5b) stays until
- * the pair is judged again: a note must not make accepting easier.
+ * A live no-link of an agent on a relation's typed pair (CONCEPT §3 "judge
+ * each pair once"), judged on the head versions of both models: an objection
+ * the reviewer sees next to the proposals. One a human note (M6 S5b), an
+ * answer to an open question or a new procedure version (M6 S7) outdated
+ * stays until the pair is judged again: neither may make accepting easier.
  */
 export const RelationNoLink = z
   .object({
@@ -93,7 +93,7 @@ export const Relation = z
     /** Who the current status rests on: `rule`, `agent` or `human` (= `provenance.sourceKind`). */
     source: orNull(SourceKind),
     provenance: orNull(RelationProvenance),
-    /** Live, current agent no-links on the same `(type, from, to)`, oldest first. */
+    /** Live agent no-links on the same `(type, from, to)` and the head versions, oldest first. */
     noLinks: z.array(RelationNoLink),
     updatedAt: Timestamp,
   })
@@ -105,7 +105,7 @@ export type Relation = z.infer<typeof Relation>;
  * stands (M6 S2c, the trust rule): a call the rule tier only proposed
  * (status `proposed`, tier `key`, `attrs.match` {@link DERIVED_CALLER_MATCH})
  * with nothing a reviewer must read first, so no agent's question on the
- * proposal its status rests on and no current no-link (the web's bulk flags
+ * proposal its status rests on and no no-link on the pair (the web's bulk flags
  * for such a call; no name flag applies to it). Every number behind
  * „Gesammelt annehmen“ counts these: the web's (mirrored in
  * apps/web/src/lib/review.ts `isBulkCall`), the system rule card's and
@@ -145,9 +145,10 @@ export type RelationQuery = z.infer<typeof RelationQuery>;
 /**
  * A live, current agent no-link of the project (CONCEPT §3 "judge each pair
  * once"): an agent judged the typed pair and found it unrelated, on the head
- * versions of both models under the procedure claims name now (as
- * {@link RelationNoLink}, which shows only the no-links on a pair that also
- * has a relation). Read-only: reviewers see what agents ruled out.
+ * versions of both models under the procedure claims name now. Read-only:
+ * reviewers see what agents ruled out. {@link RelationNoLink} shows those on
+ * a pair that also has a relation, there also under an earlier procedure
+ * until the pair is judged again.
  */
 export const NoLink = z
   .object({

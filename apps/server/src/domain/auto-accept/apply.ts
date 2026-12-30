@@ -4,8 +4,9 @@
  * submit, `proposeRelation`, placements `propose`), inside its transaction,
  * under the project lock, after the write's result was computed (results
  * report the state before the rules ran). It evaluates only the proposals
- * this write recorded, never older ones (rules are not retroactive), and is a
- * no-op after one query when the project has no enabled rule of the kind.
+ * this write recorded, never older ones (rules are not retroactive), nor one
+ * that takes the place of an open one on the same facts ({@link wasOpen}), and
+ * is a no-op after one query when the project has no enabled rule of the kind.
  *
  * The fifth write path (M6 S2c-3, decision 24.2's extension): after every
  * head change's recompute (ingest, amendment writes and withdrawals) and a
@@ -42,6 +43,7 @@ import type { ProposalContext } from '../proposals.ts';
 import type { DerivedProposal } from '../recompute.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
 import { currentStances, sameProcedure } from '../status.ts';
+import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { placementKey } from '../value-chain/placement-state.ts';
 import type { PlacementContext } from '../value-chain/placements.ts';
 import { trustByModel } from '../trust.ts';
@@ -53,7 +55,9 @@ import {
   evaluateRelationAutoAccept,
   hasReconstructedEndpoint,
   isDerivedCallProposal,
+  isAgentProposal,
   triggerOf,
+  wasOpen,
   type AutoAcceptRuleRev,
 } from './evaluate.ts';
 import { recordPlacementAutoAccept, recordRelationAutoAccept, type Cause } from './record.ts';
@@ -155,9 +159,6 @@ export interface RelationTrigger {
   assertion: AssertionRecord;
 }
 
-const isAgentProposal = (a: { sourceKind: string; kind: string }) =>
-  a.sourceKind === 'agent' && a.kind === 'proposal';
-
 const byNaturalKey = (a: RelationRecord, b: RelationRecord): number =>
   byCodePoint(a.type, b.type) || byCodePoint(a.fromRef, b.fromRef) || byCodePoint(a.toRef, b.toRef);
 
@@ -198,11 +199,13 @@ export async function autoAcceptDerivedCalls(
   const byId = new Map(records.map((r) => [r.id as string, r]));
   const histories = byRelation<AssertionRecord>(await tx.assertions.listForProject(projectId));
   const trust = trustByModel(await tx.revisions.headTrustRows(projectId));
+  const projectFacts = await tx.facts.headProjectFacts(projectId);
+  const answers = await loadSubjectAnswers(tx, projectId, { projectFacts, relations: records });
   const ctx: ProposalContext = {
     tx,
     projectId,
     actor,
-    fps: headFingerprints(await tx.facts.headProjectFacts(projectId)),
+    fps: headFingerprints(projectFacts),
     relations: new Map(records.map((r) => [naturalKey(r.type, r.fromRef, r.toRef), r])),
     histories,
     declared: null,
@@ -236,6 +239,7 @@ export async function autoAcceptDerivedCalls(
       history,
       trigger: triggerOf(a, live, derivedCallView(relation.fromRef, trust)),
       liveNoLinks: noLinks.get(key) ?? 0,
+      answered: answers.touching({ from: relation.fromRef, to: relation.toRef }),
       competingCall: [...ctx.relations.values()].some((r) => competesWithCall(relation, r)),
       reconstructedEndpoint: hasReconstructedEndpoint([relation.fromRef, relation.toRef], trust),
       rules,
@@ -260,13 +264,19 @@ export async function autoAcceptDerivedCalls(
  *
  * @param opts.procedure the procedure relations claims name (a pipeline proposal's currency)
  * @param opts.heads the head `facts_hash` per model key, if loaded
+ * @param opts.answers the answers to open questions, if loaded
  * @param opts.by the causer (default: the context's actor)
  * @returns the relations accepted
  */
 export async function autoAcceptRelations(
   ctx: ProposalContext,
   triggers: readonly RelationTrigger[],
-  opts: { procedure: DeclaredProcedure; heads?: ReadonlyMap<string, string>; by?: Cause },
+  opts: {
+    procedure: DeclaredProcedure;
+    heads?: ReadonlyMap<string, string>;
+    answers?: SubjectAnswers;
+    by?: Cause;
+  },
 ): Promise<RelationRecord[]> {
   const agentTriggers = triggers.filter(
     (t) => t.relation.type !== 'manual' && isAgentProposal(t.assertion),
@@ -275,6 +285,7 @@ export async function autoAcceptRelations(
   const rules = await enabledRules(ctx.tx, ctx.projectId, 'relation');
   if (rules.length === 0) return [];
   const heads = opts.heads ?? (await ctx.tx.revisions.headHashes(ctx.projectId));
+  const answers = opts.answers ?? (await loadSubjectAnswers(ctx.tx, ctx.projectId));
   const trust = trustByModel(await ctx.tx.revisions.headTrustRows(ctx.projectId));
   const pairs = agentTriggers.map((t) => ({
     type: t.relation.type as 'call' | 'message' | 'signal' | 'trigger',
@@ -315,6 +326,7 @@ export async function autoAcceptRelations(
     const history = ctx.histories.get(relation.id) ?? [];
     const live = currentStances(history).some((a) => a.id === t.assertion.id);
     const a = t.assertion;
+    if (wasOpen(history, a, (e) => e.fromHash === a.fromHash && e.toHash === a.toHash)) continue;
     const current =
       live &&
       (a.submissionId === null ||
@@ -329,6 +341,7 @@ export async function autoAcceptRelations(
       history,
       trigger: triggerOf(a, current, null, agentUploadedCaller(relation, trust)),
       liveNoLinks: noLinks.get(key) ?? 0,
+      answered: answers.touching({ from: relation.fromRef, to: relation.toRef }),
       competingCall: relation.type === 'call' && (await competing(relation)),
       reconstructedEndpoint: hasReconstructedEndpoint([relation.fromRef, relation.toRef], trust),
       rules,
@@ -359,6 +372,8 @@ export interface PlacementAutoAcceptInputs {
   priorRows: ReadonlyMap<string, { principalId: PrincipalId; outcome: string; inputHash: string }>;
   /** The live generation of each step element. */
   live: ReadonlyMap<string, number>;
+  /** What people answered to open questions (M6 S7). */
+  answers: Pick<SubjectAnswers, 'touchingProcess'>;
   /** The causer (default: the context's actor). */
   by?: Cause;
 }
@@ -401,6 +416,11 @@ export async function autoAcceptPlacements(
     const placement = ctx.placements.get(key) ?? t.placement;
     const history = ctx.histories.get(placement.id) ?? [];
     const a = t.assertion;
+    // Also where a neighbour was placed since: the digests know nothing of it, and what a person
+    // has on their list a rule leaves there.
+    if (wasOpen(history, a, (e) => e.stepHash === a.stepHash && e.processHash === a.processHash)) {
+      continue;
+    }
     const live = currentStances(history).some((s) => s.id === a.id);
     const current =
       live &&
@@ -417,6 +437,7 @@ export async function autoAcceptPlacements(
       stepLive: inputs.live.get(placement.elementId) === placement.generation,
       processPlacements,
       trigger: triggerOf(a, current),
+      answered: inputs.answers.touchingProcess(placement.processRef),
       priorVerdict: prior
         ? {
             principalId: prior.principalId,

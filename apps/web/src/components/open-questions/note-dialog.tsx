@@ -1,5 +1,6 @@
 import type { OpenQuestion, OpenQuestionAnswerTarget } from '@analyzr/client';
 import { PERSONAL_DATA_HINT, personalDataWarnings } from '@analyzr/contracts/personal-data';
+import { useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { InfoIcon, MessageSquarePlusIcon, NotebookPenIcon, TriangleAlertIcon } from 'lucide-react';
 import { useId, useMemo, useState, type FormEvent } from 'react';
@@ -33,7 +34,10 @@ import {
   notesBeforeText,
   personalDataFindings,
   personalDataHint,
+  reachesAgents,
+  repeatedBeforeAgents,
 } from '@/lib/open-question-answers';
+import { valueChainQuery } from '@/lib/queries';
 import { toast } from '@/lib/toast';
 
 import type { NoteDialogState } from './use-note-dialog';
@@ -98,6 +102,7 @@ export function NoteDialog({
         {question ? (
           <NoteForm
             key={state.round}
+            project={project}
             question={question}
             pending={answer.isPending}
             onCancel={onClose}
@@ -130,7 +135,12 @@ export function NoteDialog({
                               question.kind === 'held'
                                 ? 'Antwort schon gespeichert'
                                 : 'Notiz schon gespeichert',
-                            description: 'Derselbe Text steht schon an der Frage; nichts geändert.',
+                            description: [
+                              'Derselbe Text steht schon an der Frage; nichts geändert.',
+                              repeatedBeforeAgents(result.answer, result.question),
+                            ]
+                              .filter((part) => part !== null)
+                              .join(' '),
                           },
                     );
                   },
@@ -158,11 +168,13 @@ export function NoteDialog({
 }
 
 function NoteForm({
+  project,
   question,
   pending,
   onCancel,
   onSubmit,
 }: {
+  project: string;
   question: OpenQuestion;
   pending: boolean;
   onCancel: () => void;
@@ -183,6 +195,13 @@ function NoteForm({
     answer,
   );
   const empty = text.trim() === '';
+  // Whether agents place processes at all: known where the page shows the chain's count, else
+  // (the model view) asked once, and only for a note that could touch a placement.
+  const chain = useQuery({
+    ...valueChainQuery(project),
+    enabled: reachesAgents(question),
+    staleTime: Infinity,
+  });
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -287,7 +306,7 @@ function NoteForm({
 
       <p className="flex items-start gap-2 text-sm text-muted-foreground" data-testid="note-effect">
         <InfoIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span>{noteEffectText(question)}</span>
+        <span>{noteEffectText(question, chain.data != null)}</span>
       </p>
 
       {error ? (

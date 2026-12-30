@@ -208,9 +208,12 @@ test('after the agent: no stage line, the agent’s doubts in „Ohne Schritt“
   await expect(items).toHaveCount(Math.min(after.unsure.length, 8));
   const first = after.unsure[0];
   const item = section.locator(`[data-process="${first?.process ?? ''}"]`);
-  await expect(item.getByTestId('unsure-reason')).toHaveText(
-    `Agent unsicher: ${first?.reason ?? ''}`,
+  const reason = item.getByTestId('unsure-reason');
+  // the agent says which kind of doubt it is (M6 S7)
+  await expect(reason).toContainText(
+    /^Agent unsicher \((kein Schritt passt|mehrere Schritte passen|Prozess unklar)\): /,
   );
+  await expect(reason).toContainText(first?.reason ?? '');
   await expect(item.locator('details')).toContainText(AGENT);
   await item.scrollIntoViewIfNeeded();
   await shot(page, 'm4-14-agent-unsure');

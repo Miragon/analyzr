@@ -13,7 +13,7 @@ import {
   Undo2Icon,
   UsersIcon,
 } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ToneBadge } from '@/components/badges';
 import { ContactHint } from '@/components/contact-hint';
@@ -22,7 +22,11 @@ import { Principal } from '@/components/review/provenance';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { formatDate, formatDateTime } from '@/lib/labels';
-import { ANSWER_TARGET_LABELS, answersSummaryText } from '@/lib/open-question-answers';
+import {
+  ANSWER_TARGET_LABELS,
+  answersSummaryText,
+  repeatedBeforeAgents,
+} from '@/lib/open-question-answers';
 import {
   OPEN_QUESTION_KINDS,
   OPEN_QUESTION_STATES,
@@ -41,6 +45,7 @@ import type { RefResolver } from '@/lib/refs';
 
 import { withdrawMark } from './action-feedback';
 import { QuestionActions, type QuestionActor } from './question-actions';
+import { useActionFocus } from './use-action-focus';
 
 /** A link to where a {@link QuestionLink} leads: the review screen, the chain or the model view. */
 function PlaceLink({
@@ -427,23 +432,28 @@ export function QuestionItem({
 /**
  * A done item (UX-SIMPLIFICATION.md §3.3 item 9): one line „Außerhalb der
  * Landschaft · <Notiz>“ with the subject, and „Markierung zurücknehmen“ for
- * reviewers. Shown under „Erledigte zeigen“.
+ * reviewers, who also read here that a mark from before agents saw answers
+ * reaches none (S7). Shown under „Erledigte zeigen“.
  */
-export function DoneItem({
+function DoneItem({
   q,
   project,
   canWithdraw,
   currentModel,
+  onSettled,
 }: {
   q: OpenQuestion;
   project: string;
   canWithdraw: boolean;
-  currentModel?: string;
+  currentModel: string | undefined;
+  /** The withdrawal ended, well or not, and the questions are loaded again. */
+  onSettled: (q: OpenQuestion, button: HTMLElement) => void;
 }) {
   const subjectId = useId();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const mark = q.answers.find((a) => a.role === 'outside-mark' && a.withdrawal === null);
+  const hint = canWithdraw ? repeatedBeforeAgents(mark, q) : null;
   return (
     <li
       data-testid="open-question"
@@ -478,14 +488,26 @@ export function DoneItem({
           disabled={busy}
           aria-describedby={subjectId}
           data-testid="question-withdraw-mark"
-          onClick={() => {
+          onClick={(event) => {
+            const button = event.currentTarget;
             setBusy(true);
-            void withdrawMark(queryClient, project, q.id, mark.id).finally(() => setBusy(false));
+            void withdrawMark(queryClient, project, q.id, mark.id).finally(() => {
+              setBusy(false);
+              onSettled(q, button);
+            });
           }}
         >
           {busy ? <Spinner data-icon="inline-start" /> : <Undo2Icon data-icon="inline-start" />}
           Markierung zurücknehmen
         </Button>
+      ) : null}
+      {hint ? (
+        <p
+          className="basis-full text-xs text-muted-foreground"
+          data-testid="question-before-agents"
+        >
+          {hint}
+        </p>
       ) : null}
     </li>
   );
@@ -571,5 +593,76 @@ export function ClosedGroup({
       </summary>
       {open ? <div className="mt-2">{children}</div> : null}
     </details>
+  );
+}
+
+/**
+ * „Erledigte zeigen“ of the tab and the model view: the done items
+ * ({@link DoneItem}), closed. A mark taken back takes its line away and with
+ * it the focus, so the focus moves on (S7): to the next line's button, else
+ * the one before, else the group's summary, and with the group gone to
+ * `emptiedFocusId`, as after the last card.
+ */
+export function DoneGroup({
+  items,
+  project,
+  canWithdraw,
+  currentModel,
+  testId,
+  defaultOpen = false,
+  emptiedFocusId,
+}: {
+  items: readonly OpenQuestion[];
+  project: string;
+  canWithdraw: boolean;
+  currentModel?: string;
+  testId: string;
+  defaultOpen?: boolean;
+  emptiedFocusId: string;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const ids = useMemo(() => items.map((q) => q.id), [items]);
+  const moveOn = useActionFocus(
+    ids,
+    list,
+    useCallback(
+      () =>
+        document.querySelector<HTMLElement>(`[data-testid="${testId}"] > summary`) ??
+        document.getElementById(emptiedFocusId),
+      [testId, emptiedFocusId],
+    ),
+  );
+  // Once the list shows what came back: the query tells its observers in a timeout of its own.
+  const settled = (q: OpenQuestion, button: HTMLElement) =>
+    setTimeout(() =>
+      requestAnimationFrame(() => {
+        // Somebody went on meanwhile.
+        if (document.activeElement !== document.body) return;
+        // Still there: the withdrawal failed, or another mark counts. The browser took the
+        // focus from the button while it was disabled.
+        if (button.isConnected) button.focus();
+        else moveOn(q);
+      }),
+    );
+  return (
+    <ClosedGroup
+      title="Erledigte zeigen"
+      count={items.length}
+      testId={testId}
+      defaultOpen={defaultOpen}
+    >
+      <ul ref={list} className="flex flex-col gap-1.5" aria-label="Erledigt">
+        {items.map((q) => (
+          <DoneItem
+            key={q.id}
+            q={q}
+            project={project}
+            canWithdraw={canWithdraw}
+            currentModel={currentModel}
+            onSettled={settled}
+          />
+        ))}
+      </ul>
+    </ClosedGroup>
   );
 }

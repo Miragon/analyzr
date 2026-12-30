@@ -13,7 +13,8 @@
 // findings with a ref in the model, the model's `claim-bound` among them,
 // and `bounds.pairsOmitted`. It
 // leaves out the judge-once lists (`judged`, `skip`), which depend on the
-// order tasks are claimed in, and the server's bound on `compatible`
+// order tasks are claimed in, what only a used project has (`answers`, a
+// declared `model.derived`), and the server's bound on `compatible`
 // candidates (no corpus model comes near it). Ids are fixed placeholders of
 // the real length. The server's unit test `claim-estimate.test.ts` requires
 // the same input from `renderClaimInput` for every model of nordwind-handel
@@ -272,7 +273,12 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
       revisionId: ESTIMATE_REVISION_ID,
       rev: 1,
       engine: src.engine,
-      processes: processes.map((p) => ({ processId: p.processId, name: p.name, participantName: p.participantName })),
+      processes: processes.map((p) => ({
+        processId: p.processId,
+        name: p.name,
+        participantName: p.participantName,
+        isExecutable: p.isExecutable,
+      })),
     },
     facts: (own?.facts ?? []).map(compactFact),
     candidates,

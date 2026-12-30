@@ -241,7 +241,7 @@ export function isDerivedCall(
 
 /**
  * Such a call that the bulk accept takes as it stands (M6 S2c-2): no flag of
- * the bulk dialog, so no agent's question and no current no-link (no name
+ * the bulk dialog, so no agent's question and no no-link on the pair (no name
  * flag applies to it, {@link bulkFlags}; it needs no facts). Every number
  * behind „Gesammelt annehmen“ counts these („Übersicht“, „Hochladen“ › „Als
  * Nächstes“, and the dialog's selection when `?bulk=calls` opens it), as do

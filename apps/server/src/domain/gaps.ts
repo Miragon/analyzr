@@ -18,7 +18,8 @@ import {
   type SubmissionGaps,
 } from '@analyzr/contracts';
 
-import type { SubmittedGaps } from './ports.ts';
+import type { ClaimView, CurrentAnalysis } from './ports.ts';
+import type { SubjectAnswers } from './subject-answers.ts';
 
 /** A gap of a stored submission that „Offene Fragen“ asks. */
 export interface ReportedGap {
@@ -33,6 +34,8 @@ export interface ReportedGap {
   handle: string;
   /** Seq of the submission's `analysis.done` event. */
   seq: number;
+  /** What people had said that the claim behind it showed. */
+  view: ClaimView;
 }
 
 /**
@@ -117,19 +120,33 @@ function outcomesOf(results: readonly SubmissionGaps['items'][number]['result'][
  * under the procedure claims name now): the stored items at their subjects
  * ({@link gapSubjects} of `models`, the head facts), the newest per subject,
  * none of a principal whose token was revoked. A later submission
- * that names a subject again replaces its gap; one that does not leaves it,
+ * that names a subject again replaces its gap. One that does not leaves it,
  * since an analysis under unchanged facts and procedure is offered only what
- * is not judged yet and says nothing about the rest.
+ * is not judged yet and says nothing about the rest, unless its claim showed
+ * an answer there that counts and that the gap's own claim did not show: that
+ * agent read it and misses nothing any more ({@link SubjectAnswers.shownAtGap}).
+ * By what the claims showed, not by time: an answer given while the agent
+ * wrote the gap down is older than the gap, and nobody had seen it. A mark
+ * taken back counts no more, so the gap it ended is asked again.
  */
 export function reportedGaps(
-  submissions: readonly SubmittedGaps[],
+  submissions: readonly CurrentAnalysis[],
   models: readonly ModelFacts[],
+  answers: SubjectAnswers,
 ): ReportedGap[] {
   const bySubject = new Map<string, ReportedGap>();
+  // Their subjects by model: an analysis ends gaps of its own model only.
+  const subjectsOf = new Map<string, Set<string>>();
+  const facts = new Map(models.map((m) => [m.modelKey, m]));
   for (const s of [...submissions].sort((a, b) => a.seq - b.seq)) {
-    if (s.revoked || !Array.isArray(s.items)) continue;
+    if (s.revoked) continue;
+    for (const subject of (answers.none ? undefined : subjectsOf.get(s.modelKey)) ?? []) {
+      const gap = bySubject.get(subject);
+      if (gap && answers.shownAtGap(s, gap.view, gap)) bySubject.delete(subject);
+    }
+    if (s.outcomes === null || !Array.isArray(s.items)) continue;
     const items: readonly unknown[] = s.items;
-    const subjects = gapSubjects(models.find((m) => m.modelKey === s.modelKey));
+    const subjects = gapSubjects(facts.get(s.modelKey));
     for (const { index, result } of s.outcomes.items) {
       if (result !== 'stored') continue;
       // A stored item passed the checks; the payload keeps it as it was sent.
@@ -142,8 +159,22 @@ export function reportedGaps(
         text: item.text.trim(),
         handle: s.handle,
         seq: s.seq,
+        view: { claimedSeq: s.claimedSeq, shownAnswers: s.shownAnswers },
       });
+      const asked = subjectsOf.get(s.modelKey);
+      if (asked) asked.add(subject);
+      else subjectsOf.set(s.modelKey, new Set([subject]));
     }
   }
   return [...bySubject.values()];
+}
+
+/** Those of `after` that `before` lacks: asked again, as what ended or replaced them is gone. */
+export function gapsBack(
+  before: readonly ReportedGap[],
+  after: readonly ReportedGap[],
+): ReportedGap[] {
+  const key = (g: ReportedGap) => `${g.seq} ${g.subject}`;
+  const had = new Set(before.map(key));
+  return after.filter((g) => !had.has(key(g)));
 }

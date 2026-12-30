@@ -1,12 +1,10 @@
 /**
  * Answering by action (M6 §4.8 a, S5c-1), the pure part: the actions each
- * open question offers ({@link actionsFor}), the read model's rules R1
- * (an item whose anchors a human, an owner's rule or the rule tier linked
- * by an accepted relation to another process, in the direction a link
- * takes, leaves the list) and R1b (a duplicated process id leaves it while
- * no call towards its copies waits for a decision), what a relation or a
- * decision answers of a reported gap ({@link answeredGap},
- * {@link decidedCopies}, S7), what a `link` writes or accepts
+ * open question offers ({@link actionsFor}), the read model's rule R1b (a
+ * duplicated process id leaves the list while no call towards its copies
+ * waits for a decision; R1, what an accepted link resolves, is in
+ * `partner-links.ts`), what a decision answers of a reported duplicate
+ * ({@link decidedCopies}, S7), what a `link` writes or accepts
  * ({@link linkPlan}, {@link linkSteps}, the same rule as the pickers'
  * suggestions), and the German rationales from code. The use case
  * (`use-cases/open-questions.ts`) runs the actions through the use cases that
@@ -36,13 +34,11 @@ import {
   parseRef,
   type AmendableElementKind,
   type Fact,
-  type GapKind,
   type ModelAmendmentId,
   type OpenQuestion,
   type OpenQuestionAction,
   type OpenQuestionAmendTarget,
   type OpenQuestionDecisionItem,
-  type OpenQuestionKind,
   type OpenQuestionLinkProposal,
   type OpenQuestionPick,
   type OpenQuestionSubject,
@@ -53,11 +49,19 @@ import {
 import { quoteDe } from '@analyzr/relations';
 
 import { settles } from '../judgements.ts';
+import {
+  answersAt,
+  directedAnchors,
+  otherEnd,
+  processKey,
+  type DirectedAnchor,
+  type LinkKind,
+} from '../partner-links.ts';
 import type { RelationRecord } from '../ports.ts';
 import { basisOf } from '../views.ts';
 import { incomingValue } from './amendment-questions.ts';
 import { missingInfoPairs } from './gap-questions.ts';
-import { openQuestionId, type AmendmentInfo, type Draft, type OpenQuestionIndex } from './model.ts';
+import { openQuestionId, type AmendmentInfo, type OpenQuestionIndex } from './model.ts';
 import { openUncoveredPairs, proposedPlacementsOf } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -80,177 +84,11 @@ const liveTyped = (r: RelationRecord): boolean =>
   (r.status === 'proposed' || r.status === 'held') &&
   r.endpointState !== 'missing';
 
-/** The process of a ref, or the ref itself when it lies in none. */
-function processKey(ix: OpenQuestionIndex, ref: string): string {
-  return ix.processOf(ref) ?? ref;
-}
-
-/**
- * An anchor of an item (§4.8 a "Anchors of a pool's flows") with the
- * direction a link at it takes: from the anchor (`outgoing`), or towards it
- * (an endpoint that only catches; the inside end of a flow from a pool).
- */
-export interface DirectedAnchor {
-  ref: string;
-  outgoing: boolean;
-}
-
-/** What an item's link rules go by: its kind, for a reported gap what it lacks (S7). */
-type LinkKind = OpenQuestionKind | GapKind;
-
 function linkKind(
   ix: OpenQuestionIndex,
   item: Pick<OpenQuestion, 'kind' | 'source' | 'subject'>,
 ): LinkKind {
   return (item.source === 'gap' ? ix.gapAt.get(item.subject.id)?.kind : undefined) ?? item.kind;
-}
-
-/**
- * Kinds that ask about a message or signal partner: a `call` relation never
- * answers them (a call into a pool's process, or from a call activity with a
- * message flow, says nothing about the flow's partner).
- */
-const PARTNER_KINDS: ReadonlySet<LinkKind> = new Set([
-  'black-box-partner',
-  'external-partner',
-  'message-partner-missing',
-  'message-without-name',
-  'missing-partner',
-  'external-party-unclear',
-]);
-
-/**
- * Whether a relation answers the item at this anchor: it leaves an
- * outgoing anchor or arrives at an incoming one (the direction `link`
- * writes in), and it is no `call` for a partner question, nothing but a
- * `call` or a `manual` link for a gap's call target. R1, the end of a gap,
- * the suggestions and `link` all go by it.
- */
-function answersAt(kind: LinkKind, anchor: DirectedAnchor, r: RelationRecord): boolean {
-  if (PARTNER_KINDS.has(kind) && r.type === 'call') return false;
-  if (kind === 'unknown-call-target' && r.type !== 'call' && r.type !== 'manual') return false;
-  if (r.fromRef === r.toRef) return false;
-  return anchor.outgoing ? r.fromRef === anchor.ref : r.toRef === anchor.ref;
-}
-
-/** The end of a relation away from the anchor. */
-const otherEnd = (anchor: DirectedAnchor, r: RelationRecord): string =>
-  anchor.outgoing ? r.toRef : r.fromRef;
-
-const THROWS = new Set(['msg_throw', 'sig_throw']);
-const CATCHES = new Set(['msg_catch', 'sig_catch']);
-
-/** Whether a link at this endpoint points towards it (it only catches). */
-function incoming(ix: OpenQuestionIndex, ref: string): boolean {
-  const kinds = ix.factsAt(ref).map((f) => f.kind);
-  return !kinds.some((k) => THROWS.has(k)) && kinds.some((k) => CATCHES.has(k));
-}
-
-/** Whether a partner gap's link points towards its subject: {@link incoming}, or a start event. */
-const receives = (ix: OpenQuestionIndex, ref: string): boolean =>
-  incoming(ix, ref) || ix.factsAt(ref).some((f) => f.kind === 'evt_start');
-
-/**
- * The anchors a `link` on the item writes from, with their direction
- * (§4.8 a): one per anchor and direction of a pool's flows
- * (`black-box-partner`, directed like the flow; ends without an anchor left
- * out); the endpoint for `message-partner-missing`, `message-without-name`
- * and `external-partner` (towards it when it only catches, else from it),
- * likewise for a partner gap (S7), also towards a start event; the subject
- * otherwise (the call, the process), outgoing.
- */
-export function directedAnchors(
-  ix: OpenQuestionIndex,
-  kind: LinkKind,
-  subject: OpenQuestionSubject,
-): DirectedAnchor[] {
-  switch (kind) {
-    case 'black-box-partner': {
-      const out = new Map<string, DirectedAnchor>();
-      for (const f of ix.boxFlows(subject.id)) {
-        if (f.anchor !== undefined) {
-          out.set(`${f.anchor}\u0000${f.outgoing}`, { ref: f.anchor, outgoing: f.outgoing });
-        }
-      }
-      return [...out.values()].sort(
-        (a, b) => byCodePoint(a.ref, b.ref) || Number(b.outgoing) - Number(a.outgoing),
-      );
-    }
-    case 'message-partner-missing':
-    case 'message-without-name':
-    case 'external-partner':
-      return [{ ref: subject.id, outgoing: !incoming(ix, subject.id) }];
-    case 'missing-partner':
-    case 'external-party-unclear':
-      return [{ ref: subject.id, outgoing: !receives(ix, subject.id) }];
-    default:
-      return [{ ref: subject.id, outgoing: true }];
-  }
-}
-
-/**
- * The directed anchors R1 checks (§4.8 a): the call (`call-target-*`), the
- * coded end (`external-partner`), the anchors of a pool's flows
- * (`black-box-partner`); `null` for kinds R1 does not apply to.
- */
-export function linkAnchors(
-  ix: OpenQuestionIndex,
-  kind: OpenQuestionKind,
-  subject: OpenQuestionSubject,
-): DirectedAnchor[] | null {
-  switch (kind) {
-    case 'call-target-unknown':
-    case 'call-target-dynamic':
-    case 'external-partner':
-    case 'black-box-partner':
-      return directedAnchors(ix, kind, subject);
-    default:
-      return null;
-  }
-}
-
-/** The gap kinds a relation answers (S7). */
-const LINKED_GAPS: ReadonlySet<GapKind> = new Set([
-  'missing-partner',
-  'external-party-unclear',
-  'unknown-call-target',
-]);
-
-/**
- * Whether a partner or call gap is answered (S7): a relation joins its
- * subject, or for a process any of its elements, to another process: for a
- * partner any but a `call`, in either direction, for a call target a `call`
- * or a `manual` link that leaves it ({@link answersAt}). An accepted one ends
- * the gap; one proposed or held hides it, since the reviewer answers the same
- * there and a rejection brings it back. The other gaps end only with the
- * facts they were reported on.
- */
-export function answeredGap(ix: OpenQuestionIndex, item: Pick<Draft, 'gap' | 'subject'>): boolean {
-  const { gap, subject } = item;
-  if (gap === undefined || !LINKED_GAPS.has(gap)) return false;
-  const directions = gap === 'unknown-call-target' ? [true] : [true, false];
-  const refs = ix.processes.get(subject.id)?.refs ?? [subject.id];
-  return [...refs].some((ref) =>
-    (ix.relationsAt.get(ref) ?? []).some(
-      (r) =>
-        (r.status === 'accepted' || r.status === 'proposed' || r.status === 'held') &&
-        directions.some((outgoing) => answersElsewhere(ix, gap, { ref, outgoing }, r)),
-    ),
-  );
-}
-
-/** Whether a relation with both ends live answers the item at this anchor with another process. */
-function answersElsewhere(
-  ix: OpenQuestionIndex,
-  kind: LinkKind,
-  anchor: DirectedAnchor,
-  r: RelationRecord,
-): boolean {
-  return (
-    r.endpointState !== 'missing' &&
-    answersAt(kind, anchor, r) &&
-    processKey(ix, otherEnd(anchor, r)) !== processKey(ix, anchor.ref)
-  );
 }
 
 /**
@@ -356,30 +194,6 @@ function linkAction(
       ? { exclude: sorted(anchors.map((a) => processKey(ix, a.ref))) as Ref[] }
       : {}),
   };
-}
-
-/**
- * R1 (§4.8 a): an item of kind `call-target-unknown`, `call-target-dynamic`,
- * `external-partner` or `black-box-partner` is resolved once each of its
- * anchors has an accepted relation to a ref in another process: leaving
- * the anchor in the direction a link takes (from the call, from the coded
- * end unless it only catches, along each of the pool's flows), of any type
- * but `call` for a partner question; decided by a human, an owner's rule or
- * the rule tier (an agent's proposal never is accepted without one), with
- * both ends live. An item without an anchor is never resolved this way.
- * Read model only: `visibleFindings` and „Befunde“ stay as they are.
- */
-export function resolvedByLink(
-  ix: OpenQuestionIndex,
-  item: { kind: OpenQuestionKind; subject: OpenQuestionSubject },
-): boolean {
-  const anchors = linkAnchors(ix, item.kind, item.subject);
-  if (anchors === null || anchors.length === 0) return false;
-  return anchors.every((anchor) =>
-    (ix.relationsAt.get(anchor.ref) ?? []).some(
-      (r) => r.status === 'accepted' && answersElsewhere(ix, item.kind, anchor, r),
-    ),
-  );
 }
 
 /**

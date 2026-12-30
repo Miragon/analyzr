@@ -120,6 +120,7 @@ function relation(
     history: [h(AGENT, 'proposal')],
     trigger: trigger(),
     liveNoLinks: 0,
+    answered: false,
     competingCall: false,
     reconstructedEndpoint: false,
     rules: [rule()],
@@ -236,6 +237,18 @@ describe('relation safeguards', () => {
     for (const history of cases) expect(reason(relation({ history }))).toBe('human-involved');
   });
 
+  it('is blocked by an answer to an open question that touches the pair (M6 S7)', () => {
+    expect(reason(relation({ answered: true }))).toBe('human-involved');
+    // Only where the proposal meets the rule, and after the checks on the relation itself.
+    expect(reason(relation({ answered: true, trigger: trigger({ confidence: 0.1 }) }))).toBe(
+      'no-matching-rule',
+    );
+    const call = { ...proposed, type: 'call' as const };
+    expect(reason(relation({ answered: true, relation: call, competingCall: true }))).toBe(
+      'competing-call',
+    );
+  });
+
   it('is not blocked by a rule-tier stance or another agent without a question', () => {
     const history = [h(RULES, 'proposal'), h(OTHER, 'proposal'), h(AGENT, 'proposal')];
     expect(reason(relation({ history }))).toBe('accept');
@@ -319,6 +332,7 @@ describe('placement safeguards', () => {
       stepLive: true,
       processPlacements: [{ placement: own, history: [lexical(AGENT)] }],
       trigger: trigger({ tier: 'lexical' }),
+      answered: false,
       priorVerdict: null,
       reconstructedEndpoint: false,
       rules: [placementRule],
@@ -417,6 +431,27 @@ describe('placement safeguards', () => {
           { placement: own, history: [lexical(AGENT)] },
           { placement: other({ status: 'rejected' }), history: [h(OWNER, 'note')] },
         ],
+      }),
+    ).toBe('human-involved');
+  });
+
+  it('leaves a process somebody answered a question about to a person (M6 S7)', () => {
+    expect(placement({ answered: true })).toBe('human-involved');
+    // Where a human assertion is checked: after the steps, before the agents' doubts.
+    expect(
+      placement({
+        answered: true,
+        processPlacements: [
+          { placement: own, history: [lexical(AGENT)] },
+          { placement: other({}), history: [lexical(OTHER)] },
+        ],
+      }),
+    ).toBe('competing-step');
+    expect(
+      placement({
+        answered: true,
+        processPlacements: [{ placement: own, history: [lexical(AGENT, { question: '?' })] }],
+        priorVerdict: { principalId: OTHER, outcome: 'unsure', current: true },
       }),
     ).toBe('human-involved');
   });

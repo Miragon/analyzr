@@ -44,6 +44,7 @@ describe.each([
         text: `<${i}>`,
         handle: 'agent:test',
         seq: 1000 + i,
+        view: { claimedSeq: 0, shownAnswers: null },
       })),
     });
     // The item that asks it already takes over the gap's words.

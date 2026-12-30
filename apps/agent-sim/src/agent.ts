@@ -109,6 +109,7 @@ export interface RelationsTaskReport extends TaskReportBase {
   kind: 'relations';
   modelKey: string;
   noLinks: number;
+  gaps: number;
 }
 
 /** A placement task (the value chain). */
@@ -156,7 +157,7 @@ export interface AgentReport {
   totals: KindTotals & { noLinks: number };
   /** Split by kind. */
   byKind: {
-    relations: KindTotals & { noLinks: number };
+    relations: KindTotals & { noLinks: number; gaps: number };
     placement: KindTotals & { unsure: number; skipped: number; followUps: number };
   };
   /** Recording files written in this run. */
@@ -422,6 +423,7 @@ export async function runAgent(
       proposed: decision.relations.length,
       questions: decision.relations.filter((r) => r.question !== null).length,
       noLinks: decision.noLinks.length,
+      gaps: decision.gaps.length,
     };
     const record = async (
       outcome: TaskReport['outcome'],
@@ -464,6 +466,7 @@ export async function runAgent(
       llmModel,
       relations: decision.relations,
       noLinks: decision.noLinks,
+      gaps: decision.gaps,
       summary: decision.summary,
       costUsd: 0,
     };
@@ -506,7 +509,11 @@ export async function runAgent(
     stop,
     totals: { ...totalsOf(tasks), noLinks },
     byKind: {
-      relations: { ...totalsOf(relations), noLinks },
+      relations: {
+        ...totalsOf(relations),
+        noLinks,
+        gaps: relations.reduce((n, t) => n + t.gaps, 0),
+      },
       placement: {
         ...totalsOf(placement),
         unsure: placement.reduce((n, t) => n + t.unsure, 0),
@@ -541,7 +548,7 @@ export function taskLine(t: TaskReport): string {
   const head =
     t.kind === 'placement'
       ? `${t.projectKey} value chain ${t.valueChainKey} r${t.rev} (${t.taskId}, attempt ${t.attempt}): ${t.processes} processes, ${t.proposed} placed, ${t.questions} with a question, ${t.unsure} unsure`
-      : `${t.projectKey} ${t.modelKey} (${t.taskId}, attempt ${t.attempt}): ${t.proposed} proposed, ${t.questions} with a question, ${t.noLinks} no-links`;
+      : `${t.projectKey} ${t.modelKey} (${t.taskId}, attempt ${t.attempt}): ${t.proposed} proposed, ${t.questions} with a question, ${t.noLinks} no-links, ${t.gaps} gaps`;
   if (t.outcome === 'dry-run') return `${head}; dry run, not submitted`;
   if (t.outcome === 'failed')
     return `${head}; FAILED ${t.problem ? describeProblem(t.problem) : ''}`;

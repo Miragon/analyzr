@@ -83,6 +83,7 @@ const base: InputHashContext = {
   neighbours: new Map(),
   acceptedSteps: new Map(),
   lastNonAgentSeq: new Map(),
+  answers: new Map(),
 };
 
 let ids = 0;
@@ -275,6 +276,7 @@ describe('placementInputHash', () => {
         [],
         [],
         rows,
+        new Map(),
         PROC,
       );
     const none = inputs(new Map());
@@ -289,6 +291,7 @@ describe('placementInputHash', () => {
       outcome: 'unsure',
       reason: 'Kein Schritt passt.',
       seq: 1,
+      shownAnswers: [],
       handle: 'agent:sim',
       createdAt: new Date(0),
       updatedAt: new Date(0),
@@ -303,6 +306,45 @@ describe('placementInputHash', () => {
       expect(after.hashOf(P)).toBe(none.hashOf(P));
       expect(after.due).toEqual([]);
     }
+  });
+
+  it('moves with the answers to open questions the claim shows, whatever their order (M6 S7)', () => {
+    const answers = (...of: string[]) => ({ answers: new Map([[P, of]]) });
+    expect(hash(answers('oqa_1'))).not.toBe(hash());
+    expect(hash(answers('oqa_1', 'oqa_2'))).not.toBe(hash(answers('oqa_1')));
+    expect(hash(answers('oqa_2', 'oqa_1'))).toBe(hash(answers('oqa_1', 'oqa_2')));
+    // Only its own process's: another one's claim entry does not show it.
+    expect(hash(answers('oqa_1'), Q)).toBe(hash({}, Q));
+    expect(placementInputHash({ ...base, ...answers('oqa_1') }, P, [])).toBe(hash());
+  });
+
+  it('lets an unsure verdict stand under the answers its own claim showed, also after a withdrawal (M6 S7)', () => {
+    const inputs = (ids: string[], over: Partial<{ name: string }> = {}) =>
+      pipelineInputs(
+        { structure, live, processFacts: [{ ref: P, label: over.name ?? 'Antrag', attrs: {} }] },
+        [],
+        new Map(),
+        [],
+        [],
+        new Map(),
+        new Map([[P, ids]]),
+        PROC,
+      );
+    const row = (ids: string[]) => ({
+      processRef: P,
+      inputHash: inputs(ids).hashOf(P),
+      shownAnswers: ids,
+    });
+    // An answer since: due, but the doubt it answers stays listed until an agent judged with it.
+    const answered = inputs(['oqa_1']);
+    expect(answered.hashOf(P)).not.toBe(row([]).inputHash);
+    expect(answered.verdictStands(row([]))).toBe(true);
+    // Its claim showed a mark that was taken back since: the same.
+    expect(inputs([]).verdictStands(row(['oqa_1']))).toBe(true);
+    expect(inputs(['oqa_2']).verdictStands(row(['oqa_1']))).toBe(true);
+    // The process itself changed, or the claim's answers are not known: over.
+    expect(inputs(['oqa_1'], { name: 'Antragseingang' }).verdictStands(row([]))).toBe(false);
+    expect(inputs([]).verdictStands({ ...row(['oqa_1']), shownAnswers: [] })).toBe(false);
   });
 
   it('ignores notes on obsolete placements, which no claim shows', () => {
@@ -568,6 +610,11 @@ describe('planPlacementSupersession', () => {
       ],
     ]);
     expect(plan(liveProposals([a], histories))).toEqual([[P, OTHER, 'stale']]);
+    // Repeating it is the caller's own verdict, not another agent's.
+    const repeated = new Set([a.id]);
+    expect(plan(liveProposals([a], histories), { repeated })).toEqual([[P, OTHER, 'stale']]);
+    expect(plan(liveProposals([a], histories), { caller: OTHER, repeated })).toEqual([]);
+    expect(plan(liveProposals([a], histories), { caller: OTHER })).toEqual([[P, OTHER, 'stale']]);
   });
 });
 
@@ -680,6 +727,28 @@ describe('claim rendering', () => {
       placements: [live1, rejected, removed],
       histories,
       live,
+      answers: [
+        {
+          id: 'oqa_1',
+          subject: P,
+          questionKind: 'placement-unsure',
+          question: `Wohin gehört „Antrag“? ${'q'.repeat(400)}`,
+          text: 'a'.repeat(400),
+          outside: false,
+          seq: 7,
+          at: new Date(7000),
+        },
+        {
+          id: 'oqa_2',
+          subject: 'verwaltung/antrag#Pool_Amt',
+          questionKind: 'black-box-partner',
+          question: 'Wer ist „Amt“?',
+          text: null,
+          outside: true,
+          seq: 8,
+          at: new Date(8000),
+        },
+      ],
       row: {
         projectId: 'prj_X',
         valueChainId: 'vch_X',
@@ -692,6 +761,7 @@ describe('claim rendering', () => {
         unsureKind: 'no-fitting-step',
         suggestedStep: 'Fördermittel',
         seq: 1,
+        shownAnswers: [],
         handle: 'agent:sim',
         createdAt: new Date(0),
         updatedAt: new Date(0),
@@ -723,6 +793,21 @@ describe('claim rendering', () => {
         notes: [{ text: 'Antwort', at: new Date(4000).toISOString() }],
       }),
     ]);
+    // What people answered, cut like a note, a mark without a text, neither with its id.
+    expect(rendered.answers).toEqual([
+      {
+        subject: P,
+        question: `Wohin gehört „Antrag“? ${'q'.repeat(276)}…`,
+        text: `${'a'.repeat(299)}…`,
+        at: new Date(7000).toISOString(),
+      },
+      {
+        subject: 'verwaltung/antrag#Pool_Amt',
+        question: 'Wer ist „Amt“?',
+        outside: true,
+        at: new Date(8000).toISOString(),
+      },
+    ]);
     expect(rendered.unsure).toEqual({
       reason: 'r'.repeat(300),
       kind: 'no-fitting-step',
@@ -745,6 +830,7 @@ describe('the task view of both subjects', () => {
     lastError: null,
     submissionId: null,
     claimedSeq: 4,
+    shownAnswers: null,
     requeueAfter: false,
     createdAt: new Date(0),
     updatedAt: new Date(0),

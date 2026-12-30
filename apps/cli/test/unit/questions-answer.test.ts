@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   actionCommand,
+  answerEffect,
   describePersonalData,
   parseNoteText,
   readAtMost,
@@ -207,7 +208,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
     );
     expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], step.io)).toBe(0);
     expect(step.out()).toContain(
-      '  no analysis uses it yet; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
+      '  no analysis uses it; to change the analysis, adjust the value chain or place processes on it, or import the missing model\n',
     );
 
     const text = 'Liegt bei der Bank, Kontakt max.muster@example.org oder +49 30 1234567.';
@@ -229,7 +230,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, kept with the question`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  no analysis uses it yet; to change the analysis, change the model (e.g. its documentation) and import it again',
+        '  agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and, with a value chain, the placement of its process, unless accepted or held somewhere already',
         `  a note leaves the question open; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
         '  warning: the note probably contains an e-mail address (characters 29–50) and a phone number (characters 57–70)',
         '  notes take no names or other personal data, and a recorded note cannot be deleted',
@@ -247,6 +248,53 @@ describe('analyzr questions answer <id> (one answer)', () => {
         '  „A“ → „B“: Wer verschickt die Mahnung?',
         '',
       ].join('\n'),
+    );
+  });
+
+  it('says what a note does to agents, by what it is about (M6 S7)', () => {
+    const effect = (kind: OpenQuestion['kind'], type: 'ref' | 'process' | 'model') =>
+      answerEffect({ kind, subject: { type, id: 'm/x#E' } });
+    expect(effect('undocumented-process', 'process')).toContain(
+      'every pair of the process an agent judged is queued',
+    );
+    expect(effect('black-box-partner', 'ref')).toContain('at the message flows of the pool');
+    // A project without a value chain places nothing (owner decision 56: the usual one).
+    for (const [kind, type] of [
+      ['undocumented-process', 'process'],
+      ['black-box-partner', 'ref'],
+      ['message-partner-missing', 'ref'],
+    ] as const) {
+      expect(effect(kind, type)).toMatch(/, unless decided, and, with a value chain, .*placement/);
+    }
+    // A gap reported again or not, or a no-link judged again.
+    expect(effect('missing-info', 'ref')).toBe(
+      'agents see it: the model is queued to be analysed again with the note, and the question ends when the agent misses nothing there any more',
+    );
+    expect(effect('process-without-step', 'process')).toBe(
+      'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note',
+    );
+    const never = /^no analysis uses it; .+ change the model/;
+    expect(effect('extractor-loss', 'model')).toMatch(never);
+    const gone = { kind: 'amendment-conflict', agentsNever: true } as const;
+    expect(answerEffect({ ...gone, subject: { type: 'ref', id: 'm/x#Msg' } })).toMatch(never);
+  });
+
+  it('says of an unchanged answer from before analyses used them how to reach them (M6 S7)', async () => {
+    const old = answer({ target: 'answer', note: null, beforeAgents: true });
+    const t = owner(
+      fakeApi({
+        [ONE]: () =>
+          json(
+            answered(old, 'unchanged', {
+              kind: 'call-target-unknown',
+              subject: { type: 'ref', id: 'finanzen/gutschrift#Call_Brief' },
+            }),
+          ),
+      }).fetch,
+    );
+    expect(await runCli(['questions', 'answer', Q1, '-p', 'p', '--text', 'x'], t.io)).toBe(0);
+    expect(t.out()).toContain(
+      '  the note is from before analyses used answers, so none uses it: word it differently to have them use it\n',
     );
   });
 
@@ -316,6 +364,24 @@ describe('analyzr questions answer <id> (one answer)', () => {
     // An agent's question ends with its judgement, which the note has made again (M6 S5b).
     expect(resolvedBy('p', { ...q, kind: 'agent-question' })).toMatch(
       /^the question stays open until an agent judged again .+ or you decide; its action „/,
+    );
+    // Nor do an agent's doubt and its coded no-link outlive a judgement with the note (S7).
+    for (const asked of [
+      { kind: 'placement-unsure', source: 'unsure' },
+      { kind: 'external-partner', source: 'no-link' },
+      { kind: 'call-target-unknown', source: 'no-link' },
+    ] as const) {
+      expect(resolvedBy('p', { ...q, ...asked })).toBe(
+        `the question stays open until an agent judged again with the note and no longer asks it, or you act; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
+      );
+      // no agent gets the note where the facts do not know the subject
+      expect(resolvedBy('p', { ...q, ...asked, agentsNever: true })).toMatch(
+        /^a note leaves the question open; /,
+      );
+    }
+    // The finding on the call stays until the call has its target.
+    expect(resolvedBy('p', { ...q, kind: 'call-target-unknown', source: 'finding' })).toMatch(
+      /^a note leaves the question open; /,
     );
     // What an agent found missing (S7) is no judgement of a pair: its link ends it.
     const pair = { type: 'link', primary: true, label: 'Paar verknüpfen …', pick: 'pair' } as const;
@@ -628,6 +694,7 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
       'p: antworten-json.csv: 1 recorded, 1 unchanged, 1 unknown, 2 invalid, 2 rows without an answer\n',
     );
     expect(text.out()).toContain('check the warned notes: notes take no names');
+    expect(text.out()).toContain('is queued to be judged again, so start an agent\n');
     expect(text.out()).not.toContain('--dry-run');
   });
 
@@ -664,6 +731,7 @@ describe("analyzr questions answer --from (a filled-in sheet, S5a's six columns)
       [
         `  row 2  ${Q2}  recorded  note, kept with the question`,
         'p: komma.csv: 1 recorded, 0 unchanged, 0 unknown, 0 invalid, 1 row without an answer',
+        'agents see the answers on elements, processes, pools, relations and proposed placements: what they judged without them is queued to be judged again, so start an agent',
         '',
       ].join('\n'),
     );

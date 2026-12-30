@@ -290,7 +290,7 @@ describe('classifyProposal', () => {
     );
     // So is a repeat by a claim that showed a human note the first one missed (M6 S5b).
     const noted = (missed: string) => ({
-      basis: { ...basis('hx1').basis, missedNote: (id: string) => id === missed },
+      basis: { ...basis('hx1').basis, missedInput: (id: string) => id === missed },
     });
     expect(classifyProposal(own, proposal(noted('sbm_1')))).toEqual({
       effect: 'applied',

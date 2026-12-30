@@ -19,7 +19,7 @@ describe('procedures', () => {
     const p = getProcedure('analyzr-relations');
     expect(p).toMatchObject({
       id: 'analyzr-relations',
-      version: '0.2.1',
+      version: '0.3.0',
       status: 'released',
       name: 'relations',
     });
@@ -37,7 +37,7 @@ describe('procedures', () => {
     const p = getProcedure('analyzr-placements');
     expect(p).toMatchObject({
       id: 'analyzr-placements',
-      version: '0.1.0',
+      version: '0.2.0',
       title: 'Place processes on the value chain',
       status: 'released',
       kind: 'placement',

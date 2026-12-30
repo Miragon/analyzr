@@ -76,6 +76,23 @@ test('a plant is reported by a gap of a fitting kind on its subject, the pool co
   assert.deepEqual(pool.false.map((g) => g.subject), [`${SHIPPING}#Process_Shipping`]);
 });
 
+test('a plant whose pair the agent proposed all the same is shown apart, in the score and the gate, and is still not reported', () => {
+  const [lost] = landscape.truth.plants.find((p) => p.id === 'message-ruecksendung')?.lost_pairs ?? [];
+  assert.ok(lost);
+  const pair = ['message', lost.from, lost.to] as const;
+  const s = onGaps([[REKLAMATION, { relations: [pair] }]]);
+  assert.deepEqual([s.plantsReported, s.plantsLinked, s.plantsCounted], [0, 1, 8]);
+  assert.match(gapScoreLine(s), /: planted reported 0\/8, 1 more linked, also 0\/6 not counted; /);
+  const [gate] = gapGates([s, onBase([[ORDER, {}]])]);
+  assert.deepEqual([gate?.plantsReported.count, gate?.plantsLinked], [0, 1]);
+  const md = renderGapSections({ scores: [s], gate: gate ? [gate] : [] }).join('\n');
+  assert.match(md, /- message-ruecksendung \(message-name\) .*: not reported, its pair proposed all the same\n/);
+
+  // Reported as well, it is a hit and nothing else.
+  const both = onGaps([[REKLAMATION, { relations: [pair], gaps: [['missing-partner', lost.from]] }]]);
+  assert.deepEqual([both.plantsReported, both.plantsLinked], [1, 0]);
+});
+
 test('a plant that does not count is no hit when reported, and no false gap either', () => {
   const s = onGaps([
     [BRIEF, { gaps: [['missing-documentation', `${BRIEF}#Process_Briefversand`]] }],
@@ -90,7 +107,7 @@ test('a plant that does not count is no hit when reported, and no false gap eith
     'call-ship-order gap',
   ]);
   assert.deepEqual([s.plantsReported, s.plantsCounted, s.notCounted, s.false], [1, 8, { listed: 6, reported: 3 }, []]);
-  assert.match(gapScoreLine(s), /: planted reported 1\/8, also 3\/6 not counted; 3 gaps, 0 false /);
+  assert.match(gapScoreLine(s), /: planted reported 1\/8, 0 more linked, also 3\/6 not counted; 3 gaps, 0 false /);
 
   const [gate] = gapGates([s, onGaps([[ORDER, {}]]), onBase([[ORDER, {}]])]);
   assert.deepEqual([gate?.plantsReported.count, gate?.plantsReported.of], [1, 16]);
@@ -345,7 +362,7 @@ test('reads the code of a no-link as the server does', () => {
 
 // -------------------------------------------------------------------- gate
 
-const CONFIRMED: GapThresholds = { ...GAP_THRESHOLDS, confirmed: true };
+const OPEN: GapThresholds = { ...GAP_THRESHOLDS, confirmed: false };
 
 /** A synthetic score with what the gate reads. */
 function score(side: 'gaps' | 'base', agent: string, over: Partial<GapScore> = {}): GapScore {
@@ -371,10 +388,12 @@ function score(side: 'gaps' | 'base', agent: string, over: Partial<GapScore> = {
       subject: `a#P${i}`,
       counts: i < counted,
       by: null,
+      linked: false,
       otherKind: null,
     })),
     plantsCounted: counted,
     plantsReported: counted === 0 ? 0 : 7,
+    plantsLinked: counted === 0 ? 0 : 1,
     notCounted: { listed: notCounted, reported: notCounted === 0 ? 0 : 2 },
     natural: { listed: 15, reported: 0 },
     neutral: 0,
@@ -389,8 +408,8 @@ const falseOnes = (n: number): Pick<GapScore, 'false'> => ({
   false: Array.from({ length: n }, (_, i) => ({ kind: 'other' as const, subject: `a#E${i}`, repeats: false })),
 });
 
-test('the thresholds are proposed, not confirmed: at least 80 % planted, at most 15 % false, 10 % missing-info, 5 points', () => {
-  assert.deepEqual(GAP_THRESHOLDS, { confirmed: false, plantsReported: 0.8, falseGaps: 0.15, missingInfo: 0.1, recallDrop: 0.05 });
+test('the owner’s thresholds: at least 80 % planted reported or linked, at most 15 % false, 10 % missing-info, 5 points', () => {
+  assert.deepEqual(GAP_THRESHOLDS, { confirmed: true, plantsNoticed: 0.8, falseGaps: 0.15, missingInfo: 0.1, recallDrop: 0.05 });
 });
 
 test('with open thresholds a gate neither passes nor fails, whatever the runs say', () => {
@@ -399,36 +418,40 @@ test('with open thresholds a gate neither passes nor fails, whatever the runs sa
     [...three('gaps', { plantsReported: 0 }), ...three('base', { gaps: 2, ...falseOnes(2) })],
     [score('gaps', 'a-1')],
   ]) {
-    const [gate] = gapGates(scores);
+    const [gate] = gapGates(scores, OPEN);
     assert.equal(gate?.status, 'open');
     assert.match(formatGapGate(gate), /: thresholds open; /);
   }
   // What a confirmed gate would complain about is shown all the same.
-  const [gate] = gapGates([...three('gaps', { plantsReported: 0 }), ...three('base')]);
-  assert.deepEqual(gate?.missed, ['planted gaps reported 0/24 (0.0 %), at least 80 % wanted']);
+  const [gate] = gapGates([...three('gaps', { plantsReported: 0 }), ...three('base')], OPEN);
+  assert.deepEqual(gate?.missed, ['planted gaps reported or linked 3/24 (12.5 %), at least 80 % wanted']);
 });
 
-test('once confirmed: passes at three runs on each landscape, incomplete below, fails on a missed limit', () => {
-  const [pass] = gapGates([...three('gaps'), ...three('base')], CONFIRMED);
+test('a gate passes at three runs on each landscape, incomplete below, fails on a missed limit', () => {
+  const [pass] = gapGates([...three('gaps'), ...three('base')]);
   assert.deepEqual([pass?.status, pass?.runs, pass?.missed, pass?.incomplete], ['pass', { gaps: 3, base: 3 }, [], []]);
   // Three times 7 of the 8 plants that count; the others are shown apart.
   assert.deepEqual(pass?.plantsReported, { count: 21, of: 24, ratio: 21 / 24 });
   assert.deepEqual(pass?.notCounted, { listed: 18, reported: 6 });
+  // Whoever finds the pair has no gap to report: the eighth, linked all the same, is noticed too.
+  assert.deepEqual([pass?.plantsLinked, pass?.plantsNoticed], [3, { count: 24, of: 24, ratio: 1 }]);
   assert.equal(pass?.files.length, 6);
 
-  const [two] = gapGates([...three('gaps').slice(1), ...three('base')], CONFIRMED);
+  const [two] = gapGates([...three('gaps').slice(1), ...three('base')]);
   assert.deepEqual([two?.status, two?.incomplete], ['incomplete', ['2 of 3 runs on nordwind-gaps']]);
-  const [none] = gapGates(three('base'), CONFIRMED);
+  const [none] = gapGates(three('base'));
   assert.deepEqual([none?.status, none?.plantsReported.ratio, none?.recall.drop], ['incomplete', null, null]);
 
   // Reporting every plant that does not count makes up for none that does.
-  const six = { plantsReported: 6, notCounted: { listed: 6, reported: 6 } };
-  const [fail] = gapGates([...three('gaps', six), ...three('base')], CONFIRMED);
-  assert.deepEqual([fail?.status, fail?.missed], ['fail', ['planted gaps reported 18/24 (75.0 %), at least 80 % wanted']]);
+  const six = { plantsReported: 6, plantsLinked: 0, notCounted: { listed: 6, reported: 6 } };
+  const [fail] = gapGates([...three('gaps', six), ...three('base')]);
+  assert.deepEqual([fail?.status, fail?.missed], ['fail', ['planted gaps reported or linked 18/24 (75.0 %), at least 80 % wanted']]);
+  // As the first live runs had it (M6 S7): six reported, the other two linked.
+  assert.equal(gapGates([...three('gaps', { ...six, plantsLinked: 2 }), ...three('base')])[0]?.status, 'pass');
 });
 
 test('each limit holds at its bound, over the counts of all runs', () => {
-  const missed = (gaps: Partial<GapScore>, base: Partial<GapScore>) => gapGates([...three('gaps', gaps), ...three('base', base)], CONFIRMED)[0]?.missed;
+  const missed = (gaps: Partial<GapScore>, base: Partial<GapScore>) => gapGates([...three('gaps', gaps), ...three('base', base)])[0]?.missed;
   assert.deepEqual(missed({}, { gaps: 20, ...falseOnes(3) }), []);
   assert.deepEqual(missed({}, { gaps: 19, ...falseOnes(3) }), ['false gaps 9/57 (15.8 %), at most 15 % allowed']);
   assert.deepEqual(missed({}, { missingInfo: { pairs: 1, noLinks: 10 } }), []);
@@ -444,12 +467,12 @@ test('each limit holds at its bound, over the counts of all runs', () => {
   // A run with one false gap of one does not outweigh two with twenty right ones.
   const [first, ...rest] = three('base', { gaps: 20 });
   assert.ok(first);
-  const [pooled] = gapGates([...three('gaps'), { ...first, gaps: 1, ...falseOnes(1) }, ...rest], CONFIRMED);
+  const [pooled] = gapGates([...three('gaps'), { ...first, gaps: 1, ...falseOnes(1) }, ...rest]);
   assert.deepEqual([pooled?.falseGaps.count, pooled?.falseGaps.of, pooled?.status], [1, 41, 'pass']);
 });
 
 test('without any gap or no-link nothing is false; the simulation agent is no live run; one gate per version and model', () => {
-  const [gate] = gapGates([...three('gaps'), ...three('base')], CONFIRMED);
+  const [gate] = gapGates([...three('gaps'), ...three('base')]);
   assert.deepEqual([gate?.falseGaps, gate?.missingInfo], [{ count: 0, of: 0, ratio: null }, { count: 0, of: 0, ratio: null }]);
   assert.match(formatGapGate(gate ?? assert.fail()), /false 0\/0 \(–\), missing-info 0\/0 \(–\)/);
   assert.deepEqual(gapGates([score('gaps', 'agent-sim'), score('base', 'agent-sim')]), []);
@@ -487,7 +510,7 @@ test('landscapeDir finds a gap landscape only where asked to, the corpus first',
   await assert.rejects(landscapeDir(CORPUS_DIR, GAPS, path.join(tmp, 'absent')), /no landscape nordwind-gaps in /);
 });
 
-test('eval:replay scores a recording of nordwind-gaps, with the gap sections and the open gate', async () => {
+test('eval:replay scores a recording of nordwind-gaps, with the gap sections and the gate', async () => {
   const dir = path.join(tmp, 'rec');
   await writeRecordings(dir, RUNS);
   const report = await replay(dir);
@@ -497,7 +520,7 @@ test('eval:replay scores a recording of nordwind-gaps, with the gap sections and
   const [gate] = report.gaps.gate;
   assert.deepEqual(
     [gate?.status, gate?.plantsReported.count, gate?.plantsReported.of, gate?.falseGaps.count, gate?.falseGaps.of],
-    ['open', 3, 24, 3, 6],
+    ['fail', 3, 24, 3, 6],
   );
   // The derived landscape says nothing about auto-accept rules; its ordinary score and live gate stay.
   assert.deepEqual(new Set(report.autoAcceptWhatIf?.relations.map((w) => w.landscape)), new Set([BASE]));
@@ -506,19 +529,19 @@ test('eval:replay scores a recording of nordwind-gaps, with the gap sections and
   const md = renderReplayMarkdown(report);
   assert.equal(renderReplayMarkdown(await replay(dir)), md);
   assert.match(md, /\n## Gaps\n/);
-  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ cc-1 \/ claude-model-a \/ nordwind-gaps \| 1\/8 \(12\.5 %\) \| 1\/6 \| 3 \| 0 \| 0\/15 \| 0 \| 1\/3 \(33\.3 %\) \| 0 \| 0\/0 \(–\) \| 0\/31 \(0\.0 %\) \|/);
-  assert.match(md, /\n## Gap gate\n\n.*\*\*open\*\*: the thresholds are proposed and wait for the owner, so no gate passes or fails\.\n/);
-  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ nordwind-gaps and nordwind-handel \/ claude-model-a \| thresholds open \| 3 \+ 3 \| 3\/24 \(12\.5 %\) \| 3\/18 \|/);
+  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ cc-1 \/ claude-model-a \/ nordwind-gaps \| 1\/8 \(12\.5 %\) \| 0 \| 1\/6 \| 3 \| 0 \| 0\/15 \| 0 \| 1\/3 \(33\.3 %\) \| 0 \| 0\/0 \(–\) \| 0\/31 \(0\.0 %\) \|/);
+  assert.match(md, /\n## Gap gate\n\n.*\*\*fail\*\* when a limit is missed, else \*\*incomplete\*\* with fewer runs, else \*\*pass\*\*\.\n/);
+  assert.match(md, /\| analyzr-relations@9\.0\.0 \/ nordwind-gaps and nordwind-handel \/ claude-model-a \| fail \| 3 \+ 3 \| 3\/24 \(12\.5 %\) \| 0 \| 3\/18 \|/);
   assert.match(md, /- call-ship-order \(call-target\) vertrieb\/order-handling#Call_ShipOrder: reported\n/);
   assert.match(md, /- message-ruecksendung \(message-name\) service\/reklamation#Task_RuecksendungVeranlassen: missed\n/);
 
   const out: string[] = [];
   const io = { stdout: (t: string) => void out.push(t), stderr: (t: string) => void out.push(t), cwd: tmp };
   assert.equal(await runReplay(['--recordings', 'rec', '--out', 'out'], io), 0, out.join(''));
-  assert.match(out.join(''), /^gaps analyzr-relations@9\.0\.0\/cc-1\/claude-model-a\/nordwind-gaps\.jsonl: planted reported 1\/8, also 1\/6 not counted; 3 gaps, 1 false/m);
-  assert.match(out.join(''), /^gap gate .*: thresholds open; 3 and 3 runs; planted reported 3\/24 \(12\.5 %\), also 3\/18 not counted, false 3\/6 \(50\.0 %\)/m);
+  assert.match(out.join(''), /^gaps analyzr-relations@9\.0\.0\/cc-1\/claude-model-a\/nordwind-gaps\.jsonl: planted reported 1\/8, 0 more linked, also 1\/6 not counted; 3 gaps, 1 false/m);
+  assert.match(out.join(''), /^gap gate .*: FAIL; 3 and 3 runs; planted reported 3\/24 \(12\.5 %\), 0 more linked, also 3\/18 not counted, false 3\/6 \(50\.0 %\)/m);
   const json = JSON.parse(await readFile(path.join(tmp, 'out/replay.json'), 'utf8')) as { gaps?: { gate: { status: string }[] } };
-  assert.deepEqual(json.gaps?.gate.map((g) => g.status), ['open']);
+  assert.deepEqual(json.gaps?.gate.map((g) => g.status), ['fail']);
 });
 
 test('a version whose recordings never speak of gaps gets no gap section, one that does is scored in all of them', async () => {

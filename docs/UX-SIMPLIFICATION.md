@@ -1600,8 +1600,12 @@ Where the plan left room:
   what the list shows, and a marked item is not asked again (the server's file name leaves `open`
   out, since it says „offene“ already); `group=ask` keeps the old file name, the agents'
   questions add the server's `-ask-agent`.
-- „Erledigte zeigen (n)“ counts the marked items of the card group under the filters; a link with
-  `?state=answered` opens it, `?state=open` is the default.
+- „Erledigte zeigen (n)“ counts the marked items of the card group under the filters (since M6 S7
+  the agents' „Angabe fehlt“, too, unless „Art“ says otherwise; the toast after „Markierung
+  zurücknehmen“ says that such a question comes back under „Art“, „Angabe fehlt“); a link with
+  `?state=answered` opens it, `?state=open` is the default. A mark taken back moves the focus to
+  the next line's button, else the one before, and with the last to the count (in the model view to
+  the heading of its questions).
 - „Betrifft auch“ is not shown: on both stacks every ref beyond the subject is named by the
   question or its reason already (a pool's flow ends, the other copy, a relation's ends); the
   export and the API keep the refs.
@@ -1831,11 +1835,12 @@ subprocess link behind „+ Notiz“ (only an opened note is sent). Item 6: the 
 model's path, the shared process id behind „Technische Angaben“, the CLI hint gone. Item 7: a menu
 of the note alone is the ghost button „Notiz“ (no „Kennung kopieren“ on those cards; `analyzr
 questions` lists the ids). Item 8: an item about neither a relation nor a placement says „Die
-Notiz bleibt bei der Frage und geht mit in den Export.“ with whether its action ends it, and with
-an amendment „Fehlt ein Wert im Modell? Trag ihn mit „Ziel wählen …“ ein.“ (the entry as the card
-names it); the save buttons read „Notiz speichern (nicht änderbar)“ and „Antwort speichern (nicht
-änderbar)“ (also the hold's answer on the relation), the sentence about it went. Measured with the
-UI load guard on the scratch stack `analyzr-ux4`:
+Notiz bleibt bei der Frage und geht mit in den Export.“ with whether its action ends it (since M6
+S7, for „Einordnung unsicher“ and what an agent asks when it rules a pair out, also the agent's next
+judgement with the note), and with an amendment „Fehlt ein Wert im Modell? Trag ihn mit „Ziel
+wählen …“ ein.“ (the entry as the card names it); the save buttons read „Notiz speichern (nicht
+änderbar)“ and „Antwort speichern (nicht änderbar)“ (also the hold's answer on the relation), the
+sentence about it went. Measured with the UI load guard on the scratch stack `analyzr-ux4`:
 
 | Done when | Before | After (UX4) |
 |---|---|---|

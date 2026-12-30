@@ -21,6 +21,9 @@
 // with an end on its subject; where the subject is a process, with an end
 // anywhere inside it, since pairs end at elements, not at processes. A pair
 // two tasks judged counts as `missing-info` when one of them said so.
+// A plant that is not reported may still be no miss: the agent proposed the
+// pair the removed fact carried, from what the models still tell. That is
+// shown beside the measure (`linked`) and does not enter it.
 // A plant that does not count (`counts: false`: a careful agent rightly says
 // nothing there) is reported the same way and its gap is not false either,
 // but it is counted apart and enters no measure.
@@ -61,6 +64,8 @@ export interface PlantRow {
   counts: boolean;
   /** How it was reported; `null` when it was not. */
   by: 'gap' | 'no-link' | null;
+  /** Not reported, but a pair that lost its evidence was proposed all the same. */
+  linked: boolean;
   /** The kind of a gap on its subject that does not fit, if any. */
   otherKind: GapKind | null;
 }
@@ -87,6 +92,8 @@ export interface GapScore {
   /** The plants that count, and how many of them were reported. */
   plantsCounted: number;
   plantsReported: number;
+  /** Those that count and were not reported, but whose pair was proposed all the same: shown, in no measure. */
+  plantsLinked: number;
   /** The plants that do not count: shown, in no measure. */
   notCounted: { listed: number; reported: number };
   natural: { listed: number; reported: number };
@@ -211,6 +218,7 @@ export function scoreGaps(rec: RecordingFile, run: LandscapeRun, gapLandscape: G
       subject: plant.subject,
       counts: plant.counts,
       by: byGap ? 'gap' : byNoLink ? 'no-link' : null,
+      linked: !byGap && !byNoLink && plant.lost_pairs.some((l) => proposed.has(pairKey(l.from, l.to))),
       otherKind: byGap ? null : (kinds[0] ?? null),
     };
   });
@@ -250,6 +258,7 @@ export function scoreGaps(rec: RecordingFile, run: LandscapeRun, gapLandscape: G
     plants: plantRows,
     plantsCounted: counted.listed,
     plantsReported: counted.reported,
+    plantsLinked: plantRows.filter((p) => p.counts && p.linked).length,
     notCounted: tally(plantRows.filter((p) => !p.counts)),
     natural: {
       listed: truth.natural.length,
