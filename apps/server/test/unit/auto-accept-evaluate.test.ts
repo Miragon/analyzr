@@ -120,6 +120,7 @@ function relation(
     history: [h(AGENT, 'proposal')],
     trigger: trigger(),
     liveNoLinks: 0,
+    answered: false,
     competingCall: false,
     reconstructedEndpoint: false,
     rules: [rule()],
@@ -234,6 +235,18 @@ describe('relation safeguards', () => {
       ],
     ];
     for (const history of cases) expect(reason(relation({ history }))).toBe('human-involved');
+  });
+
+  it('is blocked by an answer to an open question that touches the pair (M6 S7)', () => {
+    expect(reason(relation({ answered: true }))).toBe('human-involved');
+    // Only where the proposal meets the rule, and after the checks on the relation itself.
+    expect(reason(relation({ answered: true, trigger: trigger({ confidence: 0.1 }) }))).toBe(
+      'no-matching-rule',
+    );
+    const call = { ...proposed, type: 'call' as const };
+    expect(reason(relation({ answered: true, relation: call, competingCall: true }))).toBe(
+      'competing-call',
+    );
   });
 
   it('is not blocked by a rule-tier stance or another agent without a question', () => {

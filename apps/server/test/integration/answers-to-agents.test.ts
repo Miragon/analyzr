@@ -10,9 +10,11 @@
  */
 import type {
   AnswerSheetResult,
+  AutoAcceptPreview,
   ClaimInput,
   OpenQuestionActionResult,
   OpenQuestionPage,
+  SaveAutoAcceptRuleResult,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -487,6 +489,40 @@ describe('a gap somebody answered', () => {
     await withdraw();
     expect(await f.question('external-partner', TRIGGER.from)).toMatchObject({ state: 'open' });
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+  });
+});
+
+describe('an owner’s auto-accept rule', () => {
+  const RULE = {
+    name: 'Sichere Vorschläge',
+    kind: 'relation',
+    tier: 'key',
+    minConfidence: 0.9,
+    enabled: true,
+  };
+
+  it('leaves a pair somebody answered a question about to a person, now and when applied', async () => {
+    const f = await create('rule');
+    const agent = await f.agent();
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    const { rule } = await json<SaveAutoAcceptRuleResult>(
+      await post(f.owner, `${f.base}/auto-accept-rules`, RULE),
+      201,
+    );
+    const sure = [link(MESSAGE, { confidence: 0.95 }), link(TRIGGER, { confidence: 0.5 })];
+    await f.submit(agent, await f.claim(agent, SENDER), sure);
+    expect((await f.relation(MESSAGE))?.status).toBe('proposed');
+    const preview = await json<AutoAcceptPreview>(
+      await post(f.owner, `${f.base}/auto-accept-rules/preview`, RULE),
+    );
+    expect(preview.open).toMatchObject({
+      count: 0,
+      blocked: [{ reason: 'human-involved', count: 1 }],
+    });
+    const apply = await json<{ count: number }>(
+      await post(f.owner, `${f.base}/auto-accept-rules/${rule.id}/apply?dryRun=true`, {}),
+    );
+    expect(apply.count).toBe(0);
   });
 });
 

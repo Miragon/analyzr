@@ -204,6 +204,21 @@ export class SubjectAnswers {
     return countingOf(this.rowsOf(pair));
   }
 
+  /** Whether a counting answer touches a pair: a person is involved, so no rule accepts it. */
+  touching(pair: { from: string; to: string }): boolean {
+    return this.rowsOf(pair).some((row) => row.withdrawnSeq === null);
+  }
+
+  /**
+   * {@link touching} as it was at a seq, for what a rule would have done then:
+   * of the answers that hold now, those given by then and not withdrawn yet.
+   */
+  touchedAt(pair: { from: string; to: string }, seq: number): boolean {
+    return this.rowsOf(pair).some(
+      (row) => row.answer.seq <= seq && (row.withdrawnSeq ?? Infinity) > seq,
+    );
+  }
+
   /** The counting answers on elements, processes and pools of a model, none about the chain. */
   ofModel(modelKey: string): CountingAnswer[] {
     return countingOf(

@@ -60,7 +60,7 @@ import type { CandidatesUnavailable, ModelTaskDetail, RelationRecord } from './p
 import { planQueue } from './queue-plan.ts';
 import { planRecompute, type RecomputeInput, type RecomputePlan } from './recompute.ts';
 import { naturalKey } from './relation-state.ts';
-import type { SubjectAnswers } from './subject-answers.ts';
+import { subjectAnswers, type AnswerRow, type SubjectAnswers } from './subject-answers.ts';
 import { placementImpact, type ChainRead } from './value-chain/model-impact.ts';
 
 /** The first {@link MAX_IMPACT_ITEMS} with their count. */
@@ -102,6 +102,8 @@ export interface DerivedCallRules {
   rules: readonly AutoAcceptRuleRev[];
   /** Live no-links (current or stale) per natural key. */
   liveNoLinks: ReadonlyMap<string, number>;
+  /** Every recorded answer: which count depends on the elements as the write leaves them (M6 S7). */
+  answers: readonly AnswerRow[];
 }
 
 /** A relation as a plan leaves it ({@link relationsAfter}). */
@@ -164,6 +166,7 @@ function autoAcceptedCalls(
         byCodePoint(a.fromRef, b.fromRef) ||
         byCodePoint(a.toRef, b.toRef),
     );
+  const answers = subjectAnswers(input.projectFacts, auto.answers, after.values());
   const accepted: ImpactAutoAcceptedCall[] = [];
   const byRule = new Map<AutoAcceptRuleId, { ruleName: string; count: number; order: number }>();
   for (const target of proposals) {
@@ -193,6 +196,7 @@ function autoAcceptedCalls(
         agentUploadedCaller: agentUploadedCaller(target, input.trust),
       },
       liveNoLinks: auto.liveNoLinks.get(key) ?? 0,
+      answered: answers.touching({ from: target.fromRef, to: target.toRef }),
       competingCall: [...after.values()].some((r) => competesWithCall(relation, r)),
       // The incoming file's declaration for a created or revised callee (`incomingTrust`).
       reconstructedEndpoint: hasReconstructedEndpoint([target.fromRef, target.toRef], input.trust),

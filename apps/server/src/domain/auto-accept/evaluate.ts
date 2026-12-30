@@ -371,7 +371,8 @@ function liveAgentProposals<T extends HistoryView>(history: readonly T[]): T[] {
  * common ones: `competing-call` (another proposed, held or accepted call
  * leaves the same call element, or an accepted or held manual relation to
  * another target, M6 S5c-1: a call has one target), `human-involved`
- * (any human assertion on the relation), `agent-question` (a live agent
+ * (any human assertion on the relation, or an answer to an open question
+ * about one of its ends, M6 S7), `agent-question` (a live agent
  * proposal asks a question, the trigger's included) and `no-link` (a live
  * no-link of any agent on the typed pair, current or stale).
  */
@@ -381,6 +382,11 @@ export function evaluateRelationAutoAccept(src: {
   trigger: TriggerView;
   /** Live no-links on the typed pair (any principal, current or stale). */
   liveNoLinks: number;
+  /**
+   * An answer to an open question that counts touches the pair (`SubjectAnswers.ofPair`, M6 S7):
+   * a person said something here, so a person decides.
+   */
+  answered: boolean;
   /**
    * Another proposed, held or accepted call relation leaves the same call
    * element, or an accepted or held manual relation to another target.
@@ -402,7 +408,9 @@ export function evaluateRelationAutoAccept(src: {
   );
   if (!verdict.accept) return verdict;
   if (src.relation.type === 'call' && src.competingCall) return blocked('competing-call');
-  if (src.history.some((a) => a.sourceKind === 'human')) return blocked('human-involved');
+  if (src.answered || src.history.some((a) => a.sourceKind === 'human')) {
+    return blocked('human-involved');
+  }
   if (liveAgentProposals(src.history).some(asks)) return blocked('agent-question');
   if (src.liveNoLinks > 0) return blocked('no-link');
   return verdict;

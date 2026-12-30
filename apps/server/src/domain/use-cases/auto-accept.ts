@@ -99,6 +99,7 @@ import type {
 } from '../ports.ts';
 import { byRelation, relationViews } from '../relation-state.ts';
 import { currentStances, recomputeStatus, type StanceView } from '../status.ts';
+import { loadSubjectAnswers } from '../subject-answers.ts';
 import { isOpenDerivedCall, preTrustAcceptances, trustByModel } from '../trust.ts';
 import { loadChainState, type ChainState } from '../value-chain/chain-state.ts';
 import { byPlacement, recomputePlacementStatus } from '../value-chain/placement-state.ts';
@@ -205,6 +206,7 @@ async function loadRelations(
       relations: records,
       histories,
       noLinks: await tx.noLinks.listHistory(projectId),
+      answers: await loadSubjectAnswers(tx, projectId, { relations: records }),
       heads: await tx.revisions.headHashes(projectId),
       procedure,
       // What a rule for derived calls reads of a caller (M6 S2c-3) and every rule of an

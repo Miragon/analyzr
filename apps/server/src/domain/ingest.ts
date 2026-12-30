@@ -927,14 +927,14 @@ export async function derivedCallRulesFor(
 ): Promise<DerivedCallRules | null> {
   if (evaluate(actor, 'admin', await roleIn(tx, actor, project)) !== null) return null;
   const rules = await enabledDerivedCallRules(tx, project.id);
-  if (rules.length === 0) return { rules, liveNoLinks: new Map() };
+  if (rules.length === 0) return { rules, liveNoLinks: new Map(), answers: [] };
   const liveNoLinks = new Map<string, number>();
   for (const n of await tx.noLinks.listHistory(project.id)) {
     if (n.withdrawnSeq !== null) continue;
     const key = naturalKey(n.type, n.fromRef, n.toRef);
     liveNoLinks.set(key, (liveNoLinks.get(key) ?? 0) + 1);
   }
-  return { rules, liveNoLinks };
+  return { rules, liveNoLinks, answers: await tx.openQuestionAnswers.list(project.id) };
 }
 
 /** What a dry run reads in one transaction: the head, its trust, relations, histories and findings. */

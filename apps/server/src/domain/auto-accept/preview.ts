@@ -17,7 +17,9 @@
  * process fires. Pipeline proposals count as current when made, and endpoint
  * changes in between are not reconstructed; the placements' other-agent-unsure
  * safeguard cannot be rebuilt either (`placement_input` is mutable memory):
- * documented approximations. A rule for derived calls (M6 S2c-3) fires at
+ * documented approximations. An answer to an open question about an end is
+ * human input from its seq until its withdrawal (M6 S7); of those, only the
+ * ones that hold for the elements as they are now. A rule for derived calls (M6 S2c-3) fires at
  * the rule tier's proposals of unique calls from derived models instead,
  * and the replay reads the caller's declared kind, converter, agent upload
  * (for every rule: no rule accepts a call of an agent token's upload) and
@@ -58,6 +60,7 @@ import type {
 } from '../ports.ts';
 import { naturalKey } from '../relation-state.ts';
 import { currentStances, recomputeStatus, sameProcedure, type StanceView } from '../status.ts';
+import type { SubjectAnswers } from '../subject-answers.ts';
 import { recomputePlacementStatus } from '../value-chain/placement-state.ts';
 import { OUTSIDE } from '../value-chain/steps.ts';
 import {
@@ -141,6 +144,8 @@ export interface RelationSide {
   histories: ReadonlyMap<string, readonly StoredAssertion[]>;
   /** Every no-link of the project, withdrawn ones included. */
   noLinks: readonly NoLinkHistoryRecord[];
+  /** The answers to open questions agents judge on (M6 S7). */
+  answers: SubjectAnswers;
   /** Head `facts_hash` per model key. */
   heads: ReadonlyMap<string, string>;
   /** The procedure relations claims name. */
@@ -289,6 +294,7 @@ export function openRelationCandidates(
       history,
       trigger: view(picked.trigger, picked.current),
       liveNoLinks: noLinks.get(naturalKey(relation.type, relation.fromRef, relation.toRef)) ?? 0,
+      answered: side.answers.touching({ from: relation.fromRef, to: relation.toRef }),
       competingCall: (callsFrom.get(relation.fromRef) ?? []).some((r) =>
         competesWithCall(relation, r),
       ),
@@ -570,6 +576,8 @@ function replayRelations(
       if (relation.type === 'call' && derived?.agentUpload) continue;
       // Nor anything on a reconstructed or as-told model (decision 30 (2)).
       if (unseen) continue;
+      // Nor where somebody had answered a question about an end (M6 S7).
+      if (side.answers.touchedAt({ from: relation.fromRef, to: relation.toRef }, p.seq)) continue;
       if (rule.proposedBy === 'rule' && derived?.amendmentConflict) continue;
       const prefix = upTo(history, p.seq);
       if (recomputeStatus(prefix).status !== 'proposed') continue;
@@ -796,6 +804,7 @@ export function derivedGroups(side: RelationSide): AutoAcceptDerivedGroup[] {
         history,
         trigger: triggerOf(live, true, derived),
         liveNoLinks: noLinks.get(naturalKey(relation.type, relation.fromRef, relation.toRef)) ?? 0,
+        answered: side.answers.touching({ from: relation.fromRef, to: relation.toRef }),
         competingCall: (callsFrom.get(relation.fromRef) ?? []).some((r) =>
           competesWithCall(relation, r),
         ),

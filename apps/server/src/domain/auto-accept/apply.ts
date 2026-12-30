@@ -42,6 +42,7 @@ import type { ProposalContext } from '../proposals.ts';
 import type { DerivedProposal } from '../recompute.ts';
 import { byRelation, naturalKey } from '../relation-state.ts';
 import { currentStances, sameProcedure } from '../status.ts';
+import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { placementKey } from '../value-chain/placement-state.ts';
 import type { PlacementContext } from '../value-chain/placements.ts';
 import { trustByModel } from '../trust.ts';
@@ -198,11 +199,13 @@ export async function autoAcceptDerivedCalls(
   const byId = new Map(records.map((r) => [r.id as string, r]));
   const histories = byRelation<AssertionRecord>(await tx.assertions.listForProject(projectId));
   const trust = trustByModel(await tx.revisions.headTrustRows(projectId));
+  const projectFacts = await tx.facts.headProjectFacts(projectId);
+  const answers = await loadSubjectAnswers(tx, projectId, { projectFacts, relations: records });
   const ctx: ProposalContext = {
     tx,
     projectId,
     actor,
-    fps: headFingerprints(await tx.facts.headProjectFacts(projectId)),
+    fps: headFingerprints(projectFacts),
     relations: new Map(records.map((r) => [naturalKey(r.type, r.fromRef, r.toRef), r])),
     histories,
     declared: null,
@@ -236,6 +239,7 @@ export async function autoAcceptDerivedCalls(
       history,
       trigger: triggerOf(a, live, derivedCallView(relation.fromRef, trust)),
       liveNoLinks: noLinks.get(key) ?? 0,
+      answered: answers.touching({ from: relation.fromRef, to: relation.toRef }),
       competingCall: [...ctx.relations.values()].some((r) => competesWithCall(relation, r)),
       reconstructedEndpoint: hasReconstructedEndpoint([relation.fromRef, relation.toRef], trust),
       rules,
@@ -260,13 +264,19 @@ export async function autoAcceptDerivedCalls(
  *
  * @param opts.procedure the procedure relations claims name (a pipeline proposal's currency)
  * @param opts.heads the head `facts_hash` per model key, if loaded
+ * @param opts.answers the answers to open questions, if loaded
  * @param opts.by the causer (default: the context's actor)
  * @returns the relations accepted
  */
 export async function autoAcceptRelations(
   ctx: ProposalContext,
   triggers: readonly RelationTrigger[],
-  opts: { procedure: DeclaredProcedure; heads?: ReadonlyMap<string, string>; by?: Cause },
+  opts: {
+    procedure: DeclaredProcedure;
+    heads?: ReadonlyMap<string, string>;
+    answers?: SubjectAnswers;
+    by?: Cause;
+  },
 ): Promise<RelationRecord[]> {
   const agentTriggers = triggers.filter(
     (t) => t.relation.type !== 'manual' && isAgentProposal(t.assertion),
@@ -275,6 +285,7 @@ export async function autoAcceptRelations(
   const rules = await enabledRules(ctx.tx, ctx.projectId, 'relation');
   if (rules.length === 0) return [];
   const heads = opts.heads ?? (await ctx.tx.revisions.headHashes(ctx.projectId));
+  const answers = opts.answers ?? (await loadSubjectAnswers(ctx.tx, ctx.projectId));
   const trust = trustByModel(await ctx.tx.revisions.headTrustRows(ctx.projectId));
   const pairs = agentTriggers.map((t) => ({
     type: t.relation.type as 'call' | 'message' | 'signal' | 'trigger',
@@ -329,6 +340,7 @@ export async function autoAcceptRelations(
       history,
       trigger: triggerOf(a, current, null, agentUploadedCaller(relation, trust)),
       liveNoLinks: noLinks.get(key) ?? 0,
+      answered: answers.touching({ from: relation.fromRef, to: relation.toRef }),
       competingCall: relation.type === 'call' && (await competing(relation)),
       reconstructedEndpoint: hasReconstructedEndpoint([relation.fromRef, relation.toRef], trust),
       rules,

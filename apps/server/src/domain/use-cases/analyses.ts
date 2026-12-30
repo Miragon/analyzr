@@ -1408,7 +1408,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         );
         // 5. The owner's auto-accept rules (owner decision 19) on the proposals just recorded;
         //    the result above reports the state before them.
-        await autoAcceptRelations(ctx, recorded, { procedure, heads });
+        await autoAcceptRelations(ctx, recorded, { procedure, heads, answers });
         // 6. A follow-up where this claim relied on a judgement lost or outdated meanwhile
         //    (`requeue_after`), or missed what people said about a pair of its own that nobody
         //    judged with it since, or about a gap it reports: its claim shows it.

@@ -31,7 +31,8 @@ import { importImpact, relationImpact, relationsAfter } from '../../src/domain/i
 import type { AssertionRecord, RelationRecord, Tx } from '../../src/domain/ports.ts';
 import { planRecompute, writeRecompute, type RecomputeInput } from '../../src/domain/recompute.ts';
 import { naturalKey } from '../../src/domain/relation-state.ts';
-import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
+import { FactsIndex } from '../../src/domain/facts-index.ts';
+import { NO_ANSWERS, subjectVersion, type AnswerRow } from '../../src/domain/subject-answers.ts';
 import { trustRationale, type ModelTrust } from '../../src/domain/trust.ts';
 import { prepareRevision } from '../../src/domain/value-chain/document.ts';
 import { headFactOrder } from '../../src/domain/value-chain/model-impact.ts';
@@ -460,6 +461,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     const impact = relationImpact(m.input(facts, exported(facts)), [], {
       rules: [rule()],
       liveNoLinks: none,
+      answers: [],
     });
     expect(impact.callsProposed.count).toBe(1);
     expect(impact.autoAcceptedCalls).toEqual({
@@ -472,8 +474,11 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     expect(relationImpact(m.input(facts, exported(facts)), []).autoAcceptedCalls).toBeUndefined();
     // An owner without such rules: none.
     expect(
-      relationImpact(m.input(facts, exported(facts)), [], { rules: [], liveNoLinks: none })
-        .autoAcceptedCalls,
+      relationImpact(m.input(facts, exported(facts)), [], {
+        rules: [],
+        liveNoLinks: none,
+        answers: [],
+      }).autoAcceptedCalls,
     ).toEqual({ count: 0, items: [], ofProposed: 0, byRule: [] });
   });
 
@@ -492,7 +497,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     ];
     for (const [trust, liveNoLinks] of cases) {
       expect(
-        relationImpact(m.input(facts, trust), [], { rules: [rule()], liveNoLinks })
+        relationImpact(m.input(facts, trust), [], { rules: [rule()], liveNoLinks, answers: [] })
           .autoAcceptedCalls?.count,
       ).toBe(0);
     }
@@ -501,7 +506,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
   it('accepts no call into a callee declared reconstructed or as-told (owner decision 30 (2))', async () => {
     const facts = await landscape(true);
     const m = memory();
-    const auto = { rules: [rule()], liveNoLinks: none };
+    const auto = { rules: [rule()], liveNoLinks: none, answers: [] };
     const callee = (derivedKind: ModelTrust['derivedKind']) =>
       trustOfModels(facts, {
         [AUFTRAG_KEY]: { trust: NO_ENGINE, derivedKind: 'export' },
@@ -529,6 +534,32 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     ).toBe(1);
   });
 
+  it('leaves a call to a person where somebody answered a question about it (M6 S7)', async () => {
+    const facts = await landscape(true);
+    const input = memory().input(facts, exported(facts));
+    const answer = (subjectVersion: string | null): AnswerRow => ({
+      id: 'oqa_1',
+      subjectType: 'ref',
+      subjectId: CALL.from,
+      questionKind: 'call-target-unknown',
+      questionText: 'Welchen Prozess ruft „Rechnung“ auf?',
+      subjectVersion,
+      kind: 'answer',
+      answerText: 'Die Rechnungsstellung.',
+      seq: 3,
+      createdAt: new Date(0),
+      withdrawal: null,
+    });
+    const accepted = (...answers: AnswerRow[]) =>
+      relationImpact(input, [], { rules: [rule()], liveNoLinks: none, answers }).autoAcceptedCalls
+        ?.count;
+    // Read over the facts the import would write: an answer about the element as it will be.
+    const now = subjectVersion(new FactsIndex(facts), { type: 'ref', id: CALL.from });
+    expect(now).not.toBeNull();
+    expect(accepted(answer(now))).toBe(0);
+    expect(accepted(answer('f'.repeat(64)))).toBe(1);
+  });
+
   it('counts a proposal the rule tier asserts again apart from callsProposed (ofProposed)', async () => {
     const facts = await landscape(true);
     const m = memory();
@@ -542,6 +573,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     const impact = relationImpact(m.input(facts, exported(facts)), m.findings(), {
       rules: [rule()],
       liveNoLinks: none,
+      answers: [],
     });
     expect(impact.callsProposed.count).toBe(0);
     expect(impact.autoAcceptedCalls).toMatchObject({ count: 1, ofProposed: 0 });
@@ -549,7 +581,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
 
   it('counts ofProposed among the calls accepted before for a trust review (M6 S2c-4)', async () => {
     const facts = await landscape(true);
-    const auto = { rules: [rule()], liveNoLinks: none };
+    const auto = { rules: [rule()], liveNoLinks: none, answers: [] };
     // A new call: proposed, never accepted before.
     const fresh = memory();
     const imported = relationImpact(fresh.input(facts, exported(facts)), [], auto);
@@ -582,7 +614,11 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
         (c) => naturalKey(c.type, c.from, c.to) === CALL_KEY,
       )?.basis,
     ).toBe('rule');
-    const pairs = (auto?: { rules: AutoAcceptRuleRev[]; liveNoLinks: Map<string, number> }) =>
+    const pairs = (auto?: {
+      rules: AutoAcceptRuleRev[];
+      liveNoLinks: Map<string, number>;
+      answers: AnswerRow[];
+    }) =>
       importImpact(
         input,
         [],
@@ -609,8 +645,8 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
         },
       ).relationsTasks.pairs;
     // the rule accepts it in the write, so the claim after it leaves the pair alone
-    expect(pairs()).toBe(pairs({ rules: [rule()], liveNoLinks: none }) + 1);
-    expect(pairs({ rules: [], liveNoLinks: none })).toBe(pairs());
+    expect(pairs()).toBe(pairs({ rules: [rule()], liveNoLinks: none, answers: [] }) + 1);
+    expect(pairs({ rules: [], liveNoLinks: none, answers: [] })).toBe(pairs());
     // relationsAfter alone is the plan's: the call proposed
     expect(relationsAfter(input, planRecompute(input)).get(CALL_KEY)?.status).toBe('proposed');
   });
@@ -653,7 +689,11 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
       headChange: true,
       triggered: true,
     };
-    const task = (auto?: { rules: AutoAcceptRuleRev[]; liveNoLinks: Map<string, number> }) =>
+    const task = (auto?: {
+      rules: AutoAcceptRuleRev[];
+      liveNoLinks: Map<string, number>;
+      answers: AnswerRow[];
+    }) =>
       importImpact(
         input,
         [],
@@ -674,7 +714,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     // Only proposed without the owner's rules (a non-owner's preview): no neighbours.
     expect(task()).toEqual({ outcome: 'nothing-due', due: 0, newlyDue: 0, again: 0 });
     // The rule accepts it in the write: the caller's process and the callee are neighbours.
-    expect(task({ rules: [rule()], liveNoLinks: none })).toEqual({
+    expect(task({ rules: [rule()], liveNoLinks: none, answers: [] })).toEqual({
       outcome: 'queued',
       due: 2,
       newlyDue: 2,
@@ -691,6 +731,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
       relationImpact(m.input(facts, exported(facts)), m.findings(), {
         rules: [rule()],
         liveNoLinks: none,
+        answers: [],
       }).autoAcceptedCalls?.count,
     ).toBe(0);
   });
