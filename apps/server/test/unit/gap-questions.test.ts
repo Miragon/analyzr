@@ -91,6 +91,7 @@ const gap = (subject: Ref, kind: GapKind, text = 'Das fehlt.', seq = 300): Repor
   text,
   handle: 'agent:claude',
   seq,
+  view: { claimedSeq: seq - 1, shownAnswers: null },
 });
 
 const landscape = (): Promise<OpenQuestionInput> => synthetic(EXTRA);

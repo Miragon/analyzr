@@ -269,9 +269,13 @@ export class SubjectAnswers {
    * a gap: at its subject, or for a pool at the inner end of one of its flows
    * and the other way round. By {@link missed}'s rule, for the gap instead of
    * a pair.
+   *
+   * @param among only these answers count
    */
-  unseenAtGap(view: ClaimView | undefined, subject: string): boolean {
-    return this.atGap(subject).some((row) => unseen(view, row));
+  unseenAtGap(view: ClaimView | undefined, subject: string, among?: ReadonlySet<string>): boolean {
+    return this.atGap(subject).some(
+      (row) => unseen(view, row) && (among === undefined || among.has(row.answer.id)),
+    );
   }
 
   /**

@@ -18,7 +18,7 @@ import {
   type SubmissionGaps,
 } from '@analyzr/contracts';
 
-import type { CurrentAnalysis } from './ports.ts';
+import type { ClaimView, CurrentAnalysis } from './ports.ts';
 
 /** A gap of a stored submission that „Offene Fragen“ asks. */
 export interface ReportedGap {
@@ -33,6 +33,8 @@ export interface ReportedGap {
   handle: string;
   /** Seq of the submission's `analysis.done` event. */
   seq: number;
+  /** What people had said that the claim behind it showed. */
+  view: ClaimView;
 }
 
 /**
@@ -142,6 +144,7 @@ export function reportedGaps(
         text: item.text.trim(),
         handle: s.handle,
         seq: s.seq,
+        view: { claimedSeq: s.claimedSeq, shownAnswers: s.shownAnswers },
       });
     }
   }

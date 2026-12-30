@@ -1186,14 +1186,9 @@ export function analysisUseCases(deps: UseCaseDeps) {
         }
         const freshKeys = new Set(fresh.map(noLinkKey));
         // The gaps judge no pair (M6 §4.6): checked per item, they touch nothing below.
+        const subjects = gapSubjects(projectFacts.models.find((m) => m.modelKey === task.modelKey));
         const gaps =
-          body.gaps === undefined
-            ? undefined
-            : checkGaps(
-                body.gaps,
-                task.modelKey,
-                gapSubjects(projectFacts.models.find((m) => m.modelKey === task.modelKey)),
-              );
+          body.gaps === undefined ? undefined : checkGaps(body.gaps, task.modelKey, subjects);
 
         // 3. Supersession: live judgements on pairs touching the model that are stale on
         //    its side, any origin and principal; current ones stay. Replacement: the
@@ -1416,7 +1411,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         await autoAcceptRelations(ctx, recorded, { procedure, heads });
         // 6. A follow-up where this claim relied on a judgement lost or outdated meanwhile
         //    (`requeue_after`), or missed what people said about a pair of its own that nobody
-        //    judged with it since: its claim shows it.
+        //    judged with it since, or about a gap it reports: its claim shows it.
         const missed = missedPairs(
           task,
           relations.values(),
@@ -1435,7 +1430,14 @@ export function analysisUseCases(deps: UseCaseDeps) {
           procedure,
           answers,
         );
-        const late = deferred || [...missed.keys()].some((key) => !judgedSince.has(key));
+        // Nor is a gap settled that somebody answered while the agent wrote it down.
+        const gapAnswered = (body.gaps ?? []).some(
+          (gap, i) =>
+            gaps?.items[i]?.result === 'stored' &&
+            answers.unseenAtGap(task, subjects.get(gap.subject) ?? gap.subject),
+        );
+        const late =
+          deferred || gapAnswered || [...missed.keys()].some((key) => !judgedSince.has(key));
         if (task.requeueAfter || late) {
           await queueFollowUp(
             tx,

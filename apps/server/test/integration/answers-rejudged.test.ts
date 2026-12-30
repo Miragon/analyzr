@@ -13,69 +13,32 @@
 import type {
   AnswerSheetResult,
   AutoAcceptRevocationResult,
-  ClaimedRelationsAnalysis,
-  ClaimInput,
-  DecisionResult,
   OpenQuestionPage,
-  ProjectSummary,
   PutModelDryRunResult,
-  Relation,
-  RelationPage,
   SaveAutoAcceptRuleResult,
-  SubmitAnalysisInput,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
-import { fakeBpmn, type FakeElement } from '../support/fake-analysis.ts';
 import {
-  asAgent,
-  claim,
-  item,
-  post,
-  submission,
-  submit,
-  type Caller,
-} from '../support/pipeline.ts';
-
-/**
- * `a/…` sorts before `b/…`: a queued partner with the earlier key judges a
- * shared pair. The rule tier proposes the message (the same event name), so
- * its relation exists before any agent judged it; the trigger's relation
- * lives on agents' proposals alone.
- */
-const SENDER = 'a/sender';
-const RECEIVER = 'b/receiver';
-const MESSAGE = {
-  type: 'message',
-  from: `${SENDER}#Event_Sent`,
-  to: `${RECEIVER}#Start_Received`,
-} as const;
-const TRIGGER = {
-  type: 'trigger',
-  from: `${SENDER}#End_Done`,
-  to: `${RECEIVER}#Start_Manual`,
-} as const;
-type Pair = typeof MESSAGE | typeof TRIGGER;
-
-const process = (id: string, name: string, elements: FakeElement[]) =>
-  fakeBpmn({ processes: [{ id, name, elements }] });
-const SENDER_XML = process('Process_Send', 'Versand', [
-  { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware versandt', ref: 'WareVersandt' },
-  { kind: 'evt_end', id: 'End_Done', name: 'Auftrag erledigt' },
-]);
-const RECEIVER_XML = process('Process_Receive', 'Empfang', [
-  {
-    kind: 'msg_catch',
-    id: 'Start_Received',
-    name: 'Ware versandt',
-    ref: 'WareVersandt',
-    elementType: 'bpmn:StartEvent',
-  },
-  { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
-]);
+  MESSAGE,
+  RECEIVER,
+  RECEIVER_XML,
+  SENDER,
+  SENDER_XML,
+  TRIGGER,
+  json,
+  judgedOf,
+  keyOf,
+  link,
+  noLink,
+  notesOf,
+  process,
+  PairFixture,
+} from '../support/pair-fixture.ts';
+import { post, type Caller } from '../support/pipeline.ts';
 
 let database: TestDatabase;
 let t: TestApp;
@@ -90,146 +53,9 @@ afterAll(async () => {
   await database.drop();
 });
 
-const keyOf = (p: { type: string; from: string; to: string }) => `${p.type} ${p.from} ${p.to}`;
-const noLink = (p: Pair, reason = 'no-evidence: nein') => ({ ...p, reason });
-const link = (p: Pair, extra: Parameters<typeof item>[3] = {}) => item(p.type, p.from, p.to, extra);
-
-async function json<T>(res: Response, status = 200): Promise<T> {
-  const text = await res.text();
-  expect(res.status, text.slice(0, 800)).toBe(status);
-  return JSON.parse(text) as T;
-}
-
-/** A project with the sender and the receiver, both queued. */
-class Fixture {
-  readonly key: string;
-  readonly base: string;
-  constructor(key: string) {
-    this.key = key;
-    this.base = `/api/v1/projects/${key}`;
-  }
-
-  static async create(key: string, receiver = RECEIVER_XML): Promise<Fixture> {
-    await t.createProject(key);
-    expect((await t.putModel(key, SENDER, SENDER_XML)).status).toBe(201);
-    expect((await t.putModel(key, RECEIVER, receiver)).status).toBe(201);
-    return new Fixture(key);
-  }
-
-  async agent(): Promise<Caller> {
-    const { secret } = await t.createToken(this.key, ['analyzr:read', 'analyzr:propose']);
-    return asAgent(t, secret);
-  }
-
-  async claim(agent: Caller, modelKey: string): Promise<ClaimedRelationsAnalysis> {
-    const [claimed] = await claim(agent, { projectId: this.key, modelKey });
-    if (!claimed) throw new Error(`no task for ${modelKey}`);
-    return claimed;
-  }
-
-  submit(
-    agent: Caller,
-    c: ClaimedRelationsAnalysis,
-    relations: SubmitAnalysisInput['relations'],
-    noLinks: ReturnType<typeof noLink>[] = [],
-  ) {
-    return submit(agent, c.taskId, submission(c, relations, { noLinks }));
-  }
-
-  async relation(pair: Pair): Promise<Relation | undefined> {
-    const all: Relation[] = [];
-    for (const query of ['', '&status=obsolete']) {
-      all.push(
-        ...(await json<RelationPage>(await owner(`${this.base}/relations?limit=200${query}`)))
-          .items,
-      );
-    }
-    return all.find((r) => r.type === pair.type && r.from === pair.from && r.to === pair.to);
-  }
-
-  async note(pair: Pair, text: string): Promise<void> {
-    const relation = await this.relation(pair);
-    if (!relation) throw new Error(`no relation ${keyOf(pair)}`);
-    const res = await post(owner, `${this.base}/relations/${relation.id}/notes`, { text });
-    expect(res.status, await res.clone().text()).toBe(201);
-    const after = await this.relation(pair);
-    // A note moves neither the status nor the version (a prepared bulk decision stays valid).
-    expect([after?.status, after?.version]).toEqual([relation.status, relation.version]);
-  }
-
-  async decide(pair: Pair, body: Record<string, unknown>): Promise<Relation> {
-    const relation = await this.relation(pair);
-    return (
-      await json<DecisionResult>(
-        await post(owner, `${this.base}/relations/${relation?.id ?? ''}/decision`, body),
-      )
-    ).relation;
-  }
-
-  /** Open relations tasks by model: `queued`, `claimed`, `claimed requeue_after`. */
-  async open(): Promise<Record<string, string>> {
-    const { rows } = await database.db.execute(sql`
-      SELECT m.key, t.state, t.requeue_after FROM analysis_task t
-      JOIN model m ON m.id = t.model_id JOIN project p ON p.id = t.project_id
-      WHERE p.key = ${this.key} AND t.state IN ('queued', 'claimed') ORDER BY m.key`);
-    return Object.fromEntries(
-      (rows as { key: string; state: string; requeue_after: boolean }[]).map((r) => [
-        r.key,
-        r.state + (r.requeue_after ? ' requeue_after' : ''),
-      ]),
-    );
-  }
-
-  /** The reasons of the tasks queued since the first two uploads, `model: reason`, in order. */
-  async queuedBy(): Promise<string[]> {
-    const { rows } = await database.db.execute(sql`
-      SELECT e.subject_ref AS key, e.payload->>'reason' AS reason FROM event e
-      JOIN project p ON p.id = e.project_id
-      WHERE p.key = ${this.key} AND e.type = 'analysis.queued' ORDER BY e.seq OFFSET 2`);
-    return (rows as { key: string; reason: string }[]).map((r) => `${r.key}: ${r.reason}`);
-  }
-
-  async assignment(c: ClaimedRelationsAnalysis): Promise<string[]> {
-    const { rows } = await database.db.execute(
-      sql`SELECT assignment FROM analysis_task WHERE id = ${c.taskId}`,
-    );
-    return (rows[0] as { assignment: Pair[] }).assignment.map(keyOf).sort();
-  }
-
-  async pairsToJudge(): Promise<number> {
-    return (await json<ProjectSummary>(await owner(`${this.base}/summary`))).pairsToJudge;
-  }
-
-  /** The sender's analysis judges both pairs, the receiver's finds nothing left. */
-  async judged(agent: Caller, relations: SubmitAnalysisInput['relations'], no: Pair[] = []) {
-    const first = await this.claim(agent, SENDER);
-    await this.submit(
-      agent,
-      first,
-      relations,
-      no.map((p) => noLink(p)),
-    );
-    const second = await this.claim(agent, RECEIVER);
-    expect(await this.assignment(second)).toEqual([]);
-    await this.submit(agent, second, []);
-    expect(await this.open()).toEqual({});
-    expect(await this.pairsToJudge()).toBe(0);
-  }
-}
-
-/** The typed pairs of `judged`, link verdicts resolved through `relations`. */
-const judgedOf = (input: ClaimInput): string[] =>
-  (input.judged ?? [])
-    .map((j) => {
-      if (!('relation' in j)) return keyOf(j);
-      const r = input.relations.find((x) => x.id === j.relation);
-      if (!r) throw new Error(`judged relation ${j.relation} is not in relations`);
-      return keyOf(r);
-    })
-    .sort();
-
-const notesOf = (input: ClaimInput, pair: Pair): string[] | undefined =>
-  input.relations.find((r) => keyOf(r) === keyOf(pair))?.notes?.map((n) => n.text);
+const Fixture = {
+  create: (key: string, receiver?: string) => PairFixture.create({ t, database }, key, receiver),
+};
 
 describe('a note on a judged pair', () => {
   it('has exactly that pair judged again by its origin model; the same verdict settles it', async () => {
@@ -712,7 +538,7 @@ describe('a note that queues nothing', () => {
 });
 
 describe('what counts the noted pair', () => {
-  const dryPut = async (f: Fixture, xml: string) => {
+  const dryPut = async (f: PairFixture, xml: string) => {
     const path = `${f.base}/models/by-key/${encodeURIComponent(RECEIVER)}?dryRun=true`;
     const headers = { 'content-type': 'application/xml' };
     const res = await owner(path, { method: 'PUT', headers, body: xml });
@@ -857,7 +683,7 @@ describe('an auto-acceptance and its revocation', () => {
 
 describe('the one-time step for notes written before S5b', () => {
   /** A note on a judged pair as a server before S5b stored it: without a task. */
-  const noteFromBefore = async (f: Fixture) => {
+  const noteFromBefore = async (f: PairFixture) => {
     await f.judged(await f.agent(), [link(MESSAGE)], [TRIGGER]);
     await f.note(MESSAGE, 'Von früher.');
     await database.db.execute(sql`

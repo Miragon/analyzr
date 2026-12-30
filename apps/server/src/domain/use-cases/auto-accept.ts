@@ -85,7 +85,7 @@ import {
 import { DomainError } from '../errors.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { modelOf } from '../judgements.ts';
-import { requeueNotedRelations } from '../rejudge.ts';
+import { requeueMarksBack, requeueNotedRelations } from '../rejudge.ts';
 import { policy } from '../policy.ts';
 import type {
   AutoAcceptRuleHead,
@@ -1017,9 +1017,13 @@ export function autoAcceptUseCases(deps: UseCaseDeps) {
           }
         }
         // A lost judgement is judged again (as a withdrawn pipeline proposal is), and so is one a
-        // human noted while the acceptance settled its pair (M6 S5b).
+        // human noted while the acceptance settled its pair (M6 S5b), and one that an outside mark
+        // touches which was silent as long as the acceptance stood (S7).
         if (lostModels.size > 0) await requeueAfterLoss(tx, actor, project.id, lostModels);
         await requeueNotedRelations(tx, actor, project.id, revoked, procedureOf('relation'));
+        const ids = new Set<string>(revoked.map((r) => r.id));
+        const accepted = relations.filter((r) => ids.has(r.id));
+        await requeueMarksBack(tx, deps, actor, project.id, accepted, procedureOf('relation'));
         if (placementsRevoked) {
           await queuePlacementTasks(
             tx,

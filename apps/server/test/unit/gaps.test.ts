@@ -135,6 +135,7 @@ describe('the gaps that are asked', () => {
         text: 'Neu.',
         handle: 'agent:9',
         seq: 9,
+        view: { claimedSeq: 8, shownAnswers: null },
       },
       {
         modelKey: 'a/m',
@@ -143,6 +144,7 @@ describe('the gaps that are asked', () => {
         text: 'Bleibt.',
         handle: 'agent:5',
         seq: 5,
+        view: { claimedSeq: 4, shownAnswers: null },
       },
     ]);
     expect(reportedGaps([submitted(5, [E]), submitted(9, [])], []).map((g) => g.text)).toEqual([

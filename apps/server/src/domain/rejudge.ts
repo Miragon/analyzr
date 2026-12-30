@@ -1,29 +1,44 @@
 /**
- * Human notes that make agents judge a pair again (M6 S5b, §4.5, owner
- * decision 17): an answer to a question or a remark on a relation is part
- * of the basis of the pair's agent judgements (`judgements.ts`), so the
- * models whose analyses judged the pair without it are queued, in the
- * transaction that stores the note. Used by the note route, the answers to
- * open questions, the revocation of auto-acceptances and the one-time step
- * for notes written before S5b. The placement side is
+ * What people say makes agents judge a pair again (M6 S5b, §4.5, owner
+ * decision 17; S7): a note on a relation and an answer to an open question
+ * about one of its ends are part of the basis of the pair's agent judgements
+ * (`judgements.ts`), so the models whose analyses judged the pair without it
+ * are queued, in the transaction that stores it. Used by the note route, the
+ * answers to open questions, the revocation of auto-acceptances and the
+ * one-time step for notes written before S5b. The placement side is
  * `queueNotedPlacements` (`value-chain/queue.ts`).
  */
-import type { DeclaredProcedure, ProjectId } from '@analyzr/contracts';
+import type { DeclaredProcedure, ProjectId, TypedPair } from '@analyzr/contracts';
 
 import type { Actor } from './actor.ts';
-import { requeueAfterLoss, type RelationsQueueReason } from './ingest.ts';
+import { claimPairs } from './claim-pairs.ts';
+import { reportedGaps, type ReportedGap } from './gaps.ts';
+import { cancelTask, requeueAfterLoss, type RelationsQueueReason } from './ingest.ts';
 import {
   isAssignedRelation,
   lastHumanNotes,
   linkJudgements,
   missingHumanInput,
+  modelOf,
   noLinkJudgement,
   pairKey,
+  pairsToJudge,
   relationPair,
+  settles,
+  type Judgement,
 } from './judgements.ts';
-import type { RelationRecord, StoredAssertion, Tx } from './ports.ts';
+import {
+  headLandscapeVersion,
+  type AnalysisPort,
+  type CurrentAnalysis,
+  type RelationRecord,
+  type StoredAssertion,
+  type StoredNoLink,
+  type SubmissionOrigin,
+  type Tx,
+} from './ports.ts';
 import { byRelation } from './relation-state.ts';
-import { loadSubjectAnswers } from './subject-answers.ts';
+import { loadSubjectAnswers, subjectAnswers, type SubjectAnswers } from './subject-answers.ts';
 
 /**
  * From this many relations on, their histories are read with the project's:
@@ -84,5 +99,221 @@ export async function requeueNotedRelations(
     projectId,
     outdated.map((j) => j.origin),
     reason,
+  );
+}
+
+/** What {@link requeueAnswered} reads of a project, as the write leaves it. */
+export interface AnsweredLandscape {
+  /** Every live model with its head's facts hash. */
+  models: ReadonlyMap<string, { factsHash: string }>;
+  /** The relations that are not obsolete. */
+  relations: readonly RelationRecord[];
+  histories: ReadonlyMap<string, readonly StoredAssertion[]>;
+  origins: ReadonlyMap<string, SubmissionOrigin>;
+  /** The live no-links that are current on the facts and the procedure. */
+  noLinks: readonly StoredNoLink[];
+  gaps: readonly ReportedGap[];
+  /** The models with an analysis of their head under the procedure ({@link analysedModels}). */
+  analysed: ReadonlySet<string>;
+  subjectAnswers: SubjectAnswers;
+  /** The pairs a model's claim names (`claimPairs`); `null` where the candidates are not at hand. */
+  named: ((modelKey: string) => readonly TypedPair[]) | null;
+}
+
+/** The models of {@link AnsweredLandscape.analysed}: not by a principal whose token was revoked. */
+export const analysedModels = (analyses: readonly CurrentAnalysis[]): Set<string> =>
+  new Set(analyses.filter((a) => !a.revoked).map((a) => a.modelKey));
+
+/** The live agent judgements. */
+function judgementsOn(
+  on: AnsweredLandscape,
+  heads: ReadonlyMap<string, string>,
+  procedure: DeclaredProcedure,
+): Judgement[] {
+  const { relations, histories, origins, subjectAnswers: answers } = on;
+  const notes = lastHumanNotes(relations, histories);
+  return [
+    ...linkJudgements(relations, histories, origins, heads, procedure, answers),
+    ...on.noLinks.map((n) => noLinkJudgement(n, origins, notes, answers)),
+  ];
+}
+
+/** Those on pairs the answers `changed` touch. */
+function touchedBy(
+  on: AnsweredLandscape,
+  changed: ReadonlySet<string>,
+  judgements: () => readonly Judgement[],
+): Judgement[] {
+  const ends = new Set([...changed].flatMap((id) => [...on.subjectAnswers.touches(id)]));
+  return ends.size === 0 ? [] : judgements().filter((j) => ends.has(j.from) || ends.has(j.to));
+}
+
+/**
+ * The models agents have to analyse again for the answers `changed`, given
+ * or withdrawn: per judgement those outdate ({@link missingHumanInput}) on a
+ * pair a claim would be assigned, its origin model, or the pair's other model
+ * where only that one's claim names the pair; and each model an agent
+ * reported a gap on at an answered subject. Nothing for a pair no agent
+ * judged, for one a decision settles, nor for one that is only search space.
+ */
+export function modelsToAsk(
+  on: AnsweredLandscape,
+  changed: ReadonlySet<string>,
+  procedure: DeclaredProcedure,
+): Set<string> {
+  const heads = headHashes(on);
+  const settled = new Set(
+    on.relations.filter((r) => r.type !== 'manual' && settles(r)).map((r) => pairKey(pairOf(r))),
+  );
+  const names = new Map<string, ReadonlySet<string>>();
+  const namesPair = (modelKey: string, key: string): boolean => {
+    // Without the candidates: rather a run that finds nothing than an answer nobody reads.
+    if (on.named === null) return true;
+    let keys = names.get(modelKey);
+    if (keys === undefined) {
+      keys = new Set(on.named(modelKey).map(pairKey));
+      names.set(modelKey, keys);
+    }
+    return keys.has(key);
+  };
+  const out = new Set<string>();
+  const outdated = missingHumanInput(
+    touchedBy(on, changed, () => judgementsOn(on, heads, procedure)),
+    heads,
+    procedure,
+    on.subjectAnswers,
+  );
+  for (const j of outdated) {
+    const key = pairKey(j);
+    if (settled.has(key)) continue;
+    const asker = [j.origin, modelOf(j.from), modelOf(j.to)].find((m) => namesPair(m, key));
+    if (asker !== undefined) out.add(asker);
+  }
+  for (const gap of on.gaps) {
+    if (on.subjectAnswers.unseenAtGap(gap.view, gap.subject, changed)) out.add(gap.modelKey);
+  }
+  return out;
+}
+
+const pairOf = (r: RelationRecord) => ({ type: r.type, from: r.fromRef, to: r.toRef });
+
+const headHashes = (on: AnsweredLandscape): Map<string, string> =>
+  new Map([...on.models].map(([key, m]) => [key, m.factsHash]));
+
+/**
+ * Queues {@link modelsToAsk} in the transaction that stored or withdrew the
+ * answers `changed`, once for all of them; a model with a queued task keeps
+ * it, a claimed one gets a follow-up (its submission queues one more where its
+ * own claim did not show the answer). `on` is the project as the write leaves
+ * it.
+ */
+export async function requeueAnswered(
+  tx: Tx,
+  actor: Actor,
+  projectId: ProjectId,
+  on: AnsweredLandscape,
+  changed: ReadonlySet<string>,
+  procedure: DeclaredProcedure,
+): Promise<void> {
+  const models = modelsToAsk(on, changed, procedure);
+  if (models.size > 0) await requeueAfterLoss(tx, actor, projectId, models, 'human note');
+}
+
+/**
+ * Cancels the queued work the withdrawn marks `changed` caused: of the models
+ * whose pairs or gaps they touch, a queued relations task that was queued for
+ * what somebody said and has nothing left to judge, neither a pair nor a gap
+ * an answer waits at. Not one that is the first analysis of its head: it is
+ * the model's only offer. A follow-up a running claim already owes stays; it
+ * may have other causes and may then find nothing.
+ */
+export async function takeBackQueued(
+  tx: Tx,
+  actor: Actor,
+  projectId: ProjectId,
+  on: AnsweredLandscape,
+  changed: ReadonlySet<string>,
+  procedure: DeclaredProcedure,
+): Promise<void> {
+  const { named, subjectAnswers: answers } = on;
+  if (named === null) return;
+  const judgements = judgementsOn(on, headHashes(on), procedure);
+  const touched = new Set([
+    ...[...changed].flatMap((id) => [...answers.touches(id)].map(modelOf)),
+    ...touchedBy(on, changed, () => judgements).flatMap((j) => [
+      j.origin,
+      modelOf(j.from),
+      modelOf(j.to),
+    ]),
+  ]);
+  const judged = new Set(judgements.filter((j) => j.current).map(pairKey));
+  for (const key of [...touched].filter((k) => on.analysed.has(k)).sort()) {
+    const model = await tx.models.findByKey(projectId, key);
+    const task = model === null ? null : await tx.tasks.latest(projectId, model.id, ['queued']);
+    if (model === null || task === null) continue;
+    const [queued] = await tx.events.list(projectId, { afterSeq: task.seq - 1, limit: 1 });
+    if (queued?.payload['reason'] !== ('human note' satisfies RelationsQueueReason)) continue;
+    if (on.gaps.some((g) => g.modelKey === key && answers.unseenAtGap(g.view, g.subject))) continue;
+    const left = pairsToJudge({ models: [key], namedOf: named, relations: on.relations, judged });
+    if (left.size > 0) continue;
+    await cancelTask(tx, actor, projectId, model, task, 'nothing left to judge');
+  }
+}
+
+/**
+ * Queues what outside marks outdate that count again because a decision or
+ * a revocation took their partner away (M6 S7): while a relation at a marked
+ * element was accepted, the mark spoke no more (`partnerThere`), and agents
+ * judged the element's other pairs without it. For the write that takes
+ * relations out of `accepted`, in its transaction. An upload or a deletion
+ * that takes a relation away queues only the models it queues anyway.
+ *
+ * @param before the relations as they were, only the accepted ones matter
+ */
+export async function requeueMarksBack(
+  tx: Tx,
+  deps: { analysis: Pick<AnalysisPort, 'cachedCandidatePass'> },
+  actor: Actor,
+  projectId: ProjectId,
+  before: readonly RelationRecord[],
+  procedure: DeclaredProcedure,
+): Promise<void> {
+  const was = new Map(before.filter((r) => r.status === 'accepted').map((r) => [r.id, r]));
+  if (was.size === 0) return;
+  const rows = await tx.openQuestionAnswers.list(projectId);
+  if (!rows.some((r) => r.kind === 'outside-landscape' && r.withdrawal === null)) return;
+  const projectFacts = await tx.facts.headProjectFacts(projectId);
+  const all = await tx.relations.all(projectId);
+  const relations = all.filter((r) => r.status !== 'obsolete');
+  const answers = subjectAnswers(projectFacts, rows, relations);
+  const counted = subjectAnswers(
+    projectFacts,
+    rows,
+    all.map((r) => was.get(r.id) ?? r),
+  );
+  const silent = new Set(counted.counting.map((a) => a.id));
+  const back = answers.counting.filter((a) => !silent.has(a.id)).map((a) => a.id);
+  if (back.length === 0) return;
+  const heads = await tx.revisions.headHashes(projectId);
+  const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
+  const pairs = pass === undefined ? null : claimPairs(projectFacts, pass, relations);
+  const analyses = await tx.submissions.currentAnalyses(projectId, procedure);
+  await requeueAnswered(
+    tx,
+    actor,
+    projectId,
+    {
+      models: new Map([...heads].map(([key, factsHash]) => [key, { factsHash }])),
+      relations,
+      histories: byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId)),
+      origins: await tx.submissions.origins(projectId),
+      noLinks: (await tx.noLinks.listLive(projectId, {}, procedure)).filter((n) => n.current),
+      gaps: reportedGaps(analyses, projectFacts.models),
+      analysed: analysedModels(analyses),
+      subjectAnswers: answers,
+      named: pairs === null ? null : (modelKey) => pairs.named(modelKey),
+    },
+    new Set(back),
+    procedure,
   );
 }

@@ -31,7 +31,7 @@ import { DomainError } from '../errors.ts';
 import { headFingerprints, type HeadFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
 import { modelOf, settles } from '../judgements.ts';
-import { requeueNotedRelations } from '../rejudge.ts';
+import { requeueMarksBack, requeueNotedRelations } from '../rejudge.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type { AssertionRecord, RelationRecord, StoredAssertion, Tx } from '../ports.ts';
 import {
@@ -302,6 +302,9 @@ export function reviewUseCases(deps: UseCaseDeps) {
     if (!v) throw new Error('relation view missing');
     return v;
   }
+  /** What the end of an acceptance has agents judge again ({@link requeueMarksBack}). */
+  const marksBack = (tx: Tx, actor: Actor, id: ProjectId, before: readonly RelationRecord[]) =>
+    requeueMarksBack(tx, deps, actor, id, before, deps.expectedProcedure());
 
   return {
     /**
@@ -358,6 +361,7 @@ export function reviewUseCases(deps: UseCaseDeps) {
           if (settles(relation) && stored.status === 'held') {
             await requeueNotedRelations(tx, actor, project.id, [stored], deps.expectedProcedure());
           }
+          await marksBack(tx, actor, project.id, [relation]);
           return { relation: await view(tx, project.id, stored), corrected: null };
         }
 
@@ -381,6 +385,7 @@ export function reviewUseCases(deps: UseCaseDeps) {
           tier: null,
           confidence: null,
         });
+        await marksBack(tx, actor, project.id, [relation]);
         return {
           relation: await view(tx, project.id, rejected),
           corrected: await view(tx, project.id, manual.relation),
@@ -465,6 +470,7 @@ export function reviewUseCases(deps: UseCaseDeps) {
         }
         // As for a single decision.
         await requeueNotedRelations(tx, actor, project.id, heldAgain, deps.expectedProcedure());
+        await marksBack(tx, actor, project.id, relations);
         return { items: await relationViews(tx, project.id, decided, deps.expectedProcedure()) };
       });
     },

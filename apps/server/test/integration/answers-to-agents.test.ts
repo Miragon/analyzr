@@ -1,0 +1,514 @@
+/**
+ * Answers to open questions reach the agents (M6 S7, the release), against
+ * real PostgreSQL and over REST: a claim shows what people said about its
+ * model's elements and its partners', a judgement whose claim did not show it
+ * is outdated on exactly the pairs it touches, and the models that made it are
+ * queued in the answer's own transaction, once per answer or sheet and with
+ * one follow-up for an agent at work. A withdrawn mark takes back what only it
+ * had queued. Notes on relations are in `answers-rejudged.test.ts`; that
+ * claims change in nothing but `answers` is in `claim-golden.test.ts`.
+ */
+import type {
+  AnswerSheetResult,
+  ClaimInput,
+  OpenQuestionActionResult,
+  OpenQuestionPage,
+} from '@analyzr/contracts';
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { startTestApp, type TestApp } from '../support/app.ts';
+import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import {
+  MESSAGE,
+  PairFixture,
+  RECEIVER,
+  SENDER,
+  TRIGGER,
+  json,
+  judgedOf,
+  keyOf,
+  link,
+  noLink,
+  process,
+  type Pair,
+} from '../support/pair-fixture.ts';
+import { claim, post, type Caller } from '../support/pipeline.ts';
+import { chain, chainPath } from '../support/value-chain.ts';
+
+let database: TestDatabase;
+let t: TestApp;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  t = startTestApp(database);
+});
+
+afterAll(async () => {
+  await database.drop();
+});
+
+const create = (key: string, receiver?: string) =>
+  PairFixture.create({ t, database }, key, receiver);
+
+const P_SEND = `${SENDER}#Process_Send`;
+const P_RECEIVE = `${RECEIVER}#Process_Receive`;
+const gap = (subject: string, kind = 'missing-partner', text = 'Wer beginnt danach?') => ({
+  subject,
+  kind,
+  text,
+});
+
+const answersOf = (input: ClaimInput) =>
+  (input.answers ?? []).map((a) => `${a.subject} ${a.outside ? 'außerhalb' : (a.text ?? '')}`);
+
+/** The sender's agent judges both pairs and reports a gap at the trigger's end. */
+async function judgedWithGap(f: PairFixture, agent: Caller, relations = [link(MESSAGE)]) {
+  const c = await f.claim(agent, SENDER);
+  const no = [MESSAGE, TRIGGER].filter((p) => !relations.some((r) => keyOf(r) === keyOf(p)));
+  await f.submit(
+    agent,
+    c,
+    relations,
+    no.map((p) => noLink(p)),
+    [gap(TRIGGER.from)],
+  );
+  await f.submit(agent, await f.claim(agent, RECEIVER), []);
+  expect(await f.open()).toEqual({});
+}
+
+/** `analysis.cancelled` events: `model: reason`. */
+async function cancelled(f: PairFixture): Promise<string[]> {
+  const { rows } = await database.db.execute(sql`
+    SELECT e.subject_ref AS key, e.payload->>'reason' AS reason FROM event e
+    JOIN project p ON p.id = e.project_id
+    WHERE p.key = ${f.key} AND e.type = 'analysis.cancelled' ORDER BY e.seq`);
+  return (rows as { key: string; reason: string }[]).map((r) => `${r.key}: ${r.reason}`);
+}
+
+describe('an answer about an element', () => {
+  it('has only the pairs at that element judged again, with the answer in both models’ claims', async () => {
+    const f = await create('element');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    await f.answer('missing-info', TRIGGER.from, 'Das macht die Nachtschicht.');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.queuedBy()).toEqual([`${SENDER}: human note`]);
+    expect(await f.pairsToJudge()).toBe(1);
+
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(TRIGGER)]);
+    expect(judgedOf(again.input)).toEqual([keyOf(MESSAGE)]);
+    expect(again.input.answers).toEqual([
+      {
+        subject: TRIGGER.from,
+        question: expect.stringContaining('Auftrag erledigt') as string,
+        text: 'Das macht die Nachtschicht.',
+        at: expect.any(String) as string,
+      },
+    ]);
+    // The same verdict as before: a judgement on the new basis, which settles the pair.
+    const result = await f.submit(agent, again, [], [noLink(TRIGGER)]);
+    expect(result.noLinks?.items.map((i) => i.result)).toEqual(['stored']);
+    expect(result).toMatchObject({ withdrawnNoLinks: 1, uncovered: { count: 0 } });
+    expect(await f.open()).toEqual({});
+    expect(await f.pairsToJudge()).toBe(0);
+
+    // The partner's claim names the element and shows what was said about it.
+    await json(
+      await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER, RECEIVER] }),
+    );
+    for (const key of [SENDER, RECEIVER]) {
+      const c = await f.claim(agent, key);
+      expect(await f.assignment(c), key).toEqual([]);
+      expect(judgedOf(c.input), key).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+      expect(answersOf(c.input), key).toEqual([`${TRIGGER.from} Das macht die Nachtschicht.`]);
+      const repeat = await f.submit(agent, c, [], [noLink(TRIGGER)]);
+      expect(repeat.noLinks?.items.map((i) => i.result)).toEqual(['duplicate']);
+    }
+    expect(await f.open()).toEqual({});
+  });
+
+  it('ends with its element: a model that changes there is judged on its new facts', async () => {
+    const f = await create('element-changed');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    await f.answer('missing-info', TRIGGER.from, 'Das macht die Nachtschicht.');
+    const renamed = process('Process_Send', 'Versand', [
+      { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware versandt', ref: 'WareVersandt' },
+      { kind: 'evt_end', id: 'End_Done', name: 'Ware ist weg' },
+    ]);
+    expect((await t.putModel(f.key, SENDER, renamed)).status).toBe(200);
+    expect(answersOf((await f.claim(agent, SENDER)).input)).toEqual([]);
+  });
+});
+
+describe('an answer about a process', () => {
+  it('has all its judged pairs judged again, by every model that judged one', async () => {
+    const f = await create('process');
+    const a = await f.agent();
+    const b = await f.agent();
+    await f.submit(a, await f.claim(a, SENDER), [], [noLink(MESSAGE)]);
+    await f.submit(b, await f.claim(b, RECEIVER), [link(TRIGGER)]);
+    await f.answer('undocumented-process', P_SEND, 'Läuft nur im Lager Nord.');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued', [RECEIVER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(2);
+    const again = await f.claim(a, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    await f.submit(a, again, [link(TRIGGER)], [noLink(MESSAGE)]);
+    // The other agent finds both pairs judged with the answer: nothing is asked twice.
+    const other = await f.claim(b, RECEIVER);
+    expect(await f.assignment(other)).toEqual([]);
+    expect(answersOf(other.input)).toEqual([`${P_SEND} Läuft nur im Lager Nord.`]);
+    await f.submit(b, other, []);
+    expect(await f.open()).toEqual({});
+  });
+
+  it('queues each model once for a whole sheet, and a dry run queues nothing', async () => {
+    const f = await create('sheet');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE), link(TRIGGER)]);
+    const rows = [
+      { id: (await f.question('undocumented-process', P_SEND))?.id, text: 'Versandlager.' },
+      { id: (await f.question('undocumented-process', P_RECEIVE))?.id, text: 'Wareneingang.' },
+    ];
+    await json(await post(f.owner, `${f.base}/open-questions/answers?dryRun=true`, { rows }));
+    expect(await f.open()).toEqual({});
+    const sent = await json<AnswerSheetResult>(
+      await post(f.owner, `${f.base}/open-questions/answers`, { rows }),
+    );
+    expect(sent.counts.recorded).toBe(2);
+    // The sender's analysis made both judgements; the receiver's made none.
+    expect(await f.queuedBy()).toEqual([`${SENDER}: human note`]);
+    // The identical sheet once more says nothing new.
+    await f.submit(agent, await f.claim(agent, SENDER), [link(MESSAGE), link(TRIGGER)]);
+    await json(await post(f.owner, `${f.base}/open-questions/answers`, { rows }));
+    expect(await f.open()).toEqual({});
+  });
+
+  it('queues nothing for pairs nobody judged or a decision settles, until one is open again', async () => {
+    const f = await create('settled');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE), link(TRIGGER)]);
+    for (const pair of [MESSAGE, TRIGGER]) await f.decide(pair, { verdict: 'accept' });
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    expect(await f.open()).toEqual({});
+    await f.decide(TRIGGER, {
+      verdict: 'hold',
+      note: 'Mit dem Lager klären.',
+      question: 'Startet das jemand?',
+    });
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([keyOf(TRIGGER)]);
+    // What was judged before the answer and settled since stays listed: nobody judges it again.
+    expect(judgedOf(c.input)).toEqual([keyOf(MESSAGE)]);
+  });
+});
+
+describe('an answer while an agent works', () => {
+  it('brings one follow-up that shows it, then rests', async () => {
+    const f = await create('lease');
+    const agent = await f.agent();
+    const c = await f.claim(agent, SENDER);
+    expect(c.input).not.toHaveProperty('answers');
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    // Nobody judged the pairs yet: nothing to outdate, the submission will tell.
+    expect(await f.open()).toEqual({ [SENDER]: 'claimed', [RECEIVER]: 'queued' });
+    await f.submit(agent, c, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued', [RECEIVER]: 'queued' });
+    const next = await f.claim(agent, SENDER);
+    expect(answersOf(next.input)).toEqual([`${P_SEND} Versandlager.`]);
+    expect(await f.assignment(next)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    await f.submit(agent, next, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect(await f.open()).toEqual({ [RECEIVER]: 'queued' });
+    expect(await f.assignment(await f.claim(agent, RECEIVER))).toEqual([]);
+  });
+
+  it('lets another model’s claim take the pairs, and then no follow-up is needed', async () => {
+    const f = await create('lease-partner');
+    const a = await f.agent();
+    const b = await f.agent();
+    const c = await f.claim(a, SENDER);
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    const partner = await f.claim(b, RECEIVER);
+    expect(await f.assignment(partner)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    await f.submit(b, partner, [link(MESSAGE)], [noLink(TRIGGER)]);
+    // The agent that missed the answer withdraws nothing of what was judged with it.
+    const late = await f.submit(a, c, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect(late).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 0 });
+    expect(await f.open()).toEqual({});
+  });
+
+  it('keeps a relation it denies without the answer: the follow-up decides with it', async () => {
+    const f = await create('lease-denied');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE), link(TRIGGER)]);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    const c = await f.claim(agent, SENDER);
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    expect(await f.open()).toEqual({ [SENDER]: 'claimed requeue_after' });
+    await f.submit(agent, c, [], [noLink(TRIGGER)]);
+    expect((await f.relation(TRIGGER))?.status).toBe('proposed');
+    // One follow-up, though the claim owed one already and its verdict missed the answer, too.
+    expect(await f.queuedBy()).toEqual([`${SENDER}: requeue`, `${SENDER}: human note`]);
+    const next = await f.claim(agent, SENDER);
+    expect(await f.assignment(next)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    await f.submit(agent, next, [link(MESSAGE)], [noLink(TRIGGER)]);
+    expect((await f.relation(TRIGGER))?.status).toBe('obsolete');
+    expect(await f.open()).toEqual({});
+  });
+
+  it('shows the answers to every task of one call, and plans the later ones with it', async () => {
+    const f = await create('one-call');
+    const agent = await f.agent();
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    const both = await claim(agent, { projectId: f.key, max: 5 });
+    expect(both.map((c) => c.modelKey)).toEqual([SENDER, RECEIVER]);
+    expect(both.map((c) => answersOf(c.input))).toEqual([
+      [`${P_SEND} Versandlager.`],
+      [`${P_SEND} Versandlager.`],
+    ]);
+    // The first claim holds both pairs with the answer; the second leaves them to it.
+    const [first, second] = both;
+    if (!first || !second) throw new Error('two tasks');
+    expect(await f.assignment(first)).toHaveLength(2);
+    expect(await f.assignment(second)).toEqual([]);
+    expect(second.input.skip?.map((s) => s.reason)).toEqual(['claimed', 'claimed']);
+  });
+});
+
+describe('an outside mark', () => {
+  it('counts like an answer; taken back before a claim showed it, it takes its work back', async () => {
+    const f = await create('mark');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(1);
+    await withdraw();
+    expect(await f.open()).toEqual({});
+    expect(await cancelled(f)).toEqual([`${SENDER}: nothing left to judge`]);
+    expect(await f.pairsToJudge()).toBe(0);
+    // Set again it is said again.
+    await f.mark('missing-info', TRIGGER.from);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    const c = await f.claim(agent, SENDER);
+    expect(answersOf(c.input)).toEqual([`${TRIGGER.from} außerhalb`]);
+    expect(c.input.answers?.[0]).not.toHaveProperty('text');
+  });
+
+  it('taken back after an agent judged with it has the pair judged once more', async () => {
+    const f = await create('mark-shown');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const withdraw = await f.mark('missing-info', TRIGGER.from, 'Macht DHL.');
+    await f.submit(agent, await f.claim(agent, SENDER), [], [noLink(TRIGGER)], [gap(TRIGGER.from)]);
+    expect(await f.open()).toEqual({});
+    await withdraw();
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([keyOf(TRIGGER)]);
+    expect(c.input).not.toHaveProperty('answers');
+    const result = await f.submit(agent, c, [], [noLink(TRIGGER)]);
+    expect(result.noLinks?.items.map((i) => i.result)).toEqual(['stored']);
+    expect(await f.open()).toEqual({});
+  });
+
+  it('keeps queued work that has another reason', async () => {
+    const f = await create('mark-other-work');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    await f.note(MESSAGE, 'Nur bei Paketversand.');
+    await withdraw();
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(MESSAGE)]);
+  });
+
+  describe('whose partner is in the landscape after all', () => {
+    const OTHER = { ...TRIGGER, to: `${RECEIVER}#Start_Other` } as unknown as Pair;
+    const TWO_STARTS = process('Process_Receive', 'Empfang', [
+      {
+        kind: 'msg_catch',
+        id: 'Start_Received',
+        name: 'Ware versandt',
+        ref: 'WareVersandt',
+        elementType: 'bpmn:StartEvent',
+      },
+      { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
+      { kind: 'evt_start', id: 'Start_Other', name: 'Auftrag erledigt' },
+    ]);
+
+    /** Marked, then linked by a person: an agent judged without the mark, which speaks no more. */
+    async function linked(key: string): Promise<{ f: PairFixture; agent: Caller }> {
+      const f = await create(key, TWO_STARTS);
+      const agent = await f.agent();
+      const first = await f.claim(agent, SENDER);
+      const gaps = [gap(TRIGGER.from)];
+      await f.submit(agent, first, [link(MESSAGE), link(TRIGGER)], [noLink(OTHER)], gaps);
+      await f.submit(agent, await f.claim(agent, RECEIVER), []);
+      // The gap hides while the proposal waits; rejected, the question is there and gets the mark.
+      await f.decide(TRIGGER, { verdict: 'reject', reason: 'Nein.' });
+      await f.mark('missing-info', TRIGGER.from);
+      expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+      expect((await f.decide(TRIGGER, { verdict: 'accept' })).status).toBe('accepted');
+      const c = await f.claim(agent, SENDER);
+      expect(c.input).not.toHaveProperty('answers');
+      expect(await f.assignment(c)).toEqual([]);
+      await f.submit(agent, c, []);
+      expect(await f.open()).toEqual({});
+      return { f, agent };
+    }
+
+    /** The mark speaks again: the element's other pair is judged once more, with it. */
+    async function speaksAgain(f: PairFixture, agent: Caller, assigned: Pair[]) {
+      expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+      const back = await f.claim(agent, SENDER);
+      expect(answersOf(back.input)).toEqual([`${TRIGGER.from} außerhalb`]);
+      expect(await f.assignment(back)).toEqual(assigned.map(keyOf).sort());
+    }
+
+    it('is silent, and counts again once a person rejects the link', async () => {
+      const { f, agent } = await linked('mark-rejected');
+      await f.decide(TRIGGER, { verdict: 'reject', reason: 'Doch nicht.' });
+      await speaksAgain(f, agent, [OTHER]);
+    });
+
+    it('counts again when a person corrects the link to another element', async () => {
+      const { f, agent } = await linked('mark-corrected');
+      const elsewhere = { from: MESSAGE.from, to: TRIGGER.to };
+      await f.decide(TRIGGER, { verdict: 'correct', ...elsewhere, note: 'Der Versand war es.' });
+      await speaksAgain(f, agent, [OTHER]);
+    });
+
+    it('counts again when a bulk decision takes the link back', async () => {
+      const { f, agent } = await linked('mark-bulk');
+      const relation = await f.relation(TRIGGER);
+      await json(
+        await post(f.owner, `${f.base}/decisions`, {
+          verdict: 'reject',
+          reason: 'Doch nicht.',
+          items: [{ id: relation?.id, version: relation?.version }],
+          expectedCount: 1,
+        }),
+      );
+      await speaksAgain(f, agent, [OTHER]);
+    });
+  });
+});
+
+describe('what an answer does not reach', () => {
+  it('are the relations, when it says where the process belongs on the chain', async () => {
+    const f = await create('chain-question');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE)], [TRIGGER]);
+    const saved = await f.owner(chainPath(f.key, '/content'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'if-none-match': '*' },
+      body: JSON.stringify(chain({ steps: [{ id: 'step-versand', name: 'Versand' }] })),
+    });
+    expect(saved.status).toBe(201);
+    await f.answer('process-without-step', P_SEND, 'Gehört zum Versand.');
+    expect(await f.pairsToJudge()).toBe(0);
+    const { rows } = await database.db.execute(sql`
+      SELECT 1 FROM analysis_task t JOIN project p ON p.id = t.project_id
+      WHERE p.key = ${f.key} AND t.kind = 'relations' AND t.state = 'queued'`);
+    expect(rows).toEqual([]);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    expect((await f.claim(agent, SENDER)).input).not.toHaveProperty('answers');
+  });
+
+  it('are the calls the same action decides', async () => {
+    const f = await create('copies');
+    const agent = await f.agent();
+    await f.judged(agent, [link(MESSAGE), link(TRIGGER)]);
+    const CALLER = 'c/caller';
+    const copies = ['d/copy', 'e/copy'];
+    const copy = process('Process_Copy', 'Freigabe', []);
+    const caller = process('Process_Call', 'Einkauf', [
+      { kind: 'call', id: 'Call_Copy', name: 'Freigabe', ref: 'Process_Copy' },
+    ]);
+    expect((await t.putModel(f.key, CALLER, caller)).status).toBe(201);
+    for (const key of copies) expect((await t.putModel(f.key, key, copy)).status).toBe(201);
+    const calls = copies.map((key) => ({
+      type: 'call',
+      from: `${CALLER}#Call_Copy`,
+      to: `${key}#Process_Copy`,
+    })) as unknown as Pair[];
+    const [valid, old] = calls;
+    if (!valid || !old) throw new Error('two copies');
+    await f.submit(agent, await f.claim(agent, CALLER), [link(valid), link(old)]);
+    for (const key of [...copies, SENDER, RECEIVER]) {
+      if ((await f.open())[key]) await f.submit(agent, await f.claim(agent, key), []);
+    }
+    expect(await f.open()).toEqual({});
+
+    const page = await json<OpenQuestionPage>(await f.owner(`${f.base}/open-questions?limit=200`));
+    const question = page.items.find((q) => q.kind === 'duplicate-process-id');
+    const decides = question?.actions[0]?.decides ?? [];
+    expect(decides).toHaveLength(2);
+    const done = await json<OpenQuestionActionResult>(
+      await post(f.owner, `${f.base}/open-questions/${question?.id ?? ''}/actions`, {
+        type: 'choose-copy',
+        process: valid.to,
+        items: decides.map((d) => ({ id: d.id, version: d.version })),
+        placeOthersOutside: false,
+        note: 'Die andere ist veraltet.',
+      }),
+      201,
+    );
+    expect(done.answer?.text).toBe('Die andere ist veraltet.');
+    // The note speaks about both copies, whose only pairs a person just settled.
+    expect(await f.open()).toEqual({});
+  });
+});
+
+describe('a gap an agent reports while a person answers', () => {
+  it('brings the follow-up that shows the answer', async () => {
+    const f = await create('gap-lease');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent, [link(MESSAGE), link(TRIGGER)]);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [RECEIVER] }));
+    const c = await f.claim(agent, RECEIVER);
+    await f.answer('undocumented-process', P_RECEIVE, 'Wareneingang Halle 3.');
+    await f.submit(agent, await f.claim(agent, SENDER), [link(MESSAGE), link(TRIGGER)]);
+    expect(await f.open()).toEqual({ [RECEIVER]: 'claimed' });
+    // The pairs are judged with the answer by now; the gap was written down without it.
+    await f.submit(agent, c, [], [], [gap(P_RECEIVE, 'missing-documentation', 'Wozu dient er?')]);
+    expect(await f.open()).toEqual({ [RECEIVER]: 'queued' });
+    const next = await f.claim(agent, RECEIVER);
+    expect(answersOf(next.input)).toEqual([`${P_RECEIVE} Wareneingang Halle 3.`]);
+    await f.submit(agent, next, []);
+    expect(await f.open()).toEqual({});
+  });
+});
+
+describe('a pair that is only search space', () => {
+  it('stays judged whatever is said about its ends', async () => {
+    const receiver = process('Process_Receive', 'Empfang', [
+      {
+        kind: 'msg_catch',
+        id: 'Start_Received',
+        name: 'Ware versandt',
+        ref: 'WareVersandt',
+        elementType: 'bpmn:StartEvent',
+      },
+      { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
+      { kind: 'msg_catch', id: 'Catch_Other', name: 'Zoll hat freigegeben', ref: 'Freigabe' },
+    ]);
+    const f = await create('compatible', receiver);
+    const agent = await f.agent();
+    const far = { type: 'message', from: MESSAGE.from, to: `${RECEIVER}#Catch_Other` };
+    const c = await f.claim(agent, SENDER);
+    expect(c.input.candidates.find(([, , to]) => to === far.to)?.[3]).toBe('compatible');
+    await f.submit(agent, c, [link(MESSAGE), link(TRIGGER)], [noLink(far as unknown as Pair)]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    expect(judgedOf(again.input)).toEqual([keyOf(far)]);
+    await f.submit(agent, again, [link(MESSAGE), link(TRIGGER)]);
+    expect(await f.open()).toEqual({});
+  });
+});
