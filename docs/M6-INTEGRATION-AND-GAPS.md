@@ -8428,6 +8428,100 @@ or stored value changes, and nothing blocks.
   its 33 KB (it shows a proposal's question, which the review screen shows with the hint), and none
   in `analyzr questions` as text or JSON.
 
+**S7 step 5 as delivered: `list_open_questions` over MCP** (2026-12-29). A read tool over the use
+case of `GET …/open-questions`, for agents outside the pipeline: REST's filters (`group` as a list),
+its cursor pages (default 50) and its items with their notes and marks, without each item's
+`actions` and the page's `askByModel`, which serve only the web. Any token may read them, as on
+REST; another project is `not-found`. The snapshot has 24 tools, the other 23 entries unchanged.
+
+- **What agents are told**: people answer in the web, no tool answers a question, and the tool is no
+  part of a claimed task, which is judged on its input as the procedure says. (Agents do take
+  questions off the list: a withdrawn proposal its question, a later analysis its gap.) The server's
+  instructions name open questions, notes and answers as data, as they do labels.
+- **The interview skills** (integrate plugin 0.1.20) may use it, `impact_of` and
+  `trace_landscape_path`. interview-guide keeps the file first (one the consultant names, else the
+  CLI's list): the script copies every question and id from it, checks the guide and writes the
+  record interview-facts needs. Only without either does it read the questions over MCP. Then the
+  agent writes the guide itself in the script's structure, since the script reads files only and the
+  read lock keeps the agent out of `interviews/questions/`. That guide holds none of the agent's own
+  words and has no record, so its answers are entered by hand; the skill says so before it writes
+  and at the hand-over, and names the web's export as the way to have both. The structure shows one
+  group read from a file, so the skill adds what differs: today's date, and with several groups the
+  joined title and a line „Ansprechpartner“ per question. The interview scripts are unchanged.
+- **Size**: on `nordwind-handel` after the simulation agent 103 items are 78 KB, the largest page of
+  50 is 42.5 KB.
+- **Limits**: nothing but the tool's text keeps a pipeline agent from calling it while it works on a
+  task. On `nordwind-gaps` that would show it the signals for much of what was removed, so the first
+  live runs of step 7 should check whether it was called. The tool shows what the tab shows, so also
+  the notes and marks no claim carries, those from before step 1 among them, as REST always did for
+  a read token (HANDOFF §8 asks the owner). `analyzr questions answer` therefore says of such a note
+  „no analysis uses it yet“, no longer that no agent sees it. The Claude Desktop start prompt still
+  takes the attached export.
+
+**S7 step 6 as delivered: `nordwind-gaps`, its scorer and the gap gate** (2026-12-29). Nothing about
+what agents judge changes, and no recording exists yet; the reports are byte for byte the same.
+
+- **The landscape** ([README](../eval/gaps/nordwind-gaps/README.md)): 29 models, 13 of them with one
+  or two facts removed, 16 copies of `nordwind-handel`'s; 5 documentations, 3 message names, 2 call
+  targets, 2 partner models behind a pool, 2 start labels, nine required pairs without their
+  evidence. `eval/tools/gaps.mjs` writes everything but `expected-gaps.yaml` and the README, the
+  relations' truth included. It refuses a plant that removes nothing, a lost pair that ends
+  elsewhere, and a required pair at a removed model, message name, call target or start label that
+  no plant lists; which pairs a removed documentation costs only a reader can tell. CI checks the
+  landscape with the corpus (`pnpm --filter @analyzr/eval-tools check`).
+- **Eight of the 14 plants count** (2026-12-30, after a second reader had checked the plants and the
+  natural gaps blind, before the first live run). The procedure has one rule: a gap is only what
+  kept the agent from judging a pair or finding a partner; where it could judge without the fact, it
+  reports nothing, since analyzr itself asks about every process without documentation and every
+  message without a name. A plant with `counts: false` and a one-line `why` stays removed, but by
+  that rule a careful agent says nothing there: three documentations that no pair needs;
+  `doc-gutschrift` and `message-shipment-dispatched`, whose labels alone carry the pair; and
+  `doc-zahlungslauf`, whose connection a gateway label in the XML of `finanzen/lieferantenrechnung`
+  still tells. So no removed documentation counts, and the gate does not measure whether agents
+  report one. A gap on such a plant is no hit in the gate and not false; report and gate show them
+  apart ("also reported"), without a limit. The generator refuses `counts: false` without a `why`
+  and a documentation without a lost pair that counts. The derived truth did not change.
+- **Two message names replaced** the first choice, since the models tell the partner elsewhere: the
+  order import's documentation („forwards them to the shop“) and the credit check's (the dealers it
+  checks). Removed instead: `service/returns#Task_AwaitCreditNote` and
+  `logistik/shipping#Event_ShipmentDispatched`. The latter does not count: its label translates into
+  its partner's, so an agent may rightly propose the pair and report nothing (the README compares it
+  with the other message ends). The two start events also lost their telling ids.
+- **Allowed kinds**: per plant every kind under which „Offene Fragen“ asks the same at that place,
+  so a start without a label counts at its process too („Was startet …?“). A test holds the lists
+  against the server's merging rules, exceptions with their reason: `ambiguous-name` is wrong at
+  three natural gaps whose message has a clear name and lacks only its partner.
+- **The natural gaps**: 15 entries for 13 facts somebody would have to be asked for at
+  `nordwind-handel` as it is, judged by reading its models. Two facts have a second entry where
+  the partner is known and only `other` fits. The second reading added three entries, four further
+  places and the kinds that ask for the same fact. Settled before any live run; no run may change
+  them.
+- **The score** (`gap-score.ts`): planted, natural, neutral (the missing partner at the untouched
+  end of a pair that lost its evidence) or false; the false ones that repeat a question of code are
+  counted apart, by the server's own rules (`apps/server/test/unit/eval-gaps.test.ts` compares the
+  two for every kind on every element).
+- **The gap gate** (`gap-gate.ts`), per procedure version and model, over at least three live runs
+  on each landscape, the counts summed over the runs:
+
+  | Measure | Numerator / denominator | Proposed limit |
+  |---|---|---|
+  | planted gaps reported (`nordwind-gaps`) | counting plants with a fitting gap or a `missing-info` no-link / 8 × runs | at least 80 % |
+  | false gaps (`nordwind-handel`) | gaps neither planted nor natural / gaps stored | at most 15 % |
+  | `missing-info` share (`nordwind-handel`) | pairs no-linked with it in at least one task / pairs no-linked and never proposed | at most 10 % |
+  | lost recall (both) | proposed pairs among the 31 both require / 31 × runs, the difference | at most 5 points |
+
+  **Open for the owner:** these limits. Until they are confirmed (`GAP_THRESHOLDS`) the gate says
+  „thresholds open“, never counts as passed and fails nothing.
+- **No holdout number:** a gap landscape and its base must both be dev, or nothing about gaps is
+  computed, let alone shown.
+- **Seeding:** `analyzr seed` needed no change (`--corpus eval/gaps`); the project gets a neutral
+  key, since its key is the one thing that could tell the agent
+  ([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#6b-the-gap-landscape-nordwind-gaps), step 6b). The Docker
+  images leave `eval/gaps` out, so a run is seeded from the checkout.
+- **Limits:** `nordwind-gaps` has no golden value chain, so no placement run; it is left out of the
+  auto-accept what-if; and of the 31 shared pairs seven are unique calls the rule tier accepts and
+  agents leave alone, so 24 is what a run can reach on either side.
+
 **S7 step 7 as delivered** (the release, plan item 7). It is built in parts on one branch: the
 relations tasks, the placement tasks and the update, below; the procedures, the simulation agent and
 the live runs follow.
