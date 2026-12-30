@@ -36,6 +36,7 @@ import { quoteDe } from '@analyzr/relations';
 import { FactsIndex } from '../facts-index.ts';
 import type { ReportedGap } from '../gaps.ts';
 import { isAssigned, pairKey, settles } from '../judgements.ts';
+import { relationsByEnd } from '../partner-links.ts';
 import type {
   PlacementRecord,
   RelationRecord,
@@ -270,7 +271,7 @@ export class OpenQuestionIndex extends FactsIndex {
   /** Pair keys of relations a decision settles. */
   readonly settled: ReadonlySet<string>;
   /** Every relation that is not obsolete, at each of its two refs. */
-  readonly relationsAt = new Map<string, RelationRecord[]>();
+  readonly relationsAt: ReadonlyMap<string, readonly RelationRecord[]>;
   /** The reported gap at each subject, one at most (`reportedGaps`). */
   readonly gapAt: ReadonlyMap<string, ReportedGap>;
   /** Live step generations each process is accepted on. */
@@ -287,13 +288,7 @@ export class OpenQuestionIndex extends FactsIndex {
       list.push(toOpenQuestionAnswer(a));
       this.answersById.set(a.questionId, list);
     }
-    for (const r of input.relations) {
-      for (const ref of new Set([r.fromRef, r.toRef])) {
-        const list = this.relationsAt.get(ref);
-        if (list) list.push(r);
-        else this.relationsAt.set(ref, [r]);
-      }
-    }
+    this.relationsAt = relationsByEnd(input.relations);
     this.gapAt = new Map((input.gaps ?? []).map((gap) => [gap.subject, gap]));
     this.settled = new Set(input.relations.filter(settles).map((r) => pairKey(relationPair(r))));
     const open = (ref: string, key: string) => {

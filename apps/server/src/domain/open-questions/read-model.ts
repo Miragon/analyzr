@@ -16,16 +16,10 @@ import {
 } from '@analyzr/contracts';
 
 import { encodeCursor } from '../cursor.ts';
+import { answeredGap, resolvedByLink } from '../partner-links.ts';
 import type { StoredOpenQuestionAnswer } from '../ports.ts';
 import { askedText, subjectVersion } from '../subject-answers.ts';
-import {
-  actionsFor,
-  answeredGap,
-  decidedCopies,
-  offersName,
-  resolvedByLink,
-  resolvedCopies,
-} from './actions.ts';
+import { actionsFor, decidedCopies, offersName, resolvedCopies } from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
 import {
   answerRole,
