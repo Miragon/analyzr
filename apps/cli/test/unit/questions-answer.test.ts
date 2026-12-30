@@ -230,7 +230,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       [
         `p: note on ${Q1} recorded, kept with the question`,
         '  „A“ → „B“: Wer verschickt die Mahnung?',
-        '  agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and the placement of its process, unless accepted somewhere already',
+        '  agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, and the placement of its process, unless accepted or held somewhere already',
         `  a note leaves the question open; its action „Verknüpfen mit …“: analyzr questions link ${Q1} -p p --to <target>`,
         '  warning: the note probably contains an e-mail address (characters 29–50) and a phone number (characters 57–70)',
         '  notes take no names or other personal data, and a recorded note cannot be deleted',
@@ -262,7 +262,7 @@ describe('analyzr questions answer <id> (one answer)', () => {
       'the question ends when the agent no longer reports it',
     );
     expect(effect('process-without-step', 'process')).toBe(
-      'agents see it: unless the process is accepted somewhere already, the placement task is queued to judge it again with the note',
+      'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note',
     );
     const never = /^no agent sees it; .+ change the model/;
     expect(effect('extractor-loss', 'model')).toMatch(never);

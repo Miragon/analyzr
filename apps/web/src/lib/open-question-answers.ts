@@ -173,16 +173,16 @@ export function agentsEffect(
       return (
         `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses ` +
         'Pools neu, die er schon beurteilt hat, und die Platzierung der Prozesse, mit denen der ' +
-        'Pool Nachrichten austauscht, solange sie noch nirgends angenommen sind.'
+        'Pool Nachrichten austauscht, solange sie noch nirgends angenommen oder vorgemerkt sind.'
       );
     default:
       return question.subject.type === 'process'
         ? `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, ` +
             'die er schon beurteilt hat, und die Platzierung des Prozesses, solange er noch ' +
-            'nirgends angenommen ist.'
+            'nirgends angenommen oder vorgemerkt ist.'
         : `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, ` +
             'die er schon beurteilt hat, und die Platzierung seines Prozesses, solange der noch ' +
-            'nirgends angenommen ist.';
+            'nirgends angenommen oder vorgemerkt ist.';
   }
 }
 

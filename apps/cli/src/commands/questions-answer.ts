@@ -161,13 +161,13 @@ export function reachesAgents(question: Pick<OpenQuestion, 'subject' | 'agentsNe
 
 /** What an answer on an element, process or pool does, by what the item asks (M6 S7). */
 function agentsEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string {
-  const place = (whose: string) => `${whose}, unless accepted somewhere already`;
+  const place = (whose: string) => `${whose}, unless accepted or held somewhere already`;
   switch (question.kind) {
     case 'missing-info':
       return 'agents see it: the model is queued to be analysed again with the note, and the question ends when the agent no longer reports it';
     case 'process-without-step':
     case 'placement-unsure':
-      return 'agents see it: unless the process is accepted somewhere already, the placement task is queued to judge it again with the note';
+      return 'agents see it: unless the process is accepted or held somewhere already, the placement task is queued to judge it again with the note';
     case 'black-box-partner':
       return `agents see it: what an agent judged at the message flows of the pool is queued to be judged again with the note, unless decided, and ${place('the placement of the processes it talks to')}`;
     default:

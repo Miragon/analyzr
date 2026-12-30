@@ -99,13 +99,13 @@ describe('where an answer lands', () => {
       agentsEffect({ kind, subject: { type } });
     const start = 'Sobald du den Agenten startest,';
     expect(effect('message-partner-missing', 'ref')).toBe(
-      `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, die er schon beurteilt hat, und die Platzierung seines Prozesses, solange der noch nirgends angenommen ist.`,
+      `${start} beurteilt er mit ihr die offenen möglichen Relationen dieses Elements neu, die er schon beurteilt hat, und die Platzierung seines Prozesses, solange der noch nirgends angenommen oder vorgemerkt ist.`,
     );
     expect(effect('black-box-partner', 'ref')).toBe(
-      `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses Pools neu, die er schon beurteilt hat, und die Platzierung der Prozesse, mit denen der Pool Nachrichten austauscht, solange sie noch nirgends angenommen sind.`,
+      `${start} beurteilt er mit ihr die offenen möglichen Relationen an den Nachrichten dieses Pools neu, die er schon beurteilt hat, und die Platzierung der Prozesse, mit denen der Pool Nachrichten austauscht, solange sie noch nirgends angenommen oder vorgemerkt sind.`,
     );
     expect(effect('undocumented-process', 'process')).toBe(
-      `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, die er schon beurteilt hat, und die Platzierung des Prozesses, solange er noch nirgends angenommen ist.`,
+      `${start} beurteilt er mit ihr alle offenen möglichen Relationen dieses Prozesses neu, die er schon beurteilt hat, und die Platzierung des Prozesses, solange er noch nirgends angenommen oder vorgemerkt ist.`,
     );
     for (const type of ['ref', 'process'] as const) {
       expect(effect('missing-info', type)).toBe(
