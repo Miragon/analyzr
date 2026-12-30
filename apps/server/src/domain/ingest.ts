@@ -749,7 +749,11 @@ export async function queueAnalysis(
  * their pairs again: a model without an open task gets a queued one, a
  * claimed task gets `requeue_after` (its submit queues a follow-up, since
  * its claim may have skipped the lost pairs or did not show the note); a
- * queued task's claim sees the change anyway.
+ * queued task's claim sees the change anyway. A queued one a lost judgement
+ * needs, too, is marked with it as well: what was lost may be a gap, which
+ * leaves no pair to judge, and the task must not go with a mark that is taken
+ * back (`takeBackQueued`). A release needs no such mark: until the task is
+ * done, the model has no analysis under the new procedure.
  */
 export async function requeueAfterLoss(
   tx: Tx,
@@ -762,7 +766,9 @@ export async function requeueAfterLoss(
     const model = await tx.models.findByKey(projectId, key);
     if (!model?.headRevisionId || model.deletedSeq !== null) continue;
     const open = await tx.tasks.latest(projectId, model.id, ['queued', 'claimed']);
-    if (open?.state === 'claimed') await tx.tasks.setRequeueAfter(projectId, open.id);
+    if (open?.state === 'claimed' || (open && reason === 'judgement withdrawn')) {
+      await tx.tasks.setRequeueAfter(projectId, open.id);
+    }
     if (open) continue;
     const head = await tx.revisions.findInProject(projectId, model.id, model.headRevisionId);
     if (head) await queueTask(tx, actor, projectId, model, head, reason);

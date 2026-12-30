@@ -1287,10 +1287,11 @@ claimed tasks again without counting the attempt. Decisions stay, and so do othe
 proposals on the same relations. Partner analyses may have skipped pairs because of the lost
 judgements, so both endpoint models of every withdrawn pipeline proposal and no-link judge again:
 a model without an open task gets a queued one (reason `judgement withdrawn`), a claimed task gets
-`requeue_after` (its submit queues a follow-up), a queued task's claim sees the loss anyway. Since
-M6 S7 a model on which the token reported a gap that still counted does, too: „Offene Fragen“ asks
-none of a revoked token's. So does a model whose gap an analysis of the token had ended by reading
-an answer and not repeating it: the gap is asked again.
+`requeue_after` (its submit queues a follow-up), a queued task's claim sees the loss anyway (it gets
+`requeue_after`, too, so that a mark taken back does not cancel it, M6 S7). Since M6 S7 a model on
+which the token reported a gap that still counted does, too: „Offene Fragen“ asks none of a revoked
+token's. So does a model whose gap an analysis of the token had ended by reading an answer and not
+repeating it: the gap is asked again.
 `withdraw_proposal` (`DELETE …/relations/{rel}/proposal`) of a pipeline proposal does the same for
 its two models. Let a token expire instead if its proposals should stay for review.
 
@@ -1377,10 +1378,11 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   model that reported a gap there. A model with a queued task keeps it; a claimed one gets a
   follow-up only if its own submission still misses the answer when it comes. A withdrawn mark also
   cancels the queued tasks it had caused where neither a pair nor a gap is left (`takeBackQueued`,
-  reason `nothing left to judge`), never the first analysis of a head. Both include the chain's
-  placement task, by the processes the answers are about. A decision that takes a
-  relation out of `accepted`, or a revoked auto-acceptance, brings back the marks it had silenced
-  (`requeueMarksBack`).
+  reason `nothing left to judge`), never the first analysis of a head, nor one that something else
+  needs by now: a requeue by hand or a lost judgement that finds the task queued sets its
+  `requeue_after`, which the next claim clears. Both include the chain's placement task, by the
+  processes the answers are about. A decision that takes a relation out of `accepted`, or a revoked
+  auto-acceptance, brings back the marks it had silenced (`requeueMarksBack`).
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
   relation touching the model whatever its pair's basis (`isAssignedRelation`: not `manual`, not
   obsolete, no missing end; a `compatible` candidate or no candidate at all), without a current
@@ -7131,11 +7133,12 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   back), `marked-questions.test.ts` (no partner asked for under a mark, the card a mark keeps),
   `auto-accept-evaluate.test.ts` and `auto-accept-preview.test.ts` (`human-involved`; the replay
   from the answer to the mark's withdrawal) and `recompute-trust.test.ts` (an import's dry run);
-  integration `answers-to-agents.test.ts` (28 tests on real PostgreSQL over REST, with
+  integration `answers-to-agents.test.ts` (30 tests on real PostgreSQL over REST, with
   `test/support/pair-fixture.ts`, which it shares with `answers-rejudged.test.ts`: exactly the
-  touched pairs judged again, then rest; a sheet; an answer during a lease; marks taken back; gaps
-  that end and return; a mark a link silences and a decision wakes; an owner's rule; the calls an
-  action decides; an answer from before 0026; counts and dry runs equal to the claims),
+  touched pairs judged again, then rest; a sheet; an answer during a lease; marks taken back, and
+  what keeps the task they had queued; gaps that end and return; a mark a link silences and a
+  decision wakes; an owner's rule; the calls an action decides; an answer from before 0026; counts
+  and dry runs equal to the claims),
   `migration-release.test.ts` (0028, and its checks), `claim-golden.test.ts` (claims with answers
   differ in `answers` alone, with answers from before 0026 in nothing), `claim-input-size.test.ts`
   (an answer of 2,000 characters on every question), `claim-pair-bound.test.ts` (an answer about a

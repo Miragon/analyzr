@@ -2172,7 +2172,6 @@ function repos(db: Conn): Tx {
             assignment: null,
             placementClaim: null,
             shownAnswers: null,
-            requeueAfter: false,
             updatedAt: sql`now()`,
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));

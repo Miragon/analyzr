@@ -240,10 +240,12 @@ export async function requeueAnswered(
  * Cancels the queued work the withdrawn marks `changed` caused: of the models
  * whose pairs or gaps they touch, a queued relations task that was queued for
  * what somebody said and has nothing left to judge, neither a pair nor a gap
- * an answer waits at. Not one that is the first analysis of its head: it is
- * the model's only offer. Likewise the value chain's queued task, with no
- * process left to judge (`takeBackPlacementTask`). A follow-up a running claim
- * already owes stays; it may have other causes and may then find nothing.
+ * an answer waits at. Not one something else needs, too: a person queued it
+ * by hand, or a judgement was lost meanwhile (`requeue_after`). Nor one that is
+ * the first analysis of its head: it is the model's only offer. Likewise the
+ * value chain's queued task, with no process left to judge
+ * (`takeBackPlacementTask`). A follow-up a running claim already owes stays;
+ * it may have other causes and may then find nothing.
  */
 export async function takeBackQueued(
   tx: Tx,
@@ -273,6 +275,7 @@ export async function takeBackQueued(
     if (model === null || task === null) continue;
     const [queued] = await tx.events.list(projectId, { afterSeq: task.seq - 1, limit: 1 });
     if (queued?.payload['reason'] !== ('human note' satisfies RelationsQueueReason)) continue;
+    if ((await tx.tasks.findInProject(projectId, task.id))?.requeueAfter) continue;
     if (on.gaps.some((g) => g.modelKey === key && answers.unseenAtGap(g.view, g.subject))) continue;
     const left = pairsToJudge({ models: [key], namedOf: named, relations: on.relations, judged });
     if (left.size > 0) continue;

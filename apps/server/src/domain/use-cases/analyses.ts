@@ -1560,12 +1560,14 @@ export function analysisUseCases(deps: UseCaseDeps) {
     /**
      * `POST …/analyses/requeue` (CONCEPT §3, e.g. after a procedure
      * upgrade): a new queued task per live model without an open one, even
-     * if its facts were analysed already. A task whose lease expired is not
-     * open: at the last attempt it fails first, otherwise it is cancelled;
-     * either way a new task is queued. With `valueChain: true` (M4b): the
-     * chain's placement task, queued only when an open process is due
-     * (judge each process once: a requeue never judges an unchanged input
-     * again; a procedure release changes every input hash).
+     * if its facts were analysed already. A task that is queued already stays,
+     * also when the mark that had queued it is taken back (`requeue_after`).
+     * One whose lease expired is not open: at the last attempt it fails
+     * first, otherwise it is cancelled; either way a new task is queued.
+     * With `valueChain: true` (M4b): the chain's placement task, queued only
+     * when an open process is due (judge each process once: a requeue never
+     * judges an unchanged input again; a procedure release changes every
+     * input hash).
      */
     async requeueAnalyses(
       actor: Actor,
@@ -1608,6 +1610,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
             const expired =
               open.state === 'claimed' && lease?.leaseUntil != null && lease.leaseUntil < now;
             if (!expired) {
+              if (open.state === 'queued') await tx.tasks.setRequeueAfter(project.id, open.id);
               items.push({ modelKey: key, outcome: 'open', taskId: open.id });
               continue;
             }

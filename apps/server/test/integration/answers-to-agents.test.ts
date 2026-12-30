@@ -16,6 +16,7 @@ import type {
   OpenQuestionActionResult,
   OpenQuestionPage,
   PutModelDryRunResult,
+  RequeueResult,
   SaveAutoAcceptRuleResult,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
@@ -394,6 +395,66 @@ describe('an outside mark', () => {
     await withdraw();
     expect(await f.open()).toEqual({ [SENDER]: 'queued' });
     expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(MESSAGE)]);
+  });
+
+  it('keeps a task the owner asked for, before the mark or while it waits for it', async () => {
+    const requeue = async (f: PairFixture) =>
+      (
+        await json<RequeueResult>(
+          await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }),
+        )
+      ).items[0];
+    const before = await create('mark-asked-before');
+    await judgedWithGap(before, await before.agent());
+    expect(await requeue(before)).toMatchObject({ outcome: 'queued' });
+    await (
+      await before.mark('missing-info', TRIGGER.from)
+    )();
+    expect(await before.open()).toHaveProperty([SENDER]);
+
+    const f = await create('mark-asked-after');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    const asked = await requeue(f);
+    expect(asked).toMatchObject({ outcome: 'open' });
+    await withdraw();
+    expect(await cancelled(f)).toEqual([]);
+    // The task the owner was told about, which runs once and leaves nothing behind.
+    const c = await f.claim(agent, SENDER);
+    expect(c.taskId).toBe(asked?.taskId);
+    expect(await f.assignment(c)).toEqual([]);
+    await f.submit(agent, c, []);
+    expect(await f.open()).toEqual({});
+  });
+
+  it('keeps a task a revoked token’s gap needs as well, also after an agent gave it back', async () => {
+    for (const [key, released] of [
+      ['mark-revoked', false],
+      ['mark-revoked-released', true],
+    ] as const) {
+      const f = await create(key);
+      const agent = await f.agent();
+      await f.judged(agent, [link(MESSAGE)], [TRIGGER]);
+      // Another agent adds a gap, the only thing its analysis leaves.
+      const { id, secret } = await t.createToken(f.key, ['analyzr:read', 'analyzr:propose']);
+      const other = asAgent(t, secret);
+      await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+      await f.submit(other, await f.claim(other, SENDER), [], [], [gap(TRIGGER.from)]);
+      const withdraw = await f.mark('missing-info', TRIGGER.from);
+      const held = released ? await f.claim(agent, SENDER) : null;
+      const res = await f.owner(`${f.base}/agent-tokens/${id}`, { method: 'DELETE' });
+      expect(res.status, await res.clone().text()).toBe(204);
+      if (held) {
+        const { taskId, leaseToken } = held;
+        await json(
+          await post(agent, `/api/v1/analyses/${taskId}/release`, { leaseToken, reason: 'Pause.' }),
+        );
+      }
+      await withdraw();
+      expect(await f.open(), key).toHaveProperty([SENDER]);
+      expect(await cancelled(f), key).toEqual([]);
+    }
   });
 
   it('withdraws what another agent proposed under it once the pair is denied without it', async () => {

@@ -395,7 +395,8 @@ interface TaskLease {
   /**
    * A judgement the claim relied on was withdrawn (relations), or the chain
    * or the models changed during the lease (placement): the submit queues a
-   * follow-up.
+   * follow-up. On a queued relations task: something besides what people said
+   * needs it, so a mark taken back does not cancel it (M6 S7).
    */
   requeueAfter: boolean;
   createdAt: Date;
@@ -1077,8 +1078,9 @@ export interface TaskRepo {
   ): Promise<void>;
   setRequeueAfter(projectId: ProjectId, id: AnalysisTaskId): Promise<void>;
   /**
-   * Back to `queued`; the attempt is given back, assignment, placement claim,
-   * shown answers and `requeueAfter` are cleared.
+   * Back to `queued`; the attempt is given back, assignment, placement claim
+   * and shown answers are cleared. `requeueAfter` stays until the next claim,
+   * which sees what set it.
    */
   release(projectId: ProjectId, id: AnalysisTaskId, reason: string | null): Promise<void>;
   /**

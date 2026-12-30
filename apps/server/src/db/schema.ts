@@ -584,6 +584,8 @@ export const analysisTask = pgTable(
     /**
      * A judgement this claim relied on was withdrawn (relations), or the chain or
      * the models changed during the lease (placement): its submit queues a follow-up task.
+     * While `queued`: more than what people said needs the task, so a mark taken back leaves it
+     * (relations, M6 S7). Cleared by the claim.
      */
     requeueAfter: boolean().notNull().default(false),
     /** `placement` tasks: what the latest claim showed; cleared when the task leaves `claimed` unsubmitted. */
