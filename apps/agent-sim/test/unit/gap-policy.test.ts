@@ -304,6 +304,7 @@ describe('gaps', () => {
     expect(receiverOf('Antrag an das Dekanat übergeben')).toBe('Dekanat');
     expect(receiverOf('Case escalated to the dean')).toBe('dean');
     expect(receiverOf('Antrag angenommen')).toBeNull();
+    expect(receiverOf(`Antrag ${'an '.repeat(100)}Dekanat übergeben`)).toBeNull();
   });
 
   it('reports a start that does not say what starts a process no one calls', () => {

@@ -114,6 +114,9 @@ const HANDOVERS = [
   /(?:^|\s)(?:handed over|passed on|forwarded|reported|referred|escalated) to (?:the )?(.+)$/iu,
 ];
 
+/** Longer labels are prose; the patterns above also try every „an“ of a label. */
+const HANDOVER_CHARS = 200;
+
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const speaksOfOutside = (...texts: (string | undefined)[]): boolean =>
   texts.some((t) => words(t ?? '').some((w) => OUTSIDE_PARTIES.has(w)));
@@ -368,6 +371,7 @@ export function missingFacts(input: GapInput, plausibleAt: number): MissingFacts
 /** Whom a label hands something over to; `null` where it does not say so. */
 export function receiverOf(label: string): string | null {
   const text = label.replace(/\s+/g, ' ').trim();
+  if (text.length > HANDOVER_CHARS) return null;
   for (const pattern of HANDOVERS) {
     const receiver = pattern.exec(text)?.[1];
     if (receiver !== undefined) return receiver;
