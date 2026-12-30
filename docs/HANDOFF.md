@@ -4322,8 +4322,11 @@ unsettled rule proposals, M6 §8 "S7").
 
 **Open after S7's release**, none of it urgent: one answer reads the project three to four times
 (`value-chain/queue.ts`, `rejudge.ts`), and `requeueAfterLoss` in `ingest.ts` asks six queries per
-model that lost judgements, which a project of hundreds of models feels; and when the last mark is
-taken back in a project without other questions, the keyboard focus falls to the page.
+model that lost judgements, which a project of hundreds of models feels; when the last mark is
+taken back in a project without other questions, the keyboard focus falls to the page; and, as
+before S7, an agent that holds the tasks of both models of a pair while one of them is uploaded
+again replaces its own newer judgement when it submits the older task last: the pair then rests on
+the version before until one of the two models has its next task.
 
 ### Bounds on parsing BPMN (decision 34)
 

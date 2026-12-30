@@ -102,6 +102,20 @@ number in `eval/reports/replay.md`.
 
   Eleven tasks were queued by the first six answers and three by the withdrawal: $1.35 and $0.46;
   the three processes cost $0.09.
+- **The server after the recorded runs**: those ran on `3943e21`; since then the queue, the
+  auto-accept rules and what a submission withdraws beside a manual link changed, the texts did not.
+  One more run each on `6eeb2ce`, not recorded: relations on a fresh `nordwind-handel` give the same
+  score, with 7 gaps and none false, placements 32 of 32. A search-space pair ruled out with
+  `call-target`, then answered and linked by hand, was left alone; once the link was taken back, the
+  agent was given that one pair again and proposed it from the answer.
+- **The update itself, with the real model**: `nordwind-handel` worked by the simulation agent on
+  the version before (`9b3910a`), with decisions, a note on a relation, two notes on questions, an
+  outside mark, a manual link and an auto-accept rule, was then started on the new one. All 31
+  models and the chain were offered once, not again after a second start. Claude Sonnet 5.6 judged
+  every pair, the held one too ($4.15, placements $0.25). What people had decided stood, the rule
+  accepted nothing, and eight borderline proposals of the simulation agent went with the agent's
+  no-links. Of the score, two pairs differ from a fresh run, both by the person's doing: one
+  accepted before is proposed no more, and one the golden file rules out was named in the answer.
 - **What an auto-accept rule would have done** (`eval:replay`, dev only): at 0.8 it accepts 31
   relations and 26 to 28 placements per run on `nordwind-handel`, none of them wrong.
 
