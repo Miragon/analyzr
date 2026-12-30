@@ -38,6 +38,9 @@ const judgement = (
   procedure: DeclaredProcedure = V1,
   type: JudgementBasis['type'] = 'message',
 ): JudgementBasis => ({
+  kind: 'no-link',
+  reason: 'no-evidence: nein',
+  origin: 'a',
   type,
   from: from as Ref,
   to: to as Ref,

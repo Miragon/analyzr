@@ -1188,10 +1188,10 @@ export type TypedPair = z.infer<typeof TypedPair>;
  * candidates and the relations touching the model within its pair bound,
  * {@link CLAIM_PAIRS}, minus `judged`, `skip`,
  * accepted pairs, rejections with unchanged endpoints and relations with a
- * missing end; never a `compatible` candidate that is no relation) that the
- * submission neither proposed nor no-linked and that have no current
- * judgement: the count and the first {@link MAX_UNCOVERED_PAIRS}. Nothing is
- * queued for them.
+ * missing end; a `compatible` candidate that is no relation only where what
+ * people said took the ground from its no-link, M6 S7) that the submission
+ * neither proposed nor no-linked and that have no current judgement: the
+ * count and the first {@link MAX_UNCOVERED_PAIRS}. Nothing is queued for them.
  */
 export const UncoveredPairs = z
   .object({

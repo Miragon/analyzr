@@ -16,6 +16,7 @@ import type {
   OpenQuestionActionResult,
   OpenQuestionPage,
   PutModelDryRunResult,
+  Ref,
   RequeueResult,
   SaveAutoAcceptRuleResult,
 } from '@analyzr/contracts';
@@ -924,30 +925,193 @@ describe('a gap an agent reports while a person answers', () => {
 });
 
 describe('a pair that is only search space', () => {
-  it('stays judged whatever is said about its ends', async () => {
-    const receiver = process('Process_Receive', 'Empfang', [
-      {
-        kind: 'msg_catch',
-        id: 'Start_Received',
-        name: 'Ware versandt',
-        ref: 'WareVersandt',
-        elementType: 'bpmn:StartEvent',
-      },
-      { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
-      { kind: 'msg_catch', id: 'Catch_Other', name: 'Zoll hat freigegeben', ref: 'Freigabe' },
-    ]);
-    const f = await create('compatible', receiver);
+  const START = {
+    kind: 'msg_catch',
+    id: 'Start_Received',
+    name: 'Ware versandt',
+    ref: 'WareVersandt',
+    elementType: 'bpmn:StartEvent',
+  } as const;
+  const MANUAL = { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' } as const;
+  const receiver = process('Process_Receive', 'Empfang', [
+    START,
+    MANUAL,
+    { kind: 'msg_catch', id: 'Catch_Other', name: 'Zoll hat freigegeben', ref: 'Freigabe' },
+  ]);
+  const CUSTOMS = `${RECEIVER}#Catch_Other`;
+  const far = { type: 'message', from: MESSAGE.from, to: CUSTOMS } as unknown as Pair;
+  const LACKS = 'missing-info: Wer den Zoll beauftragt, steht nirgends.';
+  const byHand = async (f: PairFixture, ...modelKeys: string[]) =>
+    json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys }));
+  const listed = (c: { input: ClaimInput }, pair: Pair) =>
+    c.input.candidates.find(([, from, to]) => from === pair.from && to === pair.to);
+
+  /** The sender's agent rules the pair out and links the others; the receiver's adds nothing. */
+  async function ruledOut(
+    key: string,
+    reason?: string,
+  ): Promise<{ f: PairFixture; agent: Caller }> {
+    const f = await create(key, receiver);
     const agent = await f.agent();
-    const far = { type: 'message', from: MESSAGE.from, to: `${RECEIVER}#Catch_Other` };
     const c = await f.claim(agent, SENDER);
-    expect(c.input.candidates.find(([, , to]) => to === far.to)?.[3]).toBe('compatible');
-    await f.submit(agent, c, [link(MESSAGE), link(TRIGGER)], [noLink(far as unknown as Pair)]);
+    expect(listed(c, far)?.[3]).toBe('compatible');
+    await f.submit(agent, c, [link(MESSAGE), link(TRIGGER)], [noLink(far, reason)]);
     await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    expect(await f.open()).toEqual({});
+    return { f, agent };
+  }
+
+  it('stays judged whatever is said about its ends', async () => {
+    const { f, agent } = await ruledOut('compatible');
     await f.answer('undocumented-process', P_SEND, 'Versandlager.');
     const again = await f.claim(agent, SENDER);
     expect(await f.assignment(again)).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
     expect(judgedOf(again.input)).toEqual([keyOf(far)]);
     await f.submit(agent, again, [link(MESSAGE), link(TRIGGER)]);
     expect(await f.open()).toEqual({});
+    // An answer that touches no other pair queues nothing.
+    await f.answer('message-partner-missing', CUSTOMS, 'Der Zoll schickt eine Mail.');
+    expect(await f.open()).toEqual({});
+  });
+
+  it('is judged again by its agent’s model once somebody answers what was missing', async () => {
+    const { f, agent } = await ruledOut('compatible-lacks', LACKS);
+    await f.decide(MESSAGE, { verdict: 'reject', reason: 'Nein.' });
+    await f.answer('missing-info', MESSAGE.from, 'Den Zoll beauftragt der Versand.');
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    expect(await f.pairsToJudge()).toBe(1);
+
+    // The other model leaves it to that task, whatever its key.
+    await byHand(f, RECEIVER);
+    const other = await f.claim(agent, RECEIVER);
+    expect(await f.assignment(other)).toEqual([]);
+    expect(other.input.skip).toEqual([{ ...far, model: SENDER, reason: 'queued' }]);
+    await f.submit(agent, other, []);
+
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([keyOf(far)]);
+    expect(judgedOf(c.input)).not.toContain(keyOf(far));
+    expect(listed(c, far)?.[3]).toBe('compatible');
+    expect(answersOf(c.input)).toEqual([`${MESSAGE.from} Den Zoll beauftragt der Versand.`]);
+    await byHand(f, RECEIVER);
+    const during = await f.claim(agent, RECEIVER);
+    expect(during.input.skip).toEqual([{ ...far, model: SENDER, reason: 'claimed' }]);
+    await f.submit(agent, during, []);
+    // The same verdict with the answer: judged, and nothing comes back.
+    const result = await f.submit(agent, c, [], [noLink(far, LACKS)]);
+    expect(result).toMatchObject({ withdrawnNoLinks: 1, uncovered: { count: 0 } });
+    expect(await f.open()).toEqual({});
+    await byHand(f, SENDER, RECEIVER);
+    for (const key of [SENDER, RECEIVER]) {
+      const later = await f.claim(agent, key);
+      expect(await f.assignment(later), key).toEqual([]);
+      expect(judgedOf(later.input), key).toContain(keyOf(far));
+      await f.submit(agent, later, []);
+    }
+  });
+
+  it('counts as left out when the agent does not judge it again', async () => {
+    const { f, agent } = await ruledOut('compatible-left', LACKS);
+    await f.answer('message-partner-missing', CUSTOMS, 'Der Zoll schickt eine Mail.');
+    const c = await f.claim(agent, SENDER);
+    const result = await f.submit(agent, c, []);
+    expect(result.uncovered).toEqual({ count: 1, pairs: [far] });
+    expect(await f.open()).toEqual({});
+  });
+
+  it('is judged again when its no-link was written while the answer came', async () => {
+    const f = await create('compatible-late', receiver);
+    const agent = await f.agent();
+    const c = await f.claim(agent, SENDER);
+    await f.answer('message-partner-missing', CUSTOMS, 'Der Zoll schickt eine Mail.');
+    await f.submit(agent, c, [link(MESSAGE), link(TRIGGER)], [noLink(far, LACKS)]);
+    expect(await f.open()).toHaveProperty([SENDER], 'queued');
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(far)]);
+    await f.submit(agent, again, [], [noLink(far)]);
+    expect(await f.open()).toEqual({ [RECEIVER]: 'queued' });
+  });
+
+  it('gets a link back that an outside mark had ended, once the mark is withdrawn', async () => {
+    const f = await create('compatible-undone', receiver);
+    const agent = await f.agent();
+    const first = await f.claim(agent, SENDER);
+    const external = noLink(MESSAGE, 'collaboration: Das macht ein Dienstleister.');
+    await f.submit(agent, first, [link(far), link(TRIGGER)], [external]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    expect((await f.relation(far))?.status).toBe('proposed');
+    const withdraw = await f.mark('external-partner', MESSAGE.from);
+    const marked = await f.claim(agent, SENDER);
+    expect(await f.assignment(marked)).toEqual([keyOf(MESSAGE), keyOf(far)].sort());
+    const outside = 'other-context: Der Partner liegt außerhalb.';
+    await f.submit(agent, marked, [], [noLink(MESSAGE, outside), noLink(far, outside)]);
+    expect((await f.relation(far))?.status).toBe('obsolete');
+    expect(await f.open()).toEqual({});
+
+    await withdraw();
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    const back = await f.claim(agent, SENDER);
+    expect(await f.assignment(back)).toEqual([keyOf(MESSAGE), keyOf(far)].sort());
+    expect(judgedOf(back.input)).toEqual([keyOf(TRIGGER)]);
+    await f.submit(agent, back, [link(far)], [noLink(MESSAGE)]);
+    expect((await f.relation(far))?.status).toBe('proposed');
+    expect(await f.open()).toEqual({});
+    expect(await f.pairsToJudge()).toBe(0);
+  });
+
+  it('is judged again when the mark its claim showed is withdrawn before the no-link comes', async () => {
+    const f = await create('compatible-undone-late', receiver);
+    const agent = await f.agent();
+    const withdraw = await f.mark('message-partner-missing', CUSTOMS);
+    const c = await f.claim(agent, SENDER);
+    expect(answersOf(c.input)).toEqual([`${CUSTOMS} außerhalb`]);
+    await withdraw();
+    const outside = noLink(far, 'other-context: Der Partner liegt außerhalb.');
+    await f.submit(agent, c, [link(MESSAGE), link(TRIGGER)], [outside]);
+    expect(await f.open()).toHaveProperty([SENDER], 'queued');
+    expect(await f.assignment(await f.claim(agent, SENDER))).toEqual([keyOf(far)]);
+  });
+
+  it('keeps nothing of a mark that no agent judged with', async () => {
+    const { f, agent } = await ruledOut('compatible-mistake', LACKS);
+    const withdraw = await f.mark('message-partner-missing', CUSTOMS);
+    expect(await f.open()).toEqual({ [SENDER]: 'queued' });
+    await withdraw();
+    expect(await f.open()).toEqual({});
+    await byHand(f, SENDER);
+    const c = await f.claim(agent, SENDER);
+    expect(await f.assignment(c)).toEqual([]);
+    expect(judgedOf(c.input)).toContain(keyOf(far));
+  });
+
+  it('is in the claim that judges it again though it is no candidate', async () => {
+    const f = await create(
+      'compatible-beyond',
+      process('Process_Receive', 'Empfang', [
+        START,
+        MANUAL,
+        ...Array.from({ length: 40 }, (_, i) => ({
+          kind: 'msg_catch' as const,
+          id: `Catch_${i}`,
+          name: `Freigabe ${i} liegt vor`,
+          ref: `Freigabe${i}`,
+        })),
+      ]),
+    );
+    const agent = await f.agent();
+    const c = await f.claim(agent, SENDER);
+    const known = new Set(c.input.candidates.map(([, , to]) => to));
+    const to = Array.from({ length: 40 }, (_, i) => `${RECEIVER}#Catch_${i}`).find(
+      (ref) => !known.has(ref as Ref),
+    );
+    const found = { type: 'message', from: MESSAGE.from, to } as unknown as Pair;
+    await f.submit(agent, c, [link(MESSAGE), link(TRIGGER)], [noLink(found, LACKS)]);
+    await f.submit(agent, await f.claim(agent, RECEIVER), []);
+    await f.answer('message-partner-missing', found.to, 'Der Versand holt sie ein.');
+    const again = await f.claim(agent, SENDER);
+    expect(await f.assignment(again)).toEqual([keyOf(found)]);
+    expect(listed(again, found)).toEqual(['message', found.from, found.to, 'compatible', 0]);
+    expect(again.input.partners).toHaveProperty([found.to]);
+    expect(answersOf(again.input)).toEqual([`${found.to} Der Versand holt sie ein.`]);
   });
 });

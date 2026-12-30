@@ -13,7 +13,7 @@ import {
 import type { Actor } from '../actor.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
-import { heldAssignment, heldPairs, modelOf, pairsToJudge } from '../judgements.ts';
+import { heldAssignment, heldPairs, modelOf, pairsToJudge, withReopened } from '../judgements.ts';
 import {
   buildOpenQuestions,
   filterOpenQuestions,
@@ -124,7 +124,7 @@ async function countPairsToJudge(
   });
   const pairs = pairsToJudge({
     models: next,
-    namedOf: input.named,
+    namedOf: withReopened(input.named, input.reopened),
     relations: input.relations,
     judged: held.size === 0 ? input.current : new Set([...input.current, ...held]),
   });

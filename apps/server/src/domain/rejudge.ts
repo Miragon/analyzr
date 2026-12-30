@@ -27,7 +27,9 @@ import {
   pairKey,
   pairsToJudge,
   relationPair,
+  reopenedPairs,
   settles,
+  withReopened,
   type Judgement,
 } from './judgements.ts';
 import {
@@ -136,6 +138,22 @@ export interface AnsweredLandscape {
 export const analysedModels = (analyses: readonly CurrentAnalysis[]): Set<string> =>
   new Set(analyses.filter((a) => !a.revoked).map((a) => a.modelKey));
 
+/**
+ * The pairs a model's claim judges on this landscape: those it names and
+ * those of the search space it judges again ({@link reopenedPairs}); `null`
+ * where the candidates are not at hand.
+ */
+function judgedAgain(
+  on: AnsweredLandscape,
+  judgements: readonly Judgement[],
+  heads: ReadonlyMap<string, string>,
+  procedure: DeclaredProcedure,
+): ((modelKey: string) => readonly TypedPair[]) | null {
+  const { named, subjectAnswers: answers } = on;
+  if (named === null) return null;
+  return withReopened(named, reopenedPairs({ judgements, named, heads, procedure, answers }));
+}
+
 /** The live agent judgements. */
 function judgementsOn(
   on: AnsweredLandscape,
@@ -167,7 +185,8 @@ function touchedBy(
  * where only that one's claim names the pair; and each model an agent
  * reported a gap on at an answered subject, or whose gap a withdrawn mark had
  * ended, where something else was said that no claim showed. Nothing for a pair no agent
- * judged, for one a decision settles, nor for one that is only search space.
+ * judged, for one a decision settles, nor for one that is only search space,
+ * unless its no-link lost its ground ({@link reopenedPairs}): its origin.
  */
 export function modelsToAsk(
   on: AnsweredLandscape,
@@ -178,24 +197,26 @@ export function modelsToAsk(
   const settled = new Set(
     on.relations.filter((r) => r.type !== 'manual' && settles(r)).map((r) => pairKey(pairOf(r))),
   );
+  let all: readonly Judgement[] = [];
+  const outdated = missingHumanInput(
+    touchedBy(on, changed, () => (all = judgementsOn(on, heads, procedure))),
+    heads,
+    procedure,
+    on.subjectAnswers,
+  );
+  const judges = judgedAgain(on, all, heads, procedure);
   const names = new Map<string, ReadonlySet<string>>();
   const namesPair = (modelKey: string, key: string): boolean => {
     // Without the candidates: rather a run that finds nothing than an answer nobody reads.
-    if (on.named === null) return true;
+    if (judges === null) return true;
     let keys = names.get(modelKey);
     if (keys === undefined) {
-      keys = new Set(on.named(modelKey).map(pairKey));
+      keys = new Set(judges(modelKey).map(pairKey));
       names.set(modelKey, keys);
     }
     return keys.has(key);
   };
   const out = new Set<string>();
-  const outdated = missingHumanInput(
-    touchedBy(on, changed, () => judgementsOn(on, heads, procedure)),
-    heads,
-    procedure,
-    on.subjectAnswers,
-  );
   for (const j of outdated) {
     const key = pairKey(j);
     if (settled.has(key)) continue;
@@ -258,12 +279,13 @@ export async function takeBackQueued(
   changed: ReadonlySet<string>,
   procedures: JudgingProcedures,
 ): Promise<void> {
-  const { named, subjectAnswers: answers } = on;
+  const { subjectAnswers: answers } = on;
   await takeBackPlacementTask(tx, actor, projectId, answers, changed, procedures.placements);
-  if (named === null) return;
   const procedure = procedures.relations;
   const heads = headHashes(on);
   const judgements = judgementsOn(on, heads, procedure);
+  const judges = judgedAgain(on, judgements, heads, procedure);
+  if (judges === null) return;
   const touched = new Set([
     ...[...changed].flatMap((id) => [...answers.touches(id)].map(modelOf)),
     ...touchedBy(on, changed, () => judgements).flatMap((j) => [
@@ -290,7 +312,7 @@ export async function takeBackQueued(
     if (queued?.payload['reason'] !== ('human note' satisfies RelationsQueueReason)) continue;
     if ((await tx.tasks.findInProject(projectId, task.id))?.requeueAfter) continue;
     if (on.gaps.some((g) => g.modelKey === key && answers.unseenAtGap(g.view, g))) continue;
-    const left = pairsToJudge({ models: [key], namedOf: named, relations: on.relations, judged });
+    const left = pairsToJudge({ models: [key], namedOf: judges, relations: on.relations, judged });
     if (left.size > 0) continue;
     if (overruled.some((r) => modelOf(r.fromRef) === key || modelOf(r.toRef) === key)) continue;
     await cancelTask(tx, actor, projectId, model, task, 'nothing left to judge');

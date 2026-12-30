@@ -62,7 +62,9 @@ import {
   linkJudgements,
   noLinkJudgement,
   pairKey,
+  reopenedPairs,
   type HumanNote,
+  type ReopenedPair,
 } from '../judgements.ts';
 import { actionRationale, copyTexts, linkPlan, linkSteps } from '../open-questions/actions.ts';
 import {
@@ -313,6 +315,8 @@ export interface LoadedOpenQuestionInput extends OpenQuestionInput {
   /** The origin of every stored submission. */
   origins: ReadonlyMap<SubmissionId, SubmissionOrigin>;
   named: (modelKey: string) => readonly TypedPair[];
+  /** The pairs of the search space agents judge again ({@link reopenedPairs}, M6 S7). */
+  reopened: readonly ReopenedPair[];
   pass: { ok: true; bounds: PassBounds } | { ok: false; reason: CandidatesUnavailable };
 }
 
@@ -390,6 +394,13 @@ export async function loadOpenQuestionInput(
     candidates: pass?.all() ?? [],
     ...(outcome.ok ? {} : { candidatesUnavailable: outcome.reason }),
     named: (modelKey) => pairs.named(modelKey),
+    reopened: reopenedPairs({
+      judgements,
+      named: (modelKey) => pairs.named(modelKey),
+      heads: hashes,
+      procedure,
+      answers: onSubjects,
+    }),
     pass: outcome.ok ? { ok: true, bounds: outcome.pass.bounds } : outcome,
     chain: chain?.chain ?? null,
     submissions: await loadSubmissions(tx, deps, projectId, models, chain),

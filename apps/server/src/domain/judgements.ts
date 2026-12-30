@@ -15,6 +15,7 @@
  * pair as they are now (`SubjectAnswers.missed`).
  */
 import {
+  CLAIM_PAIRS,
   parseRef,
   type Candidate,
   type CandidateBasis,
@@ -47,6 +48,12 @@ export const pairKey = (p: { type: string; from: string; to: string }): string =
 /** {@link pairKey} of a relation. */
 const relationKey = (r: Pick<RelationRecord, 'type' | 'fromRef' | 'toRef'>): string =>
   naturalKey(r.type, r.fromRef, r.toRef);
+
+/** The code of a no-link reason (`<code>: <sentence>`), lowercased; `null` without one. */
+export function noLinkCode(reason: string): string | null {
+  const m = /^\s*([A-Za-z][A-Za-z-]*)\s*:/.exec(reason);
+  return m?.[1] ? m[1].toLowerCase() : null;
+}
 
 /** Deterministic, never `localeCompare`. */
 const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -490,8 +497,8 @@ export function notedSince(
  * The candidate bases a claim assigns: the systematic ones (`rule`, `key`,
  * `lexical`; decisions normally settle `rule` pairs). `compatible`
  * candidates are the search space of the partner search: never assigned
- * (unless the pair is an assigned relation, {@link isAssignedRelation}),
- * never counted in `uncovered`; an agent that examines one records a
+ * (unless the pair is an assigned relation, {@link isAssignedRelation}, or
+ * one of {@link reopenedPairs}), never counted in `uncovered`; an agent that examines one records a
  * verdict, so partners skip it later.
  */
 const ASSIGNED_BASES: ReadonlySet<CandidateBasis> = new Set(['rule', 'key', 'lexical']);
@@ -533,14 +540,15 @@ export interface PartnerTask {
 export interface ClaimPlan {
   /**
    * Every current judgement on a pair touching the model, and those only an
-   * answer to an open question outdated on a pair no claim assigns.
+   * answer to an open question outdated on a pair no claim judges again.
    */
   judged: Judgement[];
   /** Candidate and relation pairs a partner analysis judges. */
   skip: ClaimSkip[];
   /**
    * The pairs this claim must judge: candidates in candidate order, then
-   * the assigned relations that are no candidate, sorted by pair.
+   * the assigned relations that are no candidate, sorted by pair, then the
+   * pairs of the search space it judges again that are neither.
    */
   assignment: TypedPair[];
 }
@@ -571,6 +579,11 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  * an answer to an open question touches it (M6 S7): nobody would judge it
  * again, and the search space would lose what an agent already found out.
  *
+ * Except the pairs `reopened` ({@link reopenedPairs}): each is assigned to the
+ * claims of the models it names, by the rules above, and to no other claim:
+ * the other model's skips it while such a model's task is queued, whatever
+ * their keys, else it is search space there.
+ *
  * @param relations the pairs of the assigned relations touching the model
  * @param judgements the live judgements on pairs touching the model
  * @param settled pair keys of relations a decision settles
@@ -579,6 +592,7 @@ const comparePairs = (a: TypedPair, b: TypedPair) =>
  *   assigned candidates of `generateCandidates(facts, partner)` within the
  *   partner's pair bound (`claimPairs`) and the assigned relations touching
  *   the partner; of the model itself, those this claim would assign
+ * @param reopened the project's {@link reopenedPairs}; none when left out
  */
 export function planClaim(src: {
   modelKey: string;
@@ -588,10 +602,19 @@ export function planClaim(src: {
   settled: ReadonlySet<string>;
   partners: ReadonlyMap<string, PartnerTask>;
   partnerCandidates: (modelKey: string) => ReadonlySet<string>;
+  reopened?: readonly ReopenedPair[];
 }): ClaimPlan {
+  const reopened = (src.reopened ?? []).filter((r) =>
+    [modelOf(r.pair.from), modelOf(r.pair.to)].includes(src.modelKey),
+  );
+  const againBy = new Map<string, Set<string>>();
+  for (const { pair, origin } of reopened) {
+    againBy.set(pairKey(pair), (againBy.get(pairKey(pair)) ?? new Set()).add(origin));
+  }
   const isAsked = (key: string, pair: { from: string; to: string }) =>
     !src.settled.has(key) &&
-    [modelOf(pair.from), modelOf(pair.to)].some((m) => src.partnerCandidates(m).has(key));
+    (againBy.has(key) ||
+      [modelOf(pair.from), modelOf(pair.to)].some((m) => src.partnerCandidates(m).has(key)));
   const judged = sortJudgements(
     src.judgements.filter((j) => j.current || (j.unseenAnswer && !isAsked(pairKey(j), j))),
   );
@@ -600,25 +623,25 @@ export function planClaim(src: {
   const seen = new Set<string>();
   const skip: ClaimSkip[] = [];
   const assignment: TypedPair[] = [];
-  const plan = (pair: TypedPair, assigned: boolean) => {
+  const plan = (pair: TypedPair, named: boolean) => {
     const key = pairKey(pair);
     if (seen.has(key)) return;
     seen.add(key);
     if (judgedKeys.has(key) || src.settled.has(key)) return;
+    const again = againBy.get(key);
+    const assigned = named || again?.has(src.modelKey) === true;
     const fromModel = modelOf(pair.from);
     const partner = fromModel === src.modelKey ? modelOf(pair.to) : fromModel;
     const task = partner === src.modelKey ? undefined : src.partners.get(partner);
     if (task?.state === 'claimed' && task.live && task.sawClaimant && task.assignment.has(key)) {
       skip.push({ ...pair, model: partner, reason: 'claimed' });
-    } else if (!assigned) {
-      return;
     } else if (
       task?.state === 'queued' &&
-      compareStrings(partner, src.modelKey) < 0 &&
-      src.partnerCandidates(partner).has(key)
+      (assigned ? compareStrings(partner, src.modelKey) < 0 : again !== undefined) &&
+      (again?.has(partner) === true || src.partnerCandidates(partner).has(key))
     ) {
       skip.push({ ...pair, model: partner, reason: 'queued' });
-    } else {
+    } else if (assigned) {
       assignment.push(pair);
     }
   };
@@ -628,16 +651,30 @@ export function planClaim(src: {
   for (const r of [...src.relations].sort(comparePairs)) {
     plan({ type: r.type, from: r.from, to: r.to }, true);
   }
+  for (const { pair } of reopened) plan(pair, false);
   skip.sort(comparePairs);
   return { judged, skip, assignment };
 }
 
 // ------------------------------------------------- the dry runs' cost (M6 S2b follow-up)
 
-/** What currency reads of a judgement: its pair and its basis. */
+/**
+ * What currency reads of a judgement: its pair and its basis; and what
+ * {@link reopenedPairs} reads besides: its kind, its reason and its origin.
+ */
 export type JudgementBasis = Pick<
   Judgement,
-  'type' | 'from' | 'to' | 'fromHash' | 'toHash' | 'procedure' | 'view' | 'unseenNote'
+  | 'kind'
+  | 'type'
+  | 'from'
+  | 'to'
+  | 'origin'
+  | 'reason'
+  | 'fromHash'
+  | 'toHash'
+  | 'procedure'
+  | 'view'
+  | 'unseenNote'
 >;
 
 /**
@@ -683,6 +720,79 @@ export function missingHumanInput<T extends JudgementBasis>(
   );
 }
 
+/** A pair no claim names that a model's agents judge again ({@link reopenedPairs}). */
+export interface ReopenedPair {
+  pair: TypedPair;
+  /** The model whose claim is assigned it: the one whose analysis ruled the pair out. */
+  origin: string;
+}
+
+/**
+ * The pairs of the search space agents judge again (M6 S7). No claim names
+ * them (`named`), so a judgement there normally stays, whatever people say.
+ * But a no-link that is current but for what they said ({@link missingHumanInput})
+ * has lost its ground, and its agent's model judges the pair once more, when
+ * - it is coded `missing-info`: the fact it missed was a question to people,
+ *   and somebody answered at one of the pair's ends; or
+ * - its claim showed an outside mark there that was withdrawn since: the
+ *   no-link may rest on nothing else, and a link the mark ended would be lost.
+ *
+ * Only as many per model as its claim has room for beside the pairs it names
+ * ({@link CLAIM_PAIRS}, what one submission can answer), by pair; a no-link
+ * beyond stays judged. Everyone who asks what a claim judges reads the same
+ * pairs: the claim ({@link planClaim}), whom an answer queues
+ * (`modelsToAsk`), and the counts of pairs to judge ({@link withReopened}).
+ *
+ * @param judgements the live agent judgements of the project
+ * @param named the pairs a model's claim names (`claimPairs`' `named`)
+ * @param answers what people answered to open questions, on the landscape of `heads`
+ */
+export function reopenedPairs(src: {
+  judgements: readonly JudgementBasis[];
+  named: (modelKey: string) => readonly TypedPair[];
+  heads: ReadonlyMap<string, string>;
+  procedure: DeclaredProcedure;
+  answers: SubjectAnswers;
+}): ReopenedPair[] {
+  const { answers } = src;
+  if (answers.none) return [];
+  const groundless = missingHumanInput(src.judgements, src.heads, src.procedure, answers).filter(
+    (j) =>
+      j.kind === 'no-link' &&
+      !j.unseenNote &&
+      (noLinkCode(j.reason ?? '') === 'missing-info' || answers.takenBack(j.view, j)),
+  );
+  const names = new Map<string, Set<string>>();
+  const namesOf = (modelKey: string): Set<string> => {
+    let keys = names.get(modelKey);
+    if (keys === undefined) names.set(modelKey, (keys = new Set(src.named(modelKey).map(pairKey))));
+    return keys;
+  };
+  const byOrigin = new Map<string, Map<string, TypedPair>>();
+  for (const j of [...groundless].sort(comparePairs)) {
+    const key = pairKey(j);
+    if ([modelOf(j.from), modelOf(j.to)].some((m) => namesOf(m).has(key))) continue;
+    const own = byOrigin.get(j.origin) ?? new Map<string, TypedPair>();
+    if (namesOf(j.origin).size + own.size >= CLAIM_PAIRS) continue;
+    byOrigin.set(j.origin, own.set(key, { type: j.type, from: j.from, to: j.to }));
+  }
+  return [...byOrigin].flatMap(([origin, pairs]) =>
+    [...pairs.values()].map((pair) => ({ pair, origin })),
+  );
+}
+
+/** The pairs each model's claim judges: those it names, then the {@link reopenedPairs} it takes. */
+export function withReopened(
+  named: (modelKey: string) => readonly TypedPair[],
+  reopened: readonly ReopenedPair[],
+): (modelKey: string) => readonly TypedPair[] {
+  if (reopened.length === 0) return named;
+  return (modelKey) => [
+    ...named(modelKey),
+    ...reopened.filter((r) => r.origin === modelKey).map((r) => r.pair),
+  ];
+}
+
 /** Something about the landscape as it is and as a write would leave it. */
 export interface Sides<T> {
   before: T;
@@ -722,7 +832,8 @@ export type RelationState = Pick<
  * The typed pairs agents judge around `models` (the dry runs' cost, S2b
  * follow-up), as one set: per model the pairs its claim names (`namedOf`:
  * its assigned relations, {@link isAssignedRelation}, and candidates of an
- * assigned basis, {@link isAssigned}, within its pair bound), without a
+ * assigned basis, {@link isAssigned}, within its pair bound, and what it
+ * judges again of the search space, {@link withReopened}), without a
  * current agent judgement (`judged`) or a settling decision
  * ({@link settles}), what {@link planClaim} assigns before its partner
  * rules. Those rules only decide which claim judges a pair, so among the

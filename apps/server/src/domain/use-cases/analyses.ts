@@ -31,6 +31,7 @@ import {
   type NoLinkOutcome,
   type PendingAnalyses,
   type PendingQuery,
+  type ProjectFacts,
   type ProjectId,
   type Ref,
   type ReleaseAnalysisBody,
@@ -68,10 +69,12 @@ import {
   pairKey,
   planClaim,
   relationPair,
+  reopenedPairs,
   sawNotes,
   settles,
   shownHumanNotes,
   staleFor,
+  type JudgementBasis,
   type PartnerTask,
 } from '../judgements.ts';
 import { leaseTokenHash, newLeaseToken, sameLeaseHash } from '../lease.ts';
@@ -215,6 +218,24 @@ function missedPairs(
         : answers.missedSince(task, pair),
     ),
   );
+}
+
+/**
+ * The pairs each model's claim would name now, by the candidate pass at hand;
+ * none without one: rather a follow-up that finds nothing than a pair nobody
+ * judges.
+ */
+function namedNow(
+  deps: Pick<UseCaseDeps, 'analysis'>,
+  projectFacts: ProjectFacts,
+  heads: ReadonlyMap<string, string>,
+  relations: Iterable<RelationRecord>,
+): (modelKey: string) => readonly TypedPair[] {
+  const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
+  if (pass === undefined) return () => [];
+  const live = [...relations].filter((r) => r.status !== 'obsolete');
+  const pairs = claimPairs(projectFacts, pass, live);
+  return (modelKey) => pairs.named(modelKey);
 }
 
 /** A claimed task of this call, with its lease token. */
@@ -411,6 +432,18 @@ async function renderClaims(
       }
       return keys;
     };
+    // What no claim names and yet somebody judges again, for what people said (M6 S7).
+    const reopened = answers.none
+      ? []
+      : reopenedPairs({
+          judgements: (await tx.noLinks.listLive(projectId, {}, procedure)).map((n) =>
+            noLinkJudgement(n, origins, notes, answers),
+          ),
+          named: (modelKey) => pairs.named(modelKey),
+          heads,
+          procedure,
+          answers,
+        });
 
     for (const { task, token, project } of group) {
       const model = await claimModel(tx, task, trust.get(task.modelKey)?.derivedKind ?? null);
@@ -454,25 +487,39 @@ async function renderClaims(
         settled,
         partners,
         partnerCandidates: candidatesOf,
+        reopened,
       });
       await tx.tasks.setAssignment(projectId, task.id, plan.assignment);
       // Each pair is listed once: a judged or skipped pair only in `judged` or `skip`,
       // so `candidates` holds what is left to judge (the assignment, the `compatible`
       // search space, bounded, and settled pairs) and a late claim stays small.
       const listed = new Set([...plan.judged, ...plan.skip].map(pairKey));
+      // The search space this claim judges again is in it whatever the bounds leave out, also a
+      // pair an agent found with a tool, which is no candidate.
+      const assigned = new Set(plan.assignment.map(pairKey));
+      const again = new Map<string, Candidate>();
+      for (const { pair, origin } of reopened) {
+        const key = pairKey(pair);
+        if (origin !== task.modelKey || !assigned.has(key)) continue;
+        again.set(key, { ...pair, basis: 'compatible', score: 0, signals: {} });
+      }
+      const unlisted = candidates.filter((c) => !listed.has(pairKey(c)));
       const bounded = boundCompatible(
-        candidates.filter((c) => !listed.has(pairKey(c))),
+        unlisted.filter((c) => !again.has(pairKey(c))),
         task.modelKey,
       );
+      const kept = new Set(bounded.candidates);
+      const inOrder = unlisted.filter((c) => kept.has(c) || again.has(pairKey(c)));
+      for (const c of inOrder) again.delete(pairKey(c));
       const passState = modelPassState(pass, task.modelKey);
-      const beyond = pairs.beyond(task.modelKey);
+      const beyond = new Set([...pairs.beyond(task.modelKey)].filter((key) => !assigned.has(key)));
       const pairsOmitted = beyond.size;
       const bound = pairs.finding(task.modelKey);
       const input = renderClaimInput({
         model,
         projectFacts,
         landscape: pairs.landscape(),
-        candidates: bounded.candidates,
+        candidates: [...inOrder, ...again.values()],
         bounds: {
           ...(passState.state === 'complete' ? {} : { candidates: passState }),
           ...(bounded.omitted > 0 ? { compatibleOmitted: bounded.omitted } : {}),
@@ -1457,6 +1504,30 @@ export function analysisUseCases(deps: UseCaseDeps) {
           answers,
           answered,
         );
+        // Nor does a no-link on a pair no claim names stand that what they said meanwhile left
+        // without ground: this model judges it again.
+        let named: ((key: string) => readonly TypedPair[]) | undefined;
+        const own = fresh.map((n): JudgementBasis => ({
+          kind: 'no-link',
+          ...noLinkPair(n),
+          origin: task.modelKey,
+          reason: n.reason,
+          fromHash: n.fromHash,
+          toHash: n.toHash,
+          procedure: body.procedure,
+          view: task,
+          unseenNote: false,
+        }));
+        for (const { pair } of reopenedPairs({
+          judgements: own,
+          named: (key) => (named ??= namedNow(deps, projectFacts, heads, relations.values()))(key),
+          heads,
+          procedure,
+          answers,
+        })) {
+          const relation = relations.get(pairKey(pair));
+          if (!relation || !settles(relation)) missed.set(pairKey(pair), pair);
+        }
         const judgedSince = currentlyJudged(
           [...relations.values()].filter((r) => missed.has(relationKey(r))),
           missed.size === 0

@@ -100,6 +100,8 @@ import {
   linkJudgements,
   noLinkJudgement,
   pairsToJudge,
+  reopenedPairs,
+  withReopened,
 } from '../judgements.ts';
 import { buildOpenQuestions } from '../open-questions/read-model.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
@@ -544,9 +546,17 @@ export function amendmentUseCases(deps: AmendmentDeps) {
       // What the model's next claim names („Kappen, Rest als Befund“), the relations after the
       // amendment first (blind review 14).
       const named = claimPairs(afterFacts, pass, relations.values());
+      const namedOf = (key: string) => named.named(key);
+      const reopened = reopenedPairs({
+        judgements,
+        named: namedOf,
+        heads: after,
+        procedure,
+        answers: answers.after,
+      });
       const pairs = pairsToJudge({
         models: [l.model.key],
-        namedOf: (key) => named.named(key),
+        namedOf: withReopened(namedOf, reopened),
         relations: relations.values(),
         judged: currentPairs(judgements, after, procedure, answers.after),
       });

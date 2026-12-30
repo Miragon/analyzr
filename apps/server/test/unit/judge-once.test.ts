@@ -8,6 +8,7 @@
 import {
   CLAIM_ANSWER_BYTES,
   CLAIM_ANSWER_MIN_CHARS,
+  CLAIM_PAIRS,
   ClaimInput,
   NO_LINK_INVALID_REASONS,
   type Candidate,
@@ -36,6 +37,7 @@ import {
   overruledProposals,
   pairKey,
   planClaim,
+  reopenedPairs,
   sawNotes,
   shownHumanNotes,
   staleFor,
@@ -551,6 +553,114 @@ describe('planClaim: who judges a candidate pair', () => {
     const verdict = judgement({ from: R.from, to: R.to });
     expect(run([], { judgements: [verdict] }).assignment).toEqual([typed(C), typed(P)]);
     expect(run([], { settled: [pairKey(C)] }).assignment).toEqual([typed(P), R]);
+  });
+
+  describe('a pair of the search space whose no-link lost its ground', () => {
+    const C = candidate('b/y#E', 'c/z#C2', 'message', 'compatible');
+    const view = (shown: string[] = []) => ({ claimedSeq: 1, shownAnswers: shown });
+    const lacks = (j: Partial<Judgement> = {}): Judgement =>
+      judgement({
+        from: C.from,
+        to: C.to,
+        origin: 'b/y',
+        reason: 'missing-info: Wer den Zoll beauftragt, fehlt.',
+        view: view(),
+        current: false,
+        unseenAnswer: true,
+        ...j,
+      });
+    const said = answersAt({ id: 'oqa_1', ref: C.to });
+    const takenBack = answersAt({ id: 'oqa_1', ref: C.to, outside: { withdrawn: 20 } });
+    const reopened = (
+      judgements: Judgement[],
+      extra: { answers?: typeof said; named?: Record<string, Candidate[]> } = {},
+    ) =>
+      reopenedPairs({
+        judgements,
+        named: (key) => (extra.named?.[key] ?? []).map(typed),
+        heads: new Map([
+          ['b/y', 'h'],
+          ['c/z', 'h'],
+        ]),
+        procedure: V1,
+        answers: extra.answers ?? said,
+      });
+    const AGAIN = [{ pair: typed(C), origin: 'b/y' }];
+
+    it('is asked again where a fact was missing and somebody answered', () => {
+      expect(reopened([lacks()])).toEqual(AGAIN);
+      expect(reopened([lacks()], { answers: NO_ANSWERS })).toEqual([]);
+      expect(reopened([lacks({ view: view(['oqa_1']) })])).toEqual([]);
+      expect(reopened([lacks({ reason: 'no-evidence: Nein.' })])).toEqual([]);
+      // Stale on its facts, or a relation's note: another trigger.
+      expect(reopened([lacks({ fromHash: 'h0' })])).toEqual([]);
+      expect(reopened([lacks({ unseenNote: true })])).toEqual([]);
+      expect(reopened([lacks({ kind: 'link', reason: null })])).toEqual([]);
+    });
+
+    it('is asked again where the outside mark it was judged with is withdrawn', () => {
+      const outside = { reason: 'other-context: Der Partner liegt außerhalb.' };
+      const marked = lacks({ ...outside, view: view(['oqa_1']) });
+      expect(reopened([marked], { answers: takenBack })).toEqual(AGAIN);
+      // Nobody judged with it: nothing to take back, also not where a fact is missing.
+      expect(reopened([lacks(outside), lacks()], { answers: takenBack })).toEqual([]);
+    });
+
+    it('is none a claim names, and at most what the claim has room for', () => {
+      expect(reopened([lacks()], { named: { 'b/y': [C] } })).toEqual([]);
+      expect(reopened([lacks()], { named: { 'c/z': [C] } })).toEqual([]);
+      const many = (n: number) =>
+        Array.from({ length: n }, (_, i) => candidate(`b/y#N${i}`, 'c/z#C'));
+      expect(reopened([lacks()], { named: { 'b/y': many(CLAIM_PAIRS - 1) } })).toEqual(AGAIN);
+      expect(reopened([lacks()], { named: { 'b/y': many(CLAIM_PAIRS) } })).toEqual([]);
+      // One pair, however many agents of the model ruled it out.
+      expect(reopened([lacks(), lacks({ id: 'nlk_2', principalId: ME })])).toEqual(AGAIN);
+    });
+
+    it('is assigned to its agent’s model alone, whatever the keys', () => {
+      const run = (
+        modelKey: string,
+        partners: [string, PartnerTask][],
+        extra: { judgements?: Judgement[]; settled?: string[]; origins?: string[] } = {},
+      ) =>
+        planClaim({
+          modelKey,
+          candidates: [C],
+          relations: [],
+          judgements: extra.judgements ?? [lacks()],
+          settled: new Set(extra.settled ?? []),
+          partners: new Map(partners),
+          partnerCandidates: () => new Set(),
+          reopened: (extra.origins ?? ['b/y']).map((origin) => ({ pair: typed(C), origin })),
+        });
+      const mine = { judged: [], skip: [], assignment: [typed(C)] };
+      const nothing = { judged: [], skip: [], assignment: [] };
+      const left = (model: string, reason: 'queued' | 'claimed') => ({
+        ...nothing,
+        skip: [{ ...typed(C), model, reason }],
+      });
+      expect(run('b/y', [])).toEqual(mine);
+      expect(run('b/y', [['c/z', queued]])).toEqual(mine);
+      expect(run('b/y', [['c/z', claimed([pairKey(C)])]])).toEqual(left('c/z', 'claimed'));
+      // The other model's claim leaves it to that one, and never judges it itself.
+      expect(run('c/z', [['b/y', queued]])).toEqual(left('b/y', 'queued'));
+      expect(run('c/z', [['b/y', claimed([pairKey(C)])]])).toEqual(left('b/y', 'claimed'));
+      expect(run('c/z', [])).toEqual(nothing);
+      const theirs = { origins: ['c/z'] };
+      expect(run('b/y', [['c/z', queued]], theirs)).toEqual(left('c/z', 'queued'));
+      expect(run('c/z', [['b/y', queued]], theirs)).toEqual(mine);
+      // Ruled out from both sides: like any pair both name, the first key judges it.
+      const both = { origins: ['b/y', 'c/z'] };
+      expect(run('b/y', [['c/z', queued]], both)).toEqual(mine);
+      expect(run('c/z', [['b/y', queued]], both)).toEqual(left('b/y', 'queued'));
+      // Another agent's current judgement holds, and so does a decision.
+      const other = judgement({ from: C.from, to: C.to });
+      expect(run('b/y', [], { judgements: [lacks(), other] })).toEqual({
+        ...nothing,
+        judged: [other],
+      });
+      expect(run('b/y', [], { settled: [pairKey(C)] }).assignment).toEqual([]);
+    });
   });
 
   it('assigns a relation unless it is manual, obsolete, settled or has a missing end', () => {

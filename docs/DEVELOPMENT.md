@@ -1392,6 +1392,15 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   there, giving it back sets the flag. Both include the chain's placement task, by the processes the
   answers are about. A decision that takes a relation out of `accepted`, or a revoked
   auto-acceptance, brings back the marks it had silenced (`requeueMarksBack`).
+  A judgement on a pair no claim names (a `compatible` one without a relation, one found with a
+  tool) stays judged and queues nothing, except a no-link that lost its ground (`reopenedPairs`):
+  one coded `missing-info` when an answer it missed touches the pair, and one whose claim showed an
+  outside mark there that was withdrawn since. The model whose agent wrote it is assigned the pair,
+  at most as many as fit beside the pairs its claim names (`CLAIM_PAIRS`), and the claim lists it
+  among its `candidates` whatever bound left it out, with score 0 where it is none. The other
+  model's claim is never assigned it and skips it while that task is open. Claims, whom an answer
+  queues, what a withdrawn mark cancels, the counts of pairs to judge and the dry runs all read this
+  one function.
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
   relation touching the model whatever its pair's basis (`isAssignedRelation`: not `manual`, not
   obsolete, no missing end; a `compatible` candidate or no candidate at all), without a current
@@ -1405,9 +1414,9 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   assignment (`analysis_task.assignment`: cleared on release and cancel, kept on failure for a late
   submit's `uncovered`, replaced by a re-claim), which rule 1 and `uncovered` read. This is exactly
   procedure §4 "your pairs".
-- **`compatible` candidates** that are no relation are nobody's assignment and never `uncovered`:
-  they are the search space for missing partners; a verdict on one lists the pair in later claims'
-  `judged`.
+- **`compatible` candidates** that are no relation are nobody's assignment and never `uncovered`
+  (but for `reopenedPairs`, above): they are the search space for missing partners; a verdict on one
+  lists the pair in later claims' `judged`.
 - **Re-analysis** is queued when the new head's facts differ from the previous head's (a revert too)
   and on a revive ([Conventions](#conventions)), after a lost judgement (revoking a token,
   `withdraw_proposal`) and by a human note or an answer (above); every current judgement is skipped
@@ -7196,17 +7205,18 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   until its withdrawal and while no partner is there; what they touch at an element, a pool, a
   process and the copies of a duplicated id; what a claim missed, only since its lease, at a gap),
   `judge-once.test.ts` ("the answers to open questions in the basis": null shows none, a mark taken
-  back before and after a claim showed it, set again), `judgement-shift.test.ts` (an edit ends an
-  answer, a revert brings it back), `gaps.test.ts` (what ends a gap, what keeps it, what brings it
-  back), `marked-questions.test.ts` (no partner asked for under a mark, the card a mark keeps),
+  back before and after a claim showed it, set again; which no-links of the search space lost their
+  ground, and whose claim gets them), `judgement-shift.test.ts` (an edit ends an answer, a revert
+  brings it back), `gaps.test.ts` (what ends a gap, what keeps it, what brings it back),
+  `marked-questions.test.ts` (no partner asked for under a mark, the card a mark keeps),
   `auto-accept-evaluate.test.ts` and `auto-accept-preview.test.ts` (`human-involved`; the replay
   from the answer to the mark's withdrawal) and `recompute-trust.test.ts` (an import's dry run);
-  integration `answers-to-agents.test.ts` (32 tests on real PostgreSQL over REST, with
+  integration `answers-to-agents.test.ts` (42 tests on real PostgreSQL over REST, with
   `test/support/pair-fixture.ts`, which it shares with `answers-rejudged.test.ts`: exactly the
   touched pairs judged again, then rest; a sheet; an answer during a lease; marks taken back, and
-  what keeps the task they had queued; gaps that end and return; a mark a link silences and a
-  decision wakes; an owner's rule; the calls an action decides; an answer from before 0026; counts
-  and dry runs equal to the claims),
+  what keeps the task they had queued; a pair of the search space that is asked again; gaps that end
+  and return; a mark a link silences and a decision wakes; an owner's rule; the calls an action
+  decides; an answer from before 0026; counts and dry runs equal to the claims),
   `migration-release.test.ts` (0028, and its checks), `claim-golden.test.ts` (claims with answers
   differ in `answers` alone, with answers from before 0026 in nothing), `claim-input-size.test.ts`
   (an answer of 2,000 characters on every question), `claim-pair-bound.test.ts` (an answer about a
@@ -7227,9 +7237,10 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   the procedure), integration `judge-once.test.ts` (an objection outlasts a release until its pair
   is judged again; a relation found on a `compatible` pair survives the partner's first analysis),
   `release-offer.test.ts` (every live model and the chain once, a second start nothing; a claimed
-  task's one follow-up; a last lease that ran out; the offer a mark taken back leaves; a project
-  that fails) and `demo-mode.test.ts` (`main.ts` itself: the read-only demo leaves the step alone, a
-  server that writes runs it once).
+  task's one follow-up, and a verdict it repeats word for word; a last lease that ran out; the offer
+  a mark taken back leaves; rules that leave alone what was open before; a project that fails) and
+  `demo-mode.test.ts` (`main.ts` itself: the read-only demo leaves the step alone, a server that
+  writes runs it once).
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when

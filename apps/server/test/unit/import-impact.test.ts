@@ -283,6 +283,9 @@ describe('the relations tasks of an impact (S2b follow-up)', () => {
       c: { type: string; from: string; to: string },
       side: 'before' | 'after',
     ): JudgementBasis => ({
+      kind: 'no-link',
+      reason: 'no-evidence: nein',
+      origin: AUFTRAG_KEY,
       type: c.type as JudgementBasis['type'],
       from: c.from as Ref,
       to: c.to as Ref,

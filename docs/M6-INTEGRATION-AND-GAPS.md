@@ -8254,14 +8254,14 @@ gate and with the owner's own OK.
    - the claim names the model's declared `derived.kind` and a process's `isExecutable`;
    - **answers reach the agents**: live notes and outside marks on elements and processes, in the
      claim as `answers`, the latest counting where two contradict, and in the bases of relations
-     (the pairs a claim assigns that touch the subject; never `compatible` pairs without a relation,
-     which no claim would take up again) and of placements (`analyzr-placement-input/2`). The set of
-     answers a claim showed is stored with its task, since `claimed_seq` cannot tell for claims made
-     before. Answers on „Prozess ohne Schritt“ and „Einordnung unsicher“ touch the placement alone;
-     answers on models, chain steps and the chain go into no claim. A counting answer keeps
-     auto-accept rules away from the pair, as a note on the relation does. A withdrawn mark takes
-     back the queued work it caused. An ad-hoc proposal does not settle a process whose answer no
-     claim has shown;
+     (the pairs a claim assigns that touch the subject; `compatible` pairs without a relation, which
+     no claim would take up again, only where a no-link lost its ground) and of placements
+     (`analyzr-placement-input/2`). The set of answers a claim showed is stored with its task, since
+     `claimed_seq` cannot tell for claims made before. Answers on „Prozess ohne Schritt“ and
+     „Einordnung unsicher“ touch the placement alone; answers on models, chain steps and the chain
+     go into no claim. A counting answer keeps auto-accept rules away from the pair, as a note on
+     the relation does. A withdrawn mark takes back the queued work it caused. An ad-hoc proposal
+     does not settle a process whose answer no claim has shown;
    - `analyzr-relations@0.3.0`: `gaps`, `missing-info` only where no band of §9 fits (the pairs §4
      and §8 say to propose with a question stay proposals), one gap per subject with the
      best-fitting kind, a model without gaps as a normal result, answers as data and never
@@ -8538,9 +8538,15 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   takes that link back, it counts again and the agents are asked.
 - **What they touch:** the pairs at the element; for a pool those at the inner ends of its flows;
   for a process all pairs of it and its elements (the owner's decision); for „Welche Kopie gilt?“
-  those of every copy. Of these a claim gets back what it would assign anyway: no settled pair, no
-  `compatible` pair without a relation, which nobody would take up again. An answer that touches
-  only such pairs is shown in the next claim and queues nothing.
+  those of every copy. Of these a claim gets back what it would assign anyway: no settled pair, and
+  as a rule no `compatible` pair without a relation, which nobody would take up again. An answer
+  that touches only such pairs is shown in the next claim and queues nothing.
+- **A no-link that lost its ground is judged again, also on a `compatible` pair without a
+  relation:** one coded `missing-info` once somebody answers at one of its ends, since that answer
+  is what the agent had asked for; and one whose claim showed an outside mark there that was
+  withdrawn since, since the mark may be all it rests on, and a link it had ended would stay lost.
+  The pair goes to the model whose agent wrote the no-link, in the same transaction, and to no
+  other. A mark set and withdrawn before an agent judged with it leaves nothing behind.
 - **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
   first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
   relation notes they are not cut, since people write the decisive word at the end. Only where they
@@ -8583,8 +8589,9 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   queues only the models it queues anyway; the mark that counts again is in the next claims. A
   follow-up a running claim already owes stays when the mark is withdrawn, and may find nothing. Of
   an answer about a process with more pairs than one claim names (500, or 400 KB), what is left out
-  waits as a finding, like every pair beyond the bound. A judgement on a `compatible` pair that is
-  no relation is not reopened, whatever is said about its ends.
+  waits as a finding, like every pair beyond the bound. On a `compatible` pair that is no relation
+  only the two kinds of no-links above are reopened: one with another code stays, whatever is said
+  about its ends, and so does what exceeds the 500 pairs of its model's claim.
 
 **Placements: the same answers reach the agent that places processes.** No migration of its own.
 

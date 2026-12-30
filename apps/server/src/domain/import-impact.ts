@@ -52,6 +52,8 @@ import {
   currentPairs,
   judgementShift,
   pairsToJudge,
+  reopenedPairs,
+  withReopened,
   type JudgementBasis,
   type RelationState,
   type Sides,
@@ -540,19 +542,22 @@ function relationsTasks(
   }
   const gone = tasks.deleted === undefined ? undefined : tasks.open.get(tasks.deleted);
   if (tasks.deleted !== undefined && gone) cancelled.push(cancelledTask(tasks.deleted, gone));
+  const { judgements, procedure } = tasks;
+  const named = queued.length === 0 ? () => [] : tasks.namedAfter(relations.values());
+  const reopened = reopenedPairs({
+    judgements,
+    named,
+    heads: after,
+    procedure,
+    answers: answers.after,
+  });
   const pairs = pairsToJudge({
     models: queued,
-    namedOf: queued.length === 0 ? () => [] : tasks.namedAfter(relations.values()),
+    namedOf: withReopened(named, reopened),
     relations: relations.values(),
-    judged: currentPairs(tasks.judgements, after, tasks.procedure, answers.after),
+    judged: currentPairs(judgements, after, procedure, answers.after),
   });
-  const lost = judgementShift({
-    judgements: tasks.judgements,
-    before: tasks.before,
-    after,
-    procedure: tasks.procedure,
-    answers,
-  });
+  const lost = judgementShift({ judgements, before: tasks.before, after, procedure, answers });
   const rejudged = [...pairs]
     .filter(([key]) => lost.has(key))
     .map(([, p]) => p)

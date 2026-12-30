@@ -325,6 +325,13 @@ export class SubjectAnswers {
     );
   }
 
+  /** Whether a claim showed a mark that touches the pair and was withdrawn since. */
+  takenBack(view: ClaimView | undefined, pair: { from: string; to: string }): boolean {
+    return this.rowsOf(pair).some(
+      (row) => row.withdrawnSeq !== null && showed(view, row.answer.id),
+    );
+  }
+
   /**
    * {@link missed} for the placement of a process, by the answers its claim
    * showed on it (`PlacementClaim`).
