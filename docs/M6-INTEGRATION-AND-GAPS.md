@@ -8650,25 +8650,35 @@ the plan left open, the texts settle so:
 
 - **After an `outside` mark** a pair is ruled out with `other-context`. `collaboration`,
   `call-target` and `missing-info` would raise the same question again; a test checks the text
-  against the codes „Offene Fragen“ asks about (`GAP_NO_LINK_CODES`).
+  against the codes „Offene Fragen“ asks about (`GAP_NO_LINK_CODES`). The agent checks the mark
+  before `collaboration`, since the first check that decides a pair names the code.
 - **An answer on an element without a pair** sends the agent into its partner search again, also
   over `compatible` pairs whose no-links are older than the answer; the fact is reported again only
-  if it is still missing.
+  if it is still missing. An answer about a process or a pool is read at every pair it touches, not
+  only at the ends it names.
 - **A suspected modelling gap** is reported, never asked: the question on a valid pair that 0.2.1
-  allowed for it is gone, so no agent reads the rule with two meanings.
+  allowed for it is gone, so no agent reads the rule with two meanings. What is a gap stands in §11
+  alone. Two lacks count although the agent could judge without the fact, as §4.7 expects of an
+  agent: an undocumented process, and a linked end without a message or signal name in an executed
+  model. Two ends linked under different message names are none.
+- **An end nothing says the partner of** is `external-party-unclear` too, as the contract and the
+  server's question have it, not only a pool.
 - **A lack in a model that is not executed** (no engine, no executable process) is reported only
   where it leaves a pair or a partner open. `derived.kind` changes no confidence band, as decision
   30 (2) asks: a cap for reconstructed models would have contradicted §8.1 of the text.
+- **A call without a target** in such a model stays unlinked even where its label equals a process
+  name: the agent's `call-target` no-link and the gap ask, a human links.
 - **Placements**: a kind explains a doubt and is no reason for one, so three named reasons to be
-  unsure do not make more processes unsure. An `outside` mark on an element never puts its process
-  on `@outside`. The gaps of a placement submission stay postponed (decision 62 (4)); the text says
-  never to send them.
+  unsure do not make more processes unsure; `several-steps` is only for a process nothing decides
+  about, since one that fits a step better is placed with a question. An `outside` mark on an
+  element never puts its process on `@outside`. The gaps of a placement submission stay postponed
+  (decision 62 (4)); the text says never to send them.
 - **Personal data**: both texts forbid names of people, e-mail addresses, phone numbers and IBANs in
   everything an agent writes. The hint of step 4 stays the only check.
 - **Pinned by tests**: the limits, the gap and unsure kinds, the no-link codes, the refusal reasons
   and the values of `derived.kind`, each against the contracts. The claim's fields `answers`,
   `derived` and `isExecutable` come with the server's part, and the tests of these names with it.
-- **Cost**: the relations text grew from 39 to 45 KB, the placements text from 23 to 24 KB,
+- **Cost**: the relations text grew from 39 to 46 KB, the placements text from 23 to 24 KB,
   both in the agent's context for a whole run.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of

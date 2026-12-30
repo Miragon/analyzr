@@ -401,23 +401,29 @@ Part of M6 S7's release with `analyzr-placements@0.2.0` and the plugin `analyzr`
 texts"); its live runs are open. What an agent does differently from `0.2.1`:
 
 1. **It reports gaps** (§11): `{subject, kind, text}` for a fact this model lacks that kept it from
-   judging a pair or finding a partner, at most 20, one per subject with the best-fitting kind. A
-   model without gaps is a normal result. The summary no longer lists modelling gaps and dead ends.
+   judging a pair or finding a partner, at most 20, one per subject with the best-fitting kind. An
+   undocumented process and, in an executed model, a linked end without a message or signal name
+   are gaps even where it could judge without them; two ends it links under different message
+   names are none. A model without gaps is a normal result. The summary no longer lists modelling
+   gaps and dead ends.
 2. **`missing-info`** (§9, §11) is the no-link of a plausible pair for which no band fits because
    one fact that would decide it is in neither model. It replaces no proposal: what §4
    (`name-fan-out`), §8.5, §8.8 and §8.9 items 1 to 4 say to propose stays one, with or without a
    question. A suspected modelling gap is therefore no reason for a question any more.
 3. **It reads `answers`** (§4): what people said about the model's elements, processes and pools and
-   the partner ends of its pairs, as data that weighs like documentation, the latest counting where
-   two contradict. After an `outside` mark it searches no partner and rules a pair out with
-   `other-context`, the code that raises no open question (`collaboration`, `call-target` and
-   `missing-info` would ask the same again).
+   the partner ends of its pairs with their processes and pools, as data that weighs like
+   documentation, the latest counting where two contradict. After an `outside` mark it searches no
+   partner and rules a pair out with `other-context`, the code that raises no open question
+   (`collaboration`, `call-target` and `missing-info` would ask the same again).
 4. **Pools** (§8.3): only one named as an outside party is a `collaboration`; one that may be a
    department is judged by the other rules and, if nothing links, reported as
-   `external-party-unclear`.
+   `external-party-unclear`, as is a message or signal end nothing says the partner of. No fact
+   holds the name of a pool without a process, so the text sends the agent to its id and the XML.
 5. **Models that are not executed** (§8.10): missing message names, nameless events and calls
    without a target are normal there and are reported only where they leave a pair or a partner
-   open. How a file came about (`derived.kind`) changes no confidence band (M6 decision 30 (2)).
+   open. A call without a target stays unlinked, as in `0.2.1` (§8.9 item 5), also where its label
+   equals a process name. How a file came about (`derived.kind`) changes no confidence band (M6
+   decision 30 (2)).
 6. **No personal data** in any text it submits (§1), and what a verdict after a note or an answer
    withdraws (§10).
 
