@@ -1079,8 +1079,9 @@ export interface TaskRepo {
   setRequeueAfter(projectId: ProjectId, id: AnalysisTaskId): Promise<void>;
   /**
    * Back to `queued`; the attempt is given back, assignment, placement claim
-   * and shown answers are cleared. `requeueAfter` stays until the next claim,
-   * which sees what set it.
+   * and shown answers are cleared. `requeueAfter` is set until the next claim:
+   * the last one cleared it, so whether something besides an answer needs the
+   * task is no longer known, and withdrawing a mark must not cancel it.
    */
   release(projectId: ProjectId, id: AnalysisTaskId, reason: string | null): Promise<void>;
   /**

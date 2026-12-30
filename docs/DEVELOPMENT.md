@@ -1381,8 +1381,9 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   cancels the queued tasks it had caused where neither a pair nor a gap is left (`takeBackQueued`,
   reason `nothing left to judge`), never the first analysis of a head, nor one that something else
   needs by now: a requeue by hand or a lost judgement that finds the task queued sets its
-  `requeue_after`, which the next claim clears. Both include the chain's placement task, by the
-  processes the answers are about. A decision that takes a relation out of `accepted`, or a revoked
+  `requeue_after`, which the next claim clears; since nobody knows after a claim why the task was
+  there, giving it back sets the flag. Both include the chain's placement task, by the processes the
+  answers are about. A decision that takes a relation out of `accepted`, or a revoked
   auto-acceptance, brings back the marks it had silenced (`requeueMarksBack`).
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
   relation touching the model whatever its pair's basis (`isAssignedRelation`: not `manual`, not

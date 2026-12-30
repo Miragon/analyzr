@@ -8557,8 +8557,8 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   the same action decides: the models whose judgements it outdates and the model that reported a gap
   there. An agent at work brings one follow-up, and only if its own submission still misses the
   answer. A withdrawn mark cancels the tasks only it had queued; one that has another reason, also
-  one that came while the task waited (a requeue by hand, a revoked token's gap), is a head's first
-  analysis or is owed as a follow-up stays.
+  one that came while the task waited (a requeue by hand, a revoked token's gap), that an agent
+  claimed and gave back, is a head's first analysis or is owed as a follow-up stays.
 - **A gap ends with an answer** its own claim did not show, when a later analysis whose claim showed
   it reports the subject no more. By what the claims showed, not by time, since an answer given
   while the agent wrote is older than the gap. The mark withdrawn or that agent's token revoked, the

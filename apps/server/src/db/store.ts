@@ -2172,6 +2172,8 @@ function repos(db: Conn): Tx {
             assignment: null,
             placementClaim: null,
             shownAnswers: null,
+            // The claim cleared it and its result never came: what set it still needs a run.
+            requeueAfter: true,
             updatedAt: sql`now()`,
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));

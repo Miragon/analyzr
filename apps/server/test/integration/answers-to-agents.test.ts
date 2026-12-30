@@ -450,10 +450,31 @@ describe('an outside mark', () => {
     expect(await f.open()).toEqual({});
   });
 
+  /** An agent claims the sender's task and gives it back. */
+  const givenBack = async (f: PairFixture, agent: Caller) => {
+    const { taskId, leaseToken } = await f.claim(agent, SENDER);
+    await json(
+      await post(agent, `/api/v1/analyses/${taskId}/release`, { leaseToken, reason: 'Pause.' }),
+    );
+  };
+
+  it('keeps a task the owner asked for after an agent gave it back', async () => {
+    const f = await create('mark-asked-released');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    const withdraw = await f.mark('missing-info', TRIGGER.from);
+    await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
+    await givenBack(f, agent);
+    await withdraw();
+    expect(await f.open()).toHaveProperty([SENDER]);
+    expect(await cancelled(f)).toEqual([]);
+  });
+
   it('keeps a task a revoked token’s gap needs as well, also after an agent gave it back', async () => {
     for (const [key, released] of [
-      ['mark-revoked', false],
-      ['mark-revoked-released', true],
+      ['mark-revoked', null],
+      ['mark-revoked-released', 'after'],
+      ['mark-released-revoked', 'before'],
     ] as const) {
       const f = await create(key);
       const agent = await f.agent();
@@ -464,14 +485,20 @@ describe('an outside mark', () => {
       await json(await post(f.owner, `${f.base}/analyses/requeue`, { modelKeys: [SENDER] }));
       await f.submit(other, await f.claim(other, SENDER), [], [], [gap(TRIGGER.from)]);
       const withdraw = await f.mark('missing-info', TRIGGER.from);
-      const held = released ? await f.claim(agent, SENDER) : null;
-      const res = await f.owner(`${f.base}/agent-tokens/${id}`, { method: 'DELETE' });
-      expect(res.status, await res.clone().text()).toBe(204);
-      if (held) {
-        const { taskId, leaseToken } = held;
+      const revoke = async () => {
+        const res = await f.owner(`${f.base}/agent-tokens/${id}`, { method: 'DELETE' });
+        expect(res.status, await res.clone().text()).toBe(204);
+      };
+      if (released === 'after') {
+        // The token goes while the task is claimed.
+        const { taskId, leaseToken } = await f.claim(agent, SENDER);
+        await revoke();
         await json(
           await post(agent, `/api/v1/analyses/${taskId}/release`, { leaseToken, reason: 'Pause.' }),
         );
+      } else {
+        await revoke();
+        if (released === 'before') await givenBack(f, agent);
       }
       await withdraw();
       expect(await f.open(), key).toHaveProperty([SENDER]);
