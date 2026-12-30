@@ -168,10 +168,11 @@ describe('where an answer lands', () => {
     const text = (
       state: 'open' | 'answered',
       { beforeAgents, agentsNever }: { beforeAgents?: true; agentsNever?: true } = {},
+      kind: OpenQuestionKind = 'external-partner',
     ) =>
       withdrawnMarkText(
         { ...(beforeAgents ? { beforeAgents } : {}) },
-        { state, subject: { type: 'ref' }, ...(agentsNever ? { agentsNever } : {}) },
+        { kind, state, subject: { type: 'ref' }, ...(agentsNever ? { agentsNever } : {}) },
       );
     const again =
       'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest.';
@@ -179,6 +180,11 @@ describe('where an answer lands', () => {
       `${again} Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.`,
     );
     expect(text('answered')).toBe(`${again} Eine andere Markierung gilt noch.`);
+    // „Angabe fehlt“ is on no list but the tab's, under its „Art“: the text leads there, from the
+    // tab and from the model view.
+    expect(text('open', {}, 'missing-info')).toBe(
+      `${again} Stellt sich die Frage noch, steht sie spätestens danach wieder in „Offene Fragen“ unter „Art“, „Angabe fehlt“.`,
+    );
     // No agent ever judged with it: the question never left the list, and nothing is judged again.
     for (const never of [{ beforeAgents: true }, { agentsNever: true }] as const) {
       expect(text('open', never)).toBe('Die Frage ist wieder offen.');

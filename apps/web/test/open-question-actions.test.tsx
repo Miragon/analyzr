@@ -1290,7 +1290,7 @@ describe('actions in the tab „Offene Fragen“ (M6 S5c-1)', () => {
     await user.click(within(line).getByTestId('question-withdraw-mark'));
     // The question comes back at once or, where an agent judged with the mark, after its run.
     expect((await findToast('Markierung zurückgenommen')).textContent).toContain(
-      'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest. Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.',
+      'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest. Stellt sich die Frage noch, steht sie spätestens danach wieder in „Offene Fragen“ unter „Art“, „Angabe fehlt“.',
     );
     expect(posts(calls, `${BASE}/${id}/answers/oqa_01MARK/withdrawal`)).toHaveLength(1);
   });

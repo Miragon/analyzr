@@ -229,20 +229,25 @@ export function repeatedBeforeAgents(
  * What taking an outside mark back did. Where agents judged with it, the mark
  * may be all that kept the question listed (an agent ruled the pair out, M6
  * S7), and the page cannot tell. So the text says when the question is back,
- * not that it is open again. A mark no agent ever got (`beforeAgents`,
- * `agentsNever`) changed nothing for them.
+ * not that it is open again. „Angabe fehlt“ is on no list in view, neither
+ * in the tab's „Zu klären“ nor in the model view: the text says where it
+ * stands. A mark no agent ever got (`beforeAgents`, `agentsNever`) changed
+ * nothing for them.
  */
 export function withdrawnMarkText(
   answer: Pick<OpenQuestionAnswer, 'beforeAgents'>,
-  question: Parameters<typeof reachesAgents>[0] & Pick<OpenQuestion, 'state'>,
+  question: Parameters<typeof reachesAgents>[0] & Pick<OpenQuestion, 'kind' | 'state'>,
 ): string {
   const agents = answer.beforeAgents !== true && reachesAgents(question);
   const again =
     'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest. ';
   if (question.state !== 'open') return `${agents ? again : ''}Eine andere Markierung gilt noch.`;
-  return agents
-    ? `${again}Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.`
-    : 'Die Frage ist wieder offen.';
+  if (!agents) return 'Die Frage ist wieder offen.';
+  const where =
+    question.kind === 'missing-info'
+      ? 'in „Offene Fragen“ unter „Art“, „Angabe fehlt“'
+      : 'in der Liste';
+  return `${again}Stellt sich die Frage noch, steht sie spätestens danach wieder ${where}.`;
 }
 
 /** Whether an item has an action besides the note that can end it (items without `actions` count as having one). */
