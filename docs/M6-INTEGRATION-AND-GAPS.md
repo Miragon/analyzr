@@ -1399,9 +1399,11 @@ every open process again, because the judgement bases include the procedure.
 - **`analyzr-placements@0.2.0`:** unsure kinds `no-fitting-step` (with an optional
   `suggestedStep` name: a chain gap the human may draw), `process-unclear`, `several-steps`; the
   same `gaps` field.
-- **Claim inputs** gain the subject notes and outside marks (S5a, S5c-1); their `seq` joins the
-  relations basis (pairs touching the subject) and `lastNonAgentSeqs` (the subject's processes),
-  the latter as `analyzr-placement-input/2`. From then on, recording a subject note or recording
+- **Claim inputs** gain the subject notes and outside marks (S5a, S5c-1); which of them a claim
+  showed is stored with its task and joins the relations basis (pairs touching the subject; not
+  their `seq`, as first planned: `claimed_seq` cannot tell for claims from before the release, nor
+  whether a withdrawn mark was ever shown) and the input hash of the subject's processes, the latter
+  as `analyzr-placement-input/2`. From then on, recording a subject note or recording
   or withdrawing an outside mark makes those pairs and processes non-current and queues their
   tasks in the same transaction, with S5b's mechanism; the release itself re-offers every pair
   and process (above), queued once at the first start after it (§8 "S7's plan"; part of §10.5).
@@ -8426,99 +8428,67 @@ or stored value changes, and nothing blocks.
   its 33 KB (it shows a proposal's question, which the review screen shows with the hint), and none
   in `analyzr questions` as text or JSON.
 
-**S7 step 5 as delivered: `list_open_questions` over MCP** (2026-12-29). A read tool over the use
-case of `GET …/open-questions`, for agents outside the pipeline: REST's filters (`group` as a list),
-its cursor pages (default 50) and its items with their notes and marks, without each item's
-`actions` and the page's `askByModel`, which serve only the web. Any token may read them, as on
-REST; another project is `not-found`. The snapshot has 24 tools, the other 23 entries unchanged.
+**S7 step 7 as delivered** (the release, plan item 7). It is built in parts on one branch: first the
+relations tasks, below; the placement tasks, the offer after the update, the procedures, the
+simulation agent and the live runs follow.
 
-- **What agents are told**: people answer in the web, no tool answers a question, and the tool is no
-  part of a claimed task, which is judged on its input as the procedure says. (Agents do take
-  questions off the list: a withdrawn proposal its question, a later analysis its gap.) The server's
-  instructions name open questions, notes and answers as data, as they do labels.
-- **The interview skills** (integrate plugin 0.1.20) may use it, `impact_of` and
-  `trace_landscape_path`. interview-guide keeps the file first (one the consultant names, else the
-  CLI's list): the script copies every question and id from it, checks the guide and writes the
-  record interview-facts needs. Only without either does it read the questions over MCP. Then the
-  agent writes the guide itself in the script's structure, since the script reads files only and the
-  read lock keeps the agent out of `interviews/questions/`. That guide holds none of the agent's own
-  words and has no record, so its answers are entered by hand; the skill says so before it writes
-  and at the hand-over, and names the web's export as the way to have both. The structure shows one
-  group read from a file, so the skill adds what differs: today's date, and with several groups the
-  joined title and a line „Ansprechpartner“ per question. The interview scripts are unchanged.
-- **Size**: on `nordwind-handel` after the simulation agent 103 items are 78 KB, the largest page of
-  50 is 42.5 KB.
-- **Limits**: nothing but the tool's text keeps a pipeline agent from calling it while it works on a
-  task. On `nordwind-gaps` that would show it the signals for much of what was removed, so the first
-  live runs of step 7 should check whether it was called. The tool shows what the tab shows, so also
-  the notes and marks no claim carries, those from before step 1 among them, as REST always did for
-  a read token (HANDOFF §8 asks the owner). `analyzr questions answer` therefore says of such a note
-  „no analysis uses it yet“, no longer that no agent sees it. The Claude Desktop start prompt still
-  takes the attached export.
+**Relations: answers reach the agents.** Migration 0028, the contracts and the server; a project
+without answers gets the claims it got, but for the declared `derived.kind` and `isExecutable`.
 
-**S7 step 6 as delivered: `nordwind-gaps`, its scorer and the gap gate** (2026-12-29). Nothing about
-what agents judge changes, and no recording exists yet; the reports are byte for byte the same.
-
-- **The landscape** ([README](../eval/gaps/nordwind-gaps/README.md)): 29 models, 13 of them with one
-  or two facts removed, 16 copies of `nordwind-handel`'s; 5 documentations, 3 message names, 2 call
-  targets, 2 partner models behind a pool, 2 start labels, nine required pairs without their
-  evidence. `eval/tools/gaps.mjs` writes everything but `expected-gaps.yaml` and the README, the
-  relations' truth included. It refuses a plant that removes nothing, a lost pair that ends
-  elsewhere, and a required pair at a removed model, message name, call target or start label that
-  no plant lists; which pairs a removed documentation costs only a reader can tell. CI checks the
-  landscape with the corpus (`pnpm --filter @analyzr/eval-tools check`).
-- **Eight of the 14 plants count** (2026-12-30, after a second reader had checked the plants and the
-  natural gaps blind, before the first live run). The procedure has one rule: a gap is only what
-  kept the agent from judging a pair or finding a partner; where it could judge without the fact, it
-  reports nothing, since analyzr itself asks about every process without documentation and every
-  message without a name. A plant with `counts: false` and a one-line `why` stays removed, but by
-  that rule a careful agent says nothing there: three documentations that no pair needs;
-  `doc-gutschrift` and `message-shipment-dispatched`, whose labels alone carry the pair; and
-  `doc-zahlungslauf`, whose connection a gateway label in the XML of `finanzen/lieferantenrechnung`
-  still tells. So no removed documentation counts, and the gate does not measure whether agents
-  report one. A gap on such a plant is no hit in the gate and not false; report and gate show them
-  apart ("also reported"), without a limit. The generator refuses `counts: false` without a `why`
-  and a documentation without a lost pair that counts. The derived truth did not change.
-- **Two message names replaced** the first choice, since the models tell the partner elsewhere: the
-  order import's documentation („forwards them to the shop“) and the credit check's (the dealers it
-  checks). Removed instead: `service/returns#Task_AwaitCreditNote` and
-  `logistik/shipping#Event_ShipmentDispatched`. The latter does not count: its label translates into
-  its partner's, so an agent may rightly propose the pair and report nothing (the README compares it
-  with the other message ends). The two start events also lost their telling ids.
-- **Allowed kinds**: per plant every kind under which „Offene Fragen“ asks the same at that place,
-  so a start without a label counts at its process too („Was startet …?“). A test holds the lists
-  against the server's merging rules, exceptions with their reason: `ambiguous-name` is wrong at
-  three natural gaps whose message has a clear name and lacks only its partner.
-- **The natural gaps**: 15 entries for 13 facts somebody would have to be asked for at
-  `nordwind-handel` as it is, judged by reading its models. Two facts have a second entry where
-  the partner is known and only `other` fits. The second reading added three entries, four further
-  places and the kinds that ask for the same fact. Settled before any live run; no run may change
-  them.
-- **The score** (`gap-score.ts`): planted, natural, neutral (the missing partner at the untouched
-  end of a pair that lost its evidence) or false; the false ones that repeat a question of code are
-  counted apart, by the server's own rules (`apps/server/test/unit/eval-gaps.test.ts` compares the
-  two for every kind on every element).
-- **The gap gate** (`gap-gate.ts`), per procedure version and model, over at least three live runs
-  on each landscape, the counts summed over the runs:
-
-  | Measure | Numerator / denominator | Proposed limit |
-  |---|---|---|
-  | planted gaps reported (`nordwind-gaps`) | counting plants with a fitting gap or a `missing-info` no-link / 8 × runs | at least 80 % |
-  | false gaps (`nordwind-handel`) | gaps neither planted nor natural / gaps stored | at most 15 % |
-  | `missing-info` share (`nordwind-handel`) | pairs no-linked with it in at least one task / pairs no-linked and never proposed | at most 10 % |
-  | lost recall (both) | proposed pairs among the 31 both require / 31 × runs, the difference | at most 5 points |
-
-  **Open for the owner:** these limits. Until they are confirmed (`GAP_THRESHOLDS`) the gate says
-  „thresholds open“, never counts as passed and fails nothing.
-- **No holdout number:** a gap landscape and its base must both be dev, or nothing about gaps is
-  computed, let alone shown.
-- **Seeding:** `analyzr seed` needed no change (`--corpus eval/gaps`); the project gets a neutral
-  key, since its key is the one thing that could tell the agent
-  ([M3-LIVE-RUNS.md](M3-LIVE-RUNS.md#6b-the-gap-landscape-nordwind-gaps), step 6b). The Docker
-  images leave `eval/gaps` out, so a run is seeded from the checkout.
-- **Limits:** `nordwind-gaps` has no golden value chain, so no placement run; it is left out of the
-  auto-accept what-if; and of the 31 shared pairs seven are unique calls the rule tier accepts and
-  agents leave alone, so 24 is what a run can reach on either side.
+- **Which answers count** (`SubjectAnswers`, `domain/subject-answers.ts`): a note or a live outside
+  mark on an element, a process or a pool without a process that keeps its question and whose stored
+  version is the head's. Its own question and element count, not the id it is stored under, so two
+  gaps answered on one card stay two answers (step 2). A mark whose partner is there by now,
+  imported or linked, says nothing any more, by the rules that end the question itself
+  (`domain/partner-links.ts`, now shared by the read model and the agents' side); when a person
+  takes that link back, it counts again and the agents are asked.
+- **What they touch:** the pairs at the element; for a pool those at the inner ends of its flows;
+  for a process all pairs of it and its elements (the owner's decision); for „Welche Kopie gilt?“
+  those of every copy. Of these a claim gets back what it would assign anyway: no settled pair, no
+  `compatible` pair without a relation, which nobody would take up again. An answer that touches
+  only such pairs is shown in the next claim and queues nothing.
+- **The claim shows them whole** as `answers`: `{subject, question, text?, outside?, at}`, oldest
+  first, on the model, on its partners' ends and at its reported gaps. Decided while building: like
+  relation notes they are not cut, since people write the decisive word at the end. Only where they
+  alone take more than 40 KB are all texts cut to one length, never below 200 characters, and none
+  is left out: an answer that is not shown would have its pairs judged again without end. Measured
+  on `nordwind-handel` with an answer on every question: at most 20 in a claim, 4.9 KB with a
+  sentence each; with 2,000 characters each, 15 of its 31 claims are cut, to 40.0 KB.
+- **The basis** is the set of answers the claim showed for the pair, by id, stored with the task
+  (`analysis_task.shown_answers`; null, as for every claim made before, shows none). A mark
+  withdrawn before any claim showed it restores the judgement as it was. A judgement on the new
+  basis withdraws the earlier ones that missed the answer, whoever made them, except on a pair
+  answered during the lease, which its follow-up decides.
+- **Queued in the answer's own transaction**, once per answer, sheet or action, after the relations
+  the same action decides: the models whose judgements it outdates and the model that reported a gap
+  there. An agent at work brings one follow-up, and only if its own submission still misses the
+  answer. A withdrawn mark cancels the tasks only it had queued; one that has another reason, is a
+  head's first analysis or is owed as a follow-up stays.
+- **A gap ends with an answer** its own claim did not show, when a later analysis whose claim showed
+  it reports the subject no more. By what the claims showed, not by time, since an answer given
+  while the agent wrote is older than the gap. The mark withdrawn or that agent's token revoked, the
+  gap is asked again and its model queued.
+- **Nobody is asked twice for a partner somebody marked:** a partner question or gap at an element,
+  process or pool a live mark names, under whatever question, is left out. The mark keeps its card
+  (under „Erledigte zeigen“) also when no source raises the question any more: without it nobody
+  could take the mark back.
+- **Auto-accept rules** leave touched pairs to a person (`human-involved`), when a proposal comes
+  in, at an import, in "apply" and in the previews. The replay counts an answer from when it was
+  given until a mark's withdrawal, but knows only those that hold for the elements as they are now.
+- **What people read** says it per subject and question kind („Sobald du den Agenten startest,
+  beurteilt er mit ihr …“), conditional as with S5b, since the page does not know what agents
+  judged; „Angabe fehlt“ no longer names the import as its end. „Agenten bekommen sie nicht“ stands
+  on a model, a step, the chain and an element the facts do not know (`agentsNever`, from the
+  server: the `message` a name amendment writes). An answer from before 0026 given again is still
+  `unchanged`, and the dialog, the sheet and the CLI add how agents get it: reworded, a mark set
+  anew (`beforeAgents`).
+- **Limits.** A model renamed at the answered element loses the answer with its question, also where
+  the new name changes nothing about it. An upload or deletion that takes a linked partner away
+  queues only the models it queues anyway; the mark that counts again is in the next claims. A
+  follow-up a running claim already owes stays when the mark is withdrawn, and may find nothing. Of
+  an answer about a process with more pairs than one claim names (500, or 400 KB), what is left out
+  waits as a finding, like every pair beyond the bound. A judgement on a `compatible` pair that is
+  no relation is not reopened, whatever is said about its ends.
 
 **Taken by this concept (the owner may overrule):** the gaps field (decision 24.4); the order of
 §8 after the „erste Anfänge“, until the owner's review; models at the bundle root at their key's

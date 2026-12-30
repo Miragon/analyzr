@@ -1074,9 +1074,10 @@ ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT n)`, which sets the 15-minute l
 once and stored as `sha256(taskId|principalId|token)`, and `claimed_seq`, the seq of its
 `analysis.claimed` event. The inputs are rendered in the same transaction, under the project lock,
 so each input shows exactly the state at its `claimed_seq`, and each task stores its assignment
-([judge each pair once](#judge-each-pair-once)); the tasks of one call are planned in order, so a
-later one sees the earlier ones' assignments. If rendering fails, the tasks are handed back at
-once. A release queues the task again, gives the attempt back and clears its assignment. Submit
+([judge each pair once](#judge-each-pair-once)) and the ids of the answers its input shows
+(`shown_answers`, null for none, M6 S7); the tasks of one call are planned in order, so a later one
+sees the earlier ones' assignments. If rendering fails, the tasks are handed back at once. A release
+queues the task again, gives the attempt back and clears its assignment. Submit
 and release need the holder's token and principal: another holder, a release or a wrong token
 answer 409 `lease-lost`, a new revision with other facts 409 `task-cancelled`; a late submit passes
 while nobody claimed the task again or cancelled it, also after it failed, unless a newer task of
@@ -1105,8 +1106,8 @@ or `unavailable` with its reason and no candidates at all)), the partner endpoin
 by ref), and the non-obsolete relations touching the model with the human decision (reason, hold
 note, question, label), an agent's open question and the notes, sorted by type, `from` and `to`
 since owner decision 27 (before, they came in the database's physical row order, which updates and
-vacuum move). M3 added four optional parts and judge each pair once two more, so older inputs still
-parse and the format stays `analyzr-claim/1`:
+vacuum move). M3 added four optional parts, judge each pair once two more and M6 S7 three, so older
+inputs still parse and the format stays `analyzr-claim/1`:
 
 - `message_flow` facts carry `from` and `to`: the refs of the element or pool (participant) at
   each end inside the file (`attrs.sourceRef`/`targetRef`). Such a pair is never a relation
@@ -1129,6 +1130,20 @@ parse and the format stays `analyzr-claim/1`:
   claimant's own. Sorted by pair, then kind, origin, handle and id; left out when empty.
 - `skip` (0.2.0): `{type, from, to, model, reason}`, the candidate pairs a partner model's task
   judges (`claimed` or `queued`); sorted by pair; left out when empty.
+- `answers` (M6 S7): what people answered to open questions, `{subject, question, text?, outside?,
+  at}`, oldest first (of two that contradict each other the later holds): every answer that counts
+  ([below](#judge-each-pair-once)) on an element, process or pool of the model, on the ends of its
+  pairs in partner models and, through the model, on the subjects of its reported gaps; none about
+  where a process belongs on the chain. `outside` stands for the mark „Liegt außerhalb der
+  Landschaft“, whose text is optional. Whole texts, like a note's (up to 2,000 characters); only
+  where the answers alone take more than 40 KB (`CLAIM_ANSWER_BYTES`) are question and text cut, all
+  at one length, never below 200 characters (`CLAIM_ANSWER_MIN_CHARS`), and none is left out, since
+  an answer a claim does not show has its pairs judged again. On `nordwind-handel` a claim lists at
+  most 20, 4.9 KB with a sentence each and 40.0 KB with 2,000 characters each, on top of the rest.
+  Left out when empty.
+- `model.derived` (M6 S7): the `derived.kind` the head's manifest declares (`export`, `converted`,
+  `as-told`, `reconstructed` …), and `isExecutable` on the processes of the model that say so; left
+  out where nothing is declared.
 
 On the eval corpus, with every task claimed at once (so later claims list in `skip` what earlier
 ones were assigned), the largest input is 82.0 KB on `nordwind-handel` (`vertrieb/order-handling`,
@@ -1198,9 +1213,10 @@ Supersession (judge each pair once, CONCEPT §2, §3): a submission withdraws ev
 judgement (pipeline proposal or no-link, any principal, any origin) on a pair touching the task's
 model that is stale on this model's side: its hash there differs from the task's `facts_hash` or is
 missing (rows from before 0.2.0), or it was made under another procedure than claims name now; and,
-since M6 S5b, every one that missed a human note its own judgement of the pair was made with.
-Judgements stale only on the partner's side are left to the partner's analysis, and current ones
-stay, so a requeue with unchanged facts and procedure withdraws nothing. Proposals are withdrawn
+since M6 S5b, every one that missed a human note, or (M6 S7) an answer to an open question or its
+withdrawal, that its own judgement of the pair was made with. Judgements stale only on the partner's
+side are left to the partner's analysis, and current ones stay, so a requeue with unchanged facts
+and procedure withdraws nothing. Proposals are withdrawn
 under their proposer with the new submission as reason, no-links by a withdrawal row stamped with
 the `analysis.done` seq. Same principal, same origin: a valid no-link item of the caller (stored,
 or `duplicate` of its current no-link from another model's analysis) replaces the caller's own
@@ -1212,13 +1228,13 @@ status (a held relation stays held). The result counts `withdrawn` and `withdraw
 `uncovered` reports the pairs of the task's stored assignment that are left without a judgement
 (no valid proposal item, no stored or duplicate no-link, no live current judgement): the count and
 the first 50 (`MAX_UNCOVERED_PAIRS`), also for a late submit after the task failed (failing keeps
-the assignment); nothing is queued for them. A task whose claim relied on a
-judgement withdrawn meanwhile (`analysis_task.requeue_after`, see revoking a token below), or that
-judged a pair without a human note written during its lease, queues a follow-up task for its model
-when it is submitted. The submission is stored with the request as received (REST) or the parsed
-arguments (MCP), without the lease token and with U+0000 (which jsonb cannot hold) as U+FFFD, plus
-its result (`GET …/analyses/{a}/submission`). The assertion → submission foreign key is checked at
-commit (migration 0003), so the submission row can hold the final result.
+the assignment); nothing is queued for them. A task whose claim relied on a judgement withdrawn
+meanwhile (`analysis_task.requeue_after`, see revoking a token below), or that judged a pair (or
+reported a gap) without a human note or an answer given during its lease, queues a follow-up task
+for its model when it is submitted. The submission is stored with the request as received (REST) or
+the parsed arguments (MCP), without the lease token and with U+0000 (which jsonb cannot hold) as
+U+FFFD, plus its result (`GET …/analyses/{a}/submission`). The assertion → submission foreign key is
+checked at commit (migration 0003), so the submission row can hold the final result.
 
 **Review.** Decisions need the `review` permission (a user on an interactive client: the owner via
 the web UI or the CLI); agent tokens get 403 `human-decision-required` with `reviewUrl`
@@ -1267,7 +1283,8 @@ judgements, so both endpoint models of every withdrawn pipeline proposal and no-
 a model without an open task gets a queued one (reason `judgement withdrawn`), a claimed task gets
 `requeue_after` (its submit queues a follow-up), a queued task's claim sees the loss anyway. Since
 M6 S7 a model on which the token reported a gap that still counted does, too: „Offene Fragen“ asks
-none of a revoked token's.
+none of a revoked token's. So does a model whose gap an analysis of the token had ended by reading
+an answer and not repeating it: the gap is asked again.
 `withdraw_proposal` (`DELETE …/relations/{rel}/proposal`) of a pipeline proposal does the same for
 its two models. Let a token expire instead if its proposals should stay for review.
 
@@ -1328,6 +1345,31 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
   keeps its outdated proposals (unless an end is missing): obsolete, its note would reach no claim.
   Revoking an auto-acceptance, or holding a pair that was accepted or rejected, opens the pair again
   and queues it if a note came meanwhile.
+- **Answers in the basis** (M6 S7, `domain/subject-answers.ts`, pure). Notes and outside marks on an
+  element, a process or a pool without a process are part of what agents judge on, too. A row counts
+  while it keeps its question (none from before migration 0026 does) and its subject still has the
+  version it was given for; its own question and subject count, never the id it is stored under. An
+  outside mark counts until it is withdrawn, and not while its partner is there after all
+  (`domain/partner-links.ts`, the rules by which the question itself ends). It touches the pairs at
+  its element; for a pool those at the inner ends of its flows; for a process those of the process
+  and of all its elements (the owner's decision), for „Welche Kopie gilt?“ of every copy. Answers on
+  „Prozess ohne Schritt“ and „Einordnung unsicher“ touch no pair, answers on a model, a step or the
+  chain reach no agent, and one on a relation or placement is the note above.
+  A judgement is current only if the counting answers that touch its pair are among those its claim
+  showed and none it showed was withdrawn since (`SubjectAnswers.missed`; the claim's set is
+  `analysis_task.shown_answers`, since `claimed_seq` cannot tell for claims from before the
+  release). So a mark withdrawn before any claim showed it leaves no trace, and an answer whose
+  element changes ends with the old facts. Like a note's this half is computed in TypeScript only,
+  so an outdated no-link stays an objection until its pair is judged again.
+  An answer, a sheet (once for all its rows), an outside mark, its withdrawal and the note of an
+  action queue, in their own transaction (`requeueAnswered` in `domain/rejudge.ts`, reason `human
+  note`), the origin model of each judgement they outdate on a pair a claim would assign, and the
+  model that reported a gap there. A model with a queued task keeps it; a claimed one gets a
+  follow-up only if its own submission still misses the answer when it comes. A withdrawn mark also
+  cancels the queued tasks it had caused where neither a pair nor a gap is left (`takeBackQueued`,
+  reason `nothing left to judge`), never the first analysis of a head. A decision that takes a
+  relation out of `accepted`, or a revoked auto-acceptance, brings back the marks it had silenced
+  (`requeueMarksBack`).
 - **Assignment at the claim.** Each candidate pair of basis `rule`, `key` or `lexical`, and each
   relation touching the model whatever its pair's basis (`isAssignedRelation`: not `manual`, not
   obsolete, no missing end; a `compatible` candidate or no candidate at all), without a current
@@ -1344,10 +1386,10 @@ judged once per change of its models (`src/domain/judgements.ts`, pure; CONCEPT 
 - **`compatible` candidates** that are no relation are nobody's assignment and never `uncovered`:
   they are the search space for missing partners; a verdict on one lists the pair in later claims'
   `judged`.
-- **Re-analysis** is queued when the new head's facts differ from the previous head's (a revert
-  too) and on a revive ([Conventions](#conventions)), after a lost judgement (revoking a token,
-  `withdraw_proposal`) and by a human note (above); every current judgement is skipped there, so it
-  stays cheap.
+- **Re-analysis** is queued when the new head's facts differ from the previous head's (a revert too)
+  and on a revive ([Conventions](#conventions)), after a lost judgement (revoking a token,
+  `withdraw_proposal`) and by a human note or an answer (above); every current judgement is skipped
+  there, so it stays cheap.
 - **Remaining double work:** a `compatible` pair (or one found with a tool) that two concurrent
   partner analyses both examine; re-claims after a lease expired (claims no longer skip what the
   expired lease held, so the old holder's late submission can repeat pairs judged meanwhile); and
@@ -2113,9 +2155,11 @@ submissions (after the `placement_input` upsert), `propose_relation` and `propos
 With no enabled rule of the kind it costs one indexed query. The first matching rule in creation
 order whose author is still an owner (`memberships.roleOf`) is recorded; the safeguards (CONCEPT
 §3, the reasons `AUTO_ACCEPT_BLOCK_REASONS` in the contracts) are checked in a fixed order and the
-first failing one is the reason. The acceptance is a `decision`/`accept`, `source_kind 'human'`,
-under the revision's author and client, without tier, confidence or rationale, anchored on the
-current fingerprints, with the marker (rule id, revision, trigger assertion); its event
+first failing one is the reason. An answer to an open question that touches the pair (M6 S7) is
+human involvement as a note on its relation is: `human-involved`, in all paths, the preview and an
+owner's dry run of an import or amendment. The acceptance is a `decision`/`accept`, `source_kind
+'human'`, under the revision's author and client, without tier, confidence or rationale, anchored on
+the current fingerprints, with the marker (rule id, revision, trigger assertion); its event
 `relation.decided`/`placement.decided` names the causer (the agent, or the owner for apply; for a
 rule for derived calls in its write path, the request's actor) and carries `payload.autoAccept
 {ruleId, revision, triggerId}`. Auto-accepting never queues a task (a human decision does not
@@ -2174,10 +2218,12 @@ proposal, another target of its call element or another step of its process, als
 denominator; items only a rule decided are `autoUnreviewed`, never ground truth; precision =
 accepted / (accepted + rejected + corrected)),
 the open proposals it would accept now (count, the first 50, blocked reasons), a nine-point curve
-(0.5 … 1.0) with `open` per point, and the agents and declared models seen. Approximation: the
+(0.5 … 1.0) with `open` per point, and the agents and declared models seen. Approximations: the
 other-agent-unsure safeguard of placements cannot be rebuilt historically (`placement_input` is
-mutable). The denominator counts items of the rule's kind (and type) with an agent proposal before
-the first unmarked human decision; agent and model narrowing do not apply to it. `GET
+mutable), and of the answers to open questions, which count in the history from their seq until a
+mark's withdrawal, only those that hold for the elements as they are now do. The denominator counts
+items of the rule's kind (and type) with an agent proposal before the first unmarked human decision;
+agent and model narrowing do not apply to it. `GET
 /projects/{p}/auto-accepted?kind=&ruleId=&state=&agentPrincipalId=` is the ledger: one entry per
 acceptance (subject, decision, trigger, rule name of the deciding revision, decider, agent, model,
 tier, confidence, `state` `in-force` | `revoked` | `human-decided` with the later verdict), oldest
@@ -2186,8 +2232,8 @@ first, live chains only. Rule statistics (`inForce`, `revoked`, `confirmed`, `ov
 on purpose; the web joins the ledger. The ledger names rules and revisions, never their criteria,
 and every human reviewer reads it (permission `review`), so editors see the marks too. Since M6
 S2c-3 the preview fires per rule at its own triggers, a relation preview also carries
-`derivedGroups` whatever the criteria, and items and ledger entries carry `proposedBy`
-("Rules for derived calls" below).
+`derivedGroups` whatever the criteria, and items and ledger entries carry `proposedBy` ("Rules for
+derived calls" below).
 
 **Routes and permission.** All under `/api/v1/projects/{project}`, every one `admin` (an owner on
 an interactive client with `analyzr:write`) except the ledger: agent tokens get 403 `forbidden`,
@@ -3524,18 +3570,21 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   `addPlacementNote` (since M6 S5b that queues agents to judge the pair or process again; a held
   placement stays held and its process not due), else it stays in `open_question_answer`. Every
   answer keeps its question there (M6 S7 step 1, `domain/subject-answers.ts`): the item's kind, its
-  text cut to 2,000 characters (`askedText`) and `subjectVersion` of its subject, which a later
-  read computes again from the head facts and which changes exactly when a question about it that
-  offers the outside mark gets a new id; null for a subject without facts of its own and on rows
-  recorded before migration 0026. No route shows them yet. Since M6 S7 step 3 an answer to the id of
-  an item merged into another one is recorded on that one (`places` of `buildOpenQuestions`, for
-  `mergeCodedNoLinks` and `oneQuestionPerProcess` alike). The row keeps the question it answers
-  (`recordedUnder`: kind, text and subject) under the id that outlasts the merge: the item's own, on
-  an unsure item the replaced question's, so it returns with it. A gap or no-link that asks on its
-  own again shows the notes given to it on the item it had joined (`notesByQuestion`). The CSV
-  export holds an answered item's latest answer and kind; `readAnswerSheet`
-  (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's spreadsheet
-  number, and both clients send only the filled rows (UTF-8 only).
+  text cut to 2,000 characters (`askedText`) and `subjectVersion` of its subject, which a later read
+  computes again from the head facts and which changes exactly when a question about it that offers
+  the outside mark gets a new id; null for a subject without facts of its own and on rows recorded
+  before migration 0026. With the release of S7 an answer on an element, process or pool reaches
+  agents ([Judge each pair once](#judge-each-pair-once)). `agentsNever` on an item says where it
+  cannot (its subject has no facts), `beforeAgents` on an answer that it is from before 0026: given
+  again it is `unchanged` and still reaches none, reworded it does, and both clients say so. Since
+  M6 S7 step 3 an answer to the id of an item merged into another one is recorded on that one
+  (`places` of `buildOpenQuestions`, for `mergeCodedNoLinks` and `oneQuestionPerProcess` alike). The
+  row keeps the question it answers (`recordedUnder`: kind, text and subject) under the id that
+  outlasts the merge: the item's own, on an unsure item the replaced question's, so it returns with
+  it. A gap or no-link that asks on its own again shows the notes given to it on the item it had
+  joined (`notesByQuestion`). The CSV export holds an answered item's latest answer and kind;
+  `readAnswerSheet` (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's
+  spreadsheet number, and both clients send only the filled rows (UTF-8 only).
 - **Answering by action (S5c-1):** every item carries `actions` (`{type, primary, label}` plus
   the picker, `suggested` targets with the `proposals` a link to each accepts, `exclude`d
   processes, the pairs, the copies, the fixed step or what `decide` decides; at most one primary;
@@ -3550,6 +3599,14 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   outside mark does. The read model hides an item an accepted link answers (R1: from the call,
   from or towards the coded end, along each of a pool's flows, never a `call` for a pool or an
   external partner) and a duplicated process id while no call towards its copies waits (R1b).
+- **What answers end (M6 S7).** A reported gap ends, beside what ended it before, with a later
+  analysis of its model whose claim showed an answer at its subject that the gap's own claim did not
+  show and that names the gap no more (`reportedGaps`): its agent read the answer and misses
+  nothing. Named again it stays, and a withdrawn mark or a revoked token brings it back. Nobody is
+  asked for the partner of an element, process or pool a live outside mark names, whichever question
+  the mark answered (`partnerNamed`). A mark agents judge on keeps its card when nothing raises its
+  question any more (`keptMarks`), so it can still be withdrawn; it is `answered`, so in the web it
+  stands under „Erledigte zeigen“.
 - **Model amendments (S5c-2):** the kinds that name a field (`call-target-unknown`,
   `message-partner-missing`, `unlabelled-boundary`, `undocumented-process`, since M6 S7 a
   `placement-unsure` found `process-unclear` on an undocumented process) offer `amend`
@@ -5443,7 +5500,11 @@ generated, without a backfill; 0012's triggers stay, so nothing fills them in la
 `migration-answer-question.test.ts` runs it on a database migrated to 0025 that holds answers.
 M6 S7 step 3 adds the nullable `unsure_kind` and `suggested_step` to `placement_input`, both
 checked (a kind only on an unsure verdict, a step only with `no-fitting-step`), without a backfill
-(`0027_placement_unsure_kind.sql`, generated).
+(`0027_placement_unsure_kind.sql`, generated). The release of S7 adds the nullable
+`analysis_task.shown_answers` (an array of answer ids, null where the claim showed none, so for
+every claim made before) and lists the one-time step `offer-release` in `pending_start_step` for
+every project with a live model (`0028_answers_and_release.sql`, generated, the insert added by
+hand); `migration-release.test.ts` runs it on a database migrated to 0027.
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -7025,6 +7086,28 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   entry), CLI `test/unit/questions.test.ts` (the warning on stderr, the export unchanged) and
   `eval/tools/test/contact-hint.test.ts` (no hit in the recordings on `nordwind-handel`, the only
   files it opens, and how much of them is the agents' own words).
+- M6 S7 step 7, the release, "answers reach the agents" (relations): server unit
+  `subject-answers.test.ts` (which rows count: the head's version, the row's own question, a mark
+  until its withdrawal and while no partner is there; what they touch at an element, a pool, a
+  process and the copies of a duplicated id; what a claim missed, only since its lease, at a gap),
+  `judge-once.test.ts` ("the answers to open questions in the basis": null shows none, a mark taken
+  back before and after a claim showed it, set again), `judgement-shift.test.ts` (an edit ends an
+  answer, a revert brings it back), `gaps.test.ts` (what ends a gap, what keeps it, what brings it
+  back), `marked-questions.test.ts` (no partner asked for under a mark, the card a mark keeps),
+  `auto-accept-evaluate.test.ts` and `auto-accept-preview.test.ts` (`human-involved`; the replay
+  from the answer to the mark's withdrawal) and `recompute-trust.test.ts` (an import's dry run);
+  integration `answers-to-agents.test.ts` (28 tests on real PostgreSQL over REST, with
+  `test/support/pair-fixture.ts`, which it shares with `answers-rejudged.test.ts`: exactly the
+  touched pairs judged again, then rest; a sheet; an answer during a lease; marks taken back; gaps
+  that end and return; a mark a link silences and a decision wakes; an owner's rule; the calls an
+  action decides; an answer from before 0026; counts and dry runs equal to the claims),
+  `migration-release.test.ts` (0028, and its checks), `claim-golden.test.ts` (claims with answers
+  differ in `answers` alone, with answers from before 0026 in nothing), `claim-input-size.test.ts`
+  (an answer of 2,000 characters on every question), `claim-pair-bound.test.ts` (an answer about a
+  process with more pairs than a claim names), `amendment-cost.test.ts`,
+  `derived-call-rules.test.ts`, `trust.test.ts` (the declared derivation in the claim); web
+  `open-question-answers-lib.test.ts` and `open-question-pickers-lib.test.ts` and CLI
+  `questions-answer.test.ts` and `questions-act.test.ts` (what is said, per subject and kind).
 - M6 S7 step 2 "Gaps from the submission": server `test/unit/gaps.test.ts` (every reason in order,
   one gap per subject, a pool and its process being one, the newest per subject, none of a revoked
   token), `test/unit/gap-questions.test.ts` (texts and ids per kind; the items a gap joins, and when
