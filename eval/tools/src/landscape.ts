@@ -58,6 +58,8 @@ export const LandscapeMeta = z.looseObject({
   lang: z.string(),
   split: z.enum(['dev', 'holdout']),
   closed_world: z.boolean(),
+  /** The descriptive variant it is of its base (variant-landscape.ts); none in the corpus. */
+  variant: z.string().optional(),
 });
 export type LandscapeMeta = z.infer<typeof LandscapeMeta>;
 
@@ -133,30 +135,37 @@ export async function loadLandscapeMeta(dir: string): Promise<LandscapeMeta> {
  * Loads `landscape.yaml` ({@link loadLandscapeMeta}), `expected.yaml` and the
  * models, and extracts the facts ({@link extractLandscapeFacts}). Shared by
  * eval:candidates, eval:replay and eval:placements. A gap landscape
- * (eval/gaps) may have calls without a target, only where one was removed.
+ * (eval/gaps) may have calls without a target, only where one was removed; a
+ * variant (variant-landscape.ts) has them wherever own-words draws one.
  */
 export async function loadLandscape(dir: string): Promise<LoadedLandscape> {
   const meta = await loadLandscapeMeta(dir);
   const expected = Expected.parse(await readYamlFile(path.join(dir, 'expected.yaml')));
   const emptied = ((await loadGapTruth(dir))?.plants ?? []).filter((p) => p.type === 'call-target').map((p) => p.subject);
-  const { facts, models } = await extractLandscapeFacts(meta.name, await loadModels(dir), new Set(emptied));
+  const { facts, models } = await extractLandscapeFacts(
+    meta.name,
+    await loadModels(dir),
+    meta.variant === undefined ? new Set(emptied) : 'any',
+  );
   return { meta, expected, facts, models };
 }
 
 /**
  * The facts of a landscape's models (@analyzr/bpmn-facts; an extraction
  * warning is an error, named after `name`, but for the missing target of a
- * call in `emptiedCalls`), and each model with its engine.
+ * call in `emptiedCalls`, `any` for every call), and each model with its engine.
  */
 export async function extractLandscapeFacts(
   name: string,
   corpusModels: readonly CorpusModel[],
-  emptiedCalls: ReadonlySet<string> = new Set(),
+  emptiedCalls: ReadonlySet<string> | 'any' = new Set(),
 ): Promise<{ facts: ProjectFacts; models: LoadedModel[] }> {
   const extracted = await Promise.all(corpusModels.map((m) => extractFacts(m.xml, { modelKey: m.key })));
   for (const r of extracted) {
     const unexpected = r.warnings.filter(
-      (w) => !(w.code === 'call-without-target' && emptiedCalls.has(`${r.modelKey}#${w.elementId ?? ''}`)),
+      (w) =>
+        w.code !== 'call-without-target' ||
+        (emptiedCalls !== 'any' && !emptiedCalls.has(`${r.modelKey}#${w.elementId ?? ''}`)),
     );
     if (unexpected.length > 0) {
       throw new Error(`${name}/${r.modelKey}: extraction warnings: ${unexpected.map((w) => w.message).join('; ')}`);

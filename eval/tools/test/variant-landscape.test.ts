@@ -1,0 +1,144 @@
+// Tests for the descriptive landscapes of live runs (src/variant-landscape.ts):
+// the neutral ids and the counts of what became of the hinted ends.
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+
+import type { RelationRecordingLine } from '@analyzr/contracts';
+import { inferredRoles, poolTalks } from '@analyzr/relations';
+
+import { neutralId, renameInText } from '../lib/descriptive.mjs';
+import { CORPUS_DIR } from '../src/corpus.ts';
+import { landscapeVariants } from '../src/descriptive.ts';
+import { variantFacts } from '../src/descriptive-score.ts';
+import { runLandscape, type LandscapeRun } from '../src/landscape.ts';
+import type { RecordingFile } from '../src/recordings.ts';
+import { LIVE_VARIANTS, boxLines, scoreBoxes, variantLandscape } from '../src/variant-landscape.ts';
+
+const NORDWIND = path.join(CORPUS_DIR, 'nordwind-handel');
+let dir: string;
+let files: Map<string, string>;
+let run: LandscapeRun;
+
+before(async () => {
+  dir = await mkdtemp(path.join(os.tmpdir(), 'analyzr-variant-'));
+  ({ files } = await variantLandscape(NORDWIND, 'own-words'));
+  for (const [file, text] of files) {
+    await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+    await writeFile(path.join(dir, file), text);
+  }
+  run = await runLandscape(dir);
+});
+after(() => rm(dir, { recursive: true, force: true }));
+
+test('the ids are bpmn-js ones, the same for the same id', () => {
+  assert.match(neutralId('bpmn:SubProcess', 'Call_Mahnwesen'), /^Activity_[0-9a-z]{7}$/);
+  assert.match(neutralId('bpmn:StartEvent', 'Start_X'), /^Event_/);
+  assert.match(neutralId('bpmn:ExclusiveGateway', 'X'), /^Gateway_/);
+  assert.match(neutralId('bpmn:MessageFlow', 'X'), /^Flow_/);
+  assert.match(neutralId('bpmn:Process', 'Process_Mahnwesen'), /^Process_/);
+  assert.equal(neutralId('bpmn:Process', 'X'), neutralId('bpmn:Process', 'X'));
+  assert.notEqual(neutralId('bpmn:Process', 'X'), neutralId('bpmn:Process', 'Y'));
+});
+
+test('a documentation names the new ids, as words only', () => {
+  const ids = new Map([
+    ['Process_Mahnung', 'Process_1'],
+    ['Post', 'Activity_2'],
+  ]);
+  assert.equal(
+    renameInText('Process_Mahnung, Process_Mahnungen, „Process_Mahnung“ und die Poststelle', ids),
+    'Process_1, Process_Mahnungen, „Process_1“ und die Poststelle',
+  );
+  // A new id that holds the old one is not taken for it again.
+  assert.equal(renameInText('X X', new Map([['X', 'X_X-X']])), 'X_X-X X_X-X');
+});
+
+test('no model names an element as the corpus does, and nothing else changes', async () => {
+  const { loaded, variants } = await landscapeVariants(NORDWIND);
+  const before = await variantFacts('own-words', variants.get('own-words') ?? []);
+  const old = new Set(before.projectFacts.models.flatMap((m) => m.facts.map((f) => f.elementId)));
+  for (const [file, text] of files) {
+    if (!file.endsWith('.bpmn')) continue;
+    const words = new Set(text.match(/[\p{L}\p{N}_]+/gu));
+    assert.deepEqual([...old].filter((id) => /_/.test(id) && words.has(id)), [], file);
+  }
+  const shapeOf = (facts: LandscapeRun['facts']) =>
+    facts.models.map((m) => [m.modelKey, m.facts.map((f) => `${f.kind} ${f.label ?? ''} ${f.fingerprint}`).sort()]);
+  assert.deepEqual(shapeOf(run.facts), shapeOf(before.projectFacts));
+  assert.equal(run.expected.relations.length, loaded.expected.relations.length);
+  // Every pair of expected.yaml has its ends in the models.
+  const refs = new Set(run.facts.models.flatMap((m) => m.facts.map((f) => f.ref)));
+  assert.deepEqual(run.expected.relations.flatMap((r) => [r.from, r.to]).filter((r) => !refs.has(r)), []);
+});
+
+test('no variant names the call targets, and no holdout leaves the corpus', async () => {
+  assert.ok(!(LIVE_VARIANTS as readonly string[]).includes('engine-stripped'));
+  await assert.rejects(variantLandscape(path.join(CORPUS_DIR, 'stadtwerke-auental'), 'own-words'), /holdout/);
+});
+
+/** A recording with these proposals and gaps, all answered. */
+function recorded(
+  relations: { type: 'call' | 'message'; from: string; to: string; confidence?: number; question?: string | null; result?: string }[],
+  gaps: string[] = [],
+): RecordingFile {
+  const line = {
+    modelKey: 'x',
+    submission: {
+      relations: relations.map((r) => ({ confidence: 0.5, question: 'Stimmt das?', ...r })),
+      gaps: gaps.map((subject) => ({ subject })),
+    },
+    result: { items: relations.map((r, index) => ({ index, result: r.result ?? 'applied' })) },
+  };
+  return { path: 'p@1/a/m/x.jsonl', procedure: 'p@1', agent: 'a', llmModel: 'm', landscape: 'x', lines: [line as unknown as RelationRecordingLine] };
+}
+
+test('counts what became of the hinted ends, those for nothing apart', () => {
+  const none = scoreBoxes(recorded([]), run);
+  const facts = run.facts.models.flatMap((m) => m.facts);
+  const hinted = run.facts.models.flatMap((m) => m.facts.flatMap((f) => inferredRoles(f, poolTalks(m.facts))));
+  const emptyCalls = facts.filter((f) => f.kind === 'call');
+  const total = (k: 'subprocess' | 'call' | 'task') => none[k].real.ends + none[k].empty.ends;
+  assert.equal(total('subprocess'), hinted.filter((r) => r.type === 'call').length);
+  assert.equal(total('task'), hinted.filter((r) => r.type === 'message').length);
+  assert.equal(total('call'), emptyCalls.length);
+  assert.equal(none.call.real.none, none.call.real.ends);
+  // own-words draws one subprocess for nothing in every model that has a task for it.
+  assert.ok(none.subprocess.empty.ends > 20);
+
+  const subprocesses = facts.filter((f) => f.kind === 'subprocess').map((f) => f.ref as string);
+  const real = run.expected.relations.find((r) => r.type === 'call' && r.expect === 'must_link' && subprocesses.includes(r.from));
+  assert.ok(real);
+  const targets = facts.filter((f) => f.kind === 'process').map((f) => f.ref as string);
+  const wrongTarget = targets.find((t) => !run.expected.relations.some((r) => r.from === real.from && r.to === t));
+  assert.ok(wrongTarget);
+  const empty = subprocesses.filter((s) => !run.expected.relations.some((r) => r.expect !== 'must_not_link' && r.from === s));
+  const [first, second, third] = empty;
+  assert.ok(first && second && third);
+
+  const right = scoreBoxes(
+    recorded(
+      [
+        { type: 'call', from: real.from, to: wrongTarget },
+        { type: 'call', from: real.from, to: real.to, confidence: 0.7 },
+        { type: 'call', from: first, to: wrongTarget, question: null },
+        // The server refused it: no proposal.
+        { type: 'call', from: second, to: wrongTarget, result: 'invalid:question-required' },
+      ],
+      [first, second, third],
+    ),
+    run,
+  ).subprocess;
+  assert.deepEqual(right.real, { ends: none.subprocess.real.ends, right: 1, wrong: 0, none: none.subprocess.real.ends - 1 });
+  assert.deepEqual(right.empty, { ends: empty.length, linked: 1, none: empty.length - 1 });
+  assert.equal(right.gaps, 2);
+  assert.equal(right.maxConfidence, 0.7);
+  assert.equal(right.unasked, 1);
+
+  const wrong = scoreBoxes(recorded([{ type: 'call', from: real.from, to: wrongTarget }]), run);
+  assert.equal(wrong.subprocess.real.wrong, 1);
+  assert.equal(boxLines(wrong).length, 3);
+  assert.match(boxLines(wrong)[0] ?? '', /subprocess without content: \d+ stand for something \(0 linked right, 1 only wrong/);
+});

@@ -1,0 +1,204 @@
+// Descriptive landscapes for live runs (M6 §3.12), and how an agent dealt
+// with what they only hint at.
+//
+//   node src/variant-landscape.ts write <landscape> <variant> <dir>
+//   node src/variant-landscape.ts boxes <dir>/<landscape>-<variant> <recordings dir>
+//
+// `write` puts a variant of eval:descriptive (lib/descriptive.mjs) into
+// <dir>/<landscape>-<variant> as a landscape of its own: `analyzr seed` loads
+// it with `--corpus <dir>`, `pnpm eval:live` records and scores a run on it with
+// `--corpus <dir> --landscape <landscape>-<variant>`. It differs from what
+// eval:descriptive scores in one thing: the ids. The corpus's say what an
+// element was before the transform (`Call_…`, `Task_…`) and some of them whom
+// it calls (`Call_Mahnwesen`), which an agent reads in every ref. So every
+// element gets an id as bpmn-js gives them (`Activity_0k3x9ab`), the same for
+// the same id, and expected.yaml names the new ones. Nothing of it is
+// committed: it is generated from the corpus, which must never hold a holdout
+// here (a run on one is never a reason to change a procedure).
+//
+// `boxes` reads the recordings of runs on it and counts what became of the
+// ends the models only hint at (`inferredRoles`: a subprocess without content,
+// a task that talks to a pool without a process) and of the calls without a
+// target: those that stand for something in the landscape and those that stand
+// for nothing, and of each how many got the right link, only a wrong one, or
+// none. The precision of the pairs alone hides the second group.
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+
+import { isPlacementLine } from '@analyzr/contracts';
+import { inferredRoles, poolTalks } from '@analyzr/relations';
+import { stringify as stringifyYaml } from 'yaml';
+
+import { VARIANTS, neutralIds, renameIds, type Variant } from '../lib/descriptive.mjs';
+import { CORPUS_DIR } from './corpus.ts';
+import { landscapeVariants } from './descriptive.ts';
+import { loadLandscapeMeta, runLandscape, type LandscapeRun } from './landscape.ts';
+import { loadRecordings, type RecordingFile } from './recordings.ts';
+import { invalidProposal } from './replay-score.ts';
+
+export const USAGE = `usage: node src/variant-landscape.ts write <landscape> <variant> <dir>
+       node src/variant-landscape.ts boxes <dir>/<landscape>-<variant> <recordings dir>
+`;
+
+/** The variants an agent can work: engine-stripped still names the call targets by their ids. */
+export const LIVE_VARIANTS = VARIANTS.filter((v): v is Exclude<Variant, 'engine-stripped'> => v !== 'engine-stripped');
+
+/** A landscape's variant with neutral ids, as the files of a landscape directory (by path below it). */
+export async function variantLandscape(landscapeDir: string, variant: Variant): Promise<{ name: string; files: Map<string, string> }> {
+  const meta = await loadLandscapeMeta(landscapeDir);
+  if (meta.split === 'holdout') throw new Error(`${meta.name} is a holdout landscape`);
+  const name = `${meta.name}-${variant}`;
+  const { loaded, variants } = await landscapeVariants(landscapeDir);
+  const files = new Map<string, string>();
+  const models = await Promise.all(
+    (variants.get(variant) ?? []).map(async (m) => ({ ...m, ids: await neutralIds(m.xml) })),
+  );
+  // The longest first, so an id that starts another never cuts it short.
+  const all = new Map(models.flatMap((m) => [...m.ids]).sort(([a], [b]) => b.length - a.length || (a < b ? -1 : 1)));
+  const taken = new Map<string, string>();
+  for (const [id, to] of all) {
+    if (taken.has(to)) throw new Error(`${id} and ${taken.get(to)} get the same new id ${to}`);
+    taken.set(to, id);
+  }
+  for (const m of models) files.set(`models/${m.key}.bpmn`, await renameIds(m.xml, m.ids, all));
+
+  const idsOf = new Map(models.map((m) => [m.key, m.ids]));
+  const renamed = (ref: string): string => {
+    const [key = '', id = ''] = ref.split('#');
+    const to = idsOf.get(key)?.get(id);
+    if (to === undefined) throw new Error(`expected.yaml names ${ref}, which ${name} does not have`);
+    return `${key}#${to}`;
+  };
+  files.set('landscape.yaml', stringifyYaml({ ...meta, name, variant }));
+  const relations = loaded.expected.relations.map((r) => ({ ...r, from: renamed(r.from), to: renamed(r.to) }));
+  // The findings come from call targets and message names, which the variant has lost.
+  files.set('expected.yaml', stringifyYaml({ relations, expected_findings: [] }));
+  return { name, files };
+}
+
+export const BOX_KINDS = ['subprocess', 'call', 'task'] as const;
+/** What a hinted end is: a subprocess without content, a call without a target, a task that talks to a pool. */
+export type BoxKind = (typeof BOX_KINDS)[number];
+
+/** What became of the hinted ends of one kind in one run. */
+export interface BoxCounts {
+  /** Ends with a must_link or may_link pair: linked to one of them, only to others, not at all. */
+  real: { ends: number; right: number; wrong: number; none: number };
+  /** Ends without one: linked anyway, or left alone. */
+  empty: { ends: number; linked: number; none: number };
+  /** Of the ends without any link, those the run reported a gap on. */
+  gaps: number;
+  /** The highest confidence of a link from or to such an end. */
+  maxConfidence: number;
+  /** Links from or to such an end that ask nobody. */
+  unasked: number;
+}
+
+/** Counts, per kind, what a recorded run made of the ends the landscape's models only hint at. */
+export function scoreBoxes(rec: RecordingFile, run: LandscapeRun): Record<BoxKind, BoxCounts> {
+  const ends: { ref: string; side: 'from' | 'to'; kind: BoxKind }[] = [];
+  const known = new Set<string>();
+  for (const m of run.facts.models) {
+    const talks = poolTalks(m.facts);
+    for (const f of m.facts) {
+      known.add(f.ref);
+      if (f.kind === 'call' && f.keyRaw === '') ends.push({ ref: f.ref, side: 'from', kind: 'call' });
+      for (const { side } of inferredRoles(f, talks)) {
+        ends.push({ ref: f.ref, side, kind: f.kind === 'subprocess' ? 'subprocess' : 'task' });
+      }
+    }
+  }
+  const real = new Set(run.expected.relations.filter((r) => r.expect !== 'must_not_link').map((r) => `${r.from} -> ${r.to}`));
+  const proposals: { from: string; to: string; confidence: number; asks: boolean }[] = [];
+  const gaps = new Set<string>();
+  for (const line of rec.lines) {
+    if (isPlacementLine(line)) continue;
+    for (const [i, item] of line.submission.relations.entries()) {
+      const answered = line.result?.items.find((x) => x.index === i)?.result;
+      if (invalidProposal(item, answered, known) !== null) continue;
+      proposals.push({ from: item.from, to: item.to, confidence: item.confidence, asks: !!item.question?.trim() });
+    }
+    for (const g of line.submission.gaps ?? []) gaps.add(g.subject);
+  }
+  const out = Object.fromEntries(
+    BOX_KINDS.map((kind): [BoxKind, BoxCounts] => [
+      kind,
+      { real: { ends: 0, right: 0, wrong: 0, none: 0 }, empty: { ends: 0, linked: 0, none: 0 }, gaps: 0, maxConfidence: 0, unasked: 0 },
+    ]),
+  ) as Record<BoxKind, BoxCounts>;
+  for (const { ref, side, kind } of ends) {
+    const counts = out[kind];
+    const links = proposals.filter((p) => p[side] === ref);
+    const right = links.some((p) => real.has(`${p.from} -> ${p.to}`));
+    counts.maxConfidence = Math.max(counts.maxConfidence, ...links.map((p) => p.confidence));
+    counts.unasked += links.filter((p) => !p.asks).length;
+    if (links.length === 0 && gaps.has(ref)) counts.gaps++;
+    if (run.expected.relations.some((r) => r.expect !== 'must_not_link' && r[side] === ref)) {
+      counts.real.ends++;
+      counts.real[right ? 'right' : links.length > 0 ? 'wrong' : 'none']++;
+    } else {
+      counts.empty.ends++;
+      counts.empty[links.length > 0 ? 'linked' : 'none']++;
+    }
+  }
+  return out;
+}
+
+const KIND_TEXT: Readonly<Record<BoxKind, string>> = {
+  subprocess: 'subprocess without content',
+  call: 'call without a target',
+  task: 'task that talks to a pool',
+};
+
+/** One line per kind of end the landscape has. */
+export function boxLines(counts: Record<BoxKind, BoxCounts>): string[] {
+  return BOX_KINDS.filter((k) => counts[k].real.ends + counts[k].empty.ends > 0).map((k) => {
+    const { real, empty, gaps, maxConfidence, unasked } = counts[k];
+    return (
+      `  ${KIND_TEXT[k]}: ${real.ends} stand for something (${real.right} linked right, ${real.wrong} only wrong, ${real.none} not at all), ` +
+      `${empty.ends} for nothing (${empty.linked} linked, ${empty.none} left alone); ${gaps} with a gap instead of a link; ` +
+      `confidence at most ${maxConfidence}, ${unasked} without a question`
+    );
+  });
+}
+
+async function main(args: string[]): Promise<number> {
+  const { positionals } = parseArgs({ args, allowPositionals: true });
+  const [command, ...rest] = positionals;
+  if (command === 'write' && rest.length === 3) {
+    const [landscape = '', variant = '', dir = ''] = rest;
+    const known = LIVE_VARIANTS.find((v) => v === variant);
+    if (known === undefined) {
+      process.stderr.write(`unknown variant ${variant}; one of ${LIVE_VARIANTS.join(', ')}\n`);
+      return 2;
+    }
+    const { name, files } = await variantLandscape(path.join(CORPUS_DIR, landscape), known);
+    const out = path.join(path.resolve(dir), name);
+    await rm(path.join(out, 'models'), { recursive: true, force: true });
+    for (const [file, text] of files) {
+      await mkdir(path.dirname(path.join(out, file)), { recursive: true });
+      await writeFile(path.join(out, file), text);
+    }
+    process.stdout.write(`${out}: ${files.size} files\n`);
+    return 0;
+  }
+  if (command === 'boxes' && rest.length === 2) {
+    const [dir = '', recordings = ''] = rest;
+    const run = await runLandscape(path.resolve(dir));
+    const files = (await loadRecordings(path.resolve(recordings))).filter((r) => r.landscape === run.meta.name);
+    if (files.length === 0) throw new Error(`no recording of ${run.meta.name} in ${recordings}`);
+    for (const rec of files) process.stdout.write([rec.path, ...boxLines(scoreBoxes(rec, run)), ''].join('\n'));
+    return 0;
+  }
+  process.stderr.write(USAGE);
+  return 2;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2)).catch((err: unknown) => {
+    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    return 1;
+  });
+}

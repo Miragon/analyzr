@@ -36,12 +36,14 @@
 // the message and signal definitions and the event definitions of converted
 // events disappear). The corpus's ids say what an element was (`Call_…`,
 // `Task_…`) and some of them whom it calls, so whoever has an agent read a
-// variant gives it neutral ids first (M6 §3.12). What a transform needs from the whole landscape (callee
+// variant gives it neutral ids first (neutralIds, M6 §3.12). What a transform needs from the whole landscape (callee
 // names, message partners) comes in as a TransformContext computed from the
 // original facts (src/descriptive-context.ts); the transforms read nothing
 // else. Parsing and writing go through bpmn-moddle without engine extensions
 // (unknown attributes stay in `$attrs`, unknown extension elements stay
 // generic), so the output is deterministic for the same input.
+import { createHash } from 'node:crypto';
+
 import { BpmnModdle } from 'bpmn-moddle';
 
 /** The cumulative variants, in the order they apply (each on top of the previous one). */
@@ -507,5 +509,64 @@ async function inOwnWords(moddle, xml, ctx) {
 export async function roundTrip(xml) {
   const moddle = new BpmnModdle();
   const { rootElement } = await moddle.fromXML(xml);
+  return (await moddle.toXML(rootElement, { format: true })).xml;
+}
+
+/** What bpmn-js calls an element of this type in its ids. */
+function idPrefix(type) {
+  const name = type.replace(/^\w+:/, '');
+  if (/Event$/.test(name)) return 'Event';
+  if (/Gateway$/.test(name)) return 'Gateway';
+  if (/Task$|^CallActivity$|SubProcess$|^Transaction$/.test(name)) return 'Activity';
+  if (/Flow$|^Association$/.test(name)) return 'Flow';
+  return name;
+}
+
+/** The new id of an element: a hash of its old one, so equal ids stay equal and the output deterministic. */
+export function neutralId(type, id) {
+  const digest = createHash('sha256').update(id).digest('hex').slice(0, 14);
+  return `${idPrefix(type)}_${BigInt(`0x${digest}`).toString(36).padStart(7, '0').slice(-7)}`;
+}
+
+const WORD = /[\p{L}\p{N}_]/u;
+
+/** `text` with every id of `ids` that stands in it as a word replaced: a documentation may name one. */
+export function renameInText(text, ids) {
+  let out = text;
+  for (const [id, to] of ids) {
+    let at = out.indexOf(id);
+    while (at >= 0) {
+      const before = out[at - 1];
+      const after = out[at + id.length];
+      const word = !(before !== undefined && WORD.test(before)) && !(after !== undefined && WORD.test(after));
+      if (word) out = out.slice(0, at) + to + out.slice(at + id.length);
+      at = out.indexOf(id, at + (word ? to.length : 1));
+    }
+  }
+  return out;
+}
+
+/** Every id of a model with the neutral one that takes its place ({@link neutralId}). */
+export async function neutralIds(xml) {
+  const { rootElement } = await new BpmnModdle().fromXML(xml);
+  return new Map(
+    allElements(rootElement)
+      .filter((el) => typeof el.id === 'string')
+      .map((el) => [el.id, neutralId(el.$type, el.id)]),
+  );
+}
+
+/**
+ * A model with the ids of `ids` ({@link neutralIds}) in place of its own;
+ * references follow, since bpmn-moddle holds the elements themselves. Its
+ * documentations name the new ids too, of any model (`all`).
+ */
+export async function renameIds(xml, ids, all) {
+  const moddle = new BpmnModdle();
+  const { rootElement } = await moddle.fromXML(xml);
+  for (const el of allElements(rootElement)) {
+    if (typeof el.id === 'string') el.id = ids.get(el.id);
+    if (el.$type === 'bpmn:Documentation' && typeof el.text === 'string') el.text = renameInText(el.text, all);
+  }
   return (await moddle.toXML(rootElement, { format: true })).xml;
 }
