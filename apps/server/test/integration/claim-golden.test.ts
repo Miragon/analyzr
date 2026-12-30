@@ -12,8 +12,9 @@
  * mark on every open question whose subject is neither a relation nor a
  * placement, the mark through the actions route where the item offers it and
  * through the sheet's „Liegt außerhalb der Landschaft“ elsewhere. Since the
- * release (S7) agents get those answers: its relations claims list them, and
- * without `answers` they must equal the first project's
+ * release (S7) agents get those answers: its relations claims list them, its
+ * placement claim on each process they are about, and without `answers` they
+ * must equal the first project's
  * (`__snapshots__/claims-nordwind-handel-answered.json` pins them with it).
  * The same answers from before migration 0026, which keep no question, reach
  * no agent: there the claims equal the first project's as they are.
@@ -225,15 +226,24 @@ describe('claims of a seeded project without notes', () => {
     await seed('answered');
     await answerAll('answered');
     const inputs = await claimInputs('answered', keys);
-    const answers = inputs.flatMap(([, input]) =>
-      'answers' in input ? (input.answers ?? []) : [],
+    const listed = {
+      relations: inputs.flatMap(([, input]) => ('processes' in input ? [] : (input.answers ?? []))),
+      placement: inputs.flatMap(([, input]) =>
+        'processes' in input ? input.processes.flatMap((p) => p.answers ?? []) : [],
+      ),
+    };
+    for (const [kind, answers] of Object.entries(listed)) {
+      expect(answers.filter((a) => a.outside).length, kind).toBeGreaterThan(20);
+      expect(answers.filter((a) => !a.outside).length, kind).toBeGreaterThan(20);
+    }
+    const bare = <T extends { answers?: unknown }>({ answers: _, ...rest }: T) => rest;
+    const without = inputs.map(
+      ([label, input]) =>
+        [
+          label,
+          'processes' in input ? { ...input, processes: input.processes.map(bare) } : bare(input),
+        ] as const,
     );
-    expect(answers.filter((a) => a.outside).length).toBeGreaterThan(20);
-    expect(answers.filter((a) => !a.outside).length).toBeGreaterThan(20);
-    const without = inputs.map(([label, input]) => {
-      const { answers: _, ...rest } = input as Input & { answers?: unknown };
-      return [label, rest] as const;
-    });
     expect(digests(without)).toEqual(golden);
     await expect(`${JSON.stringify(digests(inputs), null, 2)}\n`).toMatchFileSnapshot(
       '__snapshots__/claims-nordwind-handel-answered.json',

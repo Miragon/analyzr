@@ -1112,16 +1112,31 @@ function repos(db: Conn): Tx {
     });
   }
 
-  /** `placement_input` rows with the agent's handle, by process ref (code points). */
+  /** `placement_input` rows with the agent's handle and the answers its claim showed, by process ref (code points). */
   async function placementInputRows(where: SQL | undefined): Promise<StoredPlacementInput[]> {
     const rows = await db
-      .select({ row: s.placementInput, handle: s.principal.handle })
+      .select({
+        row: s.placementInput,
+        handle: s.principal.handle,
+        // What the claim showed on this process (`PlacementClaim`).
+        shownAnswers: sql<
+          string[] | null
+        >`jsonb_path_query_first(${s.analysisTask.placementClaim}, '$.processes[*] ? (@.process == $ref).answers', jsonb_build_object('ref', ${s.placementInput.processRef}))`,
+      })
       .from(s.placementInput)
       .innerJoin(s.principal, eq(s.principal.id, s.placementInput.principalId))
+      .leftJoin(
+        s.analysisTask,
+        and(
+          eq(s.analysisTask.projectId, s.placementInput.projectId),
+          eq(s.analysisTask.id, s.placementInput.taskId),
+        ),
+      )
       .where(where);
     return rows
       .map((r) => ({
         ...toPlacementInput(r.row),
+        shownAnswers: r.shownAnswers ?? [],
         handle: r.handle,
         createdAt: r.row.createdAt,
         updatedAt: r.row.updatedAt,

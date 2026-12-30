@@ -9,7 +9,8 @@
  * processes an agent had judged; the rule tier the write runs (a proposal
  * a revoked auto-acceptance no longer suppresses, one on a new spot, a
  * withdrawal; never a duplicate or a suppressed one, nothing without a head
- * change); a held claim's processes judged on the input it showed; the
+ * change); the answers to open questions that hold on either head (M6 S7);
+ * a held claim's processes judged on the input it showed; the
  * outcome as `queuePlacementTask` decides it; the would-be facts in the
  * head's order, so more than five start events of mixed kinds keep their
  * digest. Synthetic data only.
@@ -30,6 +31,7 @@ import type {
 import { describe, expect, it } from 'vitest';
 
 import type { PlacementRecord, StoredPlacementAssertion } from '../../src/domain/ports.ts';
+import { NO_ANSWERS } from '../../src/domain/subject-answers.ts';
 import { prepareRevision } from '../../src/domain/value-chain/document.ts';
 import {
   headFactOrder,
@@ -265,6 +267,7 @@ function judged(read: ChainRead, before: ChainSide): ChainRead {
     facts,
     before.relations,
     read.rows,
+    before.answers.idsByProcess(),
     read.procedure,
   );
   return {
@@ -273,10 +276,11 @@ function judged(read: ChainRead, before: ChainSide): ChainRead {
   };
 }
 
-const side = (projectFacts: ProjectFacts, relations: ChainSide['relations'] = []): ChainSide => ({
-  projectFacts,
-  relations,
-});
+const side = (
+  projectFacts: ProjectFacts,
+  relations: ChainSide['relations'] = [],
+  answers: ChainSide['answers'] = NO_ANSWERS,
+): ChainSide => ({ projectFacts, relations, answers });
 
 describe('placementsChanged', () => {
   const s = structureOf();
@@ -503,6 +507,46 @@ describe('placementTask: due-ness', () => {
         triggered: true,
       }).placementTask,
     ).toEqual({ outcome: 'nothing-due', due: 0, newlyDue: 0, again: 0 });
+  });
+});
+
+describe('placementTask: answers to open questions (M6 S7)', () => {
+  const s = structureOf();
+  const pf = head(EINS(), ZWEI());
+  const answered = (...ids: string[]): ChainSide['answers'] => ({
+    idsByProcess: () => new Map(ids.length === 0 ? [] : [[P1, ids]]),
+  });
+  /** What a write does to verdicts given with the answers of `before`. */
+  const task = (before: ChainSide['answers'], after: ChainSide['answers']) => {
+    const from = side(pf, [], before);
+    return placementImpact({
+      ...judged(chainRead(s), from),
+      before: from,
+      after: side(pf, [], after),
+      headChange: true,
+      triggered: true,
+    }).placementTask;
+  };
+
+  it('judges a process again whose answer goes with its element, or comes back with it', () => {
+    const again = { outcome: 'queued', due: 1, newlyDue: 1, again: 1 };
+    expect(task(answered('oqa_1'), answered())).toEqual(again);
+    expect(task(answered(), answered('oqa_1'))).toEqual(again);
+    expect(task(answered('oqa_1', 'oqa_2'), answered('oqa_2', 'oqa_1'))).toEqual({
+      outcome: 'nothing-due',
+      due: 0,
+      newlyDue: 0,
+      again: 0,
+    });
+  });
+
+  it('counts a process that waits for its answer’s claim as due before the write', () => {
+    const before = side(pf, [], answered('oqa_1'));
+    const read = judged(chainRead(s), side(pf));
+    expect(
+      placementImpact({ ...read, before, after: before, headChange: true, triggered: true })
+        .placementTask,
+    ).toEqual({ outcome: 'queued', due: 1, newlyDue: 0, again: 0 });
   });
 });
 

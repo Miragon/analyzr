@@ -95,9 +95,10 @@ export interface ClaimedChainTask {
 /**
  * Renders the input of a freshly claimed placement task (M4 §3.2) at the
  * chain's head: the due processes in ref order, as many as fit one claim
- * (`selectClaimProcesses`), each with its proposals, the human decisions
- * and an earlier unsure verdict; the steps and the examples. Stores what the
- * claim showed (`placement_claim`, the head as the task's revision).
+ * (`selectClaimProcesses`), each with its proposals, the human decisions,
+ * what people answered to open questions about it and an earlier unsure
+ * verdict; the steps and the examples. Stores what the claim showed
+ * (`placement_claim`, the head as the task's revision).
  *
  * @returns `null` when nothing is due any more (or the chain is gone): the caller cancels the task
  */
@@ -139,6 +140,7 @@ export async function renderPlacementClaim(
       placements: placementsOf.get(d.process) ?? [],
       histories: inputs.histories,
       live: state.live,
+      answers: inputs.answers.ofProcess(d.process),
       row: inputs.rows.get(d.process),
       claimant: actor.principalId,
     });
@@ -178,7 +180,13 @@ export async function renderPlacementClaim(
       processes: selection.selected.map(({ due }) => {
         const processDigest = inputs.hashContext.processDigests.get(due.process);
         if (processDigest === undefined) throw new Error(`${due.process} is not a head process`);
-        return { process: due.process, inputHash: due.inputHash, processDigest };
+        const answers = inputs.hashContext.answers.get(due.process);
+        return {
+          process: due.process,
+          inputHash: due.inputHash,
+          processDigest,
+          ...(answers === undefined ? {} : { answers }),
+        };
       }),
     },
     state.head.id,
@@ -224,8 +232,9 @@ export interface PlacementSubmitContext {
  * (`proposed`, `unsure`, `skipped`; none after only invalid items, so it is
  * offered again), marks the task done, stores the submission and queues a
  * follow-up when the claim was truncated and the submission recorded a
- * verdict, or when the chain or the models changed or a human noted an open
- * proposal during the lease (`requeue_after`), and something is still due.
+ * verdict, or when the chain or the models changed, a human noted an open
+ * proposal or answered an open question about a process during the lease
+ * (`requeue_after`), and something is still due.
  * Gaps are for relations tasks: each is refused, the rest applies.
  *
  * @throws {DomainError} `wrong-task-kind` for relations items, `task-cancelled` when the chain is gone
@@ -458,6 +467,7 @@ export async function submitPlacementAnalysis(
           inputs.facts,
           inputs.relations,
           inputs.rows,
+          inputs.hashContext.answers,
           c.procedure,
         );
   const verdictRows: Omit<PlacementInputRecord, 'seq'>[] = [];

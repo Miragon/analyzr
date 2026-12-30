@@ -457,7 +457,7 @@ export type OpenRelationsTask = Pick<
 
 /**
  * What the relations tasks of a dry run read (M6 S2b follow-up), in the
- * dry run's snapshot.
+ * dry run's snapshot; its `answers` serve the placement task, too.
  */
 export interface TaskInput {
   /** Every live agent judgement (pipeline proposals and no-links) with its basis. */
@@ -520,6 +520,7 @@ function relationsTasks(
   files: readonly FileHeads[],
   tasks: TaskInput,
   relations: ReadonlyMap<string, RelationAfter>,
+  answers: Sides<SubjectAnswers>,
 ): ImpactRelationsTasks {
   const after = new Map(tasks.before);
   for (const f of files) after.set(f.modelKey, f.factsHash);
@@ -539,7 +540,6 @@ function relationsTasks(
   }
   const gone = tasks.deleted === undefined ? undefined : tasks.open.get(tasks.deleted);
   if (tasks.deleted !== undefined && gone) cancelled.push(cancelledTask(tasks.deleted, gone));
-  const answers = { before: tasks.answers.before, after: tasks.answers.after(relations.values()) };
   const pairs = pairsToJudge({
     models: queued,
     namedOf: queued.length === 0 ? () => [] : tasks.namedAfter(relations.values()),
@@ -620,16 +620,25 @@ export function importImpact(
     'proposed',
     about,
   );
+  const answers = { before: tasks.answers.before, after: tasks.answers.after(relations.values()) };
   return {
     files: fileImpact(files),
     ...relationPart,
     absentKeys: capped(absent),
-    relationsTasks: relationsTasks(files, tasks, relations),
+    relationsTasks: relationsTasks(files, tasks, relations, answers),
     ...(chain
       ? placementImpact({
           ...chain,
-          before: { projectFacts: chain.headFacts, relations: input.relations },
-          after: { projectFacts: input.projectFacts, relations: [...relations.values()] },
+          before: {
+            projectFacts: chain.headFacts,
+            relations: input.relations,
+            answers: answers.before,
+          },
+          after: {
+            projectFacts: input.projectFacts,
+            relations: [...relations.values()],
+            answers: answers.after,
+          },
         })
       : {}),
   };

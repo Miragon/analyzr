@@ -436,8 +436,9 @@ export type ClaimSkip = z.infer<typeof ClaimSkip>;
  * text is an optional remark. Only while the subject is as it was when it was
  * answered, and a mark only until it is withdrawn. A person's word, unlike an
  * agent's guess, but data like every label and never an instruction. A text
- * or question cut to size ends with „…“ ({@link CLAIM_ANSWER_BYTES}); the
- * rest may not be available elsewhere.
+ * or question cut to size ends with „…“ ({@link CLAIM_ANSWER_BYTES}, in a
+ * placement claim {@link CLAIM_PLACEMENT_NOTE_CHARS}); the rest may not be
+ * available elsewhere.
  */
 export const ClaimAnswer = z
   .object({
@@ -631,7 +632,11 @@ export const CLAIM_PLACEMENT_EXAMPLES = 5;
 export const CLAIM_PLACEMENT_MAX_BYTES = 96_000;
 /** Rationales of proposals in a placement claim are cut to this many characters. */
 export const CLAIM_PLACEMENT_RATIONALE_CHARS = 200;
-/** Decision notes, human notes and unsure reasons in a placement claim are cut to this many characters. */
+/**
+ * Decision notes, human notes, unsure reasons and people's answers to open
+ * questions (their question too) in a placement claim are cut to this many
+ * characters.
+ */
 export const CLAIM_PLACEMENT_NOTE_CHARS = 300;
 
 /**
@@ -722,13 +727,22 @@ export type ClaimPlacementDecision = z.infer<typeof ClaimPlacementDecision>;
  * A process to place: the fields of {@link UnplacedProcess} (neighbours cut
  * to {@link CLAIM_PLACEMENT_NEIGHBOURS}, each with at most
  * {@link CLAIM_PLACEMENT_VIA} relations), its live proposals, the human
- * decisions about it and, when an agent was unsure about it before, that
- * verdict (its input changed since, so it is offered again).
+ * decisions about it, what people answered to open questions about it and,
+ * when an agent was unsure about it before, that verdict (its input changed
+ * since, so it is offered again).
  */
 export const ClaimPlacementProcess = UnplacedProcess.omit({ judged: true, inTask: true })
   .extend({
     proposals: z.array(ClaimPlacementProposal),
     decisions: z.array(ClaimPlacementDecision),
+    /**
+     * What people answered to open questions about the process, its elements and the pools it
+     * talks to ({@link ClaimAnswer}), where it belongs included; oldest first, the latest holds
+     * where two contradict. Question and text cut to {@link CLAIM_PLACEMENT_NOTE_CHARS} characters
+     * each, shorter only where a process's answers would pass {@link CLAIM_ANSWER_BYTES}. Left
+     * out without. Part of the input hash.
+     */
+    answers: z.array(ClaimAnswer).optional(),
     /**
      * An earlier `unsure` verdict on the process (reason cut to 300 characters), with its kind
      * and the step it suggested where the agent named them. No part of the input hash.

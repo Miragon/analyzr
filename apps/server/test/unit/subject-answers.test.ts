@@ -470,6 +470,15 @@ describe('what an answer touches', () => {
       pool.id,
       whole.id,
     ]);
+    // So each bears on where the process belongs.
+    expect(answers.idsByProcess()).toEqual(
+      new Map([[at('P_Versand'), [element.id, pool.id, whole.id]]]),
+    );
+    for (const r of [element, pool, whole]) {
+      expect([...answers.processesOf([r.id])], r.subjectId).toEqual([at('P_Versand')]);
+    }
+    expect(answers.touchingProcess(at('P_Versand'))).toBe(true);
+    expect(answers.touchingProcess('archiv/notiz#P_Notiz')).toBe(false);
   });
 
   it('leaves the pairs alone where the question asks for a step', async () => {
@@ -483,6 +492,7 @@ describe('what an answer touches', () => {
     expect(answers.ofModel('logistik/versand')).toEqual([]);
     for (const r of rows) expect(answers.touches(r.id).size).toBe(0);
     expect(answers.ofProcess(at('P_Versand'))).toHaveLength(2);
+    expect([...answers.processesOf(rows.map((r) => r.id))]).toEqual([at('P_Versand')]);
     // Nor do they answer what an agent found missing at the same process.
     expect(answers.unseenAtGap(undefined, at('P_Versand'))).toBe(false);
   });
@@ -511,6 +521,16 @@ describe('what an answer touches', () => {
     expect(answers.counting).toEqual([]);
     expect(answers.touches(back.id).has(at('Task_Senden'))).toBe(true);
     expect(answers.touches(old.id).size).toBe(0);
+    // Its process, too, which no answer bears on any more, but did before the withdrawal.
+    expect([...answers.processesOf([back.id])]).toEqual([at('P_Versand')]);
+    expect(answers.processesOf([old.id]).size).toBe(0);
+    expect(answers.idsByProcess().size).toBe(0);
+    expect(answers.touchingProcess(at('P_Versand'))).toBe(false);
+    expect(
+      [back.seq - 1, back.seq, 699, 700].map((seq) =>
+        answers.processTouchedAt(at('P_Versand'), seq),
+      ),
+    ).toEqual([false, true, true, false]);
   });
 });
 

@@ -147,7 +147,12 @@ export interface OpenQuestionExport {
   candidatesUnavailable?: CandidatesUnavailable;
 }
 
-/** The live value chain `main` with its findings, open processes and current unsure verdicts. */
+/**
+ * The live value chain `main` with its findings, open processes and unsure
+ * verdicts: the current ones and those a person answered since (M6 S7). An
+ * answer has the process judged again but takes no question off the list; the
+ * agent's next verdict does.
+ */
 async function loadChain(
   tx: Tx,
   deps: UseCaseDeps,
@@ -160,8 +165,7 @@ async function loadChain(
   const unsure: UnsureVerdict[] = [];
   for (const process of inputs.open) {
     const row = inputs.rows.get(process);
-    if (row?.outcome !== 'unsure' || row.reason === null) continue;
-    if (row.inputHash !== inputs.hashOf(process)) continue;
+    if (row?.outcome !== 'unsure' || row.reason === null || !inputs.verdictStands(row)) continue;
     unsure.push({
       process,
       reason: row.reason,

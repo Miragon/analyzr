@@ -7,7 +7,8 @@
  * judgements (judge each pair once): the partners of the largest model
  * judge every key and lexical pair and some compatible ones with long
  * texts, and the largest model's claim lists them in `judged`. A fourth run
- * answers every open question at the longest an answer may be (M6 S7).
+ * answers every open question at the longest an answer may be (M6 S7), for
+ * the relations claims and, beside the golden chain, the placement claim.
  * Prints only sizes and counts, never the content of a model's input.
  */
 import { randomUUID } from 'node:crypto';
@@ -16,6 +17,8 @@ import { readFile } from 'node:fs/promises';
 import {
   CLAIM_ANSWER_BYTES,
   CLAIM_ANSWER_MIN_CHARS,
+  CLAIM_PLACEMENT_MAX_BYTES,
+  CLAIM_PLACEMENT_NOTE_CHARS,
   ClaimInput,
   ClaimedRelationsAnalysis,
   MAX_ANSWER_CHARS,
@@ -41,6 +44,7 @@ import {
   submit,
   submitPlacement,
 } from '../support/pipeline.ts';
+import { NORDWIND_CHAIN, chainPath } from '../support/value-chain.ts';
 
 const LANDSCAPES = ['nordwind-handel', 'stadtwerke-auental'] as const;
 const LIMIT_BYTES = 100 * 1024;
@@ -187,6 +191,47 @@ describe('claim input with an answer on every open question', () => {
         `${cut.length} of ${long.length} claims cut`,
     );
   }, 240_000);
+});
+
+describe('placement claim input with an answer on every open question', () => {
+  it('cuts each text like a note and counts the answers into its budget', async () => {
+    const owner = (path: string, init?: RequestInit) => t.asOwner(path, init);
+    const project = 'answered-chain';
+    await t.createProject(project);
+    await importAll(owner, project, await corpusFiles('nordwind-handel'));
+    const created = await t.asOwner(chainPath(project, '/content'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'if-none-match': '*' },
+      body: await readFile(NORDWIND_CHAIN),
+    });
+    expect(created.status).toBe(201);
+    const base = `/api/v1/projects/${project}/open-questions`;
+    const page = (await (await owner(`${base}?limit=200`)).json()) as OpenQuestionPage;
+    const rows = page.items
+      .filter((q) => q.subject.type === 'ref' || q.subject.type === 'process')
+      .map((q) => ({ id: q.id, text: 'x'.repeat(MAX_ANSWER_CHARS) }));
+    const sent = await post(owner, `${base}/answers`, { rows });
+    expect(sent.status, await sent.clone().text()).toBe(200);
+
+    const [claimed] = await claimPlacement(owner, { projectId: project });
+    if (!claimed) throw new Error('no placement task');
+    const { input } = claimed;
+    expect(PlacementClaimInput.parse(input)).toEqual(input);
+    const answers = input.processes.flatMap((p) => p.answers ?? []);
+    expect(answers.length).toBeGreaterThan(20);
+    for (const a of answers) {
+      expect(a.text).toHaveLength(CLAIM_PLACEMENT_NOTE_CHARS);
+      expect(a.question.length).toBeLessThanOrEqual(CLAIM_PLACEMENT_NOTE_CHARS);
+    }
+    expect(jsonBytes(input)).toBeLessThanOrEqual(CLAIM_PLACEMENT_MAX_BYTES);
+    // What no longer fits comes with the next claim; nothing is lost.
+    expect(input.remaining > 0).toBe(input.truncated);
+    console.log(
+      `placement claim with ${answers.length} answers: ${(jsonBytes(answers) / 1024).toFixed(1)} KB of ` +
+        `${(jsonBytes(input) / 1024).toFixed(1)} KB, ${input.processes.length} processes, ` +
+        `${input.remaining} more`,
+    );
+  }, 180_000);
 });
 
 describe.each(LANDSCAPES)('claim input of every model of %s', (landscape) => {

@@ -387,14 +387,20 @@ const compactAnswer = (a: CountingAnswer, max: number): ClaimAnswer => ({
  * length, the largest with which they fit, but never below
  * {@link CLAIM_ANSWER_MIN_CHARS}: every answer is listed, since one a claim
  * does not show would have its pairs judged again.
+ *
+ * @param longest no text or question is longer, whatever the budget leaves (a placement claim)
  */
 export function claimAnswers(
   answers: readonly CountingAnswer[],
   budget: number = CLAIM_ANSWER_BYTES,
+  longest: number = Infinity,
 ): ClaimAnswer[] {
   const cut = (max: number) => answers.map((a) => compactAnswer(a, max));
   const fits = (list: readonly ClaimAnswer[]) => jsonBytes(list) <= budget;
-  let over = Math.max(0, ...answers.map((a) => Math.max(a.question.length, a.text?.length ?? 0)));
+  let over = Math.min(
+    longest,
+    Math.max(0, ...answers.map((a) => Math.max(a.question.length, a.text?.length ?? 0))),
+  );
   const whole = cut(over);
   if (fits(whole) || over <= CLAIM_ANSWER_MIN_CHARS) return whole;
   let max = CLAIM_ANSWER_MIN_CHARS;

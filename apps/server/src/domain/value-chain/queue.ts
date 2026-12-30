@@ -30,6 +30,7 @@ import type {
   ValueChainRecord,
   ValueChainRevisionRecord,
 } from '../ports.ts';
+import { loadSubjectAnswers, type SubjectAnswers } from '../subject-answers.ts';
 import { loadChainState, type ChainState } from './chain-state.ts';
 import {
   chainInputDigest,
@@ -73,6 +74,15 @@ export interface DueInputs<F> {
   hashContext: InputHashContext;
   /** The current input hash of a process. */
   hashOf(processRef: string): string;
+  /**
+   * Whether a verdict still says why its process is open: its input is
+   * unchanged but for what people answered to open questions since its claim
+   * (M6 S7). Such a process is due, but until an agent has judged it with the
+   * answer, the doubt a person answered stays on their list.
+   */
+  verdictStands(
+    row: Pick<StoredPlacementInput, 'processRef' | 'inputHash' | 'shownAnswers'>,
+  ): boolean;
   /** Open processes, by ref. */
   open: string[];
   /** Due processes, by ref, with their input hashes. */
@@ -89,6 +99,8 @@ export interface PipelineInputs extends DueInputs<HeadFact> {
   facts: HeadFact[];
   /** Every relation of the project. */
   relations: RelationRecord[];
+  /** What people answered to open questions, on the head (M6 S7). */
+  answers: SubjectAnswers;
   /** The agent's last verdict per process. */
   rows: Map<string, StoredPlacementInput>;
 }
@@ -114,11 +126,13 @@ export function chainDigestOf(state: {
  * from its structure, live generations and head processes, its placements
  * with their histories, every head fact (in the order `facts.head` lists
  * them: a process's first start and end labels count), every relation (the
- * accepted ones give the neighbours) and the agent's last verdicts. The
- * write and claim paths call it over what they read
+ * accepted ones give the neighbours), the agent's last verdicts and what
+ * people answered to open questions. The write and claim paths call it over
+ * what they read
  * ({@link loadPipelineInputs}); a dry run (S2b follow-up) over the head and
  * over the would-be head.
  *
+ * @param answers the ids of the answers per process (`SubjectAnswers.idsByProcess`)
  * @param procedure the procedure placement claims name
  */
 export function pipelineInputs<F extends Pick<Fact, 'ref' | 'modelKey' | 'processId'> & OwnFact>(
@@ -135,6 +149,7 @@ export function pipelineInputs<F extends Pick<Fact, 'ref' | 'modelKey' | 'proces
   facts: readonly F[],
   relations: readonly Pick<RelationRecord, 'status' | 'fromRef' | 'toRef'>[],
   rows: ReadonlyMap<string, Pick<StoredPlacementInput, 'inputHash'>>,
+  answers: ReadonlyMap<string, readonly string[]>,
   procedure: DeclaredProcedure,
 ): DueInputs<F> {
   const byProcess = factsByProcess(facts);
@@ -150,6 +165,7 @@ export function pipelineInputs<F extends Pick<Fact, 'ref' | 'modelKey' | 'proces
     neighbours: acceptedNeighbours(relations, processOfRefs(facts)),
     acceptedSteps: acceptedSteps(placements, state.live),
     lastNonAgentSeq: lastNonAgentSeqs(placements, histories),
+    answers,
   };
   const memo = new Map<string, string>();
   const hashOf = (ref: string): string => {
@@ -166,7 +182,16 @@ export function pipelineInputs<F extends Pick<Fact, 'ref' | 'modelKey' | 'proces
     state.live,
   );
   const due = dueProcesses(open, new Map(open.map((ref) => [ref, hashOf(ref)])), rows);
-  return { byProcess, hashContext, hashOf, open, due };
+  return {
+    byProcess,
+    hashContext,
+    hashOf,
+    verdictStands: (row) =>
+      row.inputHash === hashOf(row.processRef) ||
+      row.inputHash === placementInputHash(hashContext, row.processRef, row.shownAnswers),
+    open,
+    due,
+  };
 }
 
 /**
@@ -190,14 +215,25 @@ export async function loadPipelineInputs(
   const rows = new Map(
     (await tx.placementInputs.forChain(projectId, state.chain.id)).map((r) => [r.processRef, r]),
   );
+  const answers = await loadSubjectAnswers(tx, projectId, { relations });
   return {
     state,
     placements,
     histories,
     facts,
     relations,
+    answers,
     rows,
-    ...pipelineInputs(state, placements, histories, facts, relations, rows, procedure),
+    ...pipelineInputs(
+      state,
+      placements,
+      histories,
+      facts,
+      relations,
+      rows,
+      answers.idsByProcess(),
+      procedure,
+    ),
   };
 }
 

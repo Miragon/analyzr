@@ -3345,6 +3345,7 @@ export type ClaimPlacementProcess = {
   }>;
   proposals: Array<ClaimPlacementProposal>;
   decisions: Array<ClaimPlacementDecision>;
+  answers?: Array<ClaimAnswer>;
   unsure?: {
     reason: string;
     kind?: UnsureKind;

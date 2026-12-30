@@ -275,8 +275,8 @@ const unsureWhy = {
  * whose endpoint is not `ok`), `waiting_for_clarification` (only held
  * placements), else `incorporated`. `due` counts the open processes whose
  * input changed since the agent's last verdict (the next task judges them);
- * `unsure` the open processes the agent was unsure about on their current
- * input. Neither changes the stage.
+ * `unsure` the open processes whose unsure verdict is `current`
+ * ({@link ValueChainUnsure}). Neither changes the stage.
  */
 export const ValueChainPipeline = z
   .object({
@@ -297,7 +297,7 @@ export const ValueChainPipeline = z
     heldItems: z.number().int().min(0),
     /** Open processes the next placement task judges. */
     due: z.number().int().min(0),
-    /** Open processes the agent was unsure about on their current input. */
+    /** Open processes with a `current` unsure verdict ({@link ValueChainUnsure}). */
     unsure: z.number().int().min(0),
   })
   .meta({ id: 'ValueChainPipeline', description: "Stage of the chain's placement pipeline." });
@@ -307,7 +307,9 @@ export type ValueChainPipeline = z.infer<typeof ValueChainPipeline>;
  * An open process the agent was unsure about ("Agent unsicher"): its reason,
  * since M6 S7 with the kind of doubt and the step it misses where it named
  * them, who said so and when; `current` while the process's input is
- * unchanged since (otherwise the next placement task judges it again).
+ * unchanged since (otherwise the next placement task judges it again), but
+ * for what people answered to open questions about it: the next task judges
+ * the process with the answer, and until then the doubt stands.
  */
 export const ValueChainUnsure = z
   .object({

@@ -589,9 +589,10 @@ export const analysisTask = pgTable(
     /** `placement` tasks: what the latest claim showed; cleared when the task leaves `claimed` unsubmitted. */
     placementClaim: jsonb().$type<PlacementClaim>(),
     /**
-     * The ids of the answers to open questions the latest claim showed (M6 S7),
-     * part of the basis of its judgements; `null` for none, so for every claim
-     * of a server from before. Cleared when the task leaves `claimed`
+     * `relations` tasks: the ids of the answers to open questions the latest
+     * claim showed (M6 S7), part of the basis of its judgements; `null` for
+     * none, so for every claim of a server from before (a placement claim
+     * keeps them per process, `placement_claim`). Cleared when the task leaves `claimed`
      * unsubmitted. No foreign keys, like `assignment`: answers are never deleted.
      */
     shownAnswers: jsonb().$type<string[]>(),

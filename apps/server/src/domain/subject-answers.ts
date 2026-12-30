@@ -125,6 +125,8 @@ interface HeldRow {
   processes: readonly string[];
   /** The refs whose pairs it touches. */
   ends: ReadonlySet<string>;
+  /** The processes it is about or whose elements it touches: whose placement it may bear on. */
+  places: ReadonlySet<string>;
 }
 
 const NOTHING: ReadonlySet<string> = new Set();
@@ -154,6 +156,8 @@ export class SubjectAnswers {
   private readonly rows = new Map<string, HeldRow>();
   /** By each ref the rows about relations touch. */
   private readonly rowsAt = new Map<string, HeldRow[]>();
+  /** By each process whose placement they may bear on, the rows of every kind. */
+  private readonly rowsOfProcess = new Map<string, HeldRow[]>();
 
   constructor(
     ix: FactsIndex | null,
@@ -167,12 +171,8 @@ export class SubjectAnswers {
         ix === null ? null : heldRow(ix, row, () => (links ??= linkFacts(ix, relations)));
       if (held === null) continue;
       this.rows.set(row.id, held);
-      if (held.placementOnly) continue;
-      for (const ref of held.ends) {
-        const at = this.rowsAt.get(ref);
-        if (at) at.push(held);
-        else this.rowsAt.set(ref, [held]);
-      }
+      for (const process of held.places) addTo(this.rowsOfProcess, process, held);
+      if (!held.placementOnly) for (const ref of held.ends) addTo(this.rowsAt, ref, held);
     }
     this.counting = countingOf(this.rows.values());
   }
@@ -214,9 +214,7 @@ export class SubjectAnswers {
    * of the answers that hold now, those given by then and not withdrawn yet.
    */
   touchedAt(pair: { from: string; to: string }, seq: number): boolean {
-    return this.rowsOf(pair).some(
-      (row) => row.answer.seq <= seq && (row.withdrawnSeq ?? Infinity) > seq,
-    );
+    return this.rowsOf(pair).some((row) => heldAt(row, seq));
   }
 
   /** The counting answers on elements, processes and pools of a model, none about the chain. */
@@ -240,16 +238,37 @@ export class SubjectAnswers {
     return [...shown].sort((a, b) => a.seq - b.seq);
   }
 
-  /** The counting answers on a process, its elements and the pools it talks to, of every kind. */
+  /**
+   * The counting answers on a process, its elements and the pools it talks to,
+   * of every kind: what a placement claim shows of it.
+   */
   ofProcess(processRef: string): CountingAnswer[] {
-    return countingOf(
-      [...this.rows.values()].filter(
-        (row) =>
-          row.processes.includes(processRef) ||
-          this.ix?.processOf(row.answer.subject) === processRef ||
-          [...row.ends].some((ref) => this.ix?.processOf(ref) === processRef),
-      ),
-    );
+    return countingOf(this.rowsOfProcess.get(processRef) ?? []);
+  }
+
+  /** The ids of {@link ofProcess} for every process that has some. */
+  idsByProcess(): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const process of this.rowsOfProcess.keys()) {
+      const ids = this.ofProcess(process).map((a) => a.id);
+      if (ids.length > 0) out.set(process, ids);
+    }
+    return out;
+  }
+
+  /** The processes whose placement these rows may bear on, also of a mark that was withdrawn. */
+  processesOf(ids: Iterable<string>): Set<string> {
+    return new Set([...ids].flatMap((id) => [...(this.rows.get(id)?.places ?? [])]));
+  }
+
+  /** {@link touching} for a process: a counting answer bears on its placement. */
+  touchingProcess(processRef: string): boolean {
+    return (this.rowsOfProcess.get(processRef) ?? []).some((row) => row.withdrawnSeq === null);
+  }
+
+  /** {@link touchedAt} for a process. */
+  processTouchedAt(processRef: string, seq: number): boolean {
+    return (this.rowsOfProcess.get(processRef) ?? []).some((row) => heldAt(row, seq));
   }
 
   /**
@@ -346,6 +365,16 @@ export class SubjectAnswers {
 
 const modelOf = (ref: string): string => parseRef(ref).modelKey;
 
+function addTo<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
+/** Whether a row counted at a seq: given by then and not withdrawn yet. */
+const heldAt = ({ answer, withdrawnSeq }: HeldRow, seq: number): boolean =>
+  answer.seq <= seq && (withdrawnSeq ?? Infinity) > seq;
+
 const showed = (view: ClaimView | undefined, id: string): boolean =>
   view?.shownAnswers?.includes(id) ?? false;
 
@@ -381,6 +410,7 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
         ? [...ix.processes.values()].filter((p) => p.info.processId === own.info.processId)
         : [own];
   const flows = ix.isBlackBox(row.subjectId) ? ix.boxFlows(row.subjectId) : [];
+  const inside = flows.flatMap((f) => f.anchor ?? []);
   return {
     answer: {
       id: row.id,
@@ -395,11 +425,12 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
     withdrawnSeq: row.withdrawal?.seq ?? null,
     placementOnly: PLACEMENT_ONLY.has(questionKind),
     processes: processes.map((p) => p.ref),
-    ends: new Set([
-      row.subjectId,
-      ...processes.flatMap((p) => [...p.refs]),
-      ...flows.flatMap((f) => f.anchor ?? []),
-    ]),
+    ends: new Set([row.subjectId, ...processes.flatMap((p) => [...p.refs]), ...inside]),
+    places: new Set(
+      own === undefined
+        ? [row.subjectId, ...inside].flatMap((ref) => ix.processOf(ref) ?? [])
+        : processes.map((p) => p.ref),
+    ),
   };
 }
 

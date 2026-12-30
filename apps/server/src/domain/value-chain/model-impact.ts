@@ -28,7 +28,8 @@
  * else a task is queued when an open process is due. Due-ness comes from
  * {@link pipelineInputs} over the head and over the would-be head (its
  * facts, the relations the write leaves, the placements and histories after
- * the rule tier, the agent's verdicts as stored). While an agent holds the
+ * the rule tier, the agent's verdicts as stored, and the answers to open
+ * questions that still hold on it). While an agent holds the
  * task, the processes its claim shows count as judged on the input the
  * claim showed (its submission records those verdicts): `due` is what its
  * follow-up then offers, and a process the write changes under the claim is
@@ -56,6 +57,7 @@ import type {
   StoredPlacementAssertion,
   StoredPlacementInput,
 } from '../ports.ts';
+import type { SubjectAnswers } from '../subject-answers.ts';
 import {
   derivedPlacementState,
   endpointsOf,
@@ -95,10 +97,11 @@ export interface ChainRead {
   rulesPrincipalId: PrincipalId;
 }
 
-/** A head as the pipeline sees it: its facts and its relations. */
+/** A head as the pipeline sees it: its facts, its relations and the answers that hold on it. */
 export interface ChainSide {
   projectFacts: Pick<ProjectFacts, 'models'>;
   relations: readonly Pick<RelationRecord, 'status' | 'fromRef' | 'toRef'>[];
+  answers: Pick<SubjectAnswers, 'idsByProcess'>;
 }
 
 export interface PlacementImpactInput extends ChainRead {
@@ -158,6 +161,7 @@ function dueOf(
     facts,
     side.relations,
     verdicts,
+    side.answers.idsByProcess(),
     input.procedure,
   );
 }

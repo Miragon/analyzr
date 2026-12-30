@@ -361,7 +361,16 @@ export interface PlacementClaim {
   truncated: boolean;
   remaining: number;
   /** Each process with its input hash and `processInputDigest` (the `process_hash` basis). */
-  processes: { process: string; inputHash: string; processDigest: string }[];
+  processes: {
+    process: string;
+    inputHash: string;
+    processDigest: string;
+    /**
+     * The ids of the answers to open questions the claim showed on it (M6 S7); absent for none,
+     * and in claims from before.
+     */
+    answers?: readonly string[];
+  }[];
 }
 
 /** The lease of a task (CONCEPT §3 "Claim and lease"). */
@@ -378,8 +387,9 @@ interface TaskLease {
   /** Seq of the latest `analysis.claimed` event: the state the claim input shows. */
   claimedSeq: number | null;
   /**
-   * The answers to open questions the latest claim showed ({@link ClaimView});
-   * `null` for none, and after a release or cancel.
+   * The answers to open questions the latest relations claim showed
+   * ({@link ClaimView}); `null` for none, and after a release or cancel. A
+   * placement claim keeps them per process ({@link PlacementClaim}).
    */
   shownAnswers: readonly string[] | null;
   /**
@@ -1167,6 +1177,11 @@ export interface PlacementInputRecord {
 /** A `placement_input` row as read back, with the agent's handle. */
 export interface StoredPlacementInput extends PlacementInputRecord {
   handle: string;
+  /**
+   * The answers to open questions its own claim showed on the process (M6
+   * S7, {@link PlacementClaim}); none for an ad-hoc proposal.
+   */
+  shownAnswers: readonly string[];
   createdAt: Date;
   updatedAt: Date;
 }

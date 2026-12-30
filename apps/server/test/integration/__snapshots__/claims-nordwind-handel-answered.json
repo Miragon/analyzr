@@ -30,5 +30,5 @@
   "relations service/returns": "8310b5f0a12f3427eb503caa4841dcd1fa4027f59d76c8070fcd62ed501755d0",
   "relations vertrieb/marketplace-order-import": "a7c4d0f91f74b74871de768fef740aed714428a5e96daf64455717dfeb8266c9",
   "relations vertrieb/order-handling": "a2372fb1723f2eb889d3d4dcb8d26caec1a58b5a60a250232e0b06ee33e94e30",
-  "placement 0": "7382fdcf35b246e9c464b0b3b6bd2bb1371089391e10fad3c25a17757e282300"
+  "placement 0": "d8920f751b4fb717ffc2bf5dc644c85f4b46c24a3798c1725655aab00ddbc219"
 }

@@ -672,6 +672,7 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
       ordered,
       [],
       new Map(),
+      new Map(),
       procedure,
     );
     const chainInput = {
