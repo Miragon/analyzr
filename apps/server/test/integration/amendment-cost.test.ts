@@ -22,6 +22,7 @@ import {
   type ClaimedRelationsAnalysis,
   type CreatedAgentToken,
   type PutModelDryRunResult,
+  type OpenQuestionPage,
   type RelationPage,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
@@ -268,6 +269,20 @@ describe('the amendment cost', () => {
     expect((await post((p, init) => t.asOwner(p, init), path, note)).status).toBe(201);
     expect(await cost()).toBe(before - 1);
     // Judged with the note, the pair is one the amendment would cost again.
+    await judge(await claimCaller());
+    expect(await cost()).toBe(before);
+    // An answer about the whole process has all its judged pairs wait: none is left to cost (S7).
+    const questions = (await (
+      await t.asOwner(`${API}/open-questions?limit=200&modelKey=${AUFTRAG_KEY}`)
+    ).json()) as OpenQuestionPage;
+    const about = questions.items.find(
+      (q) => q.subject.type === 'process' && q.subject.id.startsWith(`${AUFTRAG_KEY}#`),
+    );
+    const answer = `${API}/open-questions/${about?.id ?? ''}/answers`;
+    const said = { text: 'Nimmt die Aufträge des Onlineshops an.' };
+    const res = await post((p, init) => t.asOwner(p, init), answer, said);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(await cost()).toBe(0);
     await judge(await claimCaller());
     expect(await cost()).toBe(before);
   });

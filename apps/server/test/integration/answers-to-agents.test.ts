@@ -15,6 +15,7 @@ import type {
   ClaimInput,
   OpenQuestionActionResult,
   OpenQuestionPage,
+  PutModelDryRunResult,
   SaveAutoAcceptRuleResult,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
@@ -26,7 +27,9 @@ import {
   MESSAGE,
   PairFixture,
   RECEIVER,
+  RECEIVER_XML,
   SENDER,
+  SENDER_XML,
   TRIGGER,
   json,
   judgedOf,
@@ -143,6 +146,70 @@ describe('an answer about an element', () => {
     ]);
     expect((await t.putModel(f.key, SENDER, renamed)).status).toBe(200);
     expect(answersOf((await f.claim(agent, SENDER)).input)).toEqual([]);
+  });
+});
+
+describe('what is counted beforehand', () => {
+  /** The pairs the dry run of an upload says its tasks will have, and the models queued. */
+  async function dryRun(f: PairFixture, key: string, xml: string) {
+    const { impact } = await json<PutModelDryRunResult>(
+      await f.owner(`${f.base}/models/by-key/${encodeURIComponent(key)}?dryRun=true`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/xml' },
+        body: xml,
+      }),
+    );
+    return impact.relationsTasks;
+  }
+  /** What the claims of all open tasks are assigned, together. */
+  async function assigned(f: PairFixture, agent: Caller): Promise<string[]> {
+    const pairs = new Set<string>();
+    for (const c of await claim(agent, { projectId: f.key, max: 5 })) {
+      for (const p of await f.assignment(c)) pairs.add(p);
+    }
+    return [...pairs].sort();
+  }
+
+  it('an upload’s dry run, the summary and the claims name the same pairs, answers included', async () => {
+    const f = await create('counted');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    // Nothing changes: nothing to do, until somebody says something about the trigger's end.
+    expect(await dryRun(f, RECEIVER, RECEIVER_XML)).toMatchObject({ pairs: 0 });
+    await f.answer('missing-info', TRIGGER.from, 'Das macht die Nachtschicht.');
+    expect(await f.pairsToJudge()).toBe(1);
+
+    // An upload that ends the answer with its element: the message is judged again as well.
+    const renamed = process('Process_Send', 'Versand', [
+      { kind: 'msg_throw', id: 'Event_Sent', name: 'Ware versandt', ref: 'WareVersandt' },
+      { kind: 'evt_end', id: 'End_Done', name: 'Auftrag erledigt', doc: 'Nachts.' },
+    ]);
+    const tasks = await dryRun(f, SENDER, renamed);
+    expect((await t.putModel(f.key, SENDER, renamed)).status).toBe(200);
+    expect(await f.pairsToJudge()).toBe(tasks.pairs);
+    const pairs = await assigned(f, agent);
+    expect(pairs).toEqual([keyOf(MESSAGE), keyOf(TRIGGER)].sort());
+    expect(tasks.pairs).toBe(pairs.length);
+  });
+
+  it('an upload that brings back what an answer was about counts the pairs it touches', async () => {
+    const f = await create('reverted');
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    await f.answer('missing-info', TRIGGER.from, 'Das macht die Nachtschicht.');
+    // Another name: the answer is about an element that is gone, all pairs are judged on new facts.
+    const other = SENDER_XML.replace('Auftrag erledigt', 'Ware ist weg');
+    expect((await t.putModel(f.key, SENDER, other)).status).toBe(200);
+
+    const back = await dryRun(f, SENDER, SENDER_XML);
+    expect((await t.putModel(f.key, SENDER, SENDER_XML)).status).toBe(200);
+    expect(await f.pairsToJudge()).toBe(back.pairs);
+    const [task] = await claim(agent, { projectId: f.key, modelKey: SENDER });
+    if (!task) throw new Error('the upload queued the sender');
+    expect(answersOf(task.input)).toEqual([`${TRIGGER.from} Das macht die Nachtschicht.`]);
+    // The message stays as judged before the detour; the trigger was judged without the answer.
+    expect(await f.assignment(task)).toEqual([keyOf(TRIGGER)]);
+    expect(back.pairs).toBe(1);
   });
 });
 

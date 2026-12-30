@@ -20,6 +20,7 @@ import {
   type ClaimInput,
   type FindingList,
   type Landscape,
+  type OpenQuestionPage,
   type ProjectSummary,
   type PutModelDryRunResult,
   type TypedPair,
@@ -289,5 +290,69 @@ describe('an amendment’s cost on a fan-out of short names (blind review 12)', 
     expect(again.length).toBeGreaterThan(0);
     expect(again.length).toBeLessThanOrEqual(CLAIM_PAIRS);
     expect(dry.cost.pairsToRejudge).toBe(again.length);
+  });
+});
+
+describe('an answer about a process with more pairs than a claim names (M6 S7)', () => {
+  it('brings each model one task that shows it, and what is left out brings no further one', async () => {
+    const key = 'fan-answer';
+    await t.createProject(key);
+    for (const modelKey of [SENDER, RECEIVER]) {
+      const spec = shortSpecs[modelKey];
+      if (!spec) throw new Error(modelKey);
+      expect((await t.putModel(key, modelKey, fakeBpmn(spec))).status).toBe(201);
+    }
+    const caller = asAgent(
+      t,
+      (await t.createToken(key, ['analyzr:read', 'analyzr:propose'])).secret,
+    );
+    const judged = new Set<string>();
+    const judge = async (modelKey: string): Promise<ClaimInput> => {
+      const [task] = await claim(caller, { projectId: key, modelKey });
+      if (!task) throw new Error(`no task for ${modelKey}`);
+      const pairs = await assignmentOf(task.taskId);
+      expect(pairs.length).toBeGreaterThan(0);
+      for (const p of pairs) judged.add(keyOf(p));
+      await submit(caller, task.taskId, {
+        ...submission(task, []),
+        noLinks: pairs.map((p) => ({ ...p, reason: 'no-evidence: nicht verbunden' })),
+      });
+      return task.input;
+    };
+    const waiting = async () => {
+      const r = await database.db.execute(sql`
+        SELECT m.key FROM analysis_task x JOIN model m ON m.id = x.model_id
+        JOIN project p ON p.id = x.project_id
+        WHERE p.key = ${key} AND x.kind = 'relations' AND x.state IN ('queued', 'claimed')
+        ORDER BY m.key`);
+      return (r.rows as { key: string }[]).map((row) => row.key);
+    };
+    for (const modelKey of [SENDER, RECEIVER]) await judge(modelKey);
+    expect(await waiting()).toEqual([]);
+    expect(judged.size).toBeGreaterThan(CLAIM_PAIRS);
+
+    // Every judged pair ends in the receiver's process: more than one claim takes.
+    const process = `${RECEIVER}#${shortSpecs[RECEIVER]?.processes[0]?.id ?? ''}`;
+    const { items } = await json<OpenQuestionPage>(
+      `/api/v1/projects/${key}/open-questions?limit=200&modelKey=${encodeURIComponent(RECEIVER)}`,
+    );
+    const question = items.find(
+      (q) => q.kind === 'undocumented-process' && q.subject.id === process,
+    );
+    const res = await t.asOwner(
+      `/api/v1/projects/${key}/open-questions/${question?.id ?? ''}/answers`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Nimmt an, was die andere Seite schickt.' }),
+      },
+    );
+    expect(res.status, await res.text()).toBe(201);
+    expect(await waiting()).toEqual([SENDER, RECEIVER]);
+    for (const modelKey of [SENDER, RECEIVER]) {
+      expect((await judge(modelKey)).answers?.map((a) => a.subject)).toEqual([process]);
+    }
+    // Pairs judged without the answer are left, as a finding: they come up with the next analysis.
+    expect(await waiting()).toEqual([]);
   });
 });
