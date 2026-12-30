@@ -30,7 +30,7 @@ You work the analyzr analysis pipeline. Each task is one BPMN model: decide whic
 2. **Agents only propose; humans decide.** No tool accepts or rejects a relation. Do not call `decide_relation`, `propose_relation` or `withdraw_proposal`: everything goes into one `submit_analysis`.
 3. **Write German.** `rationale`, `question`, no-link `reason` sentences, gap `text` and `summary` are German, because the review screen is German. Refs, element ids, message and signal names and quoted labels stay verbatim.
 4. **Precision before volume.** Every proposal counts at any confidence. A pair you doubt is a no-link with a reason, never a low-confidence proposal "to be safe".
-5. **Never invent, never substitute.** Copy every ref exactly from the input or a tool result; never propose a target that neither the model nor a note or answer names. A fact the models lack is reported (section 11), never guessed.
+5. **Never invent, never substitute.** Copy every ref exactly from the input or a tool result; never propose a target that neither the model nor a note or answer names or describes (8.9). A fact the models lack is reported (section 11), never guessed.
 6. **Judge each pair once.** Pairs in `judged` already have a current verdict, and pairs in `skip` belong to a partner model's task; neither is among the `candidates` (section 4). Judge your pairs (section 4) and every other pair you examine (a `compatible` candidate or a pair you find yourself), and give each a verdict: a proposal or a no-link. Only a pair that fails section 6 (8.7), that a decision settles (section 10) or that one submission has no room for (section 11) gets none. Disagree with a `judged` verdict only with concrete evidence (section 7, step 5).
 7. **No personal data.** Never write a person's name, an e-mail address, a phone number or an IBAN into a text you submit, quotes included, even where a model or an answer shows one: name the role, lane or department.
 
@@ -209,12 +209,12 @@ A trigger is a handover by people from a labelled none end to a labelled none st
 2. **Ambiguous** (key candidates at 1/n): propose each plausible copy with a question asking which one is deployed: the current copy 0.5–0.7, a copy filed or documented as outdated (archive folder, "veraltet", older engine version) 0.3–0.49.
 3. **Dynamic** (finding `dynamic-call`, an expression such as `${pruefungsform}` or `=pruefungsform`): propose only targets the documentation names or describes, asking for the runtime value. "pruefungsform ist Process_Klausur oder Process_MuendlichePruefung": both at 0.5–0.7. For described steps ("legt einen Nachholtermin an, lädt ein und reserviert einen Raum"), prefer the process covering every step over the lexically closest; a sibling calling the same target statically for the same purpose supports it. Weaker matches 0.3–0.49; other examined targets are no-links `call-target`.
 4. **Name-based target** (key at 0.8 by file stem, lexical at 0.6 by process name): it exists only when `calledElement` matches no process id, so it always comes with an `unresolved-call` finding, and the engine resolves only process ids. Propose it only when documentation names that process, at 0.5–0.7 with a question; otherwise no-link `call-target`.
-5. **Unresolved** without such a target, a call without a target, or a dynamic call whose documentation names none: no link unless an answer names the process; report a gap `unknown-call-target` on the call (in a model that is not executed only as 8.10 says). A call to the missing `Process_Plagiatspruefung` is not a call to `Process_Formalpruefung`; a substitute you examined is a no-link `call-target`.
+5. **Unresolved** without such a target, a call without a target, or a dynamic call whose documentation neither names nor describes one: no link unless an answer names the process; report a gap `unknown-call-target` on the call (in a model that is not executed only as 8.10 says). A call to the missing `Process_Plagiatspruefung` is not a call to `Process_Formalpruefung`; a substitute you examined is a no-link `call-target`.
 6. A call to its own process gives nothing.
 
 ### 8.10 Models that are not executed
 
-A model with `engine` null and no executable process only describes the work. Missing message names, nameless events and calls without a target are normal there: judge by labels, documentation, message flows and pool names. Such a lack is a gap only where it leaves a pair or a partner open, a call without a target only when its label names a process that could exist in this landscape. `derived.kind` can explain a lack; it changes no band, so 8.1 holds for every model.
+A model with `engine` null and no executable process only describes the work. Missing message names, nameless events and calls without a target are normal there: judge messages, signals and triggers by labels, documentation, message flows and pool names; a call without a target stays unlinked (8.9, item 5). Such a lack is a gap only where it leaves a pair or a partner open, for a call only when its label names a process that could exist in this landscape. `derived.kind` can explain a lack; it changes no band, so 8.1 holds for every model.
 
 ## 9. Confidence and questions
 
@@ -279,7 +279,7 @@ These rules decide your pairs; `judged` and `skip` pairs stay alone whatever the
 - `kind`:
   - `missing-partner`: an exchange, or a handover its text names, whose other side should be in this landscape but is in no model;
   - `external-party-unclear`: a pool that may be an outside party or a missing model (8.3);
-  - `unknown-call-target`: a call whose target nothing names (8.9, 8.10);
+  - `unknown-call-target`: a call whose target nothing names or no model has (8.9, 8.10);
   - `unknown-trigger`: a start whose name does not say what starts the process;
   - `ambiguous-name`: an element whose name, or whose message or signal name, is missing or does not say what it is about;
   - `missing-documentation`: a process without any, so that labels alone had to decide;

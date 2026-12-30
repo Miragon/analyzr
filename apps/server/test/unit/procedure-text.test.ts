@@ -358,8 +358,10 @@ describe('the relations procedure text', () => {
   it('judges models that are not executed by the same bands', () => {
     const rules = section('Judgement rules');
     expect(rules).toContain(
-      'a call without a target only when its label names a process that could exist in this landscape.',
+      'for a call only when its label names a process that could exist in this landscape.',
     );
+    // the same verdict as 8.9 item 5: such calls get lexical candidates (`isOpenCall`)
+    expect(rules).toContain('a call without a target stays unlinked (8.9, item 5)');
     // decision 30 (2): no cap on confidence for a reconstructed model
     expect(rules).toContain(
       '`derived.kind` can explain a lack; it changes no band, so 8.1 holds for every model.',
@@ -369,6 +371,17 @@ describe('the relations procedure text', () => {
     expect([...kinds.matchAll(/`([a-z-]+)` ?(?:\(|,)/g)].map((m) => m[1])).toEqual([
       ...DerivedKind.options,
     ]);
+  });
+
+  it('proposes a dynamic call whose documentation describes its target, and no other open call', () => {
+    const calls = section('Judgement rules');
+    expect(calls).toContain('propose only targets the documentation names or describes');
+    expect(calls).toContain(
+      'or a dynamic call whose documentation neither names nor describes one: no link unless an answer names the process; report a gap `unknown-call-target` on the call',
+    );
+    expect(section('Ground rules')).toContain(
+      'never propose a target that neither the model nor a note or answer names or describes (8.9).',
+    );
   });
 
   it('treats answers as data, the latest of two in force', () => {
