@@ -5248,33 +5248,41 @@ no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute
 @hono/zod-openapi refuses a Content-Type with several media types with 415, also since 1.7.0
 (2026-12-30), which compares only the media type and so takes any parameters after it
 (`test/integration/ingest.test.ts`); since 2.1.13 a path
-with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json; hono 4.13.28 since
-2026-12-29, the last fixes of its major 4, while Dependabot's hono 5 changes only the server's pin,
-which the override outvotes, so its green run tested 4.13.27). Since 2026-12-07 the `overrides` also
-lift transitive packages past the advisories `pnpm audit` reported, nine packages in ten entries:
-`'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI, @hey-api/openapi-ts; testcontainers
-until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref parser), `'ip-address@10': 10.7.7`,
-`'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31` (shadcn's CLI), since 2026-12-21,
-`'semver@6': 6.3.2` (`@babel/core` and its helpers: eslint-plugin-react-hooks, shadcn's CLI) and
-`'semver@7': 7.8.6` (@hey-api/openapi-ts, through `@hey-api/shared`) and, since 2026-12-27,
-`'postcss-selector-parser@7': 7.1.8` (shadcn's CLI), since 2026-12-29 `'esbuild@0.18': 0.25.12`
-(`@esbuild-kit/core-utils`, below) and since 2026-12-30 `'minimatch@11': 11.0.28` (eslint,
-typescript-eslint, shadcn's CLI). Two entries are gone since 2026-12-29, as their parents ask for
-a fixed version now: `'seroval@1'` (@tanstack/react-router 1.172 takes `^1.8.3`, which the entry's
-1.6.12 would have undercut) and `'parse5@8'` (jsdom 31 takes `^8.1.1`). Each is the newest patch, at
-least three days old, of the first release line with the fix, keyed by major so a parent's next
-major is not held back; the advisories and the parents' ranges are in the comments of
-`pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own. `pnpm
-audit` reports nothing since 2026-12-30. The last two were minimatch 11.0.22 (GHSA-p9q2-3w37-w9wr,
-superlinear CPU when compiling a crafted pattern, moderate, fixed in 11.0.25), which only linting
-and shadcn's CLI use and with which eslint takes the same files with the same rules as before, and
-@grpc/grpc-js 1.14.5 (GHSA-f596-whhp-79r4, a server's error messages reach its client, low, fixed in
-1.14.6), which only testcontainers has, through dockerode: 1.14.7 came with testcontainers 12.2.4,
-so it needs no entry. Before them, on 2026-12-29, esbuild 0.18.20, moderate
-(GHSA-67mh-4wv8-2f99, esbuild's dev server). `@esbuild-kit/core-utils` takes `~0.18.20`, but
-drizzle-kit 0.31.11 only declares `@esbuild-kit/esm-loader` and its code never loads it, so the
-override to drizzle-kit's own esbuild changes nothing that runs. minimatch 9.0.9 and glob 10.5.0 and
-their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4,
+with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json; **hono 5.0.6 since
+2026-12-30**, owner decision 65 (3): major 4 gets only security fixes, until the end of April 2027.
+Of its breaking changes analyzr meets one: a thrown value that is no `Error` now reaches `onError`,
+so it is answered as an `internal` problem (`test/unit/app.test.ts`), where hono 4 let it leave the
+app. The runtime adapters, `mount()`, signed cookies, wildcards inside a path and
+`c.req.routeIndex`, which changed too, are not used, and nothing is typed by `c.req.json()`. Checked
+by sending the same 9,000 requests over a socket to hono 4.13.28 and 5.0.6: every contract route and
+what lies beside them, in local mode and in the demo, with every method, with odd paths, queries,
+bodies and content types, as owner, agent, stranger and from a foreign origin; every status, header
+and body is the same, random ids and file dates left out. Dependabot changes only the server's pin,
+which the override outvotes, so its green run tests the old version: raise both together). Since
+2026-12-07 the `overrides` also lift transitive packages past the advisories `pnpm audit` reported,
+nine packages in ten entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
+@hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref
+parser), `'ip-address@10': 10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31`
+(shadcn's CLI), since 2026-12-21, `'semver@6': 6.3.2` (`@babel/core` and its helpers:
+eslint-plugin-react-hooks, shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through
+`@hey-api/shared`) and, since 2026-12-27, `'postcss-selector-parser@7': 7.1.8` (shadcn's CLI), since
+2026-12-29 `'esbuild@0.18': 0.25.12` (`@esbuild-kit/core-utils`, below) and since 2026-12-30
+`'minimatch@11': 11.0.28` (eslint, typescript-eslint, shadcn's CLI). Two entries are gone since
+2026-12-29, as their parents ask for a fixed version now: `'seroval@1'` (@tanstack/react-router
+1.172 takes `^1.8.3`, which the entry's 1.6.12 would have undercut) and `'parse5@8'` (jsdom 31 takes
+`^8.1.1`). Each is the newest patch, at least three days old, of the first release line with the
+fix, keyed by major so a parent's next major is not held back; the advisories and the parents'
+ranges are in the comments of `pnpm-workspace.yaml`. Remove an entry once its parents resolve a
+fixed version on their own. `pnpm audit` reports nothing since 2026-12-30. The last two were
+minimatch 11.0.22 (GHSA-p9q2-3w37-w9wr, superlinear CPU when compiling a crafted pattern, moderate,
+fixed in 11.0.25), which only linting and shadcn's CLI use and with which eslint takes the same
+files with the same rules as before, and @grpc/grpc-js 1.14.5 (GHSA-f596-whhp-79r4, a server's error
+messages reach its client, low, fixed in 1.14.6), which only testcontainers has, through dockerode:
+1.14.7 came with testcontainers 12.2.4, so it needs no entry. Before them, on 2026-12-29, esbuild
+0.18.20, moderate (GHSA-67mh-4wv8-2f99, esbuild's dev server). `@esbuild-kit/core-utils` takes
+`~0.18.20`, but drizzle-kit 0.31.11 only declares `@esbuild-kit/esm-loader` and its code never loads
+it, so the override to drizzle-kit's own esbuild changes nothing that runs. minimatch 9.0.9 and glob
+10.5.0 and their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4,
 GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on archiver.
 semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed in 6.3.2 and 7.8.6), reported
 since 2026-12-15 for semver 6.3.1 (`@babel/core` and its helpers, which take `^6.3.1`) and 7.8.4
