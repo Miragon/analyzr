@@ -141,8 +141,11 @@ cumulative variants an endpoint without a partner by name gets one pool
 say what an element was and sometimes whom it calls (`Call_Mahnwesen`), so an
 agent that is to read a variant gets neutral ids: `src/variant-landscape.ts write`
 writes one as a landscape of its own, with ids as bpmn-js gives them, for a live
-run (docs/M3-LIVE-RUNS.md step 6c), `boxes` counts what a run made of the ends
-the models only hint at, and no holdout can be written. Per variant (and the unchanged models) and per relation
+run (docs/M3-LIVE-RUNS.md step 6c), on request without every third model
+(`--part`) or without documentation (`--no-docs`). Its recordings go to a
+directory of their own (`--out`), since eval:replay scores only landscapes the
+corpus has. `boxes` counts what a run made of the ends the models only hint at.
+Neither takes a holdout. Per variant (and the unchanged models) and per relation
 type it reports must_link coverage among rules ∪ candidates (the
 eval:candidates metric), within key/lexical candidates and within the rule
 tier, the rule tier's acceptances with their precision and how many decision

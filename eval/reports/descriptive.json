@@ -334,7 +334,7 @@
             "compatible": 1566
           },
           "claim": {
-            "meanBytes": 38261,
+            "meanBytes": 38592,
             "maxBytes": 72439,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
@@ -470,7 +470,7 @@
             "compatible": 1566
           },
           "claim": {
-            "meanBytes": 39436,
+            "meanBytes": 39768,
             "maxBytes": 74386,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
@@ -606,8 +606,8 @@
             "compatible": 1072
           },
           "claim": {
-            "meanBytes": 29455,
-            "maxBytes": 55631,
+            "meanBytes": 30363,
+            "maxBytes": 57261,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -742,8 +742,8 @@
             "compatible": 1072
           },
           "claim": {
-            "meanBytes": 25777,
-            "maxBytes": 49159,
+            "meanBytes": 26637,
+            "maxBytes": 50789,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -878,8 +878,8 @@
             "compatible": 1397
           },
           "claim": {
-            "meanBytes": 36268,
-            "maxBytes": 67704,
+            "meanBytes": 37158,
+            "maxBytes": 71406,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },

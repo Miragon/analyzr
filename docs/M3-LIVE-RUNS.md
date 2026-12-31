@@ -773,9 +773,12 @@ The landscape is not committed, it is written from the corpus:
 ```sh
 node eval/tools/src/variant-landscape.ts write nordwind-handel own-words /tmp/drawn          # 31 models
 node eval/tools/src/variant-landscape.ts write nordwind-handel own-words /tmp/drawn --part   # 21 of them
+node eval/tools/src/variant-landscape.ts write nordwind-handel own-words /tmp/drawn --no-docs
 ```
 
-Seed it like the gap landscape, with `LANDSCAPE=nordwind-handel-own-words` (or `…-own-words-part`),
+`--part` leaves out every third model, so some ends stand for a process nobody uploaded; `--no-docs`
+leaves out every documentation, which the corpus has more of than most drawings. Seed it like the
+gap landscape, with `LANDSCAPE=nordwind-handel-own-words` (or `…-own-words-part`, `…-no-docs`),
 `--corpus /tmp/drawn` and a key of the dev landscape, since the key must not tell here either; the
 agent works as ever. Then score it, keeping the recording out of the repository:
 
@@ -788,6 +791,7 @@ node eval/tools/src/variant-landscape.ts boxes "/tmp/drawn/$LANDSCAPE" /tmp/draw
 the right link, only a wrong one or none, and how many that stand for nothing were linked anyway.
 The live gate stays incomplete, since no earlier version has a run there. The variants never take
 the holdout.
+
 ## 7. Review the proposals (optional)
 
 Once the run is recorded, its proposals wait in the run project's „Relationen › Zu prüfen“:

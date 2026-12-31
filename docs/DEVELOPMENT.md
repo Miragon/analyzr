@@ -970,7 +970,7 @@ against the tool schemas.
 | `get_model_xml` | `projectId`, `modelKey`, `revisionId?`, `offset?`, `maxChars?` (≤ 100,000) | the verbatim BPMN of the head (or a revision) in pages |
 | `get_relations` | `projectId`, `modelKey?`, `type?`, `status?`, `tier?`, `cursor?`, `limit?` | relations with status, tier, confidence and endpoint state |
 | `which_processes_use` | `projectId`, `kind` (`message`, `signal`, `call`, `data_store`), `name` | who throws/catches a message or signal (names match like the key tier: case, umlauts, punctuation and word separators ignored), calls/defines a process id (exact), uses a data store (normalized name) |
-| `find_unlinked_events` | `projectId`, `modelKey?`, `kinds?` | message/signal events, tasks with a message flow to (`msg_throw`) or from (`msg_catch`) a pool without a process (since facts v2's step 4) and labelled none start/end events that no live relation touches |
+| `find_unlinked_events` | `projectId`, `modelKey?`, `kinds?` | message/signal events, tasks with a message flow to (`msg_throw`) or from (`msg_catch`) a pool without a process (since facts v2's step 4, with the pools' names in `sendsTo` and `receivesFrom` for the side that has no relation yet) and labelled none start/end events that no live relation touches |
 | `impact_of` (M5 S7) | `projectId`, `process`, `direction?` (`dependents`, the default, or `dependencies`), `depth?` (1–10, default 3), `include?` (`open`, the default, or `accepted`) | what a change of the process can affect, or what it depends on: the body of `GET …/network/impact` ([below](#process-network-over-rest-m5-s3)) |
 | `trace_landscape_path` (M5 S7) | `projectId`, `from`, `to`, `maxHops?` (1–10, default 6), `include?` | the shortest end-to-end paths, at most 10, or a hint why there is none: the body of `GET …/network/paths` |
 | `get_procedure` | `id` (default `analyzr-relations`; the file names `relations` and `placements` work too) | `id`, `version`, `title`, `status` and the text of the procedure: `analyzr-relations@0.4.0` or `analyzr-placements@0.2.0`, both `released` ([below](#the-relations-procedure-m3)) |
@@ -1098,15 +1098,17 @@ over the model's endpoints round by round, each endpoint's best first, endpoints
 to judge (basis `rule`, `key`, `lexical`) at most what fits in `CLAIM_PAIR_BYTES` (400,000) of the
 input, shared out the same way (`claimPairs` in `domain/claim-pairs.ts`, `claimPairQuota` of
 `@analyzr/relations`, the bytes of the tuples and of the partner and process entries as
-`renderClaimInput` writes them), the rest named by the model's finding `claim-bound`; the optional
-`bounds` says how many it left out (`compatibleOmitted`, `pairsOmitted`) and what the candidate
-pass's partner bound left out of the model (`candidates`: `bounded` with the endpoints and partners,
-or `unavailable` with its reason and no candidates but the pairs of `again`)), the partner endpoints
-they name (keyed by ref), and the non-obsolete relations touching the model with the human decision
-(reason, hold note, question, label), an agent's open question and the notes, sorted by type, `from`
-and `to` since owner decision 27 (before, they came in the database's physical row order, which
-updates and vacuum move). M3 added four optional parts, judge each pair once two more and M6 S7
-four, so older inputs still parse and the format stays `analyzr-claim/1`:
+`renderClaimInput` writes them), the relations first, then the pairs of stated ends, then those of
+ends a model only hints at (`claimPairTier`, M6 §3.12), the rest named by the model's finding
+`claim-bound`; the optional `bounds` says how many it left out (`compatibleOmitted`, `pairsOmitted`)
+and what the candidate pass's partner bound left out of the model (`candidates`: `bounded` with the
+endpoints and partners, or `unavailable` with its reason and no candidates but the pairs of
+`again`)), the partner endpoints they name (keyed by ref), and the non-obsolete relations touching
+the model with the human decision (reason, hold note, question, label), an agent's open question and
+the notes, sorted by type, `from` and `to` since owner decision 27 (before, they came in the
+database's physical row order, which updates and vacuum move). M3 added four optional parts, judge
+each pair once two more and M6 S7 four, so older inputs still parse and the format stays
+`analyzr-claim/1`:
 
 - `message_flow` facts carry `from` and `to`: the refs of the element or pool (participant) at
   each end inside the file (`attrs.sourceRef`/`targetRef`). Such a pair is never a relation
@@ -3717,16 +3719,16 @@ scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer u
   before migration 0026. With the release of S7 an answer on an element, process or pool, and since
   facts v2's step 4 on a subprocess without content, enters the claims ([Judge each pair
   once](#judge-each-pair-once)). `agentsNever` on an item says where it cannot (its subject has no
-  facts), `beforeAgents` on an answer that it is from before 0026: given again it is `unchanged` and
-  still enters none, reworded it does, and both clients say so. Since M6 S7 step 3 an answer to the
-  id of an item merged into another one is recorded on that one (`places` of `buildOpenQuestions`,
-  for `mergeCodedNoLinks` and `oneQuestionPerProcess` alike). The row keeps the question it answers
-  (`recordedUnder`: kind, text and subject) under the id that outlasts the merge: the item's own, on
-  an unsure item the replaced question's, so it returns with it. A gap or no-link that asks on its
-  own again shows the notes given to it on the item it had joined (`notesByQuestion`). The CSV
-  export holds an answered item's latest answer and kind; `readAnswerSheet`
-  (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each row's spreadsheet
-  number, and both clients send only the filled rows (UTF-8 only).
+  facts), `beforeAgents` on an answer that it is from before 0026, or from before its subprocess had
+  a fact: given again it is `unchanged` and still enters none, reworded it does, and both clients
+  say so. Since M6 S7 step 3 an answer to the id of an item merged into another one is recorded on
+  that one (`places` of `buildOpenQuestions`, for `mergeCodedNoLinks` and `oneQuestionPerProcess`
+  alike). The row keeps the question it answers (`recordedUnder`: kind, text and subject) under the
+  id that outlasts the merge: the item's own, on an unsure item the replaced question's, so it
+  returns with it. A gap or no-link that asks on its own again shows the notes given to it on the
+  item it had joined (`notesByQuestion`). The CSV export holds an answered item's latest answer and
+  kind; `readAnswerSheet` (`@analyzr/contracts/open-question-csv`) reads a re-saved sheet with each
+  row's spreadsheet number, and both clients send only the filled rows (UTF-8 only).
 - **Answering by action (S5c-1):** every item carries `actions` (`{type, primary, label}` plus
   the picker, `suggested` targets with the `proposals` a link to each accepts, `exclude`d
   processes, the pairs, the copies, the fixed step or what `decide` decides; at most one primary;
@@ -5674,9 +5676,11 @@ hand), which `offerRelease` in `main.ts` runs as 0025's step is run ([A release 
 once](#the-placement-pipeline-and-analyzr-placements-m4-s5)); `migration-release.test.ts` runs it on
 a database migrated to 0027. Facts v2's step 1 adds the nullable `model_revision.empty_boxes`
 (`0029_empty_boxes.sql`, generated), null until the server reads a revision for them (below,
-"Facts"). Its step 4 allows the fact kind `subprocess`, sets `empty_boxes` to null again where a
-head has some, so the next start adds their facts, and offers the release once
-(`0030_agents_see_boxes.sql`, generated, the rows added by hand).
+"Facts"). Its step 4 allows the fact kind `subprocess` and adds the nullable
+`model_revision.boxed_facts_hash`, null where a revision has boxes, or was never read for them, so
+the next start adds their facts, and it offers the release once (`0030_agents_see_boxes.sql`,
+generated, the rows added by hand); `migration-boxes.test.ts` runs it on a database migrated to
+0029.
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -5960,20 +5964,28 @@ visible.
 **Empty boxes** (M6 §3.12). Beside the facts `extractFacts` returns `emptyBoxes`: pools that name no
 process of the file and subprocesses without a flow node, each with its name. `withEmptyBoxes`
 (`packages/bpmn-facts/src/boxes.ts`) turns them into facts: a `subprocess` fact per subprocess, and
-the pool's name on every message flow at one (`sourcePool`, `targetPool`). Every other fact keeps its fingerprint, so `FACTS_VERSION` stays, and a
-model without boxes its `facts_hash`. `applyAmendments` refuses a splice that would change a box. A
-revision stores them in `empty_boxes`. For revisions of an older version `readEmptyBoxes`
-(`use-cases/start-steps.ts`) runs after each start of a server that writes, beside the requests: it
-parses the heads and the uploaded revisions behind amended heads that have none, one after the other
-in the parse pool, and stores them per project in one transaction with one event
-(`project.empty_boxes_read`, by `analyzr-rules`). `setEmptyBoxes` fills every revision of the model
-with the same bytes, so a head that a withdrawal made of them in the meantime is not left out, and
-`setBoxFacts` adds what they say to those that had the same facts. A head whose `facts_hash` changes
-by it goes through `afterHeadChange` like an upload: its task is queued again, its answers and
-judgements stay. A file the server has no room for is tried again after 1, 2, 4 and 8 s; what it
-could not read is logged and tried at the next start. With one parse worker (one or two CPUs) a
-request may wait for one such file. Where no box was found no event is written, so the project's
-„Zuletzt geändert“ stays.
+the pool's name on every message flow at one (`sourcePool`, `targetPool`). Every other fact keeps
+its fingerprint, so `FACTS_VERSION` stays, and a model without boxes its `facts_hash`.
+`applyAmendments` refuses a splice that would change a box. A revision stores them in `empty_boxes`.
+For revisions of an older version `readEmptyBoxes` (`use-cases/start-steps.ts`) runs at each start
+of a server that writes, before it listens and before the release is offered, so no agent judges a
+model without them. It takes the heads and the uploaded revisions behind amended heads whose
+`boxed_facts_hash` is null, uses the boxes the version before stored or parses the file (four at a
+time in the parse pool), and adds the facts per project in one transaction with one event
+(`project.empty_boxes_read`, by `analyzr-rules`). `addBoxes` fills every revision of the model with
+the same bytes and the same facts, so a head that a withdrawal made of them in the meantime is not
+left out. A file the server has no room for is tried again after 1, 2, 4 and 8 s; what it could not
+read is logged and tried at the next start. Where no box was found no event is written, so the
+project's „Zuletzt geändert“ stays.
+
+**The facts change, `facts_hash` does not.** Tasks, judgements, no-links, answers about a model and
+the "was open before" of an auto-accept rule are kept under the hash a model was judged with, and
+its bytes are the ones people and agents saw. So a stored model keeps it, and `boxed_facts_hash`
+holds the hash an upload of today computes from the same facts. Where the two differ, a later
+revision of the model with that second hash is stored under the first (`formerHashes`, `judgedHash`
+in `ingest.ts`): a new layout, an amendment or its withdrawal changes no more than it did before.
+What the boxes add is offered to agents with the release, which is under a new procedure version
+anyway.
 
 `FactsIndex.emptyBoxAt` gives a ref's box to the open questions, for `subjectLabel`, `detail`, the
 processes of the same name (`same-name.ts`: `sameName` and `target` of a `link`) and the signal
@@ -5982,8 +5994,13 @@ flow's end at one is asked about as a black box: what `factsAt` answers, and wit
 id and version, stays. `isElement` says whether a relation can end at a ref, such a subprocess
 included. An answer about a subprocess without a message flow has its fact's version, so agents read
 it; the no of `same-name-process` reaches them as a note, „Steht für keinen gleichnamigen Prozess.“,
-not as an outside mark, since its partner may be in the landscape under another name. One given
-before step 4 has no version and reaches no agent.
+not as an outside mark, since its partner may be in the landscape under another name. It holds until
+somebody accepts what the subprocess stands for, and keeps its card, where it is taken back, for as
+long as agents hear it. One given before step 4 has no version and reaches no agent; it says so
+(`beforeAgents`). A process whose link from the subprocess a person rejected is asked about no more
+(`stillNamedLike`). A gap or no-link an agent reports on a subprocess is asked about under its name
+(`elementVersion`), so with another name it is another question, and an accepted relation from the
+subprocess answers its `black-box-partner` item too.
 
 **Model amendments** (`packages/bpmn-facts/src/amend.ts`, M6 S5c-2, decision 25). BPMN is written
 only by byte-preserving splices, never through a bpmn-moddle round trip (bpmn-moddle drops what it
@@ -6053,7 +6070,12 @@ content and a task that talks to a pool without a process are ends as well, but 
 (`inferredRoles`, `Endpoint.inferred`, facts v2, [M6](M6-INTEGRATION-AND-GAPS.md) §3.12): they come
 after the stated ones, each with the top 5 lexical matches and up to 5 further compatible endpoints
 (`compatiblePerInferred`), take nothing from a stated end's list, and no rule and no finding reads
-them. With a focus model it returns that model's perspectives (a subset of the unfocused run).
+them. With a focus model it returns that model's perspectives (a subset of the unfocused run), and
+the `lexical` pairs the inferred ends of other models have with it: such a pair is in the claims of
+both its models, so whichever is uploaded or judged last still judges it, while a stated end's
+partner names it from its own side. A `task` is an end only on the side `poolTalks` gives it, also
+where the server looks a stored relation's ends up (`headFingerprints`): once its flow is gone, the
+relation's end is `missing`.
 **Bounded scoring** (owner decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its
 first 12 content words (`MAX_SCORED_WORDS`, normalised by `contentWords`: camelCase split,
 `normalizeKey`, stopwords out) joined by spaces and cut after 64 UTF-16 code units
