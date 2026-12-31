@@ -20,21 +20,22 @@
  * documented approximations. An answer to an open question about an end, or
  * about a placement's process, is human input from its seq until its
  * withdrawal (M6 S7); of those, only the ones that hold for the elements as
- * they are now. A rule for derived calls (M6 S2c-3) fires at
- * the rule tier's proposals of unique calls from derived models instead,
- * and the replay reads the caller's declared kind, converter, agent upload
- * (for every rule: no rule accepts a call of an agent token's upload) and
- * amendment conflict from the caller's current head, not from the
+ * they are now. One that only describes a process is none to a proposal whose
+ * claim showed all of it (owner decision 68, 2026-12-31). A rule for derived calls
+ * (M6 S2c-3) fires at the rule tier's proposals of unique calls from derived
+ * models instead, and the replay reads the caller's declared kind, converter,
+ * agent upload (for every rule: no rule accepts a call of an agent token's
+ * upload) and amendment conflict from the caller's current head, not from the
  * revision the proposal was made under (an approximation: a caller
  * re-imported with another declaration since replays as it is now). In the
  * same way, for every rule, a subject with an endpoint in a model whose
  * current head declares `reconstructed` or `as-told` never fires (owner
  * decision 30 (2), `reconstructed-endpoint`); it still counts among the
  * decided items. The outcome is the first human decision that no rule
- * recorded; without one, an item counts as corrected when a human
- * accepted a competitor of it (another target of its call element, another
- * step of its process); acceptances an auto-accept rule recorded and nobody
- * reviewed are no ground truth and are counted apart.
+ * recorded; without one, an item counts as corrected when a human accepted a
+ * competitor of it (another target of its call element, another step of its
+ * process); acceptances an auto-accept rule recorded and nobody reviewed are
+ * no ground truth and are counted apart.
  */
 import {
   AUTO_ACCEPT_BLOCK_REASONS,
@@ -53,6 +54,7 @@ import {
 
 import { isCurrent } from '../judgements.ts';
 import type {
+  ClaimView,
   NoLinkHistoryRecord,
   PlacementRecord,
   RelationRecord,
@@ -137,6 +139,15 @@ function byCallElement<R extends { type: string; fromRef: string }>(
   return out;
 }
 
+/** What the claims showed, by the submission that answered them. */
+export type ClaimViews = ReadonlyMap<string, ClaimView>;
+
+/** The view behind a proposal: none for an ad-hoc one and the rule tier's. */
+const viewBehind = (
+  views: ClaimViews,
+  a: Pick<StoredAssertion, 'submissionId'>,
+): ClaimView | undefined => (a.submissionId === null ? undefined : views.get(a.submissionId));
+
 /** The relation side of a project as the preview and "apply" read it. */
 export interface RelationSide {
   relations: readonly Pick<
@@ -148,6 +159,8 @@ export interface RelationSide {
   noLinks: readonly NoLinkHistoryRecord[];
   /** The answers to open questions agents judge on (M6 S7). */
   answers: SubjectAnswers;
+  /** What the claims behind the proposals showed; may lack those no answer asks for. */
+  views: ClaimViews;
   /** Head `facts_hash` per model key. */
   heads: ReadonlyMap<string, string>;
   /** The procedure relations claims name. */
@@ -171,10 +184,21 @@ export interface PlacementSide {
   steps: readonly { elementId: string; generation: number; deletedSeq: number | null }[];
   live: ReadonlyMap<string, number>;
   /** The `placement_input` rows by process. */
-  rows: ReadonlyMap<string, { principalId: PrincipalId; outcome: string; inputHash: string }>;
+  rows: ReadonlyMap<
+    string,
+    {
+      principalId: PrincipalId;
+      outcome: string;
+      inputHash: string;
+      shownAnswers: readonly string[];
+      wholeAnswers: readonly string[];
+    }
+  >;
   hashOf(processRef: string): string;
   /** The answers to open questions agents judge on (M6 S7). */
-  answers: Pick<SubjectAnswers, 'touchingProcess' | 'processTouchedAt'>;
+  answers: Pick<SubjectAnswers, 'blocksProcess' | 'processBlockedAt'>;
+  /** As for relations. */
+  views: ClaimViews;
   chainDigest: string;
   processDigests: ReadonlyMap<string, string>;
   /** The procedure placement claims name. */
@@ -215,24 +239,27 @@ function criteriaWithout(rule: AutoAcceptRuleRev): AutoAcceptRuleRev {
 /**
  * The live proposal of a subject that would trigger the rule (an agent's, or
  * for a rule for derived calls the rule tier's, M6 S2c-3): among those
- * matching its criteria, the current ones first, then the highest
- * confidence, then the earliest.
+ * matching its criteria, the current ones first, then those no answer leaves
+ * to people (one agent may have judged with it, another not), then the
+ * highest confidence, then the earliest.
  */
 function pickTrigger<A extends StoredAssertion | StoredPlacementAssertion>(
   history: readonly A[],
   rule: AutoAcceptRuleRev,
   subject: { kind: 'relation' | 'placement'; relationType?: string },
   isCurrentProposal: (a: A) => boolean,
+  isAnswered: (a: A) => boolean,
   view: (a: A, current: boolean) => TriggerView = (a, current) => triggerOf(a, current),
-): { trigger: A; current: boolean } | null {
+): { trigger: A; current: boolean; answered: boolean } | null {
   const isTrigger = triggersOf(rule, subject.relationType ?? '');
   const matching = currentStances(history)
     .filter(isTrigger)
     .filter((a) => ruleMatches(rule, view(a, true), subject))
-    .map((a) => ({ trigger: a, current: isCurrentProposal(a) }))
+    .map((a) => ({ trigger: a, current: isCurrentProposal(a), answered: isAnswered(a) }))
     .sort(
       (x, y) =>
         Number(y.current) - Number(x.current) ||
+        Number(x.answered) - Number(y.answered) ||
         (y.trigger.confidence ?? 0) - (x.trigger.confidence ?? 0) ||
         x.trigger.seq - y.trigger.seq,
     );
@@ -278,6 +305,7 @@ export function openRelationCandidates(
   for (const relation of ordered) {
     const history = side.histories.get(relation.id) ?? [];
     const view = viewFor(rule, relation, derivedCallView(relation.fromRef, side.trust));
+    const pair = { from: relation.fromRef, to: relation.toRef };
     const picked = pickTrigger(
       history,
       rule,
@@ -285,11 +313,12 @@ export function openRelationCandidates(
       (a) =>
         a.submissionId === null ||
         isCurrent(
-          { from: relation.fromRef, to: relation.toRef, fromHash: a.fromHash, toHash: a.toHash },
+          { ...pair, fromHash: a.fromHash, toHash: a.toHash },
           a.declared?.procedure ?? null,
           side.heads,
           side.procedure,
         ),
+      (a) => side.answers.blocks(viewBehind(side.views, a), pair),
       view,
     );
     if (!picked) continue;
@@ -298,7 +327,7 @@ export function openRelationCandidates(
       history,
       trigger: view(picked.trigger, picked.current),
       liveNoLinks: noLinks.get(naturalKey(relation.type, relation.fromRef, relation.toRef)) ?? 0,
-      answered: side.answers.touching({ from: relation.fromRef, to: relation.toRef }),
+      answered: picked.answered,
       competingCall: (callsFrom.get(relation.fromRef) ?? []).some((r) =>
         competesWithCall(relation, r),
       ),
@@ -312,6 +341,29 @@ export function openRelationCandidates(
     else count(blocked, verdict);
   }
   return { accept, blocked };
+}
+
+/**
+ * What the agent behind a placement proposal was shown: by the claim the
+ * proposal comes from, and by that of its last verdict on the process. For a
+ * submission that repeats a proposal word for word records none, and withdraws
+ * those of the agent it does not repeat: what is live was judged with both.
+ */
+function placementView(
+  side: PlacementSide,
+  processRef: string,
+  a: StoredPlacementAssertion,
+): ClaimView | undefined {
+  const own = viewBehind(side.views, a);
+  const row = side.rows.get(processRef);
+  if (a.submissionId === null || row?.outcome !== 'proposed' || row.principalId !== a.principalId) {
+    return own;
+  }
+  return {
+    claimedSeq: own?.claimedSeq ?? null,
+    shownAnswers: [...(own?.shownAnswers ?? []), ...row.shownAnswers],
+    wholeAnswers: [...(own?.wholeAnswers ?? []), ...row.wholeAnswers],
+  };
 }
 
 /**
@@ -348,6 +400,11 @@ export function openPlacementCandidates(
         (a.stepHash === side.chainDigest &&
           a.processHash === side.processDigests.get(placement.processRef) &&
           sameProcedure(a.declared?.procedure ?? null, side.procedure)),
+      (a) =>
+        side.answers.blocksProcess(
+          placementView(side, placement.processRef, a),
+          placement.processRef,
+        ),
     );
     if (!picked) continue;
     const row = side.rows.get(placement.processRef);
@@ -359,7 +416,7 @@ export function openPlacementCandidates(
         history: side.histories.get(p.id) ?? [],
       })),
       trigger: triggerOf(picked.trigger, picked.current),
-      answered: side.answers.touchingProcess(placement.processRef),
+      answered: picked.answered,
       priorVerdict: row
         ? {
             principalId: row.principalId,
@@ -582,7 +639,8 @@ function replayRelations(
       // Nor anything on a reconstructed or as-told model (decision 30 (2)).
       if (unseen) continue;
       // Nor where somebody had answered a question about an end (M6 S7).
-      if (side.answers.touchedAt({ from: relation.fromRef, to: relation.toRef }, p.seq)) continue;
+      const pair = { from: relation.fromRef, to: relation.toRef };
+      if (side.answers.blockedAt(viewBehind(side.views, p), pair, p.seq)) continue;
       if (rule.proposedBy === 'rule' && derived?.amendmentConflict) continue;
       // Nor one that takes the place of an open one on the same facts (M6 S7).
       if (wasOpen(history, p, (e) => e.fromHash === p.fromHash && e.toHash === p.toHash)) continue;
@@ -692,7 +750,7 @@ function replayPlacements(side: PlacementSide, rule: AutoAcceptRuleRev): Replaye
         if (!ruleMatches(criteria, triggerOf(p, true), { kind: 'placement' })) continue;
         if (deletedSeq !== null && deletedSeq <= p.seq) continue;
         // Nor where somebody had answered a question about the process (M6 S7).
-        if (side.answers.processTouchedAt(processRef, p.seq)) continue;
+        if (side.answers.processBlockedAt(viewBehind(side.views, p), processRef, p.seq)) continue;
         // Nor one that takes the place of an open one on the same chain and process.
         if (
           wasOpen(history, p, (e) => e.stepHash === p.stepHash && e.processHash === p.processHash)
@@ -819,7 +877,7 @@ export function derivedGroups(side: RelationSide): AutoAcceptDerivedGroup[] {
         history,
         trigger: triggerOf(live, true, derived),
         liveNoLinks: noLinks.get(naturalKey(relation.type, relation.fromRef, relation.toRef)) ?? 0,
-        answered: side.answers.touching({ from: relation.fromRef, to: relation.toRef }),
+        answered: side.answers.blocks(undefined, { from: relation.fromRef, to: relation.toRef }),
         competingCall: (callsFrom.get(relation.fromRef) ?? []).some((r) =>
           competesWithCall(relation, r),
         ),

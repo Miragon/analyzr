@@ -614,6 +614,13 @@ export const analysisTask = pgTable(
      * unsubmitted. No foreign keys, like `assignment`: answers are never deleted.
      */
     shownAnswers: jsonb().$type<string[]>(),
+    /**
+     * `relations` tasks: those of `shownAnswers` whose text the claim showed uncut, which an
+     * owner's auto-accept rule asks for (owner decision 68); `null` where it showed none, and for
+     * every claim from before migration 0031. Set and cleared with them, and kept per process by
+     * a placement claim, as they are.
+     */
+    wholeAnswers: jsonb().$type<string[]>(),
     /** Seq of the `analysis.queued` event; orders tasks of a model (created_at ties within a transaction). */
     seq: seqColumn().notNull(),
     createdAt: createdAt(),
@@ -673,6 +680,10 @@ export const analysisTask = pgTable(
     check(
       'analysis_task_shown_answers_check',
       sql`${t.shownAnswers} is null or jsonb_typeof(${t.shownAnswers}) = 'array'`,
+    ),
+    check(
+      'analysis_task_whole_answers_check',
+      sql`${t.wholeAnswers} is null or jsonb_typeof(${t.wholeAnswers}) = 'array'`,
     ),
   ],
 );

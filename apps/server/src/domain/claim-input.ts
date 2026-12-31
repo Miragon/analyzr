@@ -432,6 +432,19 @@ export function claimAnswers(
   return cut(max);
 }
 
+/**
+ * The ids of the answers whose text a claim shows uncut, for what it stores
+ * (`ClaimView.wholeAnswers`): a word an agent never got is none it judged with.
+ *
+ * @param shown {@link claimAnswers} of `answers`
+ */
+export function wholeAnswers(
+  answers: readonly CountingAnswer[],
+  shown: readonly ClaimAnswer[] = [],
+): string[] {
+  return answers.filter((a, i) => (shown[i]?.text ?? null) === a.text).map((a) => a.id);
+}
+
 /** A rendered input with what people answered to open questions, in the contract's place. */
 export function withAnswers(input: ClaimInput, answers: readonly CountingAnswer[]): ClaimInput {
   if (answers.length === 0) return input;

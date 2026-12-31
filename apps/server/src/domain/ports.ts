@@ -402,6 +402,8 @@ export interface PlacementClaim {
      * and in claims from before.
      */
     answers?: readonly string[];
+    /** Those of them whose text it showed uncut ({@link ClaimView}); absent with them, and in claims from before. */
+    wholeAnswers?: readonly string[];
   }[];
 }
 
@@ -424,6 +426,8 @@ interface TaskLease {
    * placement claim keeps them per process ({@link PlacementClaim}).
    */
   shownAnswers: readonly string[] | null;
+  /** Those of them it showed uncut ({@link ClaimView}). */
+  wholeAnswers: readonly string[] | null;
   /**
    * A judgement the claim relied on was withdrawn (relations), or the chain
    * or the models changed during the lease (placement): the submit queues a
@@ -1153,11 +1157,15 @@ export interface TaskRepo {
     claim: PlacementClaim,
     valueChainRevisionId: ValueChainRevisionId,
   ): Promise<void>;
-  /** Stores the ids of the answers to open questions the claim showed (M6 S7); none as `null`. */
+  /**
+   * Stores the ids of the answers to open questions the claim showed (M6 S7), and which of them
+   * uncut; both as `null` when it showed none.
+   */
   setShownAnswers(
     projectId: ProjectId,
     id: AnalysisTaskId,
     answers: readonly string[],
+    whole: readonly string[],
   ): Promise<void>;
   setRequeueAfter(projectId: ProjectId, ...ids: readonly AnalysisTaskId[]): Promise<void>;
   /**
@@ -1204,6 +1212,15 @@ export interface SubmissionRepo {
    */
   origins(projectId: ProjectId): Promise<Map<SubmissionId, SubmissionOrigin>>;
   /**
+   * What the claims of these submissions showed, relations and placement
+   * tasks alike, whatever became of their judgements ({@link origins} asks for
+   * live ones only); of a placement claim the answers of all its processes.
+   */
+  claimViews(
+    projectId: ProjectId,
+    ids: readonly SubmissionId[],
+  ): Promise<Map<SubmissionId, ClaimView>>;
+  /**
    * The submissions that count: of a `relations` task on a live model's head
    * facts, under `procedure`, with the gaps they stored (M6 S7) and what their
    * claims showed. Reads nothing else of a submission (a payload may have 1 MB).
@@ -1222,6 +1239,12 @@ export interface ClaimView {
   claimedSeq: number | null;
   /** `null`: it showed none. */
   shownAnswers: readonly string[] | null;
+  /**
+   * Those of them whose text it showed uncut (`claimAnswers`): what a rule may take for read. Not
+   * there where nobody asks for it, and unknown (`null`) for a claim from before it was stored:
+   * then none counts as whole.
+   */
+  wholeAnswers?: readonly string[] | null;
 }
 
 /**
@@ -1274,6 +1297,8 @@ export interface StoredPlacementInput extends PlacementInputRecord {
    * S7, {@link PlacementClaim}); none for an ad-hoc proposal.
    */
   shownAnswers: readonly string[];
+  /** Those of them it showed uncut ({@link ClaimView}). */
+  wholeAnswers: readonly string[];
   createdAt: Date;
   updatedAt: Date;
 }

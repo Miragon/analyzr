@@ -632,6 +632,37 @@ describe('never retroactive, revocable', () => {
     expect((await ledger(P))[0]).toMatchObject({ proposedBy: 'rule', state: 'in-force' });
   });
 
+  it('leaves a call whose process somebody described: no agent judged it with the answer', async () => {
+    const p = 'dc-described';
+    await t.createProject(p);
+    const documentation = '<bpmn:documentation>Stellt Rechnungen.</bpmn:documentation>';
+    const undocumented = { path: callee.path, bytes: callee.bytes.replace(documentation, '') };
+    await importAs(p, 'web', [undocumented]);
+    const page = await json<OpenQuestionPage>(
+      await t.asOwner(`/api/v1/projects/${p}/open-questions?limit=200`),
+    );
+    const question = page.items.find(
+      (q) => q.kind === 'undocumented-process' && q.subject.id === PROCESS_RECHNUNG,
+    );
+    await json(
+      await send(`/api/v1/projects/${p}/open-questions/${question?.id ?? ''}/answers`, {
+        text: 'Schreibt die Rechnungen.',
+      }),
+      201,
+    );
+    const calls = await callsRule(p, 'none');
+    // The dry run, the write and "apply" agree.
+    const impact = (await importAs(p, 'web', [caller()], undefined, true)).impact;
+    expect(impact?.callsProposed.count).toBe(1);
+    expect(impact?.autoAcceptedCalls?.count).toBe(0);
+    await importAs(p, 'web', [caller()]);
+    expect((await relationOf(p, CALL, PROCESS_RECHNUNG))?.status).toBe('proposed');
+    expect(await json<ApplyAutoAcceptResult>(await applyDry(p, calls.id))).toMatchObject({
+      count: 0,
+      blocked: [{ reason: 'human-involved', count: 1 }],
+    });
+  });
+
   it('a revocation returns the call to the rule tier’s proposal and queues nothing', async () => {
     const before = await lastSeq(projectId);
     const body = { ruleId: rule.id };

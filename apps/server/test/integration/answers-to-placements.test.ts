@@ -5,14 +5,18 @@
  * the chain's task in its own transaction, the claim shows it cut like a
  * note, and the process is judged once with it, also when the agent stays
  * unsure. The doubt a person answered stays listed until then, no ad-hoc
- * proposal settles such a process, no owner's rule accepts its placement, a
- * mark taken back takes its work back, and an upload's dry run counts what an
- * answer that goes with its element has judged again. The relations' side is in `answers-to-agents.test.ts`.
+ * proposal settles such a process, no owner's rule accepts its placement but
+ * one an agent made with a mere description of the process in view, a mark
+ * taken back takes its work back, and an upload's dry run counts what an
+ * answer that goes with its element has judged again. The relations' side is
+ * in `answers-to-agents.test.ts`.
  */
 import {
+  CLAIM_PLACEMENT_NOTE_CHARS,
   LEASE_MINUTES,
   MAX_ATTEMPTS,
   type AnswerSheetResult,
+  type ApplyAutoAcceptResult,
   type AutoAcceptPreview,
   type ClaimedPlacementAnalysis,
   type OpenQuestionActionResult,
@@ -483,6 +487,119 @@ describe('an owner’s auto-accept rule', () => {
     expect(count).toBe(1);
     await json(await apply('', { expectedCount: count, revision: rule.revision }));
     expect(await statuses()).toEqual({ [P_SEND]: 'proposed', [P_RECEIVE]: 'accepted' });
+  });
+
+  it('accepts a process somebody described, once a claim showed it, also when repeated word for word', async () => {
+    const c = await ChainFixture.create('rule-described');
+    const status = async (ref: string) => {
+      const res = await c.f.owner(chainPath(c.f.key, '/placements?limit=50'));
+      return (await json<PlacementPage>(res)).items.find((p) => p.process === ref)?.status;
+    };
+    const { rule } = await json<SaveAutoAcceptRuleResult>(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules`, RULE),
+      201,
+    );
+    /** What the rule leaves and takes, as the preview and "apply" both say. */
+    const open = async () => {
+      const preview = await json<AutoAcceptPreview>(
+        await post(c.f.owner, `${c.f.base}/auto-accept-rules/preview`, RULE),
+      );
+      const { count, blocked } = await json<ApplyAutoAcceptResult>(
+        await post(c.f.owner, `${c.f.base}/auto-accept-rules/${rule.id}/apply?dryRun=true`, {}),
+      );
+      expect({ count, blocked }).toEqual({
+        count: preview.open.count,
+        blocked: preview.open.blocked,
+      });
+      return [count, ...blocked.map((b) => `${b.reason} ${b.count}`)];
+    };
+    // The receiver stood open before the rule: "apply" takes it.
+    expect(await open()).toEqual([1]);
+
+    await c.f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    await c.f.answer('undocumented-process', P_RECEIVE, 'Empfang im Lager Nord.');
+    expect(await open()).toEqual([0, 'human-involved 1']);
+    const claimed = await c.claim();
+    expect(answersOf(claimed)).toEqual({
+      [P_SEND]: [`${P_SEND} Versandlager.`],
+      [P_RECEIVE]: [`${P_RECEIVE} Empfang im Lager Nord.`],
+    });
+    const { submissionId } = await c.submit(claimed, [
+      place('step-vertrieb', P_SEND),
+      place('step-lager', P_RECEIVE),
+    ]);
+    expect(submissionId).toBeDefined();
+    // Nobody had proposed the sender yet; what stood open stays on the person's list, though
+    // the agent has judged it with the description now.
+    expect([await status(P_SEND), await status(P_RECEIVE)]).toEqual(['accepted', 'proposed']);
+    expect(await open()).toEqual([1]);
+    // A word given since counts again.
+    await c.f.answer('undocumented-process', P_RECEIVE, 'Auch Retouren.');
+    expect(await open()).toEqual([0, 'human-involved 1']);
+    await c.submit(await c.claim(), [place('step-lager', P_RECEIVE)]);
+    expect(await open()).toEqual([1]);
+    const body = { expectedCount: 1, revision: rule.revision };
+    await json(await post(c.f.owner, `${c.f.base}/auto-accept-rules/${rule.id}/apply`, body));
+    expect(await status(P_RECEIVE)).toBe('accepted');
+  });
+
+  it('leaves a process whose description no claim showed', async () => {
+    const c = await ChainFixture.create('rule-unshown');
+    await json(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules`, { ...RULE, includeAdHoc: true }),
+      201,
+    );
+    const status = async () => {
+      const res = await c.f.owner(chainPath(c.f.key, '/placements?limit=50'));
+      return (await json<PlacementPage>(res)).items.find((p) => p.process === P_SEND)?.status;
+    };
+    await c.f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    const claimed = await c.claim();
+    await c.f.answer('undocumented-process', P_SEND, 'Und die Retouren.');
+    // Without a claim, and from one that showed only the first of the two.
+    const other = await c.f.agent();
+    await json(
+      await post(other, chainPath(c.f.key, '/placements'), {
+        kind: 'propose',
+        placements: [place('step-vertrieb', P_SEND)],
+      }),
+    );
+    expect(await status()).toBe('proposed');
+    await c.submit(claimed, [place('step-vertrieb', P_SEND)]);
+    expect(await status()).toBe('proposed');
+  });
+
+  it('leaves a process whose description the claim cut: nobody judged with the end of it', async () => {
+    const c = await ChainFixture.create('rule-cut');
+    const { rule } = await json<SaveAutoAcceptRuleResult>(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules`, RULE),
+      201,
+    );
+    const status = async () => {
+      const res = await c.f.owner(chainPath(c.f.key, '/placements?limit=50'));
+      return (await json<PlacementPage>(res)).items.find((p) => p.process === P_SEND)?.status;
+    };
+    // The decisive word at the end, one character past what a placement claim shows.
+    const end = 'Bitte nicht dem Vertrieb zuordnen.';
+    const long =
+      'Packt und verlädt. '.repeat(20).slice(0, CLAIM_PLACEMENT_NOTE_CHARS + 1 - end.length) + end;
+    expect(long).toHaveLength(CLAIM_PLACEMENT_NOTE_CHARS + 1);
+    await c.f.answer('undocumented-process', P_SEND, long);
+    const claimed = await c.claim();
+    expect(answersOf(claimed)[P_SEND]?.[0]).not.toContain(end);
+    await c.submit(claimed, [place('step-vertrieb', P_SEND)]);
+    expect(await status()).toBe('proposed');
+    // Of the two proposals "apply" and the preview take the one nobody answered about.
+    const preview = await json<AutoAcceptPreview>(
+      await post(c.f.owner, `${c.f.base}/auto-accept-rules/preview`, RULE),
+    );
+    const left = { count: 1, blocked: [{ reason: 'human-involved', count: 1 }] };
+    expect(preview.open).toMatchObject(left);
+    expect(
+      await json<ApplyAutoAcceptResult>(
+        await post(c.f.owner, `${c.f.base}/auto-accept-rules/${rule.id}/apply?dryRun=true`, {}),
+      ),
+    ).toMatchObject(left);
   });
 
   it('leaves what stood open to a person, judged again since a mark went or a neighbour was placed', async () => {

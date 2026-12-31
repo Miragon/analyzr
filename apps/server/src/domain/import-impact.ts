@@ -198,7 +198,8 @@ function autoAcceptedCalls(
         agentUploadedCaller: agentUploadedCaller(target, input.trust),
       },
       liveNoLinks: auto.liveNoLinks.get(key) ?? 0,
-      answered: answers.touching({ from: target.fromRef, to: target.toRef }),
+      // As in the write: no claim is behind the rule tier's proposal.
+      answered: answers.blocks(undefined, { from: target.fromRef, to: target.toRef }),
       competingCall: [...after.values()].some((r) => competesWithCall(relation, r)),
       // The incoming file's declaration for a created or revised callee (`incomingTrust`).
       reconstructedEndpoint: hasReconstructedEndpoint([target.fromRef, target.toRef], input.trust),

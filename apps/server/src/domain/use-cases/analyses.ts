@@ -46,7 +46,7 @@ import {
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { autoAcceptRelations, type RelationTrigger } from '../auto-accept/apply.ts';
-import { renderClaimInput, withAnswers, type ClaimModel } from '../claim-input.ts';
+import { renderClaimInput, wholeAnswers, withAnswers, type ClaimModel } from '../claim-input.ts';
 import { claimPairs } from '../claim-pairs.ts';
 import { decodeCursor, toPage } from '../cursor.ts';
 import { DomainError } from '../errors.ts';
@@ -561,10 +561,19 @@ async function renderClaims(
         ...Object.keys(input.partners),
         ...[...plan.judged, ...plan.skip].flatMap((p) => [p.from, p.to]),
       ]);
+      const answered = withAnswers(input, shown);
       const shownAnswers = shown.map((a) => a.id);
-      if (shown.length > 0) await tx.tasks.setShownAnswers(projectId, task.id, shownAnswers);
+      const whole = wholeAnswers(shown, answered.answers);
+      if (shown.length > 0) {
+        await tx.tasks.setShownAnswers(projectId, task.id, shownAnswers, whole);
+      }
       // Before the next task of this call is planned: it leaves this one's pairs to it.
-      open.set(task.modelKey, { ...task, assignment: plan.assignment, shownAnswers });
+      open.set(task.modelKey, {
+        ...task,
+        assignment: plan.assignment,
+        shownAnswers,
+        wholeAnswers: whole,
+      });
       result.push({
         kind: 'relations',
         taskId: task.id,
@@ -577,7 +586,7 @@ async function renderClaims(
         leaseToken: token,
         leaseUntil: leaseUntil.toISOString(),
         procedure,
-        input: withAnswers(input, shown),
+        input: answered,
       });
     }
   }
@@ -1516,7 +1525,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         );
         // 5. The owner's auto-accept rules (owner decision 19) on the proposals just recorded;
         //    the result above reports the state before them.
-        await autoAcceptRelations(ctx, recorded, { procedure, heads, answers });
+        await autoAcceptRelations(ctx, recorded, { procedure, heads, answers, view: task });
         // 6. A follow-up where this claim relied on a judgement lost or outdated meanwhile
         //    (`requeue_after`), or missed what people said about a pair of its own that nobody
         //    judged with it since, or about a gap it reports: its claim shows it.

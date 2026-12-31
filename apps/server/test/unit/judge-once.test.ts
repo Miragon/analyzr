@@ -9,6 +9,7 @@ import {
   CLAIM_ANSWER_BYTES,
   CLAIM_ANSWER_MIN_CHARS,
   CLAIM_PAIRS,
+  CLAIM_PLACEMENT_NOTE_CHARS,
   ClaimInput,
   NO_LINK_INVALID_REASONS,
   type Candidate,
@@ -23,6 +24,7 @@ import {
   claimAnswers,
   claimInputBytes,
   renderClaimInput,
+  wholeAnswers,
   withAnswers,
 } from '../../src/domain/claim-input.ts';
 import {
@@ -919,5 +921,26 @@ describe('judged and skip in the claim input', () => {
     expect(claimInputBytes(withAnswers(input, many(400, 2000)))).toBeGreaterThan(
       CLAIM_ANSWER_BYTES,
     );
+  });
+
+  it('knows which answers it shows uncut: all, unless the claim or a placement’s limit cuts them', () => {
+    const { counting } = answersAt(
+      ...Array.from({ length: 40 }, (_, i) => ({
+        id: `oqa_${i}`,
+        ref: `b/y#E${i}`,
+        text: i % 2 === 0 ? 'ä'.repeat(CLAIM_PLACEMENT_NOTE_CHARS + 1) : 'x'.repeat(300),
+      })),
+      { id: 'oqa_mark', ref: 'b/y#Mark', outside: {} },
+    );
+    const ids = counting.map((a) => a.id);
+    const whole = (...limits: number[]) =>
+      wholeAnswers(counting, claimAnswers(counting, ...limits));
+    expect(whole()).toEqual(ids);
+    // One character more than a placement claim shows.
+    const short = ids.filter((id) => id === 'oqa_mark' || Number(id.slice(4)) % 2 === 1);
+    expect(whole(CLAIM_ANSWER_BYTES, CLAIM_PLACEMENT_NOTE_CHARS)).toEqual(short);
+    // A budget too small for all cuts them to one length, the shorter ones too.
+    expect(whole(16 * 1024)).toEqual(['oqa_mark']);
+    expect(wholeAnswers([])).toEqual([]);
   });
 });

@@ -30,18 +30,20 @@ export interface TestAnswer {
   question?: string;
   /** An outside mark, `withdrawn` when it was taken back at that seq. */
   outside?: { withdrawn?: number };
+  /** The ref is a process, and the question what it does („Was leistet …?“). */
+  process?: true;
 }
 
-const fact = (ref: string): Fact => {
+const fact = (ref: string, process = false): Fact => {
   const { modelKey, elementId } = parseRef(ref);
   return {
     modelKey,
     ref: ref as Ref,
-    kind: 'msg_throw',
+    kind: process ? 'process' : 'msg_throw',
     elementId,
-    processId: null,
+    processId: process ? elementId : null,
     scope: 'process',
-    eventDef: 'message',
+    eventDef: process ? null : 'message',
     label: elementId,
     keyRaw: '',
     keyNorm: '',
@@ -53,18 +55,20 @@ const fact = (ref: string): Fact => {
 /** The rows of these answers, each on the element as it is. */
 export function answerRows(answers: readonly TestAnswer[]): AnswerRow[] {
   return answers.map((a) => {
-    const ix = new FactsIndex(factsOf([a.ref]));
+    const ix = new FactsIndex(factsOf([a.ref], a.process ? [a.ref] : []));
     const seq = a.seq ?? 10;
     const withdrawn = a.outside?.withdrawn;
+    const subjectType = a.process ? ('process' as const) : ('ref' as const);
+    const questionKind = a.process ? 'undocumented-process' : 'message-partner-missing';
     return {
       id: a.id as OpenQuestionAnswerId,
-      subjectType: 'ref',
+      subjectType,
       subjectId: a.ref,
-      questionKind: 'message-partner-missing',
+      questionKind,
       questionText: a.question ?? 'Wer nimmt die Nachricht an?',
       subjectVersion: subjectVersion(ix, {
-        kind: 'message-partner-missing',
-        subject: { type: 'ref', id: a.ref },
+        kind: questionKind,
+        subject: { type: subjectType, id: a.ref },
       }),
       kind: a.outside === undefined ? 'answer' : 'outside-landscape',
       answerText: a.text ?? (a.outside === undefined ? 'Das macht DHL.' : null),
@@ -78,18 +82,20 @@ export function answerRows(answers: readonly TestAnswer[]): AnswerRow[] {
   });
 }
 
-/** Head facts with one message fact at each ref. */
-export function factsOf(refs: readonly string[]): ProjectFacts {
+/** Head facts with one message fact at each ref, or the process that is one of `processes`. */
+export function factsOf(refs: readonly string[], processes: readonly string[] = []): ProjectFacts {
   const byModel = new Map<string, Fact[]>();
   for (const ref of new Set(refs)) {
-    const f = fact(ref);
+    const f = fact(ref, processes.includes(ref));
     byModel.set(f.modelKey, [...(byModel.get(f.modelKey) ?? []), f]);
   }
   return {
     models: [...byModel].map(([modelKey, facts]) => ({
       modelKey,
       factsVersion: 1,
-      processes: [],
+      processes: facts
+        .filter((f) => f.kind === 'process')
+        .map((f) => ({ processId: f.elementId, ref: f.ref })),
       facts,
       messageFlows: [],
     })),
@@ -98,5 +104,7 @@ export function factsOf(refs: readonly string[]): ProjectFacts {
 
 /** What agents get to see of these answers, on a landscape that holds their elements. */
 export function answersAt(...answers: TestAnswer[]): SubjectAnswers {
-  return subjectAnswers(factsOf(answers.map((a) => a.ref)), answerRows(answers), []);
+  const refs = answers.map((a) => a.ref);
+  const processes = answers.filter((a) => a.process).map((a) => a.ref);
+  return subjectAnswers(factsOf(refs, processes), answerRows(answers), []);
 }

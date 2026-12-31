@@ -561,6 +561,23 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
     expect(now).not.toBeNull();
     expect(accepted(answer(now))).toBe(0);
     expect(accepted(answer('f'.repeat(64)))).toBe(1);
+    // Nor where somebody only described the process: no agent judged the rule tier's proposal.
+    const whole = facts.models.flatMap((m) => m.processes).find((p) => p.ref === CALL.to);
+    if (!whole) throw new Error('the called process is in the landscape');
+    const subject = { type: 'process' as const, id: whole.ref };
+    const described = subjectVersion(new FactsIndex(facts), {
+      kind: 'undocumented-process',
+      subject,
+    });
+    expect(described).not.toBeNull();
+    expect(
+      accepted({
+        ...answer(described),
+        subjectType: 'process',
+        subjectId: whole.ref,
+        questionKind: 'undocumented-process',
+      }),
+    ).toBe(0);
   });
 
   it('counts a proposal the rule tier asserts again apart from callsProposed (ofProposed)', async () => {

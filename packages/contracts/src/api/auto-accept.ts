@@ -169,7 +169,10 @@ export const AUTO_ACCEPT_CURVE = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1] 
  *   proposal, an earlier auto-acceptance or its revocation; also an answer
  *   to an open question that agents get to see, a live outside mark included
  *   (M6 S7): for a pair about one of its ends, their process or pool, for a
- *   placement about the process, its elements or the pools it talks to;
+ *   placement about the process, its elements or the pools it talks to; not a
+ *   note that only says what a process does, once the proposal comes from a
+ *   claim that showed it uncut (a placement claim shows
+ *   `CLAIM_PLACEMENT_NOTE_CHARS` characters);
  * - `agent-question`: a live agent proposal asks the reviewer a question;
  * - `no-link`: a live no-link of any agent on the typed pair;
  * - `agent-unsure`: another agent's current `unsure` verdict on the process.

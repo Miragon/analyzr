@@ -27,6 +27,7 @@ import {
   openRelationCandidates,
   relationItem,
   replayHistory,
+  type ClaimViews,
   type PlacementSide,
   type RelationSide,
 } from '../../src/domain/auto-accept/preview.ts';
@@ -73,6 +74,15 @@ function rule(extra: Partial<AutoAcceptRuleRev> = {}): AutoAcceptRuleRev {
     ...extra,
   };
 }
+
+/** What the claims behind these submissions showed, uncut but where `whole` leaves something out. */
+const showing = (shown: Record<string, string[]>, whole = shown): ClaimViews =>
+  new Map(
+    Object.entries(shown).map(([id, shownAnswers]) => [
+      id,
+      { claimedSeq: 0, shownAnswers, wholeAnswers: whole[id] ?? [] },
+    ]),
+  );
 
 let seq = 0;
 function ra(
@@ -123,6 +133,7 @@ function relationSide(
   noLinks: NoLinkHistoryRecord[] = [],
   trust: RelationSide['trust'] = new Map(),
   answers = NO_ANSWERS,
+  views: ClaimViews = new Map(),
 ): RelationSide {
   return {
     relations: rels.map((r) => ({
@@ -136,6 +147,7 @@ function relationSide(
     histories: new Map(rels.map((r) => [r.id, r.history])),
     noLinks,
     answers,
+    views,
     heads: new Map([
       ['a', 'h-a'],
       ['b', 'h-b'],
@@ -324,6 +336,23 @@ describe('history replay (relations)', () => {
     expect(fired({ id: 'oqa_1', ref: 'b#r2', seq: p.seq - 1 })).toBe(1);
   });
 
+  it('fires at a proposal made with a description of the process in view (decision 68)', () => {
+    const p = ra('r1', AGENT, 'proposal');
+    const history = [p, ra('r1', OWNER, 'decision')];
+    const answers = answersAt({ id: 'oqa_1', ref: 'b#r1', seq: p.seq - 1, process: true });
+    const fired = (views?: ClaimViews) =>
+      replayHistory(
+        {
+          kind: 'relation',
+          relations: relationSide([{ id: 'r1', history }], [], new Map(), answers, views),
+        },
+        rule(),
+      ).history.wouldAccept;
+    expect(fired()).toBe(0);
+    expect(fired(showing({ sbm_1: [] }))).toBe(0);
+    expect(fired(showing({ sbm_1: ['oqa_1'] }))).toBe(1);
+  });
+
   it('checks competing calls as of the proposal', () => {
     const c1 = ra('c1', AGENT, 'proposal');
     const c2 = ra('c2', AGENT, 'proposal');
@@ -493,6 +522,41 @@ describe('open now (relations)', () => {
     const back = relationSide(rels, [], new Map(), said({ withdrawn: 20 }));
     expect(openRelationCandidates(back, rule()).accept).toHaveLength(2);
   });
+
+  it('takes a pair whose process somebody described from an agent that read it (decision 68)', () => {
+    const described = answersAt({ id: 'oqa_1', ref: 'a#r1', process: true });
+    const open = (history: StoredAssertion[], views: ClaimViews, extra = {}) =>
+      openRelationCandidates(
+        relationSide([{ id: 'r1', history }], [], new Map(), described, views),
+        rule(extra),
+      );
+    const unread = ra('r1', AGENT, 'proposal', { confidence: 0.97 });
+    const read = ra('r1', OTHER, 'proposal', { submissionId: 'sbm_2' });
+    const views = showing({ sbm_1: [], sbm_2: ['oqa_1'] });
+    expect(Object.fromEntries(open([unread], views).blocked)).toEqual({ 'human-involved': 1 });
+    expect(open([read], views).accept.map((o) => o.trigger.id)).toEqual([read.id]);
+    // Of two agents' proposals the one made with the note in view counts, not the surer one.
+    expect(open([unread, read], views).accept.map((o) => o.trigger.id)).toEqual([read.id]);
+    // Nobody knows what was read before an ad-hoc proposal.
+    const adHoc = ra('r1', AGENT, 'proposal', { submissionId: null });
+    expect(Object.fromEntries(open([adHoc], views, { includeAdHoc: true }).blocked)).toEqual({
+      'human-involved': 1,
+    });
+    // Nor whether an agent would have judged the same with the part its claim cut.
+    const cut = showing({ sbm_2: ['oqa_1'] }, {});
+    expect(Object.fromEntries(open([read], cut).blocked)).toEqual({ 'human-involved': 1 });
+    // An answer at an element stays with people, whoever read it.
+    const element = relationSide(
+      [{ id: 'r1', history: [read] }],
+      [],
+      new Map(),
+      answersAt({ id: 'oqa_1', ref: 'a#r1' }),
+      views,
+    );
+    expect(Object.fromEntries(openRelationCandidates(element, rule()).blocked)).toEqual({
+      'human-involved': 1,
+    });
+  });
 });
 
 function placementRecord(
@@ -581,6 +645,7 @@ function placementSide(
     rows: new Map(),
     hashOf: () => 'input',
     answers: NO_ANSWERS,
+    views: new Map(),
     chainDigest: 'chain',
     processDigests: new Map(items.map((i) => [i.process, 'proc'])),
     procedure: PPROC,
@@ -608,7 +673,13 @@ describe('placements', () => {
     const items = [
       { id: 'p1', step: 'step-a', process: 'm#P1', history: [pa('p1', AGENT, 'proposal')] },
     ];
-    const unsure = { principalId: OTHER, outcome: 'unsure', inputHash: 'input' };
+    const unsure = {
+      principalId: OTHER,
+      outcome: 'unsure',
+      inputHash: 'input',
+      shownAnswers: [],
+      wholeAnswers: [],
+    };
     expect(
       openPlacementCandidates(
         placementSide(items, { rows: new Map([['m#P1', unsure]]) }),
@@ -625,8 +696,8 @@ describe('placements', () => {
 
   /** An answer about a process from a seq, a mark until its withdrawal. */
   const said = (process: string, from: number, until = Infinity): PlacementSide['answers'] => ({
-    touchingProcess: (p) => p === process && until === Infinity,
-    processTouchedAt: (p, at) => p === process && from <= at && at < until,
+    blocksProcess: (_, p) => p === process && until === Infinity,
+    processBlockedAt: (_, p, at) => p === process && from <= at && at < until,
   });
 
   it('leaves a process with an answer to a person (M6 S7)', () => {
@@ -642,6 +713,49 @@ describe('placements', () => {
     expect(answered.accept.map((o) => o.placement.id)).toEqual(['P2']);
     expect(Object.fromEntries(answered.blocked)).toEqual({ 'human-involved': 1 });
     expect(open(said('m#P1', 1, 2)).accept).toHaveLength(2);
+  });
+
+  it('takes a process somebody described from an agent that read it (decision 68)', () => {
+    const answers = answersAt({ id: 'oqa_1', ref: 'm#P1', seq: 1, process: true });
+    const p = pa('p1', AGENT, 'proposal');
+    const side = (extra: Partial<PlacementSide>, history = [p]) =>
+      placementSide([{ id: 'p1', step: 'step-a', process: 'm#P1', history }], {
+        answers,
+        ...extra,
+      });
+    const accepts = (extra: Partial<PlacementSide>) => {
+      const open = openPlacementCandidates(side(extra), placementRule);
+      expect(Object.fromEntries(open.blocked)).toEqual(
+        open.accept.length === 1 ? {} : { 'human-involved': 1 },
+      );
+      return open.accept.length === 1;
+    };
+    expect(accepts({})).toBe(false);
+    expect(accepts({ views: showing({ sbm_1: [] }) })).toBe(false);
+    expect(accepts({ views: showing({ sbm_1: ['oqa_1'] }) })).toBe(true);
+    // Nor one the claim cut: the agent never got the end of it.
+    expect(accepts({ views: showing({ sbm_1: ['oqa_1'] }, {}) })).toBe(false);
+    // Repeated word for word with the note in view, it is not recorded again: the agent's last
+    // verdict on the process tells. Not another agent's, nor one that proposed nothing.
+    const shownAnswers = ['oqa_1'];
+    const row = (principalId: PrincipalId, outcome = 'proposed', wholeAnswers = shownAnswers) => ({
+      views: showing({ sbm_1: [] }),
+      rows: new Map([
+        ['m#P1', { principalId, outcome, inputHash: 'input', shownAnswers, wholeAnswers }],
+      ]),
+    });
+    expect(accepts(row(AGENT))).toBe(true);
+    expect(accepts(row(AGENT, 'proposed', []))).toBe(false);
+    expect(accepts(row(OTHER))).toBe(false);
+    expect(accepts(row(AGENT, 'skipped'))).toBe(false);
+
+    // The replay goes by the claim each proposal came from.
+    const history = [p, pa('p1', OWNER, 'decision')];
+    const fired = (views: ClaimViews) =>
+      replayHistory({ kind: 'placement', placements: [side({ views }, history)] }, placementRule)
+        .history.wouldAccept;
+    expect(fired(showing({ sbm_1: [] }))).toBe(0);
+    expect(fired(showing({ sbm_1: ['oqa_1'] }))).toBe(1);
   });
 
   it('takes an answer about a process for a human from when it was given (M6 S7)', () => {

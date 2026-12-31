@@ -8,18 +8,22 @@
  * had queued. Notes on relations are in `answers-rejudged.test.ts`; that
  * claims change in nothing but `answers` is in `claim-golden.test.ts`.
  */
-import type {
-  AnswerOpenQuestionResult,
-  AnswerSheetResult,
-  AutoAcceptPreview,
-  ClaimInput,
-  DecisionResult,
-  OpenQuestionActionResult,
-  OpenQuestionPage,
-  PutModelDryRunResult,
-  Ref,
-  RequeueResult,
-  SaveAutoAcceptRuleResult,
+import {
+  CLAIM_ANSWER_BYTES,
+  MAX_ANSWER_CHARS,
+  type AnswerOpenQuestionResult,
+  type AnswerSheetResult,
+  type ApplyAutoAcceptResult,
+  type AutoAcceptPreview,
+  type AutoAcceptRuleDetail,
+  type ClaimInput,
+  type DecisionResult,
+  type OpenQuestionActionResult,
+  type OpenQuestionPage,
+  type PutModelDryRunResult,
+  type Ref,
+  type RequeueResult,
+  type SaveAutoAcceptRuleResult,
 } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -802,28 +806,135 @@ describe('an owner’s auto-accept rule', () => {
     enabled: true,
   };
 
-  it('leaves a pair somebody answered a question about to a person, now and when applied', async () => {
+  const saved = async (f: PairFixture, extra: Record<string, unknown> = {}) =>
+    (
+      await json<SaveAutoAcceptRuleResult>(
+        await post(f.owner, `${f.base}/auto-accept-rules`, { ...RULE, ...extra }),
+        201,
+      )
+    ).rule;
+  /** What the rule leaves and takes of what is open, as the preview and "apply" both say. */
+  const open = async (f: PairFixture, { id, tier, includeAdHoc }: AutoAcceptRuleDetail) => {
+    const preview = await json<AutoAcceptPreview>(
+      await post(f.owner, `${f.base}/auto-accept-rules/preview`, { ...RULE, tier, includeAdHoc }),
+    );
+    const apply = await json<ApplyAutoAcceptResult>(
+      await post(f.owner, `${f.base}/auto-accept-rules/${id}/apply?dryRun=true`, {}),
+    );
+    const { count, blocked } = preview.open;
+    expect({ count: apply.count, blocked: apply.blocked }).toEqual({ count, blocked });
+    return { count, blocked: blocked.map((b) => `${b.reason} ${b.count}`) };
+  };
+  const left = { count: 0, blocked: ['human-involved 1'] };
+  const status = async (f: PairFixture, pair: Pair) => (await f.relation(pair))?.status;
+  const sure = [link(MESSAGE, { confidence: 0.95 }), link(TRIGGER, { confidence: 0.5 })];
+
+  it('accepts a pair whose process somebody described, once the claim showed it', async () => {
     const f = await create('rule');
     const agent = await f.agent();
+    // At either end: the sender's claim shows what was said about its partner, too.
     await f.answer('undocumented-process', P_SEND, 'Versandlager.');
-    const { rule } = await json<SaveAutoAcceptRuleResult>(
-      await post(f.owner, `${f.base}/auto-accept-rules`, RULE),
-      201,
-    );
-    const sure = [link(MESSAGE, { confidence: 0.95 }), link(TRIGGER, { confidence: 0.5 })];
+    // However long: a relations claim shows it whole.
+    await f.answer('undocumented-process', P_RECEIVE, 'ä'.repeat(MAX_ANSWER_CHARS));
+    await saved(f);
+    const c = await f.claim(agent, SENDER);
+    expect(c.input.answers).toHaveLength(2);
+    await f.submit(agent, c, sure);
+    expect(await status(f, MESSAGE)).toBe('accepted');
+    expect(await status(f, TRIGGER)).toBe('proposed');
+  });
+
+  it('leaves the pair to a person until an agent judged it with the description', async () => {
+    const f = await create('rule-later');
+    const agent = await f.agent();
+    await f.judged(agent, sure);
+    const rule = await saved(f);
+    expect(await open(f, rule)).toEqual({ count: 1, blocked: [] });
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    expect(await open(f, rule)).toEqual(left);
+    // Judged again in the same words: what was open stays on the person's list, and "apply" takes it.
     await f.submit(agent, await f.claim(agent, SENDER), sure);
-    expect((await f.relation(MESSAGE))?.status).toBe('proposed');
-    const preview = await json<AutoAcceptPreview>(
-      await post(f.owner, `${f.base}/auto-accept-rules/preview`, RULE),
+    expect(await status(f, MESSAGE)).toBe('proposed');
+    expect(await open(f, rule)).toEqual({ count: 1, blocked: [] });
+    // One more word, and it waits again.
+    await f.answer('undocumented-process', P_SEND, 'Und die Retouren.');
+    expect(await open(f, rule)).toEqual(left);
+    await f.submit(agent, await f.claim(agent, SENDER), sure);
+    const body = { expectedCount: 1, revision: rule.revision };
+    await json(await post(f.owner, `${f.base}/auto-accept-rules/${rule.id}/apply`, body));
+    expect(await status(f, MESSAGE)).toBe('accepted');
+  });
+
+  it('leaves a pair whose claim did not show the description', async () => {
+    const f = await create('rule-lease');
+    const agent = await f.agent();
+    const rule = await saved(f);
+    const c = await f.claim(agent, SENDER);
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    await f.submit(agent, c, sure);
+    expect(await status(f, MESSAGE)).toBe('proposed');
+    expect(await open(f, rule)).toEqual(left);
+  });
+
+  it('leaves a pair whose claim had to cut the description: nobody judged with the rest', async () => {
+    const f = await create('rule-cut');
+    const agent = await f.agent();
+    const rule = await saved(f);
+    // More than a claim's answers may take together, two bytes a character.
+    const count = Math.ceil(CLAIM_ANSWER_BYTES / (2 * MAX_ANSWER_CHARS)) + 1;
+    for (let i = 0; i < count; i++) {
+      const text = `${i} `.padEnd(MAX_ANSWER_CHARS, 'ä');
+      await f.answer('undocumented-process', P_SEND, text);
+    }
+    const c = await f.claim(agent, SENDER);
+    expect(c.input.answers).toHaveLength(count);
+    expect(c.input.answers?.[0]?.text).toMatch(/ä…$/);
+    await f.submit(agent, c, sure);
+    expect(await status(f, MESSAGE)).toBe('proposed');
+    expect(await open(f, rule)).toEqual(left);
+  });
+
+  it('leaves an agent’s proposal without a claim: nothing tells what it was made with', async () => {
+    const f = await create('rule-ad-hoc');
+    const agent = await f.agent();
+    const rule = await saved(f, { includeAdHoc: true });
+    const propose = async () =>
+      json(await post(agent, `${f.base}/relations`, link(MESSAGE, { confidence: 0.95 })));
+    await f.answer('undocumented-process', P_SEND, 'Versandlager.');
+    await propose();
+    expect(await status(f, MESSAGE)).toBe('proposed');
+    expect(await open(f, rule)).toEqual(left);
+  });
+
+  it('leaves a pair with an answer at its element or about more than what its process does', async () => {
+    const f = await create(
+      'rule-element',
+      process('Process_Receive', 'Empfang', [
+        {
+          kind: 'msg_catch',
+          id: 'Start_Received',
+          name: 'Ware versandt',
+          ref: 'WareVersandt',
+          elementType: 'bpmn:StartEvent',
+        },
+        { kind: 'evt_start', id: 'Start_Manual', name: 'Auftrag erledigt' },
+        { kind: 'evt_end', id: 'End_Unnamed', name: '' },
+      ]),
     );
-    expect(preview.open).toMatchObject({
-      count: 0,
-      blocked: [{ reason: 'human-involved', count: 1 }],
-    });
-    const apply = await json<{ count: number }>(
-      await post(f.owner, `${f.base}/auto-accept-rules/${rule.id}/apply?dryRun=true`, {}),
-    );
-    expect(apply.count).toBe(0);
+    const agent = await f.agent();
+    await judgedWithGap(f, agent);
+    await f.answer('missing-info', TRIGGER.from, 'Das macht die Nachtschicht.');
+    // And what is asked about a process may have its partner for an answer.
+    await f.answer('unlabelled-boundary', P_RECEIVE, 'Danach beginnt die Prüfung.');
+    const rules = [await saved(f), await saved(f, { name: 'Gleicher Name', tier: 'lexical' })];
+    const c = await f.claim(agent, SENDER);
+    expect(c.input.answers).toHaveLength(2);
+    await f.submit(agent, c, [
+      link(TRIGGER, { confidence: 0.95 }),
+      link(MESSAGE, { confidence: 0.95 }),
+    ]);
+    expect([await status(f, TRIGGER), await status(f, MESSAGE)]).toEqual(['proposed', 'proposed']);
+    for (const rule of rules) expect(await open(f, rule), rule.tier).toEqual(left);
   });
 });
 

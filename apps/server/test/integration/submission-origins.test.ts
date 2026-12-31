@@ -7,7 +7,7 @@
  * must never leave out the list of one of them, else its judgement would read
  * as made without the answers.
  */
-import type { ProjectId } from '@analyzr/contracts';
+import type { ProjectId, SubmissionId } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
@@ -26,7 +26,8 @@ import {
   link,
   noLink,
 } from '../support/pair-fixture.ts';
-import { post } from '../support/pipeline.ts';
+import { claimPlacement, placementSubmission, post, submitPlacement } from '../support/pipeline.ts';
+import { chain, chainPath } from '../support/value-chain.ts';
 
 /** Which no-links are live does not depend on it. */
 const PROCEDURE = { id: 'analyzr-relations', version: '0.0.0' };
@@ -98,6 +99,58 @@ it('name the answers a claim showed where a no-link or a proposal of it is live'
     `${SENDER} 2`,
   ]);
   expect(await f.pairsToJudge()).toBe(0);
+});
+
+it('leave none out of what each claim showed, and which of it uncut, as an owner’s rule reads it', async () => {
+  const f = await PairFixture.create({ t, database }, 'claim-views');
+  const agent = await f.agent();
+  await f.submit(agent, await f.claim(agent, SENDER), [link(MESSAGE)], [noLink(TRIGGER)]);
+  await f.answer('undocumented-process', `${SENDER}#Process_Send`, 'Versandlager.');
+  await f.submit(agent, await f.claim(agent, SENDER), [link(MESSAGE)], [noLink(TRIGGER)]);
+  const saved = await f.owner(chainPath(f.key, '/content'), {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json', 'if-none-match': '*' },
+    body: JSON.stringify(chain({ steps: [{ id: 'step-versand', name: 'Versand' }] })),
+  });
+  expect(saved.status).toBe(201);
+  await f.answer('undocumented-process', `${SENDER}#Process_Send`, 'Versandlager. '.repeat(40));
+  const [placement] = await claimPlacement(agent, { projectId: f.key });
+  if (!placement) throw new Error('no placement task');
+  await submitPlacement(agent, placement.taskId, placementSubmission(placement, []));
+
+  const { rows } = await database.db.execute(sql`
+    SELECT s.id, s.project_id, t.kind, t.claimed_seq::int AS claimed FROM analysis_submission s
+    JOIN analysis_task t ON t.id = s.task_id JOIN project p ON p.id = s.project_id
+    WHERE p.key = ${f.key} ORDER BY s.seq`);
+  const stored = rows as {
+    id: SubmissionId;
+    project_id: ProjectId;
+    kind: string;
+    claimed: number;
+  }[];
+  const project = stored[0]?.project_id;
+  if (project === undefined) throw new Error('no submission');
+  const views = await createStore(database.db).read((tx) =>
+    tx.submissions.claimViews(
+      project,
+      stored.map((s) => s.id),
+    ),
+  );
+  // The first claim had none to show.
+  expect(
+    stored.map((s) => {
+      const view = views.get(s.id);
+      const { shownAnswers, wholeAnswers, claimedSeq } = view ?? {};
+      return [s.kind, shownAnswers?.length ?? null, wholeAnswers?.length ?? null, claimedSeq];
+    }),
+  ).toEqual([
+    ['relations', null, null, stored[0]?.claimed],
+    ['relations', 1, 1, stored[1]?.claimed],
+    // A placement claim cuts the longer of the two.
+    ['placement', 2, 1, stored[2]?.claimed],
+  ]);
+  const none = await createStore(database.db).read((tx) => tx.submissions.claimViews(project, []));
+  expect(none.size).toBe(0);
 });
 
 it('read the end of a proposal as the statuses do: neither a note nor a revocation is one', async () => {

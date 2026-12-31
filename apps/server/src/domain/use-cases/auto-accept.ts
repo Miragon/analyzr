@@ -43,6 +43,7 @@ import {
   type PrincipalId,
   type ProjectId,
   type SaveAutoAcceptRuleResult,
+  type SubmissionId,
 } from '@analyzr/contracts';
 
 import type { Actor } from '../actor.ts';
@@ -64,6 +65,7 @@ import {
   placementItem,
   relationItem,
   replayHistory,
+  type ClaimViews,
   type OpenPlacement,
   type PlacementSide,
   type RelationSide,
@@ -185,6 +187,27 @@ function agentOf(
   );
 }
 
+/**
+ * What the claims behind the proposals in these histories showed, in one read
+ * and none without a proposal of a submission. The callers pass only the
+ * subjects a note touches that a rule may accept again once an agent judged
+ * with it (`SubjectAnswers.describes`, owner decision 68, 2026-12-31): on all
+ * others no view matters.
+ */
+function claimViews(
+  tx: Tx,
+  projectId: ProjectId,
+  histories: Iterable<readonly { kind: string; submissionId: SubmissionId | null }[]>,
+): Promise<ClaimViews> {
+  const ids = new Set<SubmissionId>();
+  for (const history of histories) {
+    for (const a of history) {
+      if (a.kind === 'proposal' && a.submissionId !== null) ids.add(a.submissionId);
+    }
+  }
+  return tx.submissions.claimViews(projectId, [...ids]);
+}
+
 /** The relation side of the project, as the preview, "apply" and revocations read it. */
 interface LoadedRelations {
   side: RelationSide;
@@ -199,6 +222,8 @@ async function loadRelations(
 ): Promise<LoadedRelations> {
   const records = await tx.relations.all(projectId);
   const histories = byRelation<StoredAssertion>(await tx.assertions.listForProject(projectId));
+  const answers = await loadSubjectAnswers(tx, projectId, { relations: records });
+  const described = records.filter((r) => answers.describes({ from: r.fromRef, to: r.toRef }));
   return {
     records,
     histories,
@@ -206,7 +231,12 @@ async function loadRelations(
       relations: records,
       histories,
       noLinks: await tx.noLinks.listHistory(projectId),
-      answers: await loadSubjectAnswers(tx, projectId, { relations: records }),
+      answers,
+      views: await claimViews(
+        tx,
+        projectId,
+        described.map((r) => histories.get(r.id) ?? []),
+      ),
       heads: await tx.revisions.headHashes(projectId),
       procedure,
       // What a rule for derived calls reads of a caller (M6 S2c-3) and every rule of an
@@ -236,6 +266,9 @@ async function loadChains(
   for (const chain of chains) {
     const state = await loadChainState(tx, chain);
     const inputs = await loadPipelineInputs(tx, state, procedure);
+    const described = inputs.placements.filter((p) =>
+      inputs.answers.describesProcess(p.processRef),
+    );
     out.push({
       chain,
       state,
@@ -248,6 +281,11 @@ async function loadChains(
         rows: inputs.rows,
         hashOf: (ref) => inputs.hashOf(ref),
         answers: inputs.answers,
+        views: await claimViews(
+          tx,
+          projectId,
+          described.map((p) => inputs.histories.get(p.id) ?? []),
+        ),
         chainDigest: inputs.hashContext.chainDigest,
         processDigests: inputs.hashContext.processDigests,
         procedure,

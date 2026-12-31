@@ -1075,18 +1075,18 @@ once and stored as `sha256(taskId|principalId|token)`, and `claimed_seq`, the se
 `analysis.claimed` event. The inputs are rendered in the same transaction, under the project lock,
 so each input shows exactly the state at its `claimed_seq`, and each task stores its assignment
 ([judge each pair once](#judge-each-pair-once)) and the ids of the answers its input shows
-(`shown_answers`, null for none, M6 S7); the tasks of one call are planned in order, so a later one
-sees the earlier ones' assignments. If rendering fails, the tasks are handed back at once. A release
-queues the task again, gives the attempt back and clears its assignment. Submit
-and release need the holder's token and principal: another holder, a release or a wrong token
-answer 409 `lease-lost`, a new revision with other facts 409 `task-cancelled`; a late submit passes
-while nobody claimed the task again or cancelled it, also after it failed, unless a newer task of
-the model exists or the model changed or was deleted since the failure (409 `task-cancelled`: the
-stale analysis would otherwise supersede the newer one). A requeue queues a new task for every model
-without an open one; a claimed task whose lease expired is not open (cancelled, "lease expired;
-requeued"). A done task answers its own `submissionId` with the stored result
-(`replayed: true`) and any other with 409 `already-submitted`. Clock: the server clock
-(`deps.clock`), so tests advance leases without waiting.
+(`shown_answers`, null for none, M6 S7), and which of them uncut (`whole_answers`, for the owner's
+rules); the tasks of one call are planned in order, so a later one sees the earlier ones'
+assignments. If rendering fails, the tasks are handed back at once. A release queues the task again,
+gives the attempt back and clears its assignment. Submit and release need the holder's token and
+principal: another holder, a release or a wrong token answer 409 `lease-lost`, a new revision with
+other facts 409 `task-cancelled`; a late submit passes while nobody claimed the task again or
+cancelled it, also after it failed, unless a newer task of the model exists or the model changed or
+was deleted since the failure (409 `task-cancelled`: the stale analysis would otherwise supersede
+the newer one). A requeue queues a new task for every model without an open one; a claimed task
+whose lease expired is not open (cancelled, "lease expired; requeued"). A done task answers its own
+`submissionId` with the stored result (`replayed: true`) and any other with 409 `already-submitted`.
+Clock: the server clock (`deps.clock`), so tests advance leases without waiting.
 
 **Claim input** (`analyzr-claim/1`, schema `ClaimInput` in the contracts): the model (key, name,
 revision, engine, processes), its head facts with default fields left out and documentation cut to
@@ -2028,12 +2028,12 @@ cut to 300 characters), the `answers` to open questions about it (M6 S7: `{subje
 text?, outside?, at}` as in a relations claim, each text cut to 300 characters; left out when empty)
 and an earlier unsure verdict (reason, kind and suggested step, M6 S7); up to 5 accepted placements
 per step as `examples`. The claim stores the head's `structureHash`, its `chainDigest` and per
-process the input hash, `processDigest` and the ids of the answers it showed in `placement_claim`.
-By those an unsure verdict still counts as current while only answers came since
-(`verdictStands`): the process is due, and the doubt a person answered stays listed until an agent
-judged with the answer. Sizes, measured by `claim-input-size.test.ts` on both
-landscapes: dev 32 processes, 34 steps, 40.9 KB (57.0 KB with LLM-sized proposals, 46.3 KB in the
-simulation agent's run with its relation proposals as neighbours); the holdout below 100 KB.
+process the input hash, `processDigest` and the ids of the answers it showed, and of those it showed
+uncut, in `placement_claim`. By those an unsure verdict still counts as current while only answers
+came since (`verdictStands`): the process is due, and the doubt a person answered stays listed until
+an agent judged with the answer. Sizes, measured by `claim-input-size.test.ts` on both landscapes:
+dev 32 processes, 34 steps, 40.9 KB (57.0 KB with LLM-sized proposals, 46.3 KB in the simulation
+agent's run with its relation proposals as neighbours); the holdout below 100 KB.
 
 **Submission.** Items are validated like ad-hoc items plus `invalid:outside-task-input` (after
 `malformed-ref`): `PIPELINE_PLACEMENT_INVALID_REASONS`; unsure items `stored`, `duplicate` or
@@ -2307,29 +2307,50 @@ owner (`memberships.roleOf`) is recorded; the safeguards (CONCEPT §3, the reaso
 `AUTO_ACCEPT_BLOCK_REASONS` in the contracts) are checked in a fixed order and the first failing one
 is the reason. An answer to an open question that touches the pair, or the process of a placement
 (M6 S7), is human involvement as a note on its relation or placement is: `human-involved`, in all
-paths, the preview and an owner's dry run of an import or amendment. The acceptance is a
-`decision`/`accept`, `source_kind 'human'`, under the revision's author and client, without tier,
-confidence or rationale, anchored on the current fingerprints, with the marker (rule id, revision,
-trigger assertion); its event `relation.decided`/`placement.decided` names the causer (the agent, or
-the owner for apply; for a rule for derived calls in its write path, the request's actor) and
-carries `payload.autoAccept {ruleId, revision, triggerId}`. Auto-accepting never queues a task (a
-human decision does not either). **Submission and ad-hoc results report the status before the rules
-ran** (only the JSDoc of `SubmissionItemResult.status` and `PlacementItemResult.status` says so; no
-schema change), so `analysis_submission.result`, replays, recordings and `eval:live` do not depend
-on a project's rules, and agents learn nothing per item.
+paths, the preview and an owner's dry run of an import or amendment. The exception is a note that
+only describes a process, an answer to „Was leistet …?“ (`DESCRIBES_PROCESS` in
+`subject-answers.ts`, with the reason why each other kind about a process keeps blocking): it blocks
+no proposal an agent made with it in view, that is, one of a submission whose claim showed its
+whole text (owner decision 68, 2026-12-31). A note the claim cut to size goes on blocking, since no
+agent got the end of it: for a placement one longer than 300 characters
+(`CLAIM_PLACEMENT_NOTE_CHARS`), otherwise only where the answers of a relations claim, or on one
+process of a placement claim, pass 40 KB (`CLAIM_ANSWER_BYTES`). The claim stores which it showed
+whole (`analysis_task.whole_answers`, for a placement `wholeAnswers` per process in
+`placement_claim`); one from before migration 0031 did not, so there the note blocks, too. A note
+given since blocks until the pair or process is judged again; what then stood open stays with people
+on write (`wasOpen`), and apply takes it. An ad-hoc proposal and the rule tier's have no claim:
+there it blocks. The write paths know the claim of the submission; the preview and apply read the
+claims of the subjects such a note touches in one query (`submissions.claimViews`), and none without
+such a note. A placement proposal repeated word for word is not recorded again, so there the agent's
+verdict row says as well what it was shown. The acceptance is a `decision`/`accept`, `source_kind
+'human'`, under the revision's author and client, without tier, confidence or rationale, anchored on
+the current fingerprints, with the marker (rule id, revision, trigger assertion); its event
+`relation.decided`/`placement.decided` names the causer (the agent, or the owner for apply; for a
+rule for derived calls in its write path, the request's actor) and carries `payload.autoAccept
+{ruleId, revision, triggerId}`. Auto-accepting never queues a task (a human decision does not
+either). **Submission and ad-hoc results report the status before the rules ran** (only the JSDoc of
+`SubmissionItemResult.status` and `PlacementItemResult.status` says so; no schema change), so
+`analysis_submission.result`, replays, recordings and `eval:live` do not depend on a project's
+rules, and agents learn nothing per item.
 
 **Rules are never retroactive.** Enabling changes nothing until the owner applies the rule:
 `POST …/auto-accept-rules/{rule}/apply?dryRun=true` lists what the head revision would accept
-now (the trigger is the highest-confidence matching current agent proposal, ties by the earliest;
-for a rule for derived calls the rule tier's proposal), with the blocked-reason histogram and
-whether the head is `enabled` and its author still an owner (`authorIsOwner`; a dry run evaluates
-the head also while it is off); the real call needs `{revision, expectedCount}` equal to the head
-and the fresh count, an enabled head and an author who is still an owner, else 409 `conflict`
-with `{count, revision, reason}` (`rule-disabled`, `author-not-owner`, `revision-changed`,
-`count-changed`; 422 `expected-count-required` without them). It appends `auto_accept_rule.applied {ruleId, revision, count}`. The acceptances, in the dry run's order (relations by natural key; placements by natural key, a project having one value chain, key `main`), are written in multi-row statements since owner decision 38's second choice (`acceptRelations`, `acceptPlacements` for the value chain, `record.ts`), with the rows, seqs and events one acceptance per row wrote ([Owner writes over many items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). A rule whose author lost
-the owner role matches nothing until an owner saves it again: a save by another owner takes it over
-also when nothing changed (a new revision authored by the caller, `If-Match` as always; the event
-carries `takenOverFrom`).
+now (the trigger is one of the matching current agent proposals: first one no answer blocks, then
+the highest confidence, then the earliest; for a rule for derived calls the rule tier's proposal),
+with the blocked-reason histogram and whether the head is `enabled` and its author still an owner
+(`authorIsOwner`; a dry run evaluates the head also while it is off); the real call needs
+`{revision, expectedCount}` equal to the head and the fresh count, an enabled head and an author who
+is still an owner, else 409 `conflict` with `{count, revision, reason}` (`rule-disabled`,
+`author-not-owner`, `revision-changed`, `count-changed`; 422 `expected-count-required` without
+them). It appends `auto_accept_rule.applied {ruleId, revision, count}`. The acceptances, in the dry
+run's order (relations by natural key; placements by natural key, a project having one value chain,
+key `main`), are written in multi-row statements since owner decision 38's second choice
+(`acceptRelations`, `acceptPlacements` for the value chain, `record.ts`), with the rows, seqs and
+events one acceptance per row wrote ([Owner writes over many
+items](#owner-writes-over-many-items-decision-38s-second-choice-2026-12-09)). A rule whose author
+lost the owner role matches nothing until an owner saves it again: a save by another owner takes it
+over also when nothing changed (a new revision authored by the caller, `If-Match` as always; the
+event carries `takenOverFrom`).
 
 **Revoking.** `POST /projects/{p}/auto-accept-revocations?dryRun=true` with at least one of
 `ruleId` (optionally `revision`), `agentPrincipalId` (the triggering agent), `ids` (≤ 1000
@@ -5699,7 +5720,9 @@ a database migrated to 0027. Facts v2's step 1 adds the nullable `model_revision
 `model_revision.boxed_facts_hash`, null where a revision has boxes, or was never read for them, so
 the next start adds their facts, and it offers the release once (`0030_agents_see_boxes.sql`,
 generated, the rows added by hand); `migration-boxes.test.ts` runs it on a database migrated to
-0029.
+0029. Owner decision 68 (2026-12-31) adds the nullable `analysis_task.whole_answers` (the ids of the
+answers a claim showed uncut, null where it showed none and in every claim made before), without a
+backfill (`0031_whole_answers.sql`, generated).
 Migrations: `pnpm --filter @analyzr/server db:generate` for schema changes,
 `pnpm --filter @analyzr/server exec drizzle-kit generate --custom --name <name>` for SQL drizzle-kit
 does not model.
@@ -7374,8 +7397,9 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   brings it back), `gaps.test.ts` (what ends a gap, what keeps it, what brings it back),
   `marked-questions.test.ts` (no partner asked for under a mark, the card a mark keeps),
   `auto-accept-evaluate.test.ts` and `auto-accept-preview.test.ts` (`human-involved`; the replay
-  from the answer to the mark's withdrawal) and `recompute-trust.test.ts` (an import's dry run);
-  integration `answers-to-agents.test.ts` (42 tests on real PostgreSQL over REST, with
+  from the answer to the mark's withdrawal; since owner decision 68 a proposal made with the
+  description of a process in view, whole or cut) and `recompute-trust.test.ts` (an import's dry
+  run); integration `answers-to-agents.test.ts` (42 tests on real PostgreSQL over REST, with
   `test/support/pair-fixture.ts`, which it shares with `answers-rejudged.test.ts`: exactly the
   touched pairs judged again, then rest; a sheet; an answer during a lease; marks taken back, and
   what keeps the task they had queued; a pair of the search space that is asked again; gaps that end

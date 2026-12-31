@@ -56,7 +56,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
-import { alias, type PgTable } from 'drizzle-orm/pg-core';
+import { alias, type AnyPgColumn, type PgTable } from 'drizzle-orm/pg-core';
 import type {
   NetworkTopology,
   TopologyElement,
@@ -79,6 +79,7 @@ import type {
   ModelRecord,
   ModelTaskRecord,
   ModelView,
+  PlacementClaim,
   PlacementInputRecord,
   PlacementRecord,
   PrincipalKind,
@@ -1109,6 +1110,7 @@ function repos(db: Conn): Tx {
         submissionId: r.submissionId,
         claimedSeq: r.task.claimedSeq,
         shownAnswers: r.task.shownAnswers,
+        wholeAnswers: r.task.wholeAnswers,
         requeueAfter: r.task.requeueAfter,
         createdAt: r.task.createdAt,
         updatedAt: r.task.updatedAt,
@@ -1138,10 +1140,10 @@ function repos(db: Conn): Tx {
       .select({
         row: s.placementInput,
         handle: s.principal.handle,
-        // What the claim showed on this process (`PlacementClaim`).
-        shownAnswers: sql<
-          string[] | null
-        >`jsonb_path_query_first(${s.analysisTask.placementClaim}, '$.processes[*] ? (@.process == $ref).answers', jsonb_build_object('ref', ${s.placementInput.processRef}))`,
+        // What the claim showed on this process.
+        claimed: sql<
+          PlacementClaim['processes'][number] | null
+        >`jsonb_path_query_first(${s.analysisTask.placementClaim}, '$.processes[*] ? (@.process == $ref)', jsonb_build_object('ref', ${s.placementInput.processRef}))`,
       })
       .from(s.placementInput)
       .innerJoin(s.principal, eq(s.principal.id, s.placementInput.principalId))
@@ -1156,7 +1158,8 @@ function repos(db: Conn): Tx {
     return rows
       .map((r) => ({
         ...toPlacementInput(r.row),
-        shownAnswers: r.shownAnswers ?? [],
+        shownAnswers: r.claimed?.answers ?? [],
+        wholeAnswers: r.claimed?.wholeAnswers ?? [],
         handle: r.handle,
         createdAt: r.row.createdAt,
         updatedAt: r.row.updatedAt,
@@ -2102,7 +2105,7 @@ function repos(db: Conn): Tx {
             ...(lastError === undefined ? {} : { lastError }),
             // A cancelled claim judges nothing any more.
             ...(state === 'cancelled'
-              ? { assignment: null, placementClaim: null, shownAnswers: null }
+              ? { assignment: null, placementClaim: null, shownAnswers: null, wholeAnswers: null }
               : {}),
           })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
@@ -2278,6 +2281,7 @@ function repos(db: Conn): Tx {
             assignment: null,
             placementClaim: null,
             shownAnswers: null,
+            wholeAnswers: null,
             requeueAfter: false,
             updatedAt: sql`now()`,
           })
@@ -2316,10 +2320,14 @@ function repos(db: Conn): Tx {
           .set({ placementClaim: claim, valueChainRevisionId })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
-      async setShownAnswers(projectId, id, answers) {
+      async setShownAnswers(projectId, id, answers, whole) {
+        const none = answers.length === 0;
         await db
           .update(s.analysisTask)
-          .set({ shownAnswers: answers.length === 0 ? null : [...answers] })
+          .set({
+            shownAnswers: none ? null : [...answers],
+            wholeAnswers: none ? null : [...whole],
+          })
           .where(and(eq(s.analysisTask.projectId, projectId), eq(s.analysisTask.id, id)));
       },
       async setRequeueAfter(projectId, ...ids) {
@@ -2342,6 +2350,7 @@ function repos(db: Conn): Tx {
             assignment: null,
             placementClaim: null,
             shownAnswers: null,
+            wholeAnswers: null,
             // The claim cleared it and its result never came: what set it still needs a run.
             requeueAfter: true,
             updatedAt: sql`now()`,
@@ -2469,6 +2478,27 @@ function repos(db: Conn): Tx {
             { modelKey: key, claimedSeq, shownAnswers },
           ]),
         );
+      },
+      async claimViews(projectId, ids) {
+        if (ids.length === 0) return new Map();
+        const sub = s.analysisSubmission;
+        const task = s.analysisTask;
+        // A task has one of the two, by its kind.
+        const ofClaim = (own: AnyPgColumn, path: string) =>
+          sql<
+            string[] | null
+          >`coalesce(${own}, jsonb_path_query_array(${task.placementClaim}, ${path}::jsonpath))`;
+        const rows = await db
+          .select({
+            id: sub.id,
+            claimedSeq: task.claimedSeq,
+            shownAnswers: ofClaim(task.shownAnswers, '$.processes[*].answers[*]'),
+            wholeAnswers: ofClaim(task.wholeAnswers, '$.processes[*].wholeAnswers[*]'),
+          })
+          .from(sub)
+          .innerJoin(task, and(eq(task.projectId, sub.projectId), eq(task.id, sub.taskId)))
+          .where(and(eq(sub.projectId, projectId), inArray(sub.id, [...ids])));
+        return new Map(rows.map(({ id, ...view }) => [id as SubmissionId, view]));
       },
       async currentAnalyses(projectId, procedure) {
         const sub = s.analysisSubmission;

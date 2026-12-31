@@ -8472,8 +8472,9 @@ gate and with the owner's own OK.
      `claimed_seq` cannot tell for claims made before. Answers on „Prozess ohne Schritt“ and
      „Einordnung unsicher“ touch the placement alone; answers on models, chain steps and the chain
      go into no claim. A counting answer keeps auto-accept rules away from the pair, as a note on
-     the relation does. A withdrawn mark takes back the queued work it caused. An ad-hoc proposal
-     does not settle a process whose answer no claim has shown;
+     the relation does; one that only describes a process does so until an agent has judged with it
+     in view (owner decision 68, 2026-12-31). A withdrawn mark takes back the queued work it caused.
+     An ad-hoc proposal does not settle a process whose answer no claim has shown;
    - `analyzr-relations@0.3.0`: `gaps`, `missing-info` only where no band of §9 fits (the pairs §4
      and §8 say to propose with a question stay proposals), one gap per subject with the
      best-fitting kind, a model without gaps as a normal result, answers as data and never
@@ -8800,8 +8801,12 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
   view too (a chosen „Art“ narrows it, but offers no kind without an open question), and stands in
   the model view as well.
 - **Auto-accept rules** leave touched pairs to a person (`human-involved`), when a proposal comes
-  in, at an import, in "apply" and in the previews. The replay counts an answer from when it was
-  given until a mark's withdrawal, but knows only those that hold for the elements as they are now.
+  in, at an import, in "apply" and in the previews. A note that answers „Was leistet …?“ about a
+  process decides none of its pairs, so rules accept again what an agent proposed with it in view
+  (owner decision 68, 2026-12-31), but not where its claim had to cut the note: people write the
+  decisive word at the end. Whatever is said at an element or a pool, a mark and every other
+  question about a process stay with a person. The replay counts an answer from when it was given
+  until a mark's withdrawal, but knows only those that hold for the elements as they are now.
 - **What people read** says it per subject and question kind („Sobald du den Agenten startest,
   beurteilt er mit ihr …“), conditional as with S5b, since the page does not know what agents
   judged; „Angabe fehlt“ no longer names the import as its end. „Die Analysen der Agenten
@@ -8855,7 +8860,10 @@ without answers gets the claims it got, but for the declared `derived.kind` and 
 - **An ad-hoc proposal** (`propose_placement`) settles no process with an answer that no claim has
   shown, as with notes: the pipeline judges it with the answer.
 - **Auto-accept rules** leave the placement of such a process to a person (`human-involved`), in all
-  paths, "apply" and the previews. Which earlier proposals a submission withdraws is unchanged.
+  paths, "apply" and the previews, with the same exception as for relations (owner decision 68,
+  2026-12-31): a note on what the process does, once the claim showed all of it. A placement claim
+  shows 300 characters of a note, so a longer one keeps the placement with a person. Which earlier
+  proposals a submission withdraws is unchanged.
 
 **The update: everything is offered once.** The release brings new versions of both procedures, and
 under a new version no verdict is current; that alone queues nothing.
