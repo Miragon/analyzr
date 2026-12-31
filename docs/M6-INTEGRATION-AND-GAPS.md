@@ -1329,28 +1329,33 @@ from a call target or message name the variants strip:
   them: no rule and no finding reads them, and a stated end's candidates are the ones of before.
   Each gets its 5 best `lexical` and up to 5 `compatible` partners. The `lexical` ones are in the
   claims of both models, since the partner may be uploaded, or changed, long after the subprocess's
-  model was judged; where a claim's bound leaves pairs out, they come after those of stated ends. A
-  task is an end only on the side it talks to a pool on: once that flow is gone, or the pool gets
-  its process, a relation at it has lost its end.
+  model was judged; of the partner's model only the 5 best at each end, or a process every other
+  model hints at would fill its claim. Where a claim's bound leaves pairs out, they come after those
+  of stated ends. A task is an end only on the side it talks to a pool on: once that flow is gone,
+  or the pool gets its process, a relation at it has lost its end.
 - **An agent asks, a person decides** (owner decision 66 (2)). A proposal from such an end, or from
   a call without a target, needs a question and has at most 0.7; the server answers anything else
   with `invalid:question-required`. An auto-accept rule never takes a proposal with a question.
 - **What agents see beside it:** the pools' names in the facts (`fromPool`, `toPool`) and at the
   partners (`pools`), and in `find_unlinked_events` the tasks that talk to a pool, with its name
-  (`sendsTo`, `receivesFrom`), until that side has a link.
+  (`sendsTo`, `receivesFrom`), until that side has a link, or a person drew one either way. A `call`
+  shows its target also where that equals its label, so one without `key` has none.
 - **What changes for people:** the picker „Verknüpfen“ and a correction offer these ends too. The
   link of `same-name-process` starts at the subprocess itself, no longer at its process, and so does
-  „Verknüpfen mit …“ in the model view. Where an
-  agent has proposed a process of that name, the question waits for that decision; where it reports
-  the target as missing, that joins the question; where a person rejects one, the question is
-  settled for that process. „Steht für keinen gleichnamigen Prozess“ reaches agents from now on, as
-  a note; one given before does not, and says so.
+  „Verknüpfen mit …“ in the model view. Where an agent has proposed a process of that name, the
+  question waits for that decision; where it reports the target as missing, that joins the question;
+  where a person rejects one, the question is settled for that process. A person who links by hand
+  what an agent proposed accepts that proposal, so there is one relation, and with it every question
+  who stands behind the box is answered. „Steht für keinen gleichnamigen Prozess“ reaches agents
+  from now on, as a note; one given before does not, and says so.
 - **Stored models** get their new facts when the server starts (migration 0030), before it answers
   anyone. Their `facts_hash` stays, though an upload of the same bytes would compute another
   (`boxed_facts_hash`): it is what judgements, objections, answers about a model and "open before
   the update" are kept under, and an update must neither drop an objection nor let a rule accept
-  what was open. Then everything undecided is offered to agents once, as with S7's release: their
-  judgements were made under another procedure version.
+  what was open. The same facts uploaded again, or left by an amendment, keep that name, also for a
+  model that was deleted; a model that loses its only box changes, as it should. Then everything
+  undecided is offered to agents once, as with S7's release: their judgements were made under
+  another procedure version.
 - **A task's kind stays `task`.** Nothing in a drawing says for certain that a task sends, so no
   fact claims it.
 

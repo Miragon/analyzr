@@ -1589,7 +1589,7 @@ no-linked pairs are the ones of before, which is why the policy keeps the id `si
 |---|---|---|
 | `unknown-call-target` | the finding `unresolved-call`, or `dynamic-call` without documentation on the call | the call names no target and the model is not executed (no engine, no executable process) |
 | `missing-partner` | a message or signal end with the finding `dangling-throw` or `unmatched-catch` | its label or name speaks of an outside party (`OUTSIDE_PARTIES`: Kunde, Bank, Lieferant, carrier …), or a `missing-info` no-link asks about it |
-| `external-party-unclear` | a pool without a process whose id spells a name | the name is an outside party's; the file has several processes (the claim does not say which pool is whose); an end of it is linked |
+| `external-party-unclear` | a pool without a process whose id spells a name | that name, or the pool's own, is an outside party's; only tasks talk to it; the file has several processes (the claim does not say which pool is whose); an end of it is linked |
 | `missing-partner` | a none end whose label hands over to somebody („… an QM gemeldet“) | the receiver is an outside party, or a process or call of the claim is named after it |
 | `unknown-trigger` | a none start without a label, or one that only says „Start“, in a process nothing calls | |
 | `missing-documentation` | a process without any, where a pair of it could only be asked about | no pair hangs on it: analyzr's own question names every undocumented process |
@@ -3617,7 +3617,8 @@ answer, the check of a sheet's rows); the CSV parser `parseOpenQuestionsCsv` and
 `readAnswerSheet` live in the zod-free `@analyzr/contracts/open-question-csv` since S5a (the
 server's export re-exports them). `use-cases/open-questions.ts` loads one read snapshot under
 `policy.require(…, 'read', …)` and reads the whole-project candidates from the landscape's
-candidate pass, one per landscape version (the live models' sorted `modelKey=facts_hash`), computed
+candidate pass, one per landscape version (the live models' sorted `modelKey=` with the hash of the
+facts their heads hold, `heldHashes`, not the one judgements name, M6 §3.12), computed
 in a worker and kept in a cache bounded by bytes since owner decision 36 ([Bounded candidate
 scoring](#bounded-candidate-scoring-owner-decision-36-2026-12-08)); its answer use cases require
 `review` (below).
@@ -5981,9 +5982,19 @@ project's „Zuletzt geändert“ stays.
 **The facts change, `facts_hash` does not.** Tasks, judgements, no-links, answers about a model and
 the "was open before" of an auto-accept rule are kept under the hash a model was judged with, and
 its bytes are the ones people and agents saw. So a stored model keeps it, and `boxed_facts_hash`
-holds the hash an upload of today computes from the same facts. Where the two differ, a later
-revision of the model with that second hash is stored under the first (`formerHashes`, `judgedHash`
-in `ingest.ts`): a new layout, an amendment or its withdrawal changes no more than it did before.
+holds the hash an upload of today computes from the same facts. A later revision of the model takes
+its name from the ones before it (`namedFacts`, `judgedHash` in `ingest.ts`; an upload, its dry run,
+an amendment and a withdrawal alike):
+
+- facts the model had before keep the hash they were judged under, so a new layout changes no more
+  than it did before. So do bytes stored before the update that nobody read since (of a deleted
+  model, or an upload before its head);
+- facts whose own hash now names others get the hash of those others: the two change places. This is
+  a model whose only box goes, for good or for a while. One name stands for one set of facts, so
+  dropping the box is a change, and bringing it back is one too.
+
+Whoever needs the facts, not what was judged on them, reads `heldHashes` (`boxed_facts_hash`, else
+`facts_hash`): the landscape version of a candidate pass, which projects with the same models share.
 What the boxes add is offered to agents with the release, which is under a new procedure version
 anyway.
 
@@ -5999,8 +6010,15 @@ somebody accepts what the subprocess stands for, and keeps its card, where it is
 long as agents hear it. One given before step 4 has no version and reaches no agent; it says so
 (`beforeAgents`). A process whose link from the subprocess a person rejected is asked about no more
 (`stillNamedLike`). A gap or no-link an agent reports on a subprocess is asked about under its name
-(`elementVersion`), so with another name it is another question, and an accepted relation from the
-subprocess answers its `black-box-partner` item too.
+(`elementVersion`), so with another name it is another question; where a message flow ends at the
+subprocess, such a question keeps the id it had before step 4 while an answer to it holds
+(`formerId`), and the answer with it. `subjectVersion` takes the kind of the question as well: only
+`black-box-partner` asks about the flows. Once somebody accepted what the subprocess stands for, by
+hand too, every question who its partner is has its answer, the `black-box-partner` item, the gaps
+an agent reported and a mark (`identified` in `partner-links.ts`). A `manual` link a person draws
+from the subprocess to a process an agent already proposed for it accepts that `call` instead of
+adding a second relation, and answers `duplicate` where it was accepted before (`subprocessCall` in
+`use-cases/review.ts`).
 
 **Model amendments** (`packages/bpmn-facts/src/amend.ts`, M6 S5c-2, decision 25). BPMN is written
 only by byte-preserving splices, never through a bpmn-moddle round trip (bpmn-moddle drops what it
@@ -6071,9 +6089,12 @@ content and a task that talks to a pool without a process are ends as well, but 
 after the stated ones, each with the top 5 lexical matches and up to 5 further compatible endpoints
 (`compatiblePerInferred`), take nothing from a stated end's list, and no rule and no finding reads
 them. With a focus model it returns that model's perspectives (a subset of the unfocused run), and
-the `lexical` pairs the inferred ends of other models have with it: such a pair is in the claims of
-both its models, so whichever is uploaded or judged last still judges it, while a stated end's
-partner names it from its own side. A `task` is an end only on the side `poolTalks` gives it, also
+the `lexical` pairs the inferred ends of other models have with it, the best 5 at each of its ends
+(`hintsAtPartners`): such a pair is in the claims of both its models, so whichever is uploaded or
+judged last still judges it, while a stated end's partner names it from its own side. The bound
+keeps a process many models hint at from filling its model's claim; the pairs beyond it are in the
+claims of the models that hint at it. So `claim-bound` counts no pair as left out that only the
+other model hints at (`hintedPairs`). A `task` is an end only on the side `poolTalks` gives it, also
 where the server looks a stored relation's ends up (`headFingerprints`): once its flow is gone, the
 relation's end is `missing`.
 **Bounded scoring** (owner decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its

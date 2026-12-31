@@ -452,14 +452,16 @@ so. What an agent does differently from `0.3.0`:
    else (`invalid:question-required`), and since an auto-accept rule takes no proposal with a
    question, a person decides every one of them.
 3. **One process per end**, more only where copies or variants of one process are in question.
-4. **It reads the names of pools without a process** in the facts (`fromPool`, `toPool`) and at its
+4. **It knows a call without a target by its missing `key`**, which a claim now leaves out for no
+   other reason (in `0.3.0` also where the target equals the label).
+5. **It reads the names of pools without a process** in the facts (`fromPool`, `toPool`) and at its
    partners' events (`partners.pools`), so it opens the XML for their documentation only.
-5. **It reports `unknown-call-target` on a subprocess** only where that says it is described
+6. **It reports `unknown-call-target` on a subprocess** only where that says it is described
    elsewhere and no model has the process, which it looks up by name with `list_processes` first. A
    subprocess that is only empty is no gap, since most stand for nothing here, and neither is a task
    whose pool has no process, since analyzr itself asks people about such pools. A call without a
    target stays one as in `0.3.0` (§8.9 item 5).
-6. **It sees which pools a task talks to** also where it searches for partners:
+7. **It sees which pools a task talks to** also where it searches for partners:
    `find_unlinked_events` lists such a task with `sendsTo` and `receivesFrom`.
 
 Everything about ends the models do state is unchanged, and so are their candidates: a subprocess or

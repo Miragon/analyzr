@@ -102,6 +102,7 @@ model_revision(id, project_id, model_id, rev, xml, content_hash, facts_hash, fac
                                              -- empty_boxes: since M6 §3.12 (0029), null until read;
                                              -- boxed_facts_hash: the hash of the facts with what the
                                              -- boxes add (0030), null until added; facts_hash stays
+                                             -- the name judgements on these facts know them by
 fact(revision_id, project_id, kind, element_id, process_id, scope, event_def, label, key_raw, key_norm,
      fingerprint, attrs jsonb, pk(revision_id, kind, element_id))
 relation(id, project_id, type, from_ref, to_ref, status, endpoint_state, tier, confidence, version,
