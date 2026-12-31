@@ -451,6 +451,9 @@ export interface NewHead {
  * - facts whose own hash names others by now, those without the boxes, get
  *   the hash of these others: the two change places. A name stands for one
  *   set of facts of a model, or dropping its last box would be no change.
+ *
+ * Revisions stored before the boxes were facts may share a name and differ by
+ * a box alone. It stands for the latest of them, which was judged last.
  */
 export function judgedHash(
   named: readonly NamedFacts[],
@@ -459,9 +462,11 @@ export function judgedHash(
 ): string {
   const { hash } = head;
   const of = named.filter((n) => n.modelId === modelId);
-  const had = of.find((n) => n.boxedFactsHash === hash);
-  if (had) return had.factsHash;
   const read = of.filter((n) => n.boxedFactsHash !== null);
+  // What each name stands for: the latest wins, the rows come oldest first.
+  const standsFor = new Map(read.map((n) => [n.factsHash, n.boxedFactsHash]));
+  const had = [...standsFor].find(([, held]) => held === hash);
+  if (had) return had[0];
   const unread = of.find(
     (n) =>
       n.boxedFactsHash === null &&
@@ -470,7 +475,7 @@ export function judgedHash(
       !read.some((other) => other.factsHash === n.factsHash),
   );
   if (unread) return unread.factsHash;
-  return read.find((n) => n.factsHash === hash)?.boxedFactsHash ?? hash;
+  return standsFor.get(hash) ?? hash;
 }
 
 /**

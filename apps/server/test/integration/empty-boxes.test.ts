@@ -985,7 +985,17 @@ describe('a model stored before whose only box goes, or comes back', () => {
 
   it('has nothing left to judge when it is deleted and uploaded again, as its dry run says', async () => {
     const { model, server, secret } = await updated('revived');
-    await judgeAll(server, secret, 'revived');
+    // Every pair gets a verdict, which only its facts' name keeps.
+    const agent = asAgent(server, secret);
+    for (const c of await claim(agent, { projectId: 'revived', max: 2 })) {
+      const noLinks = (c.input.candidates ?? []).map(([type, from, to]) => ({
+        type,
+        from,
+        to,
+        reason: 'no-evidence: Nichts verbindet die beiden.',
+      }));
+      await submit(agent, c.taskId, submission(c, [], { noLinks }));
+    }
     const gone = await t.asOwner(api('revived', `/models/${model.id}`), { method: 'DELETE' });
     expect(gone.status).toBe(204);
     const { relationsTasks } = await dryRun(server, 'revived', BOXED);
@@ -996,8 +1006,8 @@ describe('a model stored before whose only box goes, or comes back', () => {
     expect(revision.rev).toBe(2);
     expect(rows).toEqual([{ names: 1 }]);
     const [again] = await claim(asAgent(server, secret), { projectId: 'revived', max: 2 });
-    const own = (again?.input.candidates ?? []).filter((c) => c[3] !== 'compatible');
-    expect(relationsTasks.pairs).toBe(own.length);
+    expect(relationsTasks.pairs).toBe(0);
+    expect(again?.input.candidates ?? []).toEqual([]);
   });
 });
 

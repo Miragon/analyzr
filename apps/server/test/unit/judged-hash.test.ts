@@ -42,6 +42,21 @@ describe('the hash judgements on a head name', () => {
     expect(name(dropped, 'A')).toBe('B');
   });
 
+  it('stands for the latest of the facts that shared it before their boxes were read', () => {
+    // First without the box, then with it: the head's facts keep the name, the others get theirs.
+    const added = [row('A', 'A'), row('A', 'B')];
+    expect(name(added, 'B')).toBe('A');
+    expect(name(added, 'A')).toBe('B');
+    expect(name([...added, row('B', 'A')], 'B')).toBe('A');
+    // The other way round, and with another box each time.
+    const dropped = [row('A', 'B'), row('A', 'A')];
+    expect(name(dropped, 'A')).toBe('A');
+    expect(name(dropped, 'B')).toBe('B');
+    const changed = [row('A', 'B1'), row('A', 'B2')];
+    expect(name(changed, 'B2')).toBe('A');
+    expect(name(changed, 'B1')).toBe('B1');
+  });
+
   it('is taken over for bytes stored before that nobody has read since', () => {
     const unread = [row('A', null, 'bytes'), row('X', 'Y')];
     expect(name(unread, 'B')).toBe('A');
