@@ -441,7 +441,8 @@ test('descriptive: not executable, calls as collapsed subprocesses named after t
   const xml = models[0]?.xml ?? '';
   assert.match(xml, /<bpmn:subProcess id="Call_Bill" name="Rechnungsstellung">/);
   assert.match(xml, /<bpmndi:BPMNShape id="Call_Bill_di" bpmnElement="Call_Bill" isExpanded="false">/);
-  assert.equal(factOf(order, 'Call_Bill'), undefined);
+  // Without content it is a fact of its own, which only hints at a call: no rule reads it.
+  assert.equal(factOf(order, 'Call_Bill')?.kind, 'subprocess');
   // Unresolved and dynamic calls keep their own names.
   assert.match(models[2]?.xml ?? '', /<bpmn:subProcess id="Call_Dynamic" name="Nächsten Schritt aufrufen">/);
   assert.match(models[2]?.xml ?? '', /<bpmn:subProcess id="Call_Unknown" name="Altsystem aufrufen">/);
@@ -603,11 +604,13 @@ test('pools and tasks: start, boundary and end events, two partners, a reused bl
     poolFacts.map((r) => r.messageFlows),
   );
   assert.deepEqual(runRules(projectFactsOf(poolFacts)).findings, []);
-  // Candidates: pools keeps the throw and the start event pairable; tasks turns the throw into a task.
+  // Candidates: pools keeps the throw and the start event pairable, and so does tasks, which turns the
+  // throw into a task: the pool it talks to says that it sends.
   const pair = (facts: readonly ExtractResult[]) =>
     generateCandidates(projectFactsOf(facts)).some((c) => c.from === 'x/shop#Throw_Order' && c.to === 'x/hub#Start_Hub');
   assert.equal(pair(poolFacts), true);
-  assert.equal(pair(taskFacts), false);
+  assert.equal(pair(taskFacts), true);
+  assert.deepEqual(runRules(projectFactsOf(taskFacts)).relations, []);
 });
 
 test('own-words: labels instead of the names a stripped target or message name reveals, and a box for nothing', async () => {
