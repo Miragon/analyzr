@@ -7,12 +7,12 @@
  * process, and a second model beside it.
  *
  * What agents get to see of the answers (S7 step 7, `SubjectAnswers`): which
- * rows count, the pairs they touch, when an outside mark speaks no more, and
- * what a claim missed.
+ * rows count, the pairs they touch, when an outside mark speaks no more, what
+ * a claim missed, and what stays with people once a claim showed it.
  */
 import {
+  OpenQuestionKind,
   OpenQuestionSubjectType,
-  type OpenQuestionKind,
   type OpenQuestionSubject,
   type RelationType,
 } from '@analyzr/contracts';
@@ -387,9 +387,11 @@ function relation(
 
 /** The ids that count and touch the pairs ending at a ref. */
 const idsAt = (answers: SubjectAnswers, at: string) => answers.at(at).map((a) => a.id);
+/** A claim that showed these, uncut. */
 const view = (shownAnswers: readonly string[] | null, claimedSeq = 0) => ({
   claimedSeq,
   shownAnswers,
+  wholeAnswers: shownAnswers,
 });
 
 describe('the answers that count', () => {
@@ -532,9 +534,114 @@ describe('what an answer touches', () => {
     expect(answers.touchingProcess(at('P_Versand'))).toBe(false);
     expect(
       [back.seq - 1, back.seq, 699, 700].map((seq) =>
-        answers.processTouchedAt(at('P_Versand'), seq),
+        answers.processBlockedAt(undefined, at('P_Versand'), seq),
       ),
     ).toEqual([false, true, true, false]);
+  });
+});
+
+describe('what an owner’s rule leaves to people', () => {
+  const zoll = { from: at('Task_Zoll'), to: 'archiv/notiz#Notizablage' };
+  /** Whether each view leaves the pair, and the process's placement, to people. */
+  const left = (answers: SubjectAnswers, ...shown: (readonly string[] | null)[]) =>
+    shown.map((ids) => [
+      answers.blocks(view(ids), zoll),
+      answers.blocksProcess(view(ids), at('P_Versand')),
+    ]);
+
+  it('is no pair of a process somebody described, once the claim showed the note', async () => {
+    const ix = await landscape();
+    const first = row(ix, process('P_Versand'), 'undocumented-process');
+    const answers = new SubjectAnswers(ix, [first], []);
+    expect(left(answers, null, ['oqa_other'], [first.id])).toEqual([
+      [true, true],
+      [true, true],
+      [false, false],
+    ]);
+    // Shown, but cut to size: nobody judged with the rest. Unknown for a claim from before.
+    for (const wholeAnswers of [[], null, undefined]) {
+      const cut = { ...view([first.id]), wholeAnswers };
+      expect(answers.blocks(cut, zoll)).toBe(true);
+      expect(answers.blocksProcess(cut, at('P_Versand'))).toBe(true);
+      expect(answers.blockedAt(cut, zoll, first.seq)).toBe(true);
+      expect(answers.processBlockedAt(cut, at('P_Versand'), first.seq)).toBe(true);
+      // It was shown all the same: nobody has to judge the pair again.
+      expect(answers.missed(cut, zoll)).toBe(false);
+    }
+    // No claim: an ad-hoc proposal, or the rule tier's.
+    expect(answers.blocks(undefined, zoll)).toBe(true);
+    expect(answers.blocksProcess(undefined, at('P_Versand'))).toBe(true);
+    // What another agent proposes without a claim is still one more word to be judged with.
+    expect(answers.touchingProcess(at('P_Versand'))).toBe(true);
+    expect(answers.describes(zoll)).toBe(true);
+    expect(answers.describesProcess(at('P_Versand'))).toBe(true);
+    // A later one counts as well, until a claim showed both.
+    const second = row(ix, process('P_Versand'), 'undocumented-process', { seq: 900 });
+    const both = new SubjectAnswers(ix, [first, second], []);
+    expect(left(both, [first.id], [second.id], [first.id, second.id])).toEqual([
+      [true, true],
+      [true, true],
+      [false, false],
+    ]);
+    // As it was before the second one was given, and after.
+    const seen = view([first.id]);
+    expect([899, 900].map((seq) => both.blockedAt(seen, zoll, seq))).toEqual([false, true]);
+    expect([899, 900].map((seq) => both.processBlockedAt(seen, at('P_Versand'), seq))).toEqual([
+      false,
+      true,
+    ]);
+    expect(both.blockedAt(undefined, zoll, first.seq)).toBe(true);
+    expect(both.blockedAt(undefined, zoll, first.seq - 1)).toBe(false);
+  });
+
+  it('is every other answer, also one the claim showed', async () => {
+    const ix = await landscape();
+    const element = row(ix, ref('Task_Zoll'), 'message-partner-missing');
+    const pool = row(ix, POOL, 'black-box-partner');
+    const outside = row(ix, process('P_Versand'), 'undocumented-process', mark);
+    for (const r of [element, outside]) {
+      const answers = new SubjectAnswers(ix, [r], []);
+      expect(left(answers, [r.id]), r.subjectId).toEqual([[true, true]]);
+      expect(answers.describes(zoll), r.subjectId).toBe(false);
+    }
+    const atPool = new SubjectAnswers(ix, [pool], []);
+    expect(atPool.blocks(view([pool.id]), { from: at('Task_Senden'), to: zoll.to })).toBe(true);
+    expect(atPool.blocksProcess(view([pool.id]), at('P_Versand'))).toBe(true);
+    // Beside a description the claim showed, too.
+    const whole = row(ix, process('P_Versand'), 'undocumented-process');
+    const answers = new SubjectAnswers(ix, [element, whole], []);
+    expect(left(answers, [element.id, whole.id])).toEqual([[true, true]]);
+  });
+
+  it('is about a process whatever asks for more than what it does', async () => {
+    const ix = await landscape();
+    const passes = OpenQuestionKind.options.filter((kind) => {
+      const r = row(ix, process('P_Versand'), kind);
+      const answers = new SubjectAnswers(ix, [r], []);
+      expect(answers.blocksProcess(view(null), at('P_Versand')), kind).toBe(true);
+      return !answers.blocksProcess(view([r.id]), at('P_Versand'));
+    });
+    expect(passes).toEqual(['undocumented-process']);
+    // Nor what the question asks of an element.
+    const r = row(ix, ref('Task_Zoll'), 'undocumented-process');
+    expect(new SubjectAnswers(ix, [r], []).blocks(view([r.id]), zoll)).toBe(true);
+  });
+
+  it('is nothing once an answer is withdrawn or its process changed', async () => {
+    const ix = await landscape();
+    const back = row(ix, ref('Task_Zoll'), 'message-partner-missing', {
+      ...mark,
+      ...withdrawn(700),
+    });
+    const whole = row(ix, process('P_Versand'), 'undocumented-process');
+    expect(left(new SubjectAnswers(ix, [back], []), null, [back.id])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    const renamed = await landscape(0, [['name="Versand"', 'name="Retoure"']]);
+    const answers = new SubjectAnswers(renamed, [whole], []);
+    expect(left(answers, null)).toEqual([[false, false]]);
+    expect(answers.describes(zoll)).toBe(false);
   });
 });
 

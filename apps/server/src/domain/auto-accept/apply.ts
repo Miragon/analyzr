@@ -33,6 +33,7 @@ import { isCurrent } from '../judgements.ts';
 import type {
   AssertionRecord,
   AutoAcceptRuleHead,
+  ClaimView,
   PlacementAssertionRecord,
   PlacementRecord,
   RelationRecord,
@@ -178,9 +179,11 @@ const byNaturalKey = (a: RelationRecord, b: RelationRecord): number =>
  * its deletion of a duplicate must not decide which call is accepted). Nor
  * is a call into a callee declared `reconstructed` or `as-told`
  * (`reconstructed-endpoint`, owner decision 30 (2); such a caller's calls
- * match no rule anyway). A proposal the rule tier asserts again on a relation it already proposed
- * (an endpoint's fingerprint or the reasons changed) is a new proposal, as
- * an agent's re-proposal after a model change is for agent rules.
+ * match no rule anyway), nor one an answer to an open question touches,
+ * whatever it says: the rule tier read none. A proposal the rule tier
+ * asserts again on a relation it already proposed (an endpoint's
+ * fingerprint or the reasons changed) is a new proposal, as an agent's
+ * re-proposal after a model change is for agent rules.
  *
  * @param procedure the procedure relations claims name (live no-links)
  * @returns the relations accepted, each with the rule that accepted it
@@ -239,7 +242,7 @@ export async function autoAcceptDerivedCalls(
       history,
       trigger: triggerOf(a, live, derivedCallView(relation.fromRef, trust)),
       liveNoLinks: noLinks.get(key) ?? 0,
-      answered: answers.touching({ from: relation.fromRef, to: relation.toRef }),
+      answered: answers.blocks(undefined, { from: relation.fromRef, to: relation.toRef }),
       competingCall: [...ctx.relations.values()].some((r) => competesWithCall(relation, r)),
       reconstructedEndpoint: hasReconstructedEndpoint([relation.fromRef, relation.toRef], trust),
       rules,
@@ -265,6 +268,7 @@ export async function autoAcceptDerivedCalls(
  * @param opts.procedure the procedure relations claims name (a pipeline proposal's currency)
  * @param opts.heads the head `facts_hash` per model key, if loaded
  * @param opts.answers the answers to open questions, if loaded
+ * @param opts.view what the claim behind these proposals showed; none for ad-hoc ones
  * @param opts.by the causer (default: the context's actor)
  * @returns the relations accepted
  */
@@ -275,6 +279,7 @@ export async function autoAcceptRelations(
     procedure: DeclaredProcedure;
     heads?: ReadonlyMap<string, string>;
     answers?: SubjectAnswers;
+    view?: ClaimView;
     by?: Cause;
   },
 ): Promise<RelationRecord[]> {
@@ -341,7 +346,7 @@ export async function autoAcceptRelations(
       history,
       trigger: triggerOf(a, current, null, agentUploadedCaller(relation, trust)),
       liveNoLinks: noLinks.get(key) ?? 0,
-      answered: answers.touching({ from: relation.fromRef, to: relation.toRef }),
+      answered: answers.blocks(opts.view, { from: relation.fromRef, to: relation.toRef }),
       competingCall: relation.type === 'call' && (await competing(relation)),
       reconstructedEndpoint: hasReconstructedEndpoint([relation.fromRef, relation.toRef], trust),
       rules,
@@ -373,7 +378,9 @@ export interface PlacementAutoAcceptInputs {
   /** The live generation of each step element. */
   live: ReadonlyMap<string, number>;
   /** What people answered to open questions (M6 S7). */
-  answers: Pick<SubjectAnswers, 'touchingProcess'>;
+  answers: Pick<SubjectAnswers, 'blocksProcess'>;
+  /** What the claim behind these proposals showed; none for ad-hoc ones. */
+  view?: ClaimView;
   /** The causer (default: the context's actor). */
   by?: Cause;
 }
@@ -437,7 +444,7 @@ export async function autoAcceptPlacements(
       stepLive: inputs.live.get(placement.elementId) === placement.generation,
       processPlacements,
       trigger: triggerOf(a, current),
-      answered: inputs.answers.touchingProcess(placement.processRef),
+      answered: inputs.answers.blocksProcess(inputs.view, placement.processRef),
       priorVerdict: prior
         ? {
             principalId: prior.principalId,

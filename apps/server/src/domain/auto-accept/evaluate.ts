@@ -406,9 +406,10 @@ function liveAgentProposals<T extends HistoryView>(history: readonly T[]): T[] {
  * leaves the same call element, or an accepted or held manual relation to
  * another target, M6 S5c-1: a call has one target), `human-involved`
  * (any human assertion on the relation, or an answer to an open question
- * about one of its ends, M6 S7), `agent-question` (a live agent
- * proposal asks a question, the trigger's included) and `no-link` (a live
- * no-link of any agent on the typed pair, current or stale).
+ * about one of its ends, M6 S7, but for a note that only describes its
+ * process and that the trigger's claim showed uncut), `agent-question` (a live
+ * agent proposal asks a question, the trigger's included) and `no-link` (a
+ * live no-link of any agent on the typed pair, current or stale).
  */
 export function evaluateRelationAutoAccept(src: {
   relation: { status: RelationStatus; endpointState: EndpointState; type: string };
@@ -417,8 +418,8 @@ export function evaluateRelationAutoAccept(src: {
   /** Live no-links on the typed pair (any principal, current or stale). */
   liveNoLinks: number;
   /**
-   * An answer to an open question that counts touches the pair (`SubjectAnswers.ofPair`, M6 S7):
-   * a person said something here, so a person decides.
+   * An answer to an open question leaves the pair to people (`SubjectAnswers.blocks`, M6 S7,
+   * by the claim the trigger comes from).
    */
   answered: boolean;
   /**
@@ -471,8 +472,9 @@ export interface PlacementSubjectView {
  * own second step and "more than one step meets the rule"),
  * `human-involved` (any human assertion on them, or an answer to an open
  * question about the process, one of its elements or a pool it talks to, M6
- * S7), `agent-question` and `agent-unsure` (another agent's `unsure` verdict
- * on the process's current input, before this write).
+ * S7, with the exception relations have), `agent-question` and
+ * `agent-unsure` (another agent's `unsure` verdict on the process's current
+ * input, before this write).
  */
 export function evaluatePlacementAutoAccept(src: {
   placement: PlacementSubjectView;
@@ -484,10 +486,7 @@ export function evaluatePlacementAutoAccept(src: {
     history: readonly HistoryView[];
   }[];
   trigger: TriggerView;
-  /**
-   * An answer to an open question that counts bears on the process
-   * (`SubjectAnswers.touchingProcess`, M6 S7): a person decides, as for a relation.
-   */
+  /** As for a relation, for the placement of the process (`SubjectAnswers.blocksProcess`). */
   answered: boolean;
   /** The process's `placement_input` row before this write; `current`: its hash is the current one. */
   priorVerdict: { principalId: PrincipalId; outcome: string; current: boolean } | null;

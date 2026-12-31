@@ -155,6 +155,27 @@ export const PLACEMENT_ONLY: ReadonlySet<OpenQuestionKind> = new Set([
   'placement-unsure',
 ]);
 
+/**
+ * Kinds that ask what a process as a whole does, and nothing else. The note
+ * that answers one tells agents more about it and decides no pair, so an
+ * owner's rule accepts again what an agent proposed with it in view (owner
+ * decision 68, 2026-12-31). Whatever else is asked about a process has an
+ * answer that may rule on a pair or a step, and no rule can read which:
+ * - `isolated-process`: how it hangs together with the rest, so its partners;
+ * - `unlabelled-boundary`: what starts it and how it ends, asked to find the
+ *   processes that trigger it and those it triggers;
+ * - `duplicate-process-id`: which copy counts;
+ * - `process-without-step`, `placement-unsure`: its step on the chain, also
+ *   where the agent placed it nowhere since it found the process unclear;
+ * - `missing-info`: any gap an agent reported, also a partner, a trigger or a
+ *   copy, and the row does not keep which;
+ * - `amendment-conflict`: which of two values holds, on a process that of its
+ *   documentation; until somebody enters it, the claim shows the other one.
+ *
+ * A kind that is not here leaves its pairs to people, a new one, too.
+ */
+export const DESCRIBES_PROCESS: ReadonlySet<OpenQuestionKind> = new Set(['undocumented-process']);
+
 /** What the answers read of a gap an agent reported: where, and what it lacks there. */
 export interface GapAt {
   subject: string;
@@ -168,6 +189,8 @@ interface HeldRow {
   /** Seq of the mark's withdrawal; `null` while the row counts. */
   withdrawnSeq: number | null;
   placementOnly: boolean;
+  /** A note that only describes the process it is about ({@link DESCRIBES_PROCESS}). */
+  describes: boolean;
   /** The processes the answer is about: the subject itself, or each copy of a duplicated id. */
   processes: readonly string[];
   /** The refs whose pairs it touches. */
@@ -270,17 +293,30 @@ export class SubjectAnswers {
     return countingOf(this.rowsOf(pair));
   }
 
-  /** Whether a counting answer touches a pair: a person is involved, so no rule accepts it. */
-  touching(pair: { from: string; to: string }): boolean {
-    return this.rowsOf(pair).some((row) => row.withdrawnSeq === null);
+  /**
+   * Whether an answer leaves a proposal on a pair to people: one that counts
+   * touches the pair, unless it only describes a process
+   * ({@link DESCRIBES_PROCESS}) and the claim the proposal comes from showed
+   * its whole text.
+   *
+   * @param view what that claim showed; none for an ad-hoc proposal and the
+   *   rule tier's, since nothing tells whether anybody judged with the answer
+   */
+  blocks(view: ClaimView | undefined, pair: { from: string; to: string }): boolean {
+    return this.rowsOf(pair).some((row) => row.withdrawnSeq === null && !weighed(view, row));
   }
 
   /**
-   * {@link touching} as it was at a seq, for what a rule would have done then:
+   * {@link blocks} as it was at a seq, for what a rule would have done then:
    * of the answers that hold now, those given by then and not withdrawn yet.
    */
-  touchedAt(pair: { from: string; to: string }, seq: number): boolean {
-    return this.rowsOf(pair).some((row) => heldAt(row, seq));
+  blockedAt(view: ClaimView | undefined, pair: { from: string; to: string }, seq: number): boolean {
+    return this.rowsOf(pair).some((row) => heldAt(row, seq) && !weighed(view, row));
+  }
+
+  /** Whether {@link blocks} depends on the claim's view: a note that only describes a process touches the pair. */
+  describes(pair: { from: string; to: string }): boolean {
+    return this.rowsOf(pair).some((row) => row.describes);
   }
 
   /** The counting answers on elements, processes and pools of a model, none about the chain. */
@@ -327,14 +363,28 @@ export class SubjectAnswers {
     return new Set([...ids].flatMap((id) => [...(this.rows.get(id)?.places ?? [])]));
   }
 
-  /** {@link touching} for a process: a counting answer bears on its placement. */
+  /** Whether a counting answer bears on the placement of a process, whoever judged with it. */
   touchingProcess(processRef: string): boolean {
     return (this.rowsOfProcess.get(processRef) ?? []).some((row) => row.withdrawnSeq === null);
   }
 
-  /** {@link touchedAt} for a process. */
-  processTouchedAt(processRef: string, seq: number): boolean {
-    return (this.rowsOfProcess.get(processRef) ?? []).some((row) => heldAt(row, seq));
+  /** {@link blocks} for the placement of a process. */
+  blocksProcess(view: ClaimView | undefined, processRef: string): boolean {
+    return (this.rowsOfProcess.get(processRef) ?? []).some(
+      (row) => row.withdrawnSeq === null && !weighed(view, row),
+    );
+  }
+
+  /** {@link blockedAt} for the placement of a process. */
+  processBlockedAt(view: ClaimView | undefined, processRef: string, seq: number): boolean {
+    return (this.rowsOfProcess.get(processRef) ?? []).some(
+      (row) => heldAt(row, seq) && !weighed(view, row),
+    );
+  }
+
+  /** {@link describes} for the placement of a process. */
+  describesProcess(processRef: string): boolean {
+    return (this.rowsOfProcess.get(processRef) ?? []).some((row) => row.describes);
   }
 
   /**
@@ -471,6 +521,13 @@ const showed = (view: ClaimView | undefined, id: string): boolean =>
 const unseen = (view: ClaimView | undefined, { answer, withdrawnSeq }: HeldRow): boolean =>
   showed(view, answer.id) === (withdrawnSeq !== null);
 
+/**
+ * Whether an answer only describes a process and the claim showed all of it: whoever judged had
+ * read it. Not one the claim cut to size: people write the decisive word at the end.
+ */
+const weighed = (view: ClaimView | undefined, { answer, describes }: HeldRow): boolean =>
+  describes && (view?.wholeAnswers?.includes(answer.id) ?? false);
+
 const countingOf = (rows: Iterable<HeldRow>): CountingAnswer[] =>
   [...rows]
     .filter((row) => row.withdrawnSeq === null)
@@ -519,6 +576,7 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
     },
     withdrawnSeq: row.withdrawal?.seq ?? null,
     placementOnly: PLACEMENT_ONLY.has(questionKind),
+    describes: !mark && own !== undefined && DESCRIBES_PROCESS.has(questionKind),
     processes: processes.map((p) => p.ref),
     ends: new Set([row.subjectId, ...processes.flatMap((p) => [...p.refs]), ...inside]),
     places: new Set(

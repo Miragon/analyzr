@@ -22,6 +22,7 @@ import {
 
 import { sourceKindOf, type Actor } from '../actor.ts';
 import { autoAcceptPlacements, type PlacementTrigger } from '../auto-accept/apply.ts';
+import { wholeAnswers } from '../claim-input.ts';
 import { DomainError } from '../errors.ts';
 import { refuseGaps } from '../gaps.ts';
 import type {
@@ -177,7 +178,7 @@ export async function renderPlacementClaim(
       chainDigest: inputs.hashContext.chainDigest,
       truncated: selection.truncated,
       remaining: selection.remaining,
-      processes: selection.selected.map(({ due }) => {
+      processes: selection.selected.map(({ due, rendered }) => {
         const processDigest = inputs.hashContext.processDigests.get(due.process);
         if (processDigest === undefined) throw new Error(`${due.process} is not a head process`);
         const answers = inputs.hashContext.answers.get(due.process);
@@ -185,7 +186,12 @@ export async function renderPlacementClaim(
           process: due.process,
           inputHash: due.inputHash,
           processDigest,
-          ...(answers === undefined ? {} : { answers }),
+          ...(answers === undefined
+            ? {}
+            : {
+                answers,
+                wholeAnswers: wholeAnswers(inputs.answers.ofProcess(due.process), rendered.answers),
+              }),
         };
       }),
     },
@@ -599,6 +605,12 @@ export async function submitPlacementAnalysis(
     priorRows: inputs.rows,
     live: state.live,
     answers: inputs.answers,
+    // An answer that touches a claimed process stands on it, so the claim's together tell.
+    view: {
+      claimedSeq: task.claimedSeq,
+      shownAnswers: claim.processes.flatMap((p) => p.answers ?? []),
+      wholeAnswers: claim.processes.flatMap((p) => p.wholeAnswers ?? []),
+    },
   });
   return result;
 }

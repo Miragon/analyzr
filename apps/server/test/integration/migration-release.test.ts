@@ -114,16 +114,23 @@ describe('migration 0028 on a database from before the release', () => {
 
   it('takes a list of ids as what a claim showed, and only the steps it knows', async () => {
     const store = createStore(database.db);
-    const shown = async (ids: readonly string[]) => {
-      await store.write((tx) => tx.tasks.setShownAnswers(project(4), 'tm40' as never, ids));
-      const { rows } = await run(`SELECT shown_answers FROM analysis_task WHERE id = 'tm40'`);
-      return rows[0]?.['shown_answers'];
+    const shown = async (ids: readonly string[], whole: readonly string[]) => {
+      await store.write((tx) => tx.tasks.setShownAnswers(project(4), 'tm40' as never, ids, whole));
+      const { rows } = await run(
+        `SELECT shown_answers, whole_answers FROM analysis_task WHERE id = 'tm40'`,
+      );
+      return [rows[0]?.['shown_answers'], rows[0]?.['whole_answers']];
     };
-    expect(await shown(['oqa_1', 'oqa_2'])).toEqual(['oqa_1', 'oqa_2']);
+    expect(await shown(['oqa_1', 'oqa_2'], ['oqa_2'])).toEqual([['oqa_1', 'oqa_2'], ['oqa_2']]);
+    // That it cut every one is not the same as not to know (0031).
+    expect(await shown(['oqa_1'], [])).toEqual([['oqa_1'], []]);
     // None is null, as for a claim from before.
-    expect(await shown([])).toBeNull();
+    expect(await shown([], [])).toEqual([null, null]);
     expect(await failure(`UPDATE analysis_task SET shown_answers = '{"oqa_1": true}'`)).toMatch(
       /analysis_task_shown_answers_check/,
+    );
+    expect(await failure(`UPDATE analysis_task SET whole_answers = '"oqa_1"'`)).toMatch(
+      /analysis_task_whole_answers_check/,
     );
     expect(
       await failure(
