@@ -226,7 +226,7 @@ export function missingFacts(input: ClaimInput, plausibleAt: number): MissingFac
               `Als Ziel nennt ${call} den Prozess ${quoteDe(fact.key)}, und kein Modell enthält ihn.`,
             );
           }
-          // Absent, or equal to the label.
+          // Absent: the call names no target.
           return describesOnly
             ? []
             : gap(

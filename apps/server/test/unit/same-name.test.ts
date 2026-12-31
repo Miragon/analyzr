@@ -601,15 +601,37 @@ describe('an empty subprocess named like a process', () => {
     expect(one({ ...other, answers }, 'missing-info')).toMatchObject({ id: now.id, answers: [] });
   });
 
+  it('shows a note to that gap nothing dates, and takes what is sent to its former id', async () => {
+    const reported = (input: OpenQuestionInput) => ({ ...input, gaps: [gap('ambiguous-name')] });
+    for (const lane of [false, true]) {
+      const drawn = sales({ sub: 'Packen', flowTo: 'Sub', partner: 'Shop', lane });
+      const input = reported(await read(drawn, DUNNING));
+      const now = one(input, 'missing-info');
+      const former = openQuestionId('missing-info', now.subject, `gap:ambiguous-name|${SUB}=-`);
+      const { places } = buildOpenQuestions(input);
+      expect(places.get(former), `lane ${lane}`).toMatchObject({
+        question: { id: now.id },
+        noteUnder: { id: now.id },
+      });
+      // A lane that listed the subprocess left the note without a version.
+      const said = { questionId: former, subjectVersion: null, answerText: 'Das Kommissionieren.' };
+      const noted = one(answered(input, now, { ...said, kind: 'answer' }), 'missing-info');
+      expect(noted, `lane ${lane}`).toMatchObject({ id: now.id, state: 'open' });
+      expect(noted.answers.map((a) => a.text)).toEqual(['Das Kommissionieren.']);
+    }
+  });
+
   it('leaves what an agent said of a pool it talks to when it is known what it stands for', async () => {
-    const pool = `${SALES}#Pool` as Ref;
+    // Its id sorts after the subprocess's, so the box at the flow's other end comes first.
+    const pool = `${SALES}#Zoll` as Ref;
+    const drawn = sales({ sub: 'Packen', pool: 'Zollamt', partner: 'Sub' });
     const input: OpenQuestionInput = {
-      ...(await read(sales({ sub: 'Packen', pool: 'Zollamt', partner: 'Sub' }), DUNNING)),
+      ...(await read(drawn.replaceAll('"Pool"', '"Zoll"'), DUNNING)),
       gaps: [gap('external-party-unclear', pool, 'Ist das Zollamt eine Abteilung hier?')],
     };
     const stands = relation(1, SUB, DUNNING_P, { type: 'call', tier: 'semantic' });
     for (const [now, subjects] of [
-      [input, [pool, SUB]],
+      [input, [SUB, pool]],
       [withRelations(input, stands), [pool]],
     ] as const) {
       const cards = at(now, 'black-box-partner');
@@ -618,6 +640,26 @@ describe('an empty subprocess named like a process', () => {
       expect(own?.detail).toContain('Laut Agent: Ist das Zollamt eine Abteilung hier?');
       expect(at(now, 'missing-info')).toEqual([]);
     }
+  });
+
+  it('leaves what an agent said of a task that talks to it to the other box the task talks to', async () => {
+    const pool = `${SALES}#Zoll` as Ref;
+    const drawn = sales({ sub: 'Packen', pool: 'Zollamt', tasks: 2 })
+      .replace('sourceRef="Task2" targetRef="Pool"', 'sourceRef="Task" targetRef="Sub"')
+      .replaceAll('"Pool"', '"Zoll"');
+    const input: OpenQuestionInput = {
+      ...(await read(drawn, DUNNING)),
+      gaps: [gap('external-party-unclear', `${SALES}#Task` as Ref, 'Wer bekommt das Angebot?')],
+    };
+    const stands = relation(1, SUB, DUNNING_P, { type: 'call', tier: 'semantic' });
+    const told = (now: OpenQuestionInput) => [
+      ...at(now, 'black-box-partner')
+        .filter((q) => q.detail?.includes('Wer bekommt das Angebot?'))
+        .map((q) => q.subject.id),
+      ...at(now, 'missing-info').map((q) => q.kind),
+    ];
+    expect(told(input)).toEqual([SUB]);
+    expect(told(withRelations(input, stands))).toEqual([pool]);
   });
 
   it('has no open partner question once it is known what it stands for', async () => {

@@ -13,6 +13,7 @@ import { quoteDe } from '@analyzr/relations';
 import { pairKey } from '../judgements.ts';
 import type { StoredNoLink } from '../ports.ts';
 import { stillHolds } from '../subject-answers.ts';
+import type { AskedQuestion } from './answers.ts';
 import { openQuestionId, type Draft, type OpenQuestionIndex } from './model.ts';
 import { linkedPair, noLinkCode } from './sources.ts';
 
@@ -83,18 +84,23 @@ export const subjectLabel = (ix: OpenQuestionIndex, ref: string): string =>
     : quoteDe(ix.elementName(ref));
 
 /**
- * The id a gap at an empty subprocess had before that was a fact (M6 §3.12),
- * while an answer given under it holds: the question is the same, so it keeps
- * its answers.
+ * A gap at an empty subprocess had another id before that was a fact
+ * (M6 §3.12). The question is the same, so it keeps that id while an answer
+ * given under it holds, and otherwise takes what is sent to it as a merged
+ * question. That shows a note nothing dates (a subprocess listed in a lane had
+ * no version to keep), but not one on what was drawn differently then.
  */
-function formerId(ix: OpenQuestionIndex, gap: GapKind, subject: OpenQuestionSubject) {
-  if (ix.subprocessAt(subject.id) === undefined) return undefined;
+function formerQuestion(
+  ix: OpenQuestionIndex,
+  gap: GapKind,
+  asked: Omit<AskedQuestion, 'id'>,
+): Pick<Draft, 'id' | 'merged'> {
+  const { subject } = asked;
+  if (ix.subprocessAt(subject.id) === undefined) return {};
   const id = openQuestionId('missing-info', subject, `gap:${gap}|${ix.factVersion([subject.id])}`);
-  const held = ix.input.answers.some(
-    (a) =>
-      a.questionId === id && stillHolds(ix, { kind: 'missing-info', subject }, a.subjectVersion),
-  );
-  return held ? id : undefined;
+  const dated = ix.input.answers.filter((a) => a.questionId === id && a.subjectVersion !== null);
+  if (dated.some((a) => stillHolds(ix, asked, a.subjectVersion))) return { id };
+  return dated.length > 0 ? {} : { merged: [{ ...asked, id }] };
 }
 
 /** One question per reported gap; which of them an existing item asks already, the read model decides. */
@@ -103,17 +109,17 @@ export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
     const ref = gap.subject;
     const process = ix.processes.has(ref);
     const subject: OpenQuestionSubject = { type: process ? 'process' : 'ref', id: ref };
-    const id = formerId(ix, gap.kind, subject);
+    const text = gapQuestion(ix, ref, gap.kind);
     return {
       kind: 'missing-info',
       source: 'gap',
       gap: gap.kind,
       subject,
-      ...(id === undefined ? {} : { id }),
+      ...formerQuestion(ix, gap.kind, { kind: 'missing-info', text, subject }),
       subjectLabel: subjectLabel(ix, ref),
       version: `gap:${gap.kind}|${ix.elementVersion(ref)}`,
       modelKeys: [gap.modelKey],
-      text: gapQuestion(ix, ref, gap.kind),
+      text,
       detail: gap.text,
       refs: [ref],
       raisedBy: { sourceKind: 'agent', handle: gap.handle, seq: gap.seq },

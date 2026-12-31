@@ -126,7 +126,10 @@ interface EndpointInfo {
   kind: FactKind;
   eventDef: string | null;
   label: string;
-  /** Matching key (message or signal name, `calledElement`, process id) if it differs from the label. */
+  /**
+   * Matching key (message or signal name, `calledElement`, process id) if it
+   * differs from the label; of a call whenever it has a target.
+   */
   key: string | null;
   modelKey: string;
   processName: string | null;
