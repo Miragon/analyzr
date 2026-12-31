@@ -3123,7 +3123,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `@hono/node-server@2.2.0`, `@hono/zod-openapi@1.7.0`, `@hono/zod-validator@0.9.3`
+### `@hono/node-server@2.2.0`, `@hono/zod-openapi@1.7.1`, `@hono/zod-validator@0.9.3`
 
 LICENSE:
 
@@ -3387,7 +3387,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### `@tanstack/history@1.162.6`, `@tanstack/query-core@5.108.10`, `@tanstack/react-query@5.108.10`, `@tanstack/react-router@1.172.1`, `@tanstack/router-core@1.173.1`
+### `@tanstack/history@1.162.6`, `@tanstack/query-core@5.108.11`, `@tanstack/react-query@5.108.11`, `@tanstack/react-router@1.172.1`, `@tanstack/router-core@1.173.1`
 
 LICENSE:
 

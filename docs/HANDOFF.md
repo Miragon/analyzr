@@ -100,6 +100,12 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
+- **Status 2026-12-31 (facts v2 done, owner decision 67):** `main` is `6cd58af`, the squash merge of
+  [#110 feat: agents ask about the links a drawing only hints at (facts v2 step 4,
+  analyzr-relations@0.4.0)](https://github.com/Miragon/analyzr/pull/110). All four steps of
+  **„Fachliche Modelle“** (decision 66, M6 §3.12) are released, the last with its live runs
+  (M3-LIVE-RUNS.md "Results"); how much they bring on a customer's drawings stays open until one is
+  imported. The pull request that wrote this line carries the dependency updates of decision 67.
 - **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
@@ -118,10 +124,8 @@ and code are in English.
   [#108 feat(server,web,cli): ask whether a subprocess or pool stands for the process of its name (facts v2 step 2)](https://github.com/Miragon/analyzr/pull/108);
   step 3, the variant `own-words` of `eval:descriptive`, drawn in people's own words, is
   [#109 feat(eval): descriptive models in people's own words, with no name copied from what the variants strip (facts v2 step 3)](https://github.com/Miragon/analyzr/pull/109),
-  now the head of `main` (`504a6c8`); step 4, `analyzr-relations@0.4.0`, with which agents ask about
-  the links a drawing only hints at, is the pull request that wrote this line. Its live runs pass
-  (M3-LIVE-RUNS.md "Results"); its release has every open pair judged once more, so it waits for the
-  owner's OK on these numbers (decision 66 (1)).
+  as `504a6c8`; step 4, `analyzr-relations@0.4.0`, with which agents ask about the links a drawing
+  only hints at, came the day after.
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),
@@ -2279,6 +2283,13 @@ and code are in English.
     procedure forbids it. (3) **A real export** will not come („Du kannst dir auch neue Modelle
     generieren“): the implementing agent generates realistic models, and what the step brings on a
     customer's landscape stays open until one is imported.
+67. **`analyzr-relations@0.4.0` released, and the dependencies next** (2026-12-31): (1) **#110**
+    („Ja, mergen“, with the measurements of its nine release runs and ten runs on drawn models),
+    merged as `6cd58af` once CI was green. (2) **What comes next** („Abhängigkeiten“): js-yaml's new
+    advisory and the two updates of Dependabot's [#104 fix(deps): bump the npm-minor-patch group
+    across 1 directory with 2 updates](https://github.com/Miragon/analyzr/pull/104)
+    (@hono/zod-openapi 1.7.1, @tanstack/react-query 5.108.11) in one pull request. Every merge needs
+    the owner's OK.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
