@@ -410,6 +410,42 @@ After `down -v`, start and seed again. Revoke the tokens you handed out (`analyz
 remove the client entries (`claude mcp remove analyzr`, plus `-s project` or `-s user` for those
 scopes; the entry in `claude_desktop_config.json`).
 
+### One installation per customer
+
+Give every customer an installation of their own, before the first import (owner decision 68). One
+customer's data cannot be erased from a shared one: deleting a model only takes it out of the lists,
+its revisions and the decisions on it stay in the append-only history, and no route deletes a
+project. Two customers in one database cannot be separated afterwards.
+
+Each installation is a compose project with its own database, owner key, tokens and ports. A small
+settings file in the customer's folder, outside the checkout, keeps them together:
+
+```sh
+mkdir -p ~/Kunden/kunde-a && cat > ~/Kunden/kunde-a/analyzr.env <<'EOF'
+COMPOSE_PROJECT_NAME=analyzr-kunde-a
+ANALYZR_HOST_PORT=7410
+ANALYZR_DB_PORT=55410
+EOF
+# from the root of the checkout; the same line updates it later
+docker compose --env-file ~/Kunden/kunde-a/analyzr.env -f docker/compose.yaml up -d --build --wait
+```
+
+Every other command takes the same `--env-file` in place of `-p analyzr`, with it the CLI in the
+container (`… exec server analyzr …`). The web UI is at the file's port, http://127.0.0.1:7410, and
+so is `/mcp`: `analyzr token create` in the container prints 7400, so change the port. Several
+installations can run side by side, in one browser too (the tabs share a cookie, and each renews its
+session by itself).
+
+At the end of the engagement:
+
+```sh
+docker compose --env-file ~/Kunden/kunde-a/analyzr.env -f docker/compose.yaml down -v
+```
+
+`-v` is what deletes the database and the owner key; without it both stay. Then delete the
+customer's folder with the exports, transcripts and reports, the copies in backups, and the agent's
+own history (Claude Code keeps its sessions under `~/.claude/projects`).
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |

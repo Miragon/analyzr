@@ -67,7 +67,7 @@ task, use `/clear` between batches or the headless script.
 ([`.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json)):
 
 ```sh
-claude plugin marketplace add /path/to/analyzr   # your checkout; or from GitHub: Miragon/analyzr (needs access while it is private)
+claude plugin marketplace add /path/to/analyzr   # your checkout; or from GitHub: Miragon/analyzr
 claude plugin install analyzr@analyzr
 ```
 
@@ -172,7 +172,10 @@ it; every other script asks first.
   task id) and counted as progress, the second ending at 0; a batch that moved nothing (pending 1,
   due 80, the same task) stops with exit 1; a refused `--skill`; the relations path unchanged
   (pending 2 → 1 → 0, `ANALYZR_URL` with a trailing slash). shellcheck was not available.
-- Not verified: a run with a model. That `claude -p "/analyzr:relations …"` expands the skill
-  follows the [headless documentation](https://code.claude.com/docs/en/headless) ("User-invoked
-  skills and custom commands work. Include `/skill-name` in the prompt string and Claude Code
-  expands it before running."), not a test.
+- Runs with a model: the live runs of both procedures go through `run-headless.sh`
+  ([M3-LIVE-RUNS.md](../../../docs/M3-LIVE-RUNS.md#results)).
+- The normal installation (2026-12-31, Claude Code 2.1.358): in an empty Claude home,
+  `claude plugin marketplace add Miragon/analyzr` from GitHub and the installation of both plugins
+  (`analyzr` 0.5.0, `analyzr-integrate` 0.1.24); then `/analyzr-integrate:integrate-landscape` in an
+  empty customer folder inspected a synthetic Signavio export, set up the workspace, asked its
+  questions and imported nothing. On Linux only; macOS is not tried.

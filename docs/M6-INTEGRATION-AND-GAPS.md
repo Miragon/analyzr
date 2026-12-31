@@ -2062,8 +2062,9 @@ order on C7 and C8 fixtures against what Camunda Modeler writes for the same cha
 the Modeler once into the fixtures; no new dependency). As delivered, the fixtures are
 hand-written in the Modeler's layout and the expected files are `applyAmendments`' own output
 (regression snapshots), with a dependency-free check of the BPMN XSD's child order over them and
-every corpus output; one Modeler save of each fixture is asked of the owner (§8 "S5c-2 as
-delivered", HANDOFF §8).
+every corpus output; since 2026-12-31 a test compares their order with what the Modeler's own
+writer, bpmn-moddle with the Camunda extensions, makes of the same changes
+(`test/support/modeler-save.ts`).
 
 **What an amended revision sets off** is what any change from the tool sets off: a new
 `facts_hash` (the extractor and `FACTS_VERSION` are unchanged) runs `recomputeProject`, queues
@@ -6570,8 +6571,9 @@ Deviations from §4.8 c and choices the spec left open (after the review round):
   break of the order; the holdout is left out). The implementing agent recorded that the review
   round's check with Camunda 7.24's XSD-validating parser passed the snapshots and the corpus
   outputs; that check is not in the repository, and the gate pass did not repeat it (no engine
-  was started). HANDOFF §8 asks
-  the owner for one Modeler save of each fixture to compare the child order with.
+  was started). Since 2026-12-31 the comparison is there without a Modeler: bpmn-moddle, with which
+  it writes its files, makes the same changes, and the order of the elements is the same
+  (`test/support/modeler-save.ts`), so the owner is no longer asked for a save.
 - **Files declared in another encoding than UTF-8.** `assertSafeXml` reads every file as UTF-8, so
   such a file holds ASCII only; Java parsers follow the declaration. `applyAmendments` therefore
   writes every code point above U+007E as a character reference in such a file (the declaration
@@ -9137,7 +9139,8 @@ specs (S3c, §3.7 step 2); only an automated vision pipeline stays out.
    "Privacy"). Options: one database (compose project) per customer engagement in local mode,
    dropped at its end; a project deletion route; or a purge use case as an explicit exception to
    principle 5. Recommendation: one database per engagement for now, a purge use case with server
-   mode (R1).
+   mode (R1). **Decided 2026-12-31: as recommended (decision 68)**; the guide is DEVELOPMENT.md "One
+   installation per customer".
 7. **M6 before M5. Decided 2026-10-15: yes (decision 24.6).** Decision 22 makes the process network map the next milestone, and you
    paused it. This concept puts M6 ahead of it, but none of your words quoted in decision 24 says
    so. Please confirm the order; then decision 24 says "amends decision 22's 'next milestone'"
@@ -9235,25 +9238,28 @@ specs (S3c, §3.7 step 2); only an automated vision pipeline stays out.
     echte Aufrufe geschrieben werden: nur als Vorschlag (90 %), gesammelt annehmbar?“
     Recommendation: yes, as a later step once a sandbox AML or Visio export (§10.4) shows how
     process interfaces and off-page links look; the renderer, not the converter's free text,
-    resolves the target.
+    resolves the target. **Decided 2026-12-31 (decision 68): not before a customer brings such an
+    export.** Since §3.12 analyzr asks whether a subprocess stands for the process of its name, one
+    click each, and agents ask where the names differ.
 13. **An agent token's re-upload of a reconstructed model (raised by the decision-30 (2) step's
-    review). Open.** The safeguard of decision 30 (2) reads only the declaration of a model's
-    uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed
-    bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision
-    that declares nothing, so from then on owners' agent rules may accept that agent's message,
-    signal, trigger and placement proposals on the model again, and owners' rules may accept calls
-    into it again (an agent's call proposal, or a derived caller's call under a rule for derived
-    calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations
-    only). No regression (before the step nothing blocked them); pinned in
+    review). Decided 2026-12-31 (decision 68 (7)): (a), before an agent is first given
+    `analyzr:write`, and not before.** The safeguard of decision 30 (2) reads only the declaration
+    of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads
+    changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a
+    revision that declares nothing, so from then on owners' agent rules may accept that agent's
+    message, signal, trigger and placement proposals on the model again, and owners' rules may
+    accept calls into it again (an agent's call proposal, or a derived caller's call under a rule
+    for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call`
+    relations only). No regression (before the step nothing blocked them); pinned in
     `apps/server/test/unit/auto-accept-evaluate.test.ts` ("pins a residual"), so a change is
     deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on
     purpose. Options: (a) an agent token's upload without a declaration keeps the `derived` kind of
     the model's previous uploaded revision; (b) `agent-upload` blocks owners' rules (agent rules and
     rules for derived calls) on every relation and placement with an end in a model whose uploaded
     revision an agent token uploaded, not only on its calls (extends decision 28 (1), and then
-    covers models an agent token uploaded from the start); (c) keep it as built. Until the owner
-    decides: (c).
+    covers models an agent token uploaded from the start); (c) keep it as built. Until then: (c).
 
 HANDOFF §8 "First users" is answered in part: the consultant works with the CLI and the skills
 (24.1), and answering also works in the web UI (24.3), by action since decision 25. Manifest upload and preview in the web
-follow decision 3. Whether Git/bpmiq.yml import moves earlier stays open.
+follow decision 3. The import of bpmiq.yml waits for somebody who has such a repository (decision
+68).

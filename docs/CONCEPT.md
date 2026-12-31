@@ -552,6 +552,6 @@ packages/{contracts,client,bpmn-facts,relations,procedures}
 ## 12. Open questions for the owner
 
 1. **Auto-accept.** Answered: decision 9 accepts only unambiguous calls built in, since decision 24.2 (M6 S2c-1) only those of modelled callers; decision 19 lets the owner add auto-accept rules for agent proposals of relations and placements and, since M6 S2c-3, for the rule tier's call proposals of derived models by declared source (§3 review workflow step 5). Identical message and signal names stay proposed, bulk-acceptable per tier, unless an owner's rule accepts them.
-2. **First users.** Will they upload through the UI, or work from bpmiq.yml/Git repositories? The answer decides whether folder and bpmiq.yml import move into v1.
+2. **First users.** Will they upload through the UI, or work from bpmiq.yml/Git repositories? The answer decides whether folder and bpmiq.yml import move into v1. Answered: consultants first (decision 24.1); the folder import is delivered, bpmiq.yml waits for somebody who has such a repository (decision 68).
 3. **Held items.** Is a note plus an optional question enough for "vormerken" in v1, or do you need routing to people (assignee, due date, notification)?
 4. **License.** Answered: MIT, `Copyright (c) 2026 Miragon GmbH` (decision 23). Packages stay private until a first release, which can also publish the bridge as npm package or Desktop Extension. The test landscapes in `eval/corpus` are synthetic and written for analyzr.
