@@ -275,14 +275,27 @@ your own words, never from the transcript.
 Say what the guide holds, from the script's output, for example: „Der Leitfaden liegt in
 `interviews/guides/2026-10-27-organisationseinheit-lager.md`: 4 Fragen, die mit der größten
 Wirkung zuerst, jede mit ihrer ID (`q-…`), damit die Antworten später zur Frage zurückfinden.
-Vorn steht eine Checkliste zum Einverständnis der Gesprächspartner. Nach dem Gespräch: Leg das
-Transkript oder deine Mitschrift im Workspace unter `transcripts/` ab, ohne Namen im
-Dateinamen; ich lese diesen Ordner nie. Gib das Transkript keinem KI-Assistenten, solange Namen
-darin stehen: `/analyzr-integrate:interview-facts` bereitet es vor (Rollen statt Namen), fragt
-dich, bevor es gelesen wird, und schreibt daraus die {{text:sheet-title}} für die
+Vorn steht eine Checkliste zum Einverständnis der Gesprächspartner.“ (with `--max`: „die ersten 15
+von 31 Fragen“). Then, every time and word for word, what the consultant settles with the customer
+before the first interview, not with the interviewee:
+
+> **Vor dem ersten Gespräch mit Leuten dieses Kunden** klär mit dem Kunden drei Dinge; das
+> Einverständnis der Gesprächspartner ersetzt sie nicht:
+>
+> 1. **Vertrag:** Er nennt den KI-Anbieter als Unterauftragsverarbeiter.
+> 2. **Konto:** Das Konto, mit dem du hier arbeitest, läuft unter Bedingungen, nach denen der
+>    Anbieter nicht mit den Inhalten trainiert.
+> 3. **Aufzeichnung:** Sie ist erlaubt und geregelt: wer aufzeichnet, was eine Betriebsvereinbarung
+>    dazu sagt und ob du das Transkript herunterladen darfst.
+
+And last, for example: „Nach dem Gespräch: Leg das Transkript oder deine Mitschrift im Workspace
+unter `transcripts/` ab, ohne Namen im Dateinamen; ich lese diesen Ordner nie. Gib das Transkript
+keinem KI-Assistenten, solange Namen darin stehen: `/analyzr-integrate:interview-facts` bereitet es
+vor (Rollen statt Namen), fragt dich, bevor es gelesen wird, und schreibt daraus die
+{{text:sheet-title}} für die
 Gesprächspartner und die Antworten als CSV. Ohne diese Auswertung trägst du die
 Antworten selbst in analyzr ein: In „Offene Fragen“ findest du jede Frage über ihren Text und
 „Betrifft“; gesammelt über die ID exportierst du
 {{text:web-csv-export}},
 trägst jede Antwort in die Zeile mit derselben `id` ein und liest die Datei mit
-{{text:web-answers-button}} ein.“ (with `--max`: „die ersten 15 von 31 Fragen“). Then stop.
+{{text:web-answers-button}} ein.“ Then stop.

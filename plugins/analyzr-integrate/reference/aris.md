@@ -1,29 +1,41 @@
 # ARIS (ARIS Architect, ARIS Cloud)
 
-Status: unverified: based on public documentation. Nothing below was checked against a real or
-sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does is marked
-"verified on analyzr's side".
+Status: the BPMN 2.0 export of ARIS 10 (the suite's folder "ARIS 10.2026.12") is checked against 44
+files of the public BPMN MIWG test suite (small test diagrams, no customer landscape): 22 drawn in
+the tool, 22 imported from another tool and exported again. Unverified, from public documentation
+only: AML (all of it: the root, GUIDs, EPCs, value-added chains), exports of a group or a whole
+database, links between models, and what is marked "to verify" below. What analyzr itself does is
+marked "verified on analyzr's side".
 
 ## Export paths
 
 - **AML export** of a database or a group: one XML file (ARIS Markup Language), often large.
-- **BPMN 2.0 export** of BPMN collaboration or process diagrams (to verify: which ARIS
-  editions offer it, whether it writes BPMN DI).
+- **BPMN 2.0 export** of BPMN collaboration or process diagrams, with BPMN DI (44 of 44). To verify:
+  which ARIS editions offer it.
 - **Reports and scripts** that write Excel or CSV lists (process catalogs).
 - **Pictures and PDFs** of models.
 
 ## What arrives
 
-- AML: `<?xml …?>`, most likely a `<!DOCTYPE AML SYSTEM "ARIS-Export.dtd">`, root element
-  `AML` with groups, object definitions (`ObjDef`, with GUIDs), models (`Model`) with object
-  occurrences (`ObjOcc`) and connections (`CxnDef`, `CxnOcc`), attributes per language
-  (`LocaleId`).
+- AML (to verify): `<?xml …?>`, most likely a `<!DOCTYPE AML SYSTEM "ARIS-Export.dtd">`, root
+  element `AML` with groups, object definitions (`ObjDef`, with GUIDs), models (`Model`) with object
+  occurrences (`ObjOcc`) and connections (`CxnDef`, `CxnOcc`), attributes per language (`LocaleId`).
 - Model types such as EPC (eEPK), value-added chain diagrams (Wertschöpfungskettendiagramm),
   BPMN diagrams, organizational charts.
-- BPMN export: BPMN 2.0 XML; tool markers (exporter, namespace) to verify.
+- BPMN export: BPMN 2.0 XML in UTF-8 with `exporter="ARIS"` (`exporterVersion="10.0.0.…"`),
+  `targetNamespace="http://www.softwareag.com/aris/bpmn2"` and namespaces below
+  `http://www.softwareag.com/aris/` in every file; a drawn diagram has the ids `ID-<UUID>`,
+  `Process_ID-<UUID>` and `<definitions id="Definitions_ID-<UUID>">` and no `isExecutable`;
+  `arisebpmn:type` on a process or collaboration names the ARIS model type
+  (`MT_ENTERPRISE_BPMN_PROCESS`, `MT_ENTERPRISE_BPMN_COLLABORATION`). A file can hold several
+  diagrams (3 of the 22 drawn ones): in two files the second is the process a call activity calls,
+  in one they are four processes that do not call each other.
 
 ## Pitfalls
 
+- **Calls:** a call activity carries a `calledElement` when the called process or global task is in
+  the same file, else none (5 of the 10 drawn ones); whether an export of several linked models
+  keeps the link is to verify.
 - **DOCTYPE:** analyzr refuses any DOCTYPE (`doctype-forbidden`, verified on analyzr's side),
   and so does `normalize-bpmn`, so AML never enters directly. A converter's `helpers.xml` skips
   the DOCTYPE and never expands a declared entity (verified on analyzr's side): an entity
@@ -50,7 +62,9 @@ sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does i
 
 ## Mapping to analyzr
 
-- BPMN 2.0 export → the BPMN path of this skill (`normalize-bpmn`).
+- BPMN 2.0 export → the BPMN path of this skill (`normalize-bpmn`); verified on analyzr's side: all
+  44 files pass through unchanged (`export`), 4 of them with one element without a drawing
+  (`layout-missing`).
 - AML with EPCs → an ad-hoc converter (`converters.md`) that writes `analyzr-spec/1`, run with
   `--derived reconstructed`; analyzr shows „KI-rekonstruiert“ with `adhoc:<12 hex>`.
 - AML with BPMN diagrams → the same, run with `--derived converted` („Konvertiert“).

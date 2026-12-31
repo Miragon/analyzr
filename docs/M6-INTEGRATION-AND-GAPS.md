@@ -873,23 +873,26 @@ read-only connector of their own, `analyzr-lesen`.
 
 ### 3.8 Tool reference notes
 
-What is **verified** is analyzr's side (code). Everything about the tools themselves comes from
-general knowledge and public documentation and is marked **to verify** with a real or sandbox
-export before a converter relies on it (owner question §10.4).
+What is **verified** is analyzr's side (code) and, since plugin 0.1.25 (owner decision 68,
+2026-12-31), the BPMN 2.0 exports of Signavio, ARIS, ADONIS, Bizagi and two Visio add-ins, checked
+against the public BPMN MIWG test suite. It holds small test diagrams, no customer landscape:
+everything else about the tools (AML, ADOxx XML, `.bpm`, Microsoft's own BPMN stencil, bulk exports
+with folders, links between diagrams) comes from general knowledge and public documentation and is
+marked **to verify** before a converter relies on it (§10.4).
 
-| Tool | Typical export (to verify) | Path into analyzr | Verified on analyzr's side |
+| Tool | Typical export (checked as the tool's note says) | Path into analyzr | Verified on analyzr's side |
 |---|---|---|---|
-| SAP Signavio Process Manager | BPMN 2.0 XML per diagram with Signavio extension elements; bulk export mechanism; how linked subprocesses and dictionary entries appear | `normalize-bpmn`, `export`/`converted` | parses as plain BPMN, `engine` null; unknown extension content becomes `parse-warning`s, never an error (`packages/bpmn-facts/src/moddle.ts`); a collapsed subprocess yields no fact of its own |
+| SAP Signavio Process Manager | BPMN 2.0 XML per diagram with Signavio extension elements; bulk export mechanism; how linked subprocesses and dictionary entries appear | `normalize-bpmn`, `export`/`converted` | parses as plain BPMN, `engine` null unless imported from a Camunda model; unknown extension content becomes `parse-warning`s, never an error (`packages/bpmn-facts/src/moddle.ts`); a collapsed subprocess yields no fact of its own |
 | ARIS | AML (XML) for databases or groups, likely with a DOCTYPE; BPMN 2.0 export of BPMN diagrams; EPCs and value-added chain diagrams | AML: an ad-hoc converter to specs, run by `analyzr-convert.mjs` (S3c), `converted` for BPMN models and `reconstructed` for EPCs (decision 30); value-added chain → `.vc.json` | a DOCTYPE anywhere is refused (`doctype-forbidden`), so AML never enters directly; since S3c step 2 the runner's `helpers.xml` skips a DOCTYPE and never expands a declared entity (tested on a synthetic AML export with an example EPC converter, `tools/integrate/test/fixtures/converters/`) |
 | Microsoft Visio | VSDX, an OPC zip of XML parts; what the BPMN stencil stores per shape; off-page references | an ad-hoc converter to specs, run by `analyzr-convert.mjs` (S3c), `converted` for the BPMN stencil and `reconstructed` for plain flowcharts (decision 30) | not BPMN, refused (`not-xml`/`not-bpmn`); the model view needs BPMN DI (`apps/web/src/components/bpmn-canvas.tsx` imports with bpmn-js), so a converter must produce layout; the renderer does since S3c step 1, and since step 2 the runner lists a VSDX's parts and inflates them under zip guards (tested on synthetic VSDX parts with an example converter) |
 | BOC ADONIS | ADOxx XML; a BPMN 2.0 export | BPMN path if available, else ad hoc | as for any BPMN |
-| Bizagi Modeler | `.bpm` package; a BPMN 2.0 export | BPMN path | as for any BPMN |
+| Bizagi Modeler | `.bpm` package; a BPMN 2.0 export, recognized since plugin 0.1.25 by the namespaces that name Bizagi (it writes no `exporter`) | BPMN path | as for any BPMN |
 | Camunda Modeler, Web Modeler | BPMN 2.0 with Camunda extensions | direct import (works today) | `engine` c7/c8 detected |
 | PDF, screenshots, slides | images | the session agent reads them with its own file reader and writes a spec, `reconstructed` with `llmModel` (S3c; no vision pipeline, decision 30 (1)) | `inspect` classifies `pdf` and `image`; the renderer's BPMN has DI, so the model view draws it |
 
 Each `reference/<tool>.md` has the sections "Export paths", "What arrives", "Pitfalls", "Mapping
-to analyzr" and a status line ("unverified: based on public documentation" until a sandbox
-export confirms it). Plugin 0.1.4 adds `images.md` (pictures and PDFs, with a status line of its
+to analyzr" and a status line that says what was checked with which tool version and what is
+unverified. Plugin 0.1.4 adds `images.md` (pictures and PDFs, with a status line of its
 own), `analyzr-spec.md` (the format, its limits, the renderer) and `converters.md` (the converter
 contract, the sandbox and a skeleton), each example run by a test, and `visio.md` and `aris.md`
 follow the synthetic fixtures, their assumptions marked "to verify".
@@ -2263,7 +2266,10 @@ Skills in `analyzr-integrate`, nothing new in analyzr's core:
    analyzr's order (the questions that unlock the most first), adds per question what the landscape
    already says (refs) and keeps the question ids, so answers map back. Output Markdown. Address
    form for customer employees: „du“ (decision 31 (2), §10.3). Delivered in S6 step 2 with
-   `analyzr-interview.mjs` (§8 "S6 steps 1–2 as delivered").
+   `analyzr-interview.mjs` (§8 "S6 steps 1–2 as delivered"). Its hand-over tells the consultant what
+   to settle with the customer before the first interview (owner decision 68, 2026-12-31): the
+   contract names the AI provider as a sub-processor, the account runs on terms without training on
+   the content, and recording is allowed and clear.
 2. **Transcript pre-processor** (`scripts/transcript-prep.mjs`, deterministic, local): VTT or
    plain-text transcripts (formats to verify, e.g. speaker tags in Teams VTT) → segments with ids
    `T1…Tn`, speakers replaced by roles from a mapping the consultant provides, masking of
@@ -2277,7 +2283,8 @@ Skills in `analyzr-integrate`, nothing new in analyzr's core:
    Nothing is written to analyzr. Delivered in S6 step 4 (plugin 0.1.7): the agent's facts file
    `analyzr-interview-facts/1`, checked by `analyzr-interview.mjs facts`, which writes the
    interviewee's „Zusammenfassung zum Gegenlesen“ and the answers as analyzr's answer sheet (§8 "S6
-   step 4 as delivered").
+   step 4 as delivered"). The tested way is Claude Code: the start prompt for Claude Desktop was
+   never tried in the real app, and no trial is planned (owner decision 68, 2026-12-31).
 4. **BPMN draft:** the skill writes an `analyzr-spec/1` from the fact sheet, renders it (§3.9,
    no `calledElement` for `as-told`), emits a bundle with `derived {kind: as-told, llmModel,
    from: [src ids]}`, runs the dry run; the consultant imports it. The draft has a key of its own
@@ -9102,14 +9109,18 @@ specs (S3c, §3.7 step 2); only an automated vision pipeline stays out.
    Decision 31 (2) (§2) goes against this recommendation and the S6 plan's („Sie“ by default,
    switchable): the guides address the customer's interviewees with „du“, with no per-workspace
    switch; delivered in S6 step 2 (§8 "S6 steps 1–2 as delivered").
-4. **Sample exports.** Can Miragon get trial or sandbox instances (or anonymized exports) of
-   ARIS, SAP Signavio, ADONIS, Bizagi and Visio, so the reference notes of §3.8 stop being
-   unverified? Customer exports never enter the repository. For transcripts it is answered by
-   decision 31 (4) (§2): the owner supplies short test conversations from Teams, Zoom and, if
-   possible, Webex, as VTT and text with invented names, before S6 step 3's formats are finalized.
-   Step 3 was delivered without them (§8 "S6 step 3 as delivered"); by the owner's decision of
-   2026-12-07 („Nach dem Merge, mit 0.1.8“) the check against them comes after PR #22's merge,
-   with the integrate plugin 0.1.8 together with step 5.
+4. **Sample exports. Answered in part by owner decision 68 (2026-12-31).** Can Miragon get trial or
+   sandbox instances (or anonymized exports) of ARIS, SAP Signavio, ADONIS, Bizagi and Visio, so the
+   reference notes of §3.8 stop being unverified? The tools' BPMN 2.0 exports are checked against
+   the public BPMN MIWG test suite instead, and Bizagi's are recognized (plugin 0.1.25, §3.8). Still
+   without a sample: AML, ADOxx XML, Microsoft's own BPMN stencil, bulk exports with folders and
+   links between diagrams. Customer exports never enter the repository. For transcripts it is
+   answered by decision 31 (4) (§2): the owner supplies short test conversations from Teams, Zoom
+   and, if possible, Webex, as VTT and text with invented names, before S6 step 3's formats are
+   finalized. Step 3 was delivered without them (§8 "S6 step 3 as delivered"); by the owner's
+   decision of 2026-12-07 („Nach dem Merge, mit 0.1.8“) the check against them comes after PR #22's
+   merge, with the integrate plugin 0.1.8 together with step 5. Since decision 68 (9) one short
+   conversation from Teams is enough; Zoom and Webex wait until somebody uses them.
 5. **S5b: answers that re-queue.** S5b widens the relations judgement basis by the pair's last
    human note and lets notes queue relations and placement tasks; that amends CONCEPT §2, §3 and
    §11 and the M3 and M4 S5 records (§4.5 "Recorded rules"). It also relies on notes blocking

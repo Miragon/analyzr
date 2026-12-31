@@ -14,7 +14,7 @@ the start prompt below tells it to (the procedure contains the whole loop).
 | [`start-prompt-placements.de.md`](start-prompt-placements.de.md) | the same for placement tasks (M4b): loads `analyzr-placements`, claims with `kinds: ["placement"]` |
 | [`start-prompt-draft.de.md`](start-prompt-draft.de.md) | drafts a value chain (`.vc.json`) for a project; uses the MCP prompt `draft_value_chain` where Claude Desktop offers it, else its own short rules (`{{PROJEKT}}` only) |
 | [`start-prompt-interview-guide.de.md`](start-prompt-interview-guide.de.md) | an interview guide from the open questions' Markdown export, with the read-only connector `analyzr-lesen` ([Interviews and pictures](#interviews-and-pictures); `{{PROJEKT}}` only); generated |
-| [`start-prompt-interview-facts.de.md`](start-prompt-interview-facts.de.md) | the facts of an interview (`analyzr-interview-facts/1`) from a transcript the plugin prepared, with `analyzr-lesen`; send it without an attachment, attach the prepared transcript only when it asks ([Interviews and pictures](#interviews-and-pictures); `{{PROJEKT}}` only); generated |
+| [`start-prompt-interview-facts.de.md`](start-prompt-interview-facts.de.md) | the facts of an interview (`analyzr-interview-facts/1`) from a transcript the plugin prepared, with `analyzr-lesen`; send it without an attachment, attach the prepared transcript only when it asks; **never tried in the real app**, the tested way is the skill in Claude Code ([Interviews and pictures](#interviews-and-pictures); `{{PROJEKT}}` only); generated |
 | [`start-prompt-integrate-landscape.de.md`](start-prompt-integrate-landscape.de.md) | `analyzr-spec/1` specs from attached pictures and PDFs, with `analyzr-lesen` (`{{PROJEKT}}`, `{{MODELL_ID}}`); generated |
 
 ## Set up
@@ -84,8 +84,11 @@ web) off in these chats. The prompts start with „Nutze nur den Connector `anal
   same consent checklist, „du“ to the interviewee), but nothing checks a chat's ids: compare
   them with the export, or use the skill `/analyzr-integrate:interview-guide` in Claude Code,
   whose script copies every question and id from the file.
-- **Interview facts:** first prepare the transcript in a terminal with the plugin's
-  `transcript-prep.mjs` (`guard`, then `prep '<workspace>/transcripts/<file>' --workspace
+- **Interview facts:** this start prompt was never tried in the real Claude Desktop, and no trial is
+  planned (owner decision 68, 2026-12-31). The tested way is Claude Code with the skill
+  `/analyzr-integrate:interview-facts`: use it whenever you can. In Claude Desktop, first prepare
+  the transcript in a terminal with the plugin's `transcript-prep.mjs` (`guard`, then
+  `prep '<workspace>/transcripts/<file>' --workspace
   "<workspace>"`): only that gives roles instead of names. Read the prepared
   `interviews/<sourceId>/transcript.md` yourself and fix any name left in it (`roles.yaml`, then
   `prep` again). Then paste
@@ -100,8 +103,8 @@ web) off in these chats. The prompts start with „Nutze nur den Connector `anal
   terminal, `node <plugin>/scripts/transcript-prep.mjs scan --workspace "<workspace>" "<facts
   file>"` and `node <plugin>/scripts/analyzr-interview.mjs facts "<facts file>" --workspace
   "<workspace>"`, which write the interviewee's „Zusammenfassung zum Gegenlesen“ and the answers
-  as CSV. The skill `/analyzr-integrate:interview-facts` in Claude Code does all of this with a
-  read lock on `transcripts/`, and can also draw the processes as told.
+  as CSV. The skill in Claude Code does all of this with a read lock on `transcripts/`, and can also
+  draw the processes as told.
 - **Pictures and PDFs:** paste
   [`start-prompt-integrate-landscape.de.md`](start-prompt-integrate-landscape.de.md) with the
   pictures attached and `{{MODELL_ID}}` filled in, save each spec under

@@ -72,6 +72,11 @@ consultant exports „Offene Fragen“ › „Für den Kunden exportieren …“
 writes each answer into the row with the same `id` and reads the file back with „Antworten aus
 CSV übernehmen …“.
 
+What the consultant settles with the customer before the first interview stands in the skill's
+hand-over, not in the guide, which the interviewee reads: the contract names the AI provider as a
+sub-processor, the account runs on terms without training on the content, and recording is allowed
+and clear (who records, a works agreement, whether the transcript may be downloaded).
+
 ## Guide notes
 
 `interviews/guides/<name>.notes.yaml`, written by you from analyzr's read-only MCP tools, passed
@@ -140,7 +145,13 @@ name. No agent opens, lists or searches that folder: only `transcript-prep.mjs` 
   heading `## T<n> · <role> · <time>` per segment), `transcript.json` and `prep.json`. The source
   id is `src-<12 hex>` of the file under the workspace's key. The agent reads `transcript.md`
   only after the consultant looked at it and said „ja“ (no name left, the interviewee agreed
-  to an evaluation with an AI assistant).
+  to an evaluation with an AI assistant). The warning `speaker-lines-as-text` counts lines that
+  look like the start of a speaker's turn but were read as spoken text: a name may be left there,
+  and what follows may stand under the wrong role, so the consultant looks at them and lists a
+  speaker under `speakers`, another name under `names`. For a speaker already listed, whose name
+  stands alone on a line, no entry helps: the consultant writes that line in the original like the
+  file's other speaker lines (the file then has a new source id, which its `omit` entries must name)
+  or omits the segment.
 - `scan` looks for the role file's names in a facts file, a guide's notes file or a spec folder
   (values, keys, comments, the path; a name also across any non-letters, spaced letter by letter
   or in lower case; the specs a converter run's record lists are the export's, left out and not

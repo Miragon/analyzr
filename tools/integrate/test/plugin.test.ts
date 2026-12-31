@@ -277,6 +277,11 @@ const RELEASES: Readonly<Record<string, string>> = {
   // Facts v2 step 4: the contracts analyzr.mjs bundles know the fact kind `subprocess`, the pools of a
   // message flow and `question-required`. No command, skill or other script changed.
   '0.1.24': 'bcf55450c8a7428bf90607bcb03d7739dc693de82d800eeb99ff16ad5a6dcdf9',
+  // Owner decision 68: inspect.mjs 0.1.1 names Bizagi's exports, and no tool whose namespace or ids are
+  // only left in another tool's file; the five tools' notes say what the BPMN MIWG suite confirmed;
+  // interview-guide's hand-over lists what to settle with the customer before the first interview;
+  // interview-facts explains `speaker-lines-as-text`. No other script and no command changed.
+  '0.1.25': 'a61882959cda69ccd4cbe8e773f92586b69fabe7e635dd141a9ea660691b39fa',
 };
 
 async function pluginFiles(): Promise<string[]> {
@@ -1023,6 +1028,27 @@ describe('the skill interview-guide', () => {
     );
   });
 
+  it('says at the hand-over what to settle with the customer before the first interview (owner decision 68, 2026-12-31)', async () => {
+    const { body } = await skill('interview-guide');
+    const handOver = (body.split('## Step 5: Hand over')[1] ?? '')
+      .replace(/^> ?/gm, '')
+      .replace(/\s+/g, ' ');
+    const at = [
+      'Then, every time and word for word',
+      '**Vor dem ersten Gespräch mit Leuten dieses Kunden**',
+      '1. **Vertrag:** Er nennt den KI-Anbieter als Unterauftragsverarbeiter.',
+      '2. **Konto:** Das Konto, mit dem du hier arbeitest, läuft unter Bedingungen, nach denen der Anbieter nicht mit den Inhalten trainiert.',
+      '3. **Aufzeichnung:** Sie ist erlaubt und geregelt: wer aufzeichnet, was eine Betriebsvereinbarung dazu sagt und ob du das Transkript herunterladen darfst.',
+      '„Nach dem Gespräch: Leg das Transkript',
+    ].map((text) => handOver.indexOf(text));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    // a guide without a questions file is handed over the same way
+    expect(body.replace(/\s+/g, ' ')).toContain('**Hand over** as step 5 says');
+    // the guide itself addresses the interviewee, whom this is none of
+    expect(guideSkeleton()).not.toContain('Unterauftragsverarbeiter');
+  });
+
   it('says what the skeleton, one group from a file, leaves open in a guide without a file', async () => {
     const { body } = await skill('interview-guide');
     const without = (body.split('### Without a questions file')[1] ?? '').split('\n## ')[0] ?? '';
@@ -1105,11 +1131,22 @@ async function checkExample(yaml: string, origin: SpecOrigin, key: string) {
 }
 
 describe('the reference notes', () => {
-  it.each(['signavio', 'aris', 'visio', 'adonis', 'bizagi'])(
-    '%s has the sections and the status line',
-    async (tool) => {
+  it.each([
+    ['signavio', 'SAP Signavio Process Manager 19.9.0', 'bulk exports with folders'],
+    ['aris', 'ARIS 10', 'AML'],
+    ['visio', 'Trisotech BPMN Visio Add-in 5.0.1', "Microsoft's own BPMN stencil"],
+    ['adonis', 'ADONIS 17.0', 'the ADOxx XML export'],
+    ['bizagi', 'Bizagi Modeler 2.8.0.8', "today's versions"],
+  ])(
+    '%s has the sections, and a status line that says what was checked with which version and what was not',
+    async (tool, version, open) => {
       const text = await readFile(path.join(PLUGIN, 'reference', `${tool}.md`), 'utf8');
-      expect(text).toMatch(/^Status: unverified: based on public documentation\./m);
+      const status = /^Status: [^]*?(?=\n\n)/m.exec(text)?.[0].replace(/\s+/g, ' ') ?? '';
+      const [checked = '', unverified = ''] = status.split('Unverified, ');
+      expect(checked).toContain('public BPMN MIWG test suite (small test diagrams, no customer');
+      expect(checked).toContain(version);
+      expect(unverified).toMatch(/^from public documentation only: /);
+      expect(unverified).toContain(open);
       expect([...text.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([
         'Export paths',
         'What arrives',
@@ -1118,6 +1155,24 @@ describe('the reference notes', () => {
       ]);
     },
   );
+
+  it('the Signavio and ARIS notes say of calls, engine and several diagrams what the suite shows (owner decision 68, 2026-12-31)', async () => {
+    const note = async (tool: string) =>
+      (await readFile(path.join(PLUGIN, 'reference', `${tool}.md`), 'utf8')).replace(/\s+/g, ' ');
+    const signavio = await note('signavio');
+    // C.5.0 calls a process of a second file; whether the tool linked them the suite does not say
+    expect(signavio).toContain(
+      'A call to a process of another file, one case in the suite (C.5.0)',
+    );
+    expect(signavio).toContain('the suite does not say whether a diagram was linked in the tool');
+    expect(signavio).toContain(
+      '`engine` is `null` unless the diagram was imported from a Camunda model (`c8` in 8 of the 50)',
+    );
+    // C.4.0 holds four processes without a call
+    expect(await note('aris')).toContain(
+      'in two files the second is the process a call activity calls, in one they are four processes that do not call each other',
+    );
+  });
 
   it('images.md has its own status line, the sections and an example that validates and renders', async () => {
     const text = await readFile(path.join(PLUGIN, 'reference/images.md'), 'utf8');

@@ -8,7 +8,15 @@ import { inspectExport, inspectFile } from '../src/inspect.ts';
 import { markersOf } from '../src/markers.ts';
 import { listZip } from '../src/zip.ts';
 
-import { BPMN_NS, bpmn, copyExport, SIGNAVIO_EXPORT, tempDir, utf8 } from './support.ts';
+import {
+  BIZAGI_EXPORT,
+  BPMN_NS,
+  bpmn,
+  copyExport,
+  SIGNAVIO_EXPORT,
+  tempDir,
+  utf8,
+} from './support.ts';
 
 /** A zip archive with stored (uncompressed) entries; CRCs are left 0, which listing ignores. */
 function zip(entries: readonly { name: string; data: string }[]): Uint8Array {
@@ -215,6 +223,63 @@ describe('inspectFile', () => {
     expect(broken.xml?.error).toMatch(/does not match/);
     expect(inspectFile('liste.csv', utf8('id;name\n1;Auftrag\n')).kind).toBe('text');
     expect(inspectFile('empty.bpmn', new Uint8Array(0)).kind).toBe('empty');
+  });
+});
+
+describe('the tool a BPMN file names (owner decision 68, 2026-12-31)', () => {
+  const SIGNAVIO_NS = ' xmlns:signavio="http://www.signavio.com"';
+  const CAMUNDA_NS = ' xmlns:camunda="http://camunda.org/schema/1.0/bpmn"';
+  const TASK = '<task id="sid-1" /><task id="sid-2" />';
+  const toolsOf = (xml: string): string[] => [
+    ...new Set(inspectFile('a.bpmn', utf8(xml)).markers.map((m) => m.tool)),
+  ];
+
+  it('recognizes Bizagi, which names itself only in targetNamespace and on inner elements', async () => {
+    const report = await inspectExport(BIZAGI_EXPORT);
+    const file = report.files.find((f) => f.path === 'Reklamation.bpmn');
+    expect(file).toMatchObject({ kind: 'bpmn', bpmn: { exporter: null } });
+    expect(file?.markers).toEqual([{ tool: 'bizagi', marker: 'namespace' }]);
+    expect(report.tools).toEqual([{ tool: 'bizagi', files: 1, markers: { namespace: 1 } }]);
+  });
+
+  it('recognizes Bizagi by either of the two places', () => {
+    const target = bpmn(TASK).replace(
+      /targetNamespace="[^"]*"/,
+      'targetNamespace="http://www.bizagi.com/definitions/_1"',
+    );
+    expect(target).toContain('bizagi.com');
+    expect(toolsOf(target)).toEqual(['bizagi']);
+    const inner =
+      '<task id="t"><extensionElements><b:BizagiExtensions xmlns:b="http://www.bizagi.com/bpmn20" />' +
+      '</extensionElements></task>';
+    expect(toolsOf(bpmn(inner))).toEqual(['bizagi']);
+  });
+
+  it('names no tool whose namespace and ids are only left in the file of another', () => {
+    // MID Innovator declares Signavio's namespace in every file it writes.
+    const exporter = (name: string): string => ` exporter="${name}"`;
+    expect(toolsOf(bpmn(TASK, { ns: SIGNAVIO_NS + exporter('MID Innovator') }))).toEqual([]);
+    expect(
+      toolsOf(
+        bpmn(TASK, {
+          ns:
+            SIGNAVIO_NS + CAMUNDA_NS + exporter('Signavio Process Editor, http://www.signavio.com'),
+        }),
+      ),
+    ).toEqual(['signavio']);
+  });
+
+  it('names ADONIS and Bizagi alone in a foreign file they saved, though they write no exporter', () => {
+    const adonis = ' xmlns:adonis="http://www.boc-group.com"';
+    expect(toolsOf(bpmn(TASK, { ns: adonis + SIGNAVIO_NS + CAMUNDA_NS }))).toEqual(['adonis']);
+    const bizagi =
+      '<task id="sid-1"><extensionElements><b:BizagiExtensions xmlns:b="http://www.bizagi.com/bpmn20" />' +
+      '<s:signavioMetaData xmlns:s="http://www.signavio.com" /></extensionElements></task>';
+    expect(toolsOf(bpmn(bizagi))).toEqual(['bizagi']);
+  });
+
+  it('keeps every mark as a hint where nothing says who wrote the file', () => {
+    expect(toolsOf(bpmn(TASK, { ns: SIGNAVIO_NS + CAMUNDA_NS }))).toEqual(['signavio', 'camunda']);
   });
 });
 

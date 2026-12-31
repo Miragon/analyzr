@@ -1,8 +1,10 @@
 /**
- * Tool markers: what in a file hints at the tool that wrote it (M6 §3.8). Every
- * rule comes from general knowledge and public documentation and is to verify
- * with a real or sandbox export (`plugins/analyzr-integrate/reference/*.md`):
- * a marker is a hint the consultant confirms, never a fact.
+ * Tool markers: what in a file hints at the tool that wrote it (M6 §3.8). The
+ * rules for BPMN files are checked against the public BPMN MIWG test suite
+ * (owner decision 68, 2026-12-31; which tools and versions:
+ * `plugins/analyzr-integrate/reference/*.md`); those for AML, ADOxx XML and the
+ * tools' own file extensions come from public documentation and are to verify,
+ * Visio's apart. A marker is a hint the consultant confirms, never a fact.
  */
 import type { BpmnSummary } from './bpmn-scan.ts';
 
@@ -46,6 +48,12 @@ const NAMESPACE: ReadonlyArray<readonly [Tool, RegExp]> = [
   ['camunda', /camunda\.org\/schema/i],
 ];
 
+/**
+ * The tools whose BPMN files carry no `exporter` (ADONIS 17, Bizagi Modeler 2.8): only a namespace
+ * names them, Bizagi's not even on the root, but in `targetNamespace` and on its extension elements.
+ */
+const WITHOUT_EXPORTER: ReadonlySet<Tool> = new Set(['adonis', 'bizagi']);
+
 const EXTENSION: ReadonlyArray<readonly [Tool, RegExp]> = [
   ['visio', /\.(vsdx|vsd|vsdm)$/i],
   ['aris', /\.(aml|adb)$/i],
@@ -64,15 +72,28 @@ export function markersOf(input: MarkerInput): Marker[] {
   const add = (tool: Tool, marker: string): void => {
     out.set(`${tool} ${marker}`, { tool, marker });
   };
-  const exporter = input.bpmn?.exporter ?? null;
-  if (exporter !== null) {
-    for (const [tool, re] of EXPORTER) if (re.test(exporter)) add(tool, 'exporter');
-  }
-  for (const uri of Object.values(input.namespaces ?? {})) {
-    for (const [tool, re] of NAMESPACE) if (re.test(uri)) add(tool, 'namespace');
-  }
+  const exporter = input.bpmn?.exporter?.trim() ?? '';
+  const exporters = EXPORTER.filter(([, re]) => re.test(exporter)).map(([tool]) => tool);
+  for (const tool of exporters) add(tool, 'exporter');
+  const uris = [
+    ...Object.values(input.namespaces ?? {}),
+    input.bpmn?.targetNamespace ?? '',
+    ...(input.bpmn?.extensionNamespaces ?? []),
+  ];
+  const named = NAMESPACE.filter(([, re]) => uris.some((uri) => re.test(uri))).map(([t]) => t);
+  // A tool that saves another tool's file keeps that one's namespaces and ids (MID Innovator even
+  // declares Signavio's namespace in every file it writes): where the file says who wrote it, the
+  // marks of the others are leftovers. Without a word of its writer every mark stays a hint.
+  const writers = exporter === '' ? named.filter((t) => WITHOUT_EXPORTER.has(t)) : exporters;
+  const known = exporter !== '' || writers.length > 0;
+  const leftover = (tool: Tool): boolean => known && !writers.includes(tool);
+  for (const tool of named) if (!leftover(tool)) add(tool, 'namespace');
   const ids = input.ids ?? [];
-  if (ids.length > 0 && ids.filter((id) => id.startsWith('sid-')).length * 2 >= ids.length) {
+  if (
+    ids.length > 0 &&
+    ids.filter((id) => id.startsWith('sid-')).length * 2 >= ids.length &&
+    !leftover('signavio')
+  ) {
     add('signavio', 'sid-ids');
   }
   if (input.xmlRoot !== undefined) {
