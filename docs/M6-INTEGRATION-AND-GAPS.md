@@ -1329,10 +1329,11 @@ from a call target or message name the variants strip:
   them: no rule and no finding reads them, and a stated end's candidates are the ones of before.
   Each gets its 5 best `lexical` and up to 5 `compatible` partners. The `lexical` ones are in the
   claims of both models, since the partner may be uploaded, or changed, long after the subprocess's
-  model was judged; of the partner's model only the 5 best at each end, or a process every other
-  model hints at would fill its claim. Where a claim's bound leaves pairs out, they come after those
-  of stated ends. A task is an end only on the side it talks to a pool on: once that flow is gone,
-  or the pool gets its process, a relation at it has lost its end.
+  model was judged; in the partner's model that is the 5 best at each end, or a process every other
+  model hints at would fill its claim, and up to 30 more are `compatible` there. Where a claim's
+  bound leaves pairs out, they come after those of stated ends. A task is an end only on the side it
+  talks to a pool on: once that flow is gone, or the pool gets its process, a relation at it has
+  lost its end.
 - **An agent asks, a person decides** (owner decision 66 (2)). A proposal from such an end, or from
   a call without a target, needs a question and has at most 0.7; the server answers anything else
   with `invalid:question-required`. An auto-accept rule never takes a proposal with a question.

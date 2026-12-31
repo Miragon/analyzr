@@ -5991,7 +5991,8 @@ an amendment and a withdrawal alike):
   model, or an upload before its head);
 - facts whose own hash now names others get the hash of those others: the two change places. This is
   a model whose only box goes, for good or for a while. One name stands for one set of facts, so
-  dropping the box is a change, and bringing it back is one too.
+  dropping the box is a change, and bringing it back is one too. Of revisions that shared a name
+  before, since they differed by a box alone, the latest keeps it.
 
 Whoever needs the facts, not what was judged on them, reads `heldHashes` (`boxed_facts_hash`, else
 `facts_hash`): the landscape version of a candidate pass, which projects with the same models share.
@@ -6011,14 +6012,14 @@ long as agents hear it. One given before step 4 has no version and reaches no ag
 (`beforeAgents`). A process whose link from the subprocess a person rejected is asked about no more
 (`stillNamedLike`). A gap or no-link an agent reports on a subprocess is asked about under its name
 (`elementVersion`), so with another name it is another question; where a message flow ends at the
-subprocess, such a question keeps the id it had before step 4 while an answer to it holds
-(`formerId`), and the answer with it. `subjectVersion` takes the kind of the question as well: only
-`black-box-partner` asks about the flows. Once somebody accepted what the subprocess stands for, by
-hand too, every question who its partner is has its answer, the `black-box-partner` item, the gaps
-an agent reported and a mark (`identified` in `partner-links.ts`). A `manual` link a person draws
-from the subprocess to a process an agent already proposed for it accepts that `call` instead of
-adding a second relation, and answers `duplicate` where it was accepted before (`subprocessCall` in
-`use-cases/review.ts`).
+subprocess, such a question keeps the id it had before step 4 while an answer to it holds, and else
+takes what is sent to that id, and shows a note that had no version to keep (`formerQuestion`).
+`subjectVersion` takes the kind of the question as well: only `black-box-partner` asks about the
+flows. Once somebody accepted what the subprocess stands for, by hand too, every question who its
+partner is has its answer, the `black-box-partner` item, the gaps an agent reported and a mark
+(`identified` in `partner-links.ts`). A `manual` link a person draws from the subprocess to a
+process an agent already proposed for it accepts that `call` instead of adding a second relation,
+and answers `duplicate` where it was accepted before (`subprocessCall` in `use-cases/review.ts`).
 
 **Model amendments** (`packages/bpmn-facts/src/amend.ts`, M6 S5c-2, decision 25). BPMN is written
 only by byte-preserving splices, never through a bpmn-moddle round trip (bpmn-moddle drops what it
@@ -6089,14 +6090,16 @@ content and a task that talks to a pool without a process are ends as well, but 
 after the stated ones, each with the top 5 lexical matches and up to 5 further compatible endpoints
 (`compatiblePerInferred`), take nothing from a stated end's list, and no rule and no finding reads
 them. With a focus model it returns that model's perspectives (a subset of the unfocused run), and
-the `lexical` pairs the inferred ends of other models have with it, the best 5 at each of its ends
-(`hintsAtPartners`): such a pair is in the claims of both its models, so whichever is uploaded or
-judged last still judges it, while a stated end's partner names it from its own side. The bound
-keeps a process many models hint at from filling its model's claim; the pairs beyond it are in the
-claims of the models that hint at it. So `claim-bound` counts no pair as left out that only the
-other model hints at (`hintedPairs`). A `task` is an end only on the side `poolTalks` gives it, also
-where the server looks a stored relation's ends up (`headFingerprints`): once its flow is gone, the
-relation's end is `missing`.
+the `lexical` pairs the inferred ends of other models have with it, since no end of its own ranks
+them (`hintsAtPartners`): at each of its ends the best 5, and up to 30 more as `compatible` ones. So
+whichever of the two models is uploaded or judged last still judges the best of them, and its agent
+sees the next ones as it does those of a call without a target; a process many models hint at does
+not fill its model's claim. The models that hint at it judge all of theirs when they are claimed; an
+upload of the process does not queue them again. `claim-bound` counts no pair as left out that only
+the other model hints at (`hintedPairs`), though `pairsOmitted` counts it. A `task` is an end only
+on the side `poolTalks` gives it, also where the server looks a stored relation's ends up
+(`headFingerprints`): once its flow is gone, the relation's end is `missing`.
+
 **Bounded scoring** (owner decision 36, `src/text.ts`, `src/candidates.ts`): a text is scored by its
 first 12 content words (`MAX_SCORED_WORDS`, normalised by `contentWords`: camelCase split,
 `normalizeKey`, stopwords out) joined by spaces and cut after 64 UTF-16 code units
@@ -12329,16 +12332,17 @@ units of the normalised content words. The owner decided (2026-12-08) „Budget 
    claim (its candidates and `planClaim`'s partner rule), the summary's `pairsToJudge`, the import
    dry run, the amendment cost and `eval:descriptive`'s claim estimate read the same `claimPairs`; a
    submission's `uncovered` reads the stored assignment, and requeueing reads no candidates.
-   `bounds.pairsOmitted` counts them, and one finding `claim-bound` per model names them for a
-   human: its refs the model's endpoints with pairs left out, its German detail the pairs named and
-   left out („Die Analyse dieses Modells nennt dem Agenten X von Y möglichen Paaren …“); it is
-   computed on read from the head's candidate pass (`GET …/findings`, `GET …/landscape` and the
-   claim's `findings`; none while the pass is unavailable), never stored, raises no open question
-   („Befunde“ lists it), and migration `0024_finding_claim_bound` (0023 before the rebase onto
-   decision 35, whose `0023_finding_name_fan_out` comes first) only widens `finding_kind_check`.
-   The web names it „Zu viele Paare für eine Analyse“ and shows the summary's `candidates` beside
-   the pairs to judge („Kandidaten begrenzt“, „keine Kandidaten berechnet“, `candidatesNote`);
-   integrate plugin 0.1.10 bundles the contracts (0.1.9 before the rebase onto decision 35).
+   `bounds.pairsOmitted` counts them, and one finding `claim-bound` per model names them (since M6
+   §3.12 not those only the other model hints at) for a human: its refs the model's endpoints with
+   pairs left out, its German detail the pairs named and left out („Die Analyse dieses Modells nennt
+   dem Agenten X von Y möglichen Paaren …“); it is computed on read from the head's candidate pass
+   (`GET …/findings`, `GET …/landscape` and the claim's `findings`; none while the pass is
+   unavailable), never stored, raises no open question („Befunde“ lists it), and migration
+   `0024_finding_claim_bound` (0023 before the rebase onto decision 35, whose
+   `0023_finding_name_fan_out` comes first) only widens `finding_kind_check`. The web names it „Zu
+   viele Paare für eine Analyse“ and shows the summary's `candidates` beside the pairs to judge
+   („Kandidaten begrenzt“, „keine Kandidaten berechnet“, `candidatesNote`); integrate plugin 0.1.10
+   bundles the contracts (0.1.9 before the rebase onto decision 35).
 2. **The bounds and the import limits.** A file holds at most 50,000 XML elements and 5 MB; an
    import at most 50 files and 25 MB, so at most five files at the element limit (`MAX_IMPORT_BYTES`
    over the 5 MB a file of 50,000 elements takes). An endpoint has at most a handful of texts (a
