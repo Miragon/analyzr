@@ -1,33 +1,43 @@
 # SAP Signavio Process Manager
 
-Status: unverified: based on public documentation. Nothing below was checked against a real or
-sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does is marked
-"verified on analyzr's side".
+Status: the BPMN 2.0 export of SAP Signavio Process Manager 19.9.0 is checked against 50 files of
+the public BPMN MIWG test suite (small test diagrams, no customer landscape): 25 exports, 25 files
+imported from another tool and exported again. Unverified, from public documentation only: bulk
+exports with folders, links set in the tool between diagrams, and what is marked "to verify" below.
+What analyzr itself does is marked "verified on analyzr's side".
 
 ## Export paths
 
-- **One diagram:** in the editor or the explorer, export as "BPMN 2.0 XML": one `.bpmn` (or
-  `.xml`) file per diagram. To verify: menu names, the file name (diagram name?), the encoding.
+- **One diagram:** in the editor or the explorer, export as "BPMN 2.0 XML": one `.bpmn` (or `.xml`)
+  file per diagram, in UTF-8 (50 of 50). To verify: menu names, the file name (diagram name?).
 - **Several diagrams or a folder:** a bulk export from the explorer, probably a zip with one
-  file per diagram (the skill unpacks it into `exports/`). To verify: whether the zip keeps the explorer's folder structure (shared
-  documents, sub-folders) and how name clashes are resolved.
+  file per diagram (the skill unpacks it into `exports/`). To verify: whether the zip keeps the
+  explorer's folder structure (shared documents, sub-folders) and how name clashes are resolved.
 - **API:** Signavio has a REST API; pulling with it is a later candidate (M6 §6), not this
   skill.
 
 ## What arrives
 
-- BPMN 2.0 XML with `exporter="Signavio Process Editor, http://www.signavio.com"`, an
-  `exporterVersion`, `targetNamespace="http://www.signavio.com"` and the namespace
-  `xmlns:signavio="http://www.signavio.com"`.
+- BPMN 2.0 XML with a drawing (DI), one diagram per file, with
+  `exporter="Signavio Process Editor, http://www.signavio.com"`, an `exporterVersion` and the
+  namespace `xmlns:signavio="http://www.signavio.com"` in every file; `targetNamespace` is
+  `http://www.signavio.com`, or the one of the file a diagram was imported from.
 - Extension elements in `extensionElements`: `signavio:signavioMetaData` (`metaKey`/`metaValue`,
-  e.g. `bgcolor` or the customer's own attributes) and `signavio:signavioDiagramMetaData` (e.g.
-  `revisionid`).
-- Ids of the form `sid-<UUID>`; `<definitions id>` per diagram, assumed to be the diagram's
-  stable id across revisions and exports (used as `externalId`; to verify).
-- `isExecutable="false"`, no Camunda namespace; collaborations with pools and lanes;
-  documentation in `<documentation>`.
+  e.g. `bgcolor`, `bordercolor`), `signavio:signavioLabel`, `signavio:signavioStencil`. To verify,
+  as the suite holds neither: the customer's own attributes, and `signavio:signavioDiagramMetaData`
+  (e.g. `revisionid`).
+- Ids of the form `sid-<UUID>`; an imported diagram keeps the ids of its file. `<definitions id>`
+  per diagram, assumed to be the diagram's stable id across revisions and exports (used as
+  `externalId`; to verify); two diagrams imported from files with one id share it.
+- `isExecutable="false"`, no Camunda namespace, unless the diagram was imported from a Camunda
+  model; collaborations with pools and lanes; documentation in `<documentation>`.
+- A call activity carries a `calledElement` when the file holds a global task of that id (of the 8
+  in the 25 exports 3 do, 3 have an empty one, 2 none).
+- A call to a process of another file, one case in the suite (C.5.0): imported and exported again,
+  it keeps that process's id as its `calledElement`; drawn in the tool, `calledElement` is empty and
+  the call names nothing (`call-without-target`).
 - Linked diagrams ("Unterprozess verlinken") as collapsed subprocesses, probably without a
-  `calledElement`; to verify whether a call activity ever carries one.
+  `calledElement` (to verify: the suite does not say whether a diagram was linked in the tool).
 
 ## Pitfalls
 
@@ -42,18 +52,23 @@ sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does i
   and recognizes both files by their paths).
 - **Wrapping folders:** a bulk export may put everything below one folder (for example
   „Gemeinsame Dokumente“); strip it from the keys on the first import (`--strip`).
-- **Dictionary (glossary) entries** may appear as extension attributes or names; to verify.
+- **Dictionary (glossary) entries** appear as `signavio:signavioDictionaryLink` in
+  `extensionElements` (seen once); what a customer's dictionary adds to it is to verify.
+- **A diagram imported from another tool** keeps that tool's namespaces and elements; `inspect` goes
+  by the `exporter` and names Signavio alone.
 
 ## Mapping to analyzr
 
 - Path: BPMN 2.0 → `normalize-bpmn` → bundle; `derived.kind` `export` for bytes analyzr reads
   completely, else `converted`.
-- Verified on analyzr's side: the file parses as plain BPMN and `engine` is `null`; unknown
-  extension content becomes a `parse-warning`, never an error
-  (`packages/bpmn-facts/src/moddle.ts`); a collapsed subprocess yields no fact of its own; a
-  static `calledElement` that matches exactly one process id passes through `normalize-bpmn`
-  unchanged. Without an engine the model counts as derived (owner decision 24.2): analyzr
-  proposes such a call at 90 % instead of accepting it, and the consultant accepts these calls
-  in one step after the import („Gesammelt annehmen“).
+- Verified on analyzr's side: 47 of the 50 files pass through unchanged (`export`); in 3 imported
+  ones an id that stands there twice is rewritten (`converted`). The file parses as plain BPMN;
+  `engine` is `null` unless the diagram was imported from a Camunda model (`c8` in 8 of the 50);
+  unknown extension content becomes a `parse-warning`, never an error
+  (`packages/bpmn-facts/src/moddle.ts`); a subprocess without content is no call, but analyzr asks
+  whether it stands for a process of the same name; a static `calledElement` that matches exactly
+  one process id passes through `normalize-bpmn` unchanged. Without an engine the model counts as
+  derived (owner decision 24.2): analyzr proposes such a call at 90 % instead of accepting it, and
+  the consultant accepts these calls in one step after the import („Gesammelt annehmen“).
 - Keys: from the tool folders and the diagram's file name; `externalId` is the
   `<definitions id>`, so a folder move in Signavio keeps the key through `keymap.json`.

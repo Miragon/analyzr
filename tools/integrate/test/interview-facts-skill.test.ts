@@ -14,6 +14,8 @@ import { parse } from 'yaml';
 import { renderTexts, skillFile, startPromptFile } from '../scripts/texts.ts';
 import { characterMessage } from '../src/alphabet.ts';
 import { readFacts } from '../src/interview/facts.ts';
+import { prepare } from '../src/transcript/prep.ts';
+import { readRoles } from '../src/transcript/roles.ts';
 
 import { factsWorkspace, interview, placeFacts } from './interview-support.ts';
 import { REPO_ROOT } from './support.ts';
@@ -329,6 +331,93 @@ describe('the skill interview-facts', () => {
     ).toBeLessThan(step6.indexOf('with `--write`'));
   });
 
+  it('explains the warning speaker-lines-as-text and what to do, before the one Read (owner decision 68, 2026-12-31)', () => {
+    const step1 = flat(section('Step 1: Prepare the transcript'));
+    expect(step1).toContain('`speaker-lines-as-text` names no entry, only a `count`');
+    expect(step1).toContain('A name nobody listed may be left in the text there');
+    const step2 = flat(section('Step 2: Before you read (confirmation)'));
+    const asked = step2.indexOf('With `speaker-lines-as-text`, it adds: „<count> Zeilen');
+    expect(asked).toBeGreaterThan(-1);
+    expect(asked).toBeLessThan(step2.indexOf('After a „ja“, and only then'));
+    const german = step2.slice(asked).split('“')[0] ?? '';
+    expect(german).toContain('Darin kann ein Name stehen geblieben sein');
+    expect(german).toContain('Such diese Stellen im vorbereiteten Transkript');
+    // what the consultant can do: a speaker, another name, or nothing
+    expect(german).toContain(
+      'unter `speakers:` mit seiner Rolle ein, genau so, wie er im Original',
+    );
+    expect(german).toContain('Ist es ein anderer Name, trag ihn unter `names:` ein');
+    expect(german).toContain('Ist es gewöhnlicher Text, lass es so.');
+  });
+
+  it('sends a listed speaker alone on a line to the original or to `omit:`, as the role file cannot help there (owner decision 68, 2026-12-31)', () => {
+    const roles = `format: analyzr-roles/1
+speakers:
+  Interview:
+    role: Moderation
+  Brigitte Kern:
+    role: Lagerleitung
+  Jörg Hansen:
+    role: Spedition
+`;
+    const prep = (line: string, extra = '') => {
+      const outcome = prepare({
+        text: `[Interview] 10:02:00
+Wer entlädt bei euch?
+[Brigitte Kern] 10:02:15
+Das macht das Lager.
+${line}
+Nein, das machen wir.
+[Interview] 10:03:00
+Danke.
+`,
+        inputHmac: 'x',
+        key: new Uint8Array(32),
+        format: 'text',
+        roles: readRoles(roles + extra).roles,
+        sourceId: 'src-1a2b',
+        date: null,
+      });
+      if (outcome.kind !== 'prepared') throw new Error(outcome.kind);
+      const { warnings, segments } = outcome.prepared;
+      return { warnings, turns: segments.map((s) => [s.role, s.text]) };
+    };
+    // listed with his role, and still read as the other speaker's words
+    expect(prep('Jörg Hansen')).toEqual({
+      warnings: [{ code: 'speaker-lines-as-text', count: 1 }],
+      turns: [
+        ['Moderation', 'Wer entlädt bei euch?'],
+        ['Lagerleitung', 'Das macht das Lager. [Spedition] Nein, das machen wir.'],
+        ['Moderation', 'Danke.'],
+      ],
+    });
+    // the two ways out the skill names
+    expect(prep('[Jörg Hansen] 10:02:30')).toEqual({
+      warnings: [],
+      turns: [
+        ['Moderation', 'Wer entlädt bei euch?'],
+        ['Lagerleitung', 'Das macht das Lager.'],
+        ['Spedition', 'Nein, das machen wir.'],
+        ['Moderation', 'Danke.'],
+      ],
+    });
+    expect(prep('Jörg Hansen', 'omit:\n  src-1a2b: [T2]\n').turns[1]).toEqual([
+      'Lagerleitung',
+      '[ausgelassen]',
+    ]);
+    const step2 = flat(section('Step 2: Before you read (confirmation)'));
+    const german =
+      step2.slice(step2.indexOf('With `speaker-lines-as-text`, it adds: „')).split('“')[0] ?? '';
+    const listed = german.indexOf('Steht er dort schon');
+    expect(listed).toBeGreaterThan(german.indexOf('unter `speakers:` mit seiner Rolle ein'));
+    expect(german.slice(listed)).toContain(
+      'hilft die Rollendatei nicht: Schreib die Zeile im Original unter `transcripts/` so wie die anderen Sprecherzeilen dieser Datei, oder lass den ganzen Abschnitt mit `omit:` weg.',
+    );
+    // a changed original is a new source, so an omitted segment would come back unseen
+    expect(step2).toContain('A changed original has a new `sourceId`, for which no `omit:` entry');
+    expect(step2).toContain('„Prüf auch deine Einträge unter `omit:`');
+  });
+
   it('names the role file entries the masking and the scan cannot see alone, and waits (SPEC-1)', () => {
     const step1 = flat(section('Step 1: Prepare the transcript'));
     for (const code of [
@@ -456,6 +545,25 @@ describe('the skill interview-facts', () => {
 });
 
 describe('its Desktop start prompt', () => {
+  it('is offered as never tried in the real app, with Claude Code as the tested way (owner decision 68, 2026-12-31)', async () => {
+    const readme = await readFile(
+      path.join(REPO_ROOT, 'examples/agents/claude-desktop/README.md'),
+      'utf8',
+    );
+    // where the file is listed, and where its use is described, before the first step
+    const row = readme.split('\n').find((l) => l.startsWith('| [`start-prompt-interview-facts'));
+    expect(row).toContain(
+      '**never tried in the real app**, the tested way is the skill in Claude Code',
+    );
+    const use = flat(readme.split('- **Interview facts:**')[1] ?? '');
+    const said = use.indexOf('was never tried in the real Claude Desktop');
+    expect(said).toBeGreaterThan(-1);
+    expect(said).toBeLessThan(use.indexOf('first prepare the transcript'));
+    expect(use).toContain(
+      'The tested way is Claude Code with the skill `/analyzr-integrate:interview-facts`',
+    );
+  });
+
   it('starts with the read-only connector, is sent without an attachment, keeps only {{PROJEKT}}', () => {
     expect(prompt.split('\n')[0]).toBe('Nutze nur den Connector `analyzr-lesen`.');
     expect([...prompt.matchAll(/\{\{([^}]*)\}\}/g)].map((m) => m[1])).toEqual(['PROJEKT']);

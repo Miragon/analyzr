@@ -10,11 +10,13 @@
  * one version with and without spaces around it now give it (before: none),
  * and one over 100 characters gives none (before: analyzr refused the
  * bundle); plugin 0.1.4 moves `ANALYZR_READ_VERSION` to 0.1.1, since its
- * preview counts `identityUpdated` and `modelled` too. The plugin version
+ * preview counts `identityUpdated` and `modelled` too; plugin 0.1.25 moves
+ * `INSPECT_VERSION` to 0.1.1, since it names other tools for the same export
+ * (Bizagi's files, no leftovers of another tool). The plugin version
  * (`plugins/analyzr-integrate/.claude-plugin/plugin.json`) moves with every
  * change of the plugin.
  */
-export const INSPECT_VERSION = '0.1.0';
+export const INSPECT_VERSION = '0.1.1';
 export const ANALYZR_READ_VERSION = '0.1.1';
 
 /**

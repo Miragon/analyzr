@@ -848,6 +848,7 @@ const NAMESPACE = [
 	["bizagi", /bizagi/i],
 	["camunda", /camunda\.org\/schema/i]
 ];
+const WITHOUT_EXPORTER = new Set(["adonis", "bizagi"]);
 const EXTENSION = [
 	["visio", /\.(vsdx|vsd|vsdm)$/i],
 	["aris", /\.(aml|adb)$/i],
@@ -863,13 +864,21 @@ function markersOf(input) {
 			marker
 		});
 	};
-	const exporter = input.bpmn?.exporter ?? null;
-	if (exporter !== null) {
-		for (const [tool, re] of EXPORTER) if (re.test(exporter)) add(tool, "exporter");
-	}
-	for (const uri of Object.values(input.namespaces ?? {})) for (const [tool, re] of NAMESPACE) if (re.test(uri)) add(tool, "namespace");
+	const exporter = input.bpmn?.exporter?.trim() ?? "";
+	const exporters = EXPORTER.filter(([, re]) => re.test(exporter)).map(([tool]) => tool);
+	for (const tool of exporters) add(tool, "exporter");
+	const uris = [
+		...Object.values(input.namespaces ?? {}),
+		input.bpmn?.targetNamespace ?? "",
+		...input.bpmn?.extensionNamespaces ?? []
+	];
+	const named = NAMESPACE.filter(([, re]) => uris.some((uri) => re.test(uri))).map(([t]) => t);
+	const writers = exporter === "" ? named.filter((t) => WITHOUT_EXPORTER.has(t)) : exporters;
+	const known = exporter !== "" || writers.length > 0;
+	const leftover = (tool) => known && !writers.includes(tool);
+	for (const tool of named) if (!leftover(tool)) add(tool, "namespace");
 	const ids = input.ids ?? [];
-	if (ids.length > 0 && ids.filter((id) => id.startsWith("sid-")).length * 2 >= ids.length) add("signavio", "sid-ids");
+	if (ids.length > 0 && ids.filter((id) => id.startsWith("sid-")).length * 2 >= ids.length && !leftover("signavio")) add("signavio", "sid-ids");
 	if (input.xmlRoot !== void 0) {
 		const local = input.xmlRoot.slice(input.xmlRoot.indexOf(":") + 1);
 		for (const [tool, re] of ROOT) if (re.test(local)) add(tool, "root-element");
@@ -882,7 +891,7 @@ function markersOf(input) {
 }
 //#endregion
 //#region src/version.ts
-const INSPECT_VERSION = "0.1.0";
+const INSPECT_VERSION = "0.1.1";
 //#endregion
 //#region src/zip.ts
 const EOCD = 0x6054b50;

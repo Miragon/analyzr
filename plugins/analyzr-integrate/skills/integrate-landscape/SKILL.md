@@ -219,7 +219,8 @@ ids, larger than 5 MB). For the details of one file (namespaces, markers, proces
 zip's parts) run inspect on that file without `--summary`. Read `REFERENCE/<tool>.md` for every
 tool it names (`signavio`, `aris`, `visio`, `adonis`, `bizagi`) and `REFERENCE/images.md` when
 it counts pictures or PDFs; `camunda` means Camunda Modeler files, which analyzr imports
-directly. Every marker and tool note is unverified: a hint, not a fact.
+directly. A marker is a hint, not a fact; each tool's note says at its top what of it was checked
+and what is still unverified.
 
 A zip holding BPMN files (a note says so): propose to unpack it as in step 0.6, then inspect
 the new folder.

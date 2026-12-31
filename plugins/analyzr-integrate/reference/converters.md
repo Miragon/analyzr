@@ -2,8 +2,8 @@
 
 Status: format note for `analyzr-convert.mjs` (runner 0.1.0): the runner, its sandbox and the
 skeleton below are tested on analyzr's side (the skeleton runs on a synthetic Visio export in
-`tools/integrate/test/plugin.test.ts`); what a tool writes into its exports is unverified (see
-the tool's note: `visio.md`, `aris.md`, `adonis.md`).
+`tools/integrate/test/plugin.test.ts`); what a tool writes into an export a converter reads is
+largely unverified (see the tool's note: `visio.md`, `aris.md`, `adonis.md`).
 
 A converter turns a machine-readable export that is no BPMN 2.0 (VSDX, ARIS AML, ADOxx XML, …)
 into `analyzr-spec/1` models (`analyzr-spec.md`), which `analyzr-spec.mjs` then renders as BPMN.

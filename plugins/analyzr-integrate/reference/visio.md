@@ -1,7 +1,11 @@
 # Microsoft Visio
 
-Status: unverified: based on public documentation. Nothing below was checked against a real or
-sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does is marked
+Status: checked against the public BPMN MIWG test suite (small test diagrams, no customer landscape)
+are the BPMN 2.0 exports of two add-ins for Visio, Trisotech BPMN Visio Add-in 5.0.1 (11 drawn, 11
+imported and exported again) and itp-commerce Process Modeler 6 (9 and 10), and the parts of 3
+`.vsdx` files and the kind of 13 `.vsd` files. Unverified, from public documentation only: Visio
+without an add-in, so Microsoft's own BPMN stencil and its shape data, plain flowcharts, links
+between pages and files, and what is marked "to verify" below. What analyzr itself does is marked
 "verified on analyzr's side".
 
 ## Export paths
@@ -9,14 +13,19 @@ sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does i
 - **`.vsdx`** (Visio 2013 and later): an Open Packaging Conventions zip of XML parts.
 - **`.vsd`** (older): a binary OLE2 file; not readable without Visio.
 - **PDF, PNG, SVG** exports of pages.
-- Whether Visio can write BPMN 2.0 XML from its BPMN template is to verify.
+- **BPMN 2.0 from an add-in:** Trisotech's and itp-commerce's write BPMN 2.0 XML in UTF-8 with a
+  drawing (DI). Whether Visio itself can write it from its BPMN template is to verify.
 
 ## What arrives
 
 - `.vsdx`: `[Content_Types].xml`, `visio/document.xml`, `visio/pages/pages.xml` and one
-  `visio/pages/page<N>.xml` per page, masters in `visio/masters/`; shapes with their master
-  (for example "Task", "Start Event" of the BPMN stencil), text, shape data (properties) and
-  connectors glued to shapes (`Connects`).
+  `visio/pages/page<N>.xml` per page, masters in `visio/masters/`; shapes with their master (for
+  example "Task", "Start Event" of the BPMN stencil), text, shape data (properties) and connectors
+  glued to shapes (`Connects`). The parts, the pages' ids from 0 and the glue (`BeginX`, `EndX`) are
+  as seen in the 3 files.
+- An add-in's BPMN 2.0 names it in `exporter`: `BPMN Visio Modeler` (Trisotech),
+  `Process Modeler 6 for Microsoft Visio` (itp-commerce). Trisotech's keeps the `exporter` of an
+  imported file that has one (5 of 11), so `inspect` names that file's tool.
 - Plain flowcharts (process, decision, terminator shapes) carry no BPMN semantics.
 
 ## Pitfalls
@@ -33,6 +42,8 @@ sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does i
 - **Flows come from `Connects`**, never from geometry: a connector glued at both ends
   (`BeginX` and `EndX`) is a flow; one drawn near shapes without being glued is dropped
   (`element-dropped`).
+- **An add-in's stencil has masters of its own,** and `NameU` can end in a number: `Task.30`,
+  `Sequence Flow.22` beside `Task` (itp-commerce). Match the name without it.
 - **Masters:** the BPMN stencil's shapes are recognized by their master's `NameU` ("Task",
   "Start Event", "Gateway", "Pool / Lane", "Swimlane", "Sequence Flow", "Message Flow",
   "Off-page reference", …); the shape data (`BpmnTaskType`, `BpmnTriggerOrResult`,
@@ -51,11 +62,14 @@ sandbox export yet (M6 §3.8, owner question §10.4); what analyzr itself does i
   page are dropped.
 - **Text** holds line breaks and formatting (`<cp>`, `<fld>`: read the text runs in order); shape
   data and lanes may name people: use roles.
-- **`.vsd`** (Visio 2003 and older) is OLE2 (`inspect` kind `ole2`): ask for a VSDX, a PDF or a
-  BPMN export instead.
+- **`.vsd`** (before Visio 2013) is OLE2 (`inspect` kind `ole2`, 13 of 13): ask for a VSDX, a PDF or
+  a BPMN export instead.
 
 ## Mapping to analyzr
 
+- An add-in's BPMN 2.0 export → the BPMN path of this skill (`normalize-bpmn`), better than any
+  converter: ask whether the customer has such an add-in. Verified on analyzr's side: 40 of the 41
+  files pass through unchanged (`export`), in one a repeated id is rewritten (`converted`).
 - BPMN stencil: an ad-hoc converter (`converters.md`, a skeleton there) that writes
   `analyzr-spec/1`, run with `--derived converted`; ids from shape ids; analyzr shows
   „Konvertiert“ with `adhoc:<12 hex>`.

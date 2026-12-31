@@ -19,6 +19,9 @@ export const SIGNAVIO_EXPORT = path.join(
 /** The bundle normalize-bpmn writes for {@link SIGNAVIO_EXPORT} (golden; the CLI and web tests read it too). */
 export const SIGNAVIO_BUNDLE = path.join(PACKAGE_ROOT, 'test/fixtures/signavio/bundle');
 
+/** The synthetic Bizagi-style export (test/fixtures/bizagi/README.md). */
+export const BIZAGI_EXPORT = path.join(PACKAGE_ROOT, 'test/fixtures/bizagi');
+
 /** The key rule and date the golden bundle was written with. */
 export const SIGNAVIO_RULE = { strip: 'Gemeinsame Dokumente', prefix: null };
 export const SIGNAVIO_EXPORTED_AT = '2026-10-14';

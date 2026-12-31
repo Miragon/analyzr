@@ -252,7 +252,12 @@ where it reads as that word, and so does a name written without its umlaut or ac
 article („der Mader“); a part several entries share; a speaker label whose person is unclear). The
 warning `plain-masked` names an entry, never the word, whose name written without its umlaut or
 accent the script replaced where it may also be an ordinary word („Ohne [Disposition] geht da
-nichts“ for a listed „Schütz“). Step 2's question names these entries. Refused (`refused` with a
+nichts“ for a listed „Schütz“). Step 2's question names these entries. The warning
+`speaker-lines-as-text` names no entry, only a `count`: so many lines look like the start of a
+speaker's turn, but the script read them as spoken text, since it does not know their form as a
+speaker's („1. Erika Mustermann: …“) or a listed name stands alone on a line where this file's
+speakers stand elsewhere. A name nobody listed may be left in the text there, and what follows such
+a line stands under the role before it. Step 2's question says so too. Refused (`refused` with a
 code):
 
 - `unmapped-speakers`: „In `transcripts/roles.yaml` stehen jetzt <unmapped> Sprecher ohne Rolle.
@@ -283,12 +288,26 @@ das Skript auch die Schreibweise ohne Umlaut oder Akzent ersetzt, wo sie ein gew
 sein kann (etwa „Schutz“ bei „Schütz“): <entries>. Fehlt dir dadurch ein Wort, trag bei dem
 Eintrag `plain: false` ein (bei einem Sprecher oder unter `names`); dann ersetzt das Skript diese
 Schreibweise nur noch nach „Herr“ oder „Frau“ oder neben einem anderen Teil des Namens, und ich
-bereite das Transkript neu vor.“
+bereite das Transkript neu vor.“ With `speaker-lines-as-text`, it adds: „<count> Zeilen sehen aus,
+als beginne dort jemand zu sprechen, das Skript hat sie aber als gesprochenen Text gelesen. Darin
+kann ein Name stehen geblieben sein, und was danach kommt, steht vielleicht bei der falschen Rolle.
+Such diese Stellen im vorbereiteten Transkript: Ist es ein Sprecher, trag ihn in
+`transcripts/roles.yaml` unter `speakers:` mit seiner Rolle ein, genau so, wie er im Original steht.
+Steht er dort schon (im Text siehst du dann meist seine Rolle, etwa `[Spedition]`), hilft die
+Rollendatei nicht: Schreib die Zeile im Original unter `transcripts/` so wie die anderen
+Sprecherzeilen dieser Datei, oder lass den ganzen Abschnitt mit `omit:` weg. Ist es ein anderer
+Name, trag ihn unter `names:` ein. Dann bereite ich das Transkript neu vor. Ist es gewöhnlicher
+Text, lass es so.“ („Eine Zeile sieht aus, … hat sie aber …“ for 1.) The count can stay above 0
+after that; the consultant's „ja“ decides.
 
 - After a „ja“, and only then, read `<workspace>/interviews/<sourceId>/transcript.md` with the
   `sourceId` step 1 printed: nothing else of `interviews/<sourceId>/`, and no other prepared
   transcript.
-- The consultant changed the role file: run step 1 again, then ask again.
+- The consultant changed the role file or the original: run step 1 again, then ask again. A changed
+  original has a new `sourceId`, for which no `omit:` entry holds yet, and a further speaker moves
+  the segment numbers: if `omitted` was above 0 before, the question adds: „Prüf auch deine Einträge
+  unter `omit:`: Das Transkript hat jetzt die ID `<sourceId>`, und die Abschnitte können andere
+  Nummern haben.“
 - No consent to the evaluation: stop: „Ohne Einverständnis werte ich das Gespräch nicht aus;
   die Antworten trägst du dann selbst in analyzr ein.“
 
