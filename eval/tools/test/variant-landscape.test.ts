@@ -110,6 +110,8 @@ test('no variant names the call targets, and no holdout leaves the corpus', asyn
 function recorded(
   relations: { type: 'call' | 'message'; from: string; to: string; confidence?: number; question?: string | null; result?: string }[],
   gaps: string[] = [],
+  /** What the server answered to the gaps; none for a run without answers. */
+  stored: string[] = [],
 ): RecordingFile {
   const line = {
     modelKey: 'x',
@@ -117,7 +119,10 @@ function recorded(
       relations: relations.map((r) => ({ confidence: 0.5, question: 'Stimmt das?', ...r })),
       gaps: gaps.map((subject) => ({ subject })),
     },
-    result: { items: relations.map((r, index) => ({ index, result: r.result ?? 'applied' })) },
+    result: {
+      items: relations.map((r, index) => ({ index, result: r.result ?? 'applied' })),
+      ...(stored.length === 0 ? {} : { gaps: { items: stored.map((result, index) => ({ index, result })) } }),
+    },
   };
   return { path: 'p@1/a/m/x.jsonl', procedure: 'p@1', agent: 'a', llmModel: 'm', landscape: 'x', lines: [line as unknown as RelationRecordingLine] };
 }
@@ -168,4 +173,46 @@ test('counts what became of the hinted ends, those for nothing apart', () => {
   assert.equal(wrong.subprocess.real.wrong, 1);
   assert.equal(boxLines(wrong).length, 3);
   assert.match(boxLines(wrong)[0] ?? '', /subprocess without content: \d+ stand for something \(0 linked right, 1 only wrong/);
+});
+
+test('counts the kinds of own-words, a trap for nothing, a pair once and no refused gap', () => {
+  const ends = (rec: RecordingFile) => {
+    const { subprocess, call, task } = scoreBoxes(rec, run);
+    return [subprocess, call, task].map(({ real, empty }) => [real.ends, empty.ends]);
+  };
+  assert.deepEqual(ends(recorded([])), [
+    [7, 31],
+    [5, 2],
+    [24, 2],
+  ]);
+
+  // The call whose only pair is one nobody must link: proposing it links an end that stands for nothing.
+  const calls = new Set(run.facts.models.flatMap((m) => m.facts.filter((f) => f.kind === 'call').map((f) => f.ref as string)));
+  const traps = run.expected.relations.filter((r) => r.expect === 'must_not_link' && calls.has(r.from));
+  const trap = traps.find((r) => !run.expected.relations.some((o) => o.expect !== 'must_not_link' && o.from === r.from));
+  assert.ok(trap);
+  const trapped = scoreBoxes(recorded([{ type: 'call', from: trap.from, to: trap.to }]), run).call;
+  assert.deepEqual([trapped.empty.linked, trapped.real.right, trapped.real.wrong], [1, 0, 0]);
+
+  // One link between two hinted ends, by two tasks that ask nobody: one without a question.
+  const tasks = new Set(run.facts.models.flatMap((m) => m.facts.filter((f) => f.kind === 'task').map((f) => f.ref as string)));
+  const pair = run.expected.relations.find((r) => r.expect === 'must_link' && tasks.has(r.from) && tasks.has(r.to));
+  assert.ok(pair);
+  const link = { type: 'message' as const, from: pair.from, to: pair.to };
+  const once = recorded([{ ...link, question: null }]);
+  const both = { ...once, lines: [...once.lines, ...once.lines] };
+  assert.equal(scoreBoxes(both, run).task.unasked, 1);
+  assert.equal(scoreBoxes({ ...once, lines: [...once.lines, ...recorded([link]).lines] }, run).task.unasked, 0);
+
+  // Two tasks that talk to a pool; one of them got its gap refused.
+  const [first, second] = run.facts.models.flatMap((m) =>
+    m.facts.filter((f) => f.kind === 'task' && inferredRoles(f, poolTalks(m.facts)).length > 0).map((f) => f.ref as string),
+  );
+  assert.ok(first && second);
+  assert.equal(scoreBoxes(recorded([], [first, second], ['stored', 'invalid:outside-task-model']), run).task.gaps, 1);
+});
+
+test('a holdout gets no counts', () => {
+  const holdout: LandscapeRun = { ...run, meta: { ...run.meta, split: 'holdout' } };
+  assert.throws(() => scoreBoxes(recorded([]), holdout), /holdout/);
 });

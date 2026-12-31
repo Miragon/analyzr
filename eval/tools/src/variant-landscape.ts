@@ -7,8 +7,10 @@
 // `write` puts a variant of eval:descriptive (lib/descriptive.mjs) into
 // <dir>/<landscape>-<variant> as a landscape of its own: `analyzr seed` loads
 // it with `--corpus <dir>`, `pnpm eval:live` records and scores a run on it with
-// `--corpus <dir> --landscape <landscape>-<variant>`. It differs from what
-// eval:descriptive scores in one thing: the ids. The corpus's say what an
+// `--corpus <dir> --landscape <landscape>-<variant> --out <recordings dir>`,
+// that directory outside eval/recordings: eval:replay scores no landscape the
+// corpus does not have. It differs from what eval:descriptive scores in one
+// thing: the ids. The corpus's say what an
 // element was before the transform (`Call_…`, `Task_…`) and some of them whom
 // it calls (`Call_Mahnwesen`), which an agent reads in every ref. So every
 // element gets an id as bpmn-js gives them (`Activity_0k3x9ab`), a hash of its
@@ -28,7 +30,8 @@
 // a task that talks to a pool without a process) and of the calls without a
 // target: those that stand for something in the landscape and those that stand
 // for nothing, and of each how many got the right link, only a wrong one, or
-// none. The precision of the pairs alone hides the second group.
+// none. The precision of the pairs alone hides the second group. A holdout has
+// no such counts (decision 33).
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,8 +125,15 @@ export interface BoxCounts {
   unasked: number;
 }
 
-/** Counts, per kind, what a recorded run made of the ends the landscape's models only hint at. */
+/**
+ * Counts, per kind, what a recorded run made of the ends the landscape's
+ * models only hint at. A pair two tasks propose counts once, as in the scores
+ * of a replay: with its highest confidence, asked if one of them asks.
+ *
+ * @throws for a holdout, whose exact counts are shown nowhere
+ */
 export function scoreBoxes(rec: RecordingFile, run: LandscapeRun): Record<BoxKind, BoxCounts> {
+  if (run.meta.split === 'holdout') throw new Error(`${run.meta.name} is a holdout: its ends are not counted`);
   const ends: { ref: string; side: 'from' | 'to'; kind: BoxKind }[] = [];
   const known = new Set<string>();
   for (const m of run.facts.models) {
@@ -137,16 +147,27 @@ export function scoreBoxes(rec: RecordingFile, run: LandscapeRun): Record<BoxKin
     }
   }
   const real = new Set(run.expected.relations.filter((r) => r.expect !== 'must_not_link').map((r) => `${r.from} -> ${r.to}`));
-  const proposals: { from: string; to: string; confidence: number; asks: boolean }[] = [];
+  const proposals = new Map<string, { from: string; to: string; confidence: number; asks: boolean }>();
   const gaps = new Set<string>();
   for (const line of rec.lines) {
     if (isPlacementLine(line)) continue;
     for (const [i, item] of line.submission.relations.entries()) {
       const answered = line.result?.items.find((x) => x.index === i)?.result;
       if (invalidProposal(item, answered, known) !== null) continue;
-      proposals.push({ from: item.from, to: item.to, confidence: item.confidence, asks: !!item.question?.trim() });
+      const { from, to } = item;
+      const before = proposals.get(`${from} -> ${to}`);
+      proposals.set(`${from} -> ${to}`, {
+        from,
+        to,
+        confidence: Math.max(item.confidence, before?.confidence ?? 0),
+        asks: !!item.question?.trim() || before?.asks === true,
+      });
     }
-    for (const g of line.submission.gaps ?? []) gaps.add(g.subject);
+    // As scoreGaps counts them: what the server refused was not reported.
+    for (const [i, gap] of (line.submission.gaps ?? []).entries()) {
+      const answer = line.result?.gaps?.items.find((x) => x.index === i)?.result;
+      if (answer === undefined || answer === 'stored') gaps.add(gap.subject);
+    }
   }
   const out = Object.fromEntries(
     BOX_KINDS.map((kind): [BoxKind, BoxCounts] => [
@@ -154,12 +175,14 @@ export function scoreBoxes(rec: RecordingFile, run: LandscapeRun): Record<BoxKin
       { real: { ends: 0, right: 0, wrong: 0, none: 0 }, empty: { ends: 0, linked: 0, none: 0 }, gaps: 0, maxConfidence: 0, unasked: 0 },
     ]),
   ) as Record<BoxKind, BoxCounts>;
+  const unasked = new Map(BOX_KINDS.map((kind) => [kind, new Set<string>()]));
   for (const { ref, side, kind } of ends) {
     const counts = out[kind];
-    const links = proposals.filter((p) => p[side] === ref);
+    const links = [...proposals.values()].filter((p) => p[side] === ref);
     const right = links.some((p) => real.has(`${p.from} -> ${p.to}`));
     counts.maxConfidence = Math.max(counts.maxConfidence, ...links.map((p) => p.confidence));
-    counts.unasked += links.filter((p) => !p.asks).length;
+    // One between two such ends is one link.
+    for (const p of links) if (!p.asks) unasked.get(kind)?.add(`${p.from} -> ${p.to}`);
     if (links.length === 0 && gaps.has(ref)) counts.gaps++;
     if (run.expected.relations.some((r) => r.expect !== 'must_not_link' && r[side] === ref)) {
       counts.real.ends++;
@@ -169,6 +192,7 @@ export function scoreBoxes(rec: RecordingFile, run: LandscapeRun): Record<BoxKin
       counts.empty[links.length > 0 ? 'linked' : 'none']++;
     }
   }
+  for (const kind of BOX_KINDS) out[kind].unasked = unasked.get(kind)?.size ?? 0;
   return out;
 }
 
