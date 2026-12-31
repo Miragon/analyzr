@@ -554,7 +554,10 @@ describe('the dry run’s acceptances by an owner’s rule for derived calls (M6
       relationImpact(input, [], { rules: [rule()], liveNoLinks: none, answers }).autoAcceptedCalls
         ?.count;
     // Read over the facts the import would write: an answer about the element as it will be.
-    const now = subjectVersion(new FactsIndex(facts), { type: 'ref', id: CALL.from });
+    const now = subjectVersion(new FactsIndex(facts), {
+      kind: 'call-target-unknown',
+      subject: { type: 'ref', id: CALL.from },
+    });
     expect(now).not.toBeNull();
     expect(accepted(answer(now))).toBe(0);
     expect(accepted(answer('f'.repeat(64)))).toBe(1);

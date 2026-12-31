@@ -129,7 +129,8 @@ export type FactKind =
   | 'data_store'
   | 'message_flow'
   | 'lane'
-  | 'task';
+  | 'task'
+  | 'subprocess';
 
 /**
  * Scope of the element within its process.
@@ -177,6 +178,8 @@ export type FactAttrs = {
   interrupting?: boolean;
   sourceRef?: Ref;
   targetRef?: Ref;
+  sourcePool?: string;
+  targetPool?: string;
   [key: string]: unknown;
 };
 
@@ -2370,6 +2373,7 @@ export type ProposalOutcome =
   | 'invalid:type-mismatch'
   | 'invalid:same-process'
   | 'invalid:message-flow'
+  | 'invalid:question-required'
   | 'invalid:confidence-out-of-range'
   | 'invalid:rationale-too-long'
   | 'invalid:question-too-long'
@@ -3144,6 +3148,8 @@ export type ClaimFact = {
   process?: ElementId;
   from?: Ref;
   to?: Ref;
+  fromPool?: string;
+  toPool?: string;
   doc?: string;
 };
 
@@ -3169,6 +3175,7 @@ export type ClaimEndpoint = {
   scope?: FactScope;
   process: Ref;
   processName?: string;
+  pools?: Array<string>;
   doc?: string;
 };
 

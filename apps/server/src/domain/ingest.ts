@@ -97,6 +97,7 @@ import {
   type Extracted,
   type ModelOffer,
   type ModelRecord,
+  type NamedFacts,
   type ModelTaskDetail,
   type ModelTaskRecord,
   type ProjectRecord,
@@ -437,6 +438,47 @@ export interface NewHead {
 }
 
 /**
+ * The `facts_hash` a model's new head gets, by its revisions so far (`named`,
+ * `RevisionRepo.namedFacts`): what judgements on these facts name. It is
+ * `hash`, what they hash to, unless the server added what empty boxes say to
+ * facts it had stored without (`readEmptyBoxes`), which kept their
+ * `facts_hash`. So:
+ *
+ * - facts the model had before keep the name they had, and with it what was
+ *   judged on them: a change of the layout alone is none of the facts;
+ * - so do bytes stored before the boxes were read and never read since (of a
+ *   deleted model, or an upload before the head);
+ * - facts whose own hash names others by now, those without the boxes, get
+ *   the hash of these others: the two change places. A name stands for one
+ *   set of facts of a model, or dropping its last box would be no change.
+ *
+ * Revisions stored before the boxes were facts may share a name and differ by
+ * a box alone. It stands for the latest of them, which was judged last.
+ */
+export function judgedHash(
+  named: readonly NamedFacts[],
+  modelId: ModelId | undefined,
+  head: { hash: string; contentHash: string; factsVersion: string },
+): string {
+  const { hash } = head;
+  const of = named.filter((n) => n.modelId === modelId);
+  const read = of.filter((n) => n.boxedFactsHash !== null);
+  // What each name stands for: the latest wins, the rows come oldest first.
+  const standsFor = new Map(read.map((n) => [n.factsHash, n.boxedFactsHash]));
+  const had = [...standsFor].find(([, held]) => held === hash);
+  if (had) return had[0];
+  const unread = of.find(
+    (n) =>
+      n.boxedFactsHash === null &&
+      n.contentHash === head.contentHash &&
+      n.factsVersion === head.factsVersion &&
+      !read.some((other) => other.factsHash === n.factsHash),
+  );
+  if (unread) return unread.factsHash;
+  return standsFor.get(hash) ?? hash;
+}
+
+/**
  * Stores a revision with its facts and its own `model.revised` event and
  * makes it the model's head (a head is always the model's revision with the
  * highest seq). Clears `deleted_seq`: never call it for a deleted model
@@ -451,7 +493,13 @@ export async function storeHead(
 ): Promise<RevisionRecord> {
   const { facts, processes, messageFlows, emptyBoxes, factsVersion, engine } = head.extracted;
   const revisionId = newId('revision');
-  const factsHash = analysis.factsHash(facts);
+  const hash = analysis.factsHash(facts);
+  const named = await tx.revisions.namedFacts(projectId, [head.modelId]);
+  const factsHash = judgedHash(named, head.modelId, {
+    hash,
+    contentHash: head.contentHash,
+    factsVersion,
+  });
   const seq = await tx.events.append(projectId, {
     type: 'model.revised',
     principalId: actor.principalId,
@@ -476,6 +524,7 @@ export async function storeHead(
     xml: head.bytes,
     contentHash: head.contentHash,
     factsHash,
+    boxedFactsHash: emptyBoxes === null ? null : hash,
     factsVersion,
     engine,
     processes,
@@ -1192,7 +1241,12 @@ export async function previewIngest(
   const hashes = files.map((f) => contentHash(f.bytes));
   const read = await deps.store.read(async (tx) => {
     const { project } = await policy.require(tx, actor, 'read', projectRef);
-    const seen: (Seen & { model: ModelRecord | null; previous: RevisionRecord | null })[] = [];
+    // `id`: also of a deleted model, which the upload would revive.
+    const seen: (Seen & {
+      id: ModelId | undefined;
+      model: ModelRecord | null;
+      previous: RevisionRecord | null;
+    })[] = [];
     for (const f of files) {
       const model = await tx.models.findByKey(project.id, f.key);
       const live = model !== null && model.deletedSeq === null;
@@ -1200,7 +1254,12 @@ export async function previewIngest(
         live && model.headRevisionId
           ? await tx.revisions.findInProject(project.id, model.id, model.headRevisionId)
           : null;
-      seen.push({ ...(await seenOf(tx, project.id, f.key)), model: live ? model : null, previous });
+      seen.push({
+        ...(await seenOf(tx, project.id, f.key)),
+        id: model?.id,
+        model: live ? model : null,
+        previous,
+      });
     }
     /** Whether a file is `unchanged`: bytes its live model knows. */
     const unchanged = (i: number) => !!seen[i]?.previous && !!seen[i]?.known?.has(hashes[i] ?? '');
@@ -1233,6 +1292,11 @@ export async function previewIngest(
         project.id,
         seen.flatMap((x) => (x.model ? [x.model.id] : [])),
       ),
+      named: await tx.revisions.namedFacts(
+        project.id,
+        seen.flatMap((x, i) => (x.id === undefined || unchanged(i) ? [] : [x.id])),
+      ),
+      held: await tx.revisions.heldHashes(project.id),
       auto: await derivedCallRulesFor(tx, actor, project),
       chain: await readChain(tx, project.id, deps.expectedPlacementProcedure()),
     };
@@ -1240,6 +1304,8 @@ export async function previewIngest(
 
   const results: PreviewResult[] = [];
   const heads: FileHeads[] = [];
+  // What each model of the would-be landscape holds: its version.
+  const held = new Map(read.held);
   const wouldBe = new Map(read.head.projectFacts.models.map((m) => [m.modelKey, m]));
   const trust = new Map(read.head.trust);
   for (const [i, f] of files.entries()) {
@@ -1293,10 +1359,16 @@ export async function previewIngest(
       messageFlows: head.messageFlows,
       emptyBoxes: head.emptyBoxes,
     });
+    const hash = deps.analysis.factsHash(head.facts);
+    held.set(f.key, hash);
     heads.push({
       modelKey: f.key,
       previousFactsHash: s.previous?.factsHash ?? null,
-      factsHash: deps.analysis.factsHash(head.facts),
+      factsHash: judgedHash(read.named, s.id, {
+        hash,
+        contentHash: contentHash(derivation && derivation.applied > 0 ? derivation.xml : f.bytes),
+        factsVersion: head.factsVersion,
+      }),
       previousProcesses:
         (s.previous &&
           read.head.projectFacts.models.find((m) => m.modelKey === f.key)?.processes) ??
@@ -1312,14 +1384,12 @@ export async function previewIngest(
   const imported = new Set([...files.map((f) => f.key), ...(manifest?.keys ?? [])]);
   // The would-be landscape is a version of its own (owner decision 36): its candidate pass runs
   // once, outside the read, and only where a created or revised file may queue a task.
-  const after = new Map(read.tasks?.heads ?? []);
-  for (const h of heads) after.set(h.modelKey, h.factsHash);
   const pass =
     heads.length > 0
       ? await deps.analysis.candidatePass({
           version: landscapeVersion(
             projectFacts.models.map((m) => m.modelKey),
-            after,
+            held,
           ),
           facts: projectFacts,
         })

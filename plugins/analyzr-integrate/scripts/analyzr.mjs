@@ -6891,7 +6891,8 @@ const FactKind = _enum([
 	"data_store",
 	"message_flow",
 	"lane",
-	"task"
+	"task",
+	"subprocess"
 ]).meta({
 	id: "FactKind",
 	description: "Kind of a fact extracted from a BPMN model."
@@ -6941,7 +6942,9 @@ const FactAttrs = looseObject({
 	attachedTo: string().optional(),
 	interrupting: boolean().optional(),
 	sourceRef: Ref.optional(),
-	targetRef: Ref.optional()
+	targetRef: Ref.optional(),
+	sourcePool: string().optional(),
+	targetPool: string().optional()
 }).meta({
 	id: "FactAttrs",
 	description: "Kind-specific attributes of a fact (open object)."
@@ -8876,6 +8879,8 @@ const ClaimFact = object({
 	process: ElementId.optional(),
 	from: Ref.optional(),
 	to: Ref.optional(),
+	fromPool: string().optional(),
+	toPool: string().optional(),
 	doc: string().optional()
 }).meta({
 	id: "ClaimFact",
@@ -8889,6 +8894,7 @@ const ClaimEndpoint = object({
 	scope: FactScope.optional(),
 	process: Ref,
 	processName: string().optional(),
+	pools: array(string()).optional(),
 	doc: string().optional()
 }).meta({
 	id: "ClaimEndpoint",
@@ -9248,6 +9254,7 @@ const ProposalOutcome = _enum([
 		"type-mismatch",
 		"same-process",
 		"message-flow",
+		"question-required",
 		"confidence-out-of-range",
 		"rationale-too-long",
 		"question-too-long",
@@ -12547,7 +12554,7 @@ withDemoReadOnly({
 		operationId: "proposeRelation",
 		tags: ["review"],
 		summary: "Propose a relation ad hoc (analyzr:propose), or add an accepted manual relation (humans)",
-		description: "Agents and humans propose `call`, `message`, `signal` and `trigger` relations; the server computes the tier. An invalid proposal (unknown ref, wrong endpoint kinds, same process) is 422 with `reason`. `manual` relations are for humans only and are accepted at once.",
+		description: "Agents and humans propose `call`, `message`, `signal` and `trigger` relations; the server computes the tier. An invalid proposal (unknown ref, wrong endpoint kinds, same process) is 422 with `reason`. `manual` relations are for humans only and are accepted at once; where agents proposed that the empty subprocess in `from` stands for the process in `to`, that `call` is accepted instead, and returned.",
 		request: {
 			params: projectParams,
 			body: jsonBody(ProposeRelationBody)
@@ -15676,9 +15683,10 @@ function agentsEffect(question) {
 		default: return question.subject.type === "process" ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, ${place("its placement")}` : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, ${place("the placement of its process")}`;
 	}
 }
+const markWord = (q) => q.kind === "same-name-process" ? "answer" : "mark";
 function beforeAgentsLine(answer, question) {
 	if (answer.beforeAgents !== true || !reachesAgents(question)) return null;
-	return answer.role === "outside-mark" ? "the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it" : "the note is from before analyses used answers, so none uses it: word it differently to have them use it";
+	return answer.role === "outside-mark" ? `the ${markWord(question)} is from before analyses used it, so none does: withdraw it and ${markWord(question)} again to have them use it` : "the note is from before analyses used answers, so none uses it: word it differently to have them use it";
 }
 function answerEffect(question) {
 	const held = question.kind === "held";
@@ -16033,7 +16041,7 @@ function formatPlace(project, q, r, url) {
 	], ...warningLines(r)].join("\n")}\n`;
 }
 function markLines(q, r) {
-	if (r.result === "applied") return reachesAgents(q) ? ["  agents see the mark: what they judged without it is queued to be judged again"] : [];
+	if (r.result === "applied") return reachesAgents(q) ? [`  agents see the ${markWord(q)}: what they judged without it is queued to be judged again`] : [];
 	const before = r.answer === null ? null : beforeAgentsLine(r.answer, q);
 	return before === null ? [] : [`  ${before}`];
 }
@@ -16049,12 +16057,13 @@ function formatOutside(project, q, r) {
 }
 function formatWithdrawal(project, r) {
 	const { answer, question } = r;
-	const head = `${project}: ${question.kind === "same-name-process" ? "answer" : "outside mark"} ${answer.id} on ${question.id}`;
+	const what = markWord(question) === "answer" ? "answer" : "outside mark";
+	const head = `${project}: ${what} ${answer.id} on ${question.id}`;
 	const agents = answer.beforeAgents !== true && reachesAgents(question);
 	return `${[
-		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,
+		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another ${what} still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,
 		questionLine(question),
-		...r.result === "withdrawn" && agents ? ["  agents no longer see the mark: what they judged with it is queued to be judged again", ...question.state === "open" ? ["  if the question still arises, it is on the list again, at the latest once an agent has judged"] : []] : []
+		...r.result === "withdrawn" && agents ? [`  agents no longer see the ${markWord(question)}: what they judged with it is queued to be judged again`, ...question.state === "open" ? ["  if the question still arises, it is on the list again, at the latest once an agent has judged"] : []] : []
 	].join("\n")}\n`;
 }
 function print(io, opts, result, text) {

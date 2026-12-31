@@ -207,6 +207,7 @@ describe('enums', () => {
       'message_flow',
       'lane',
       'task',
+      'subprocess',
     ]);
     expect(RelationType.options).toEqual(['call', 'message', 'signal', 'trigger', 'manual']);
     expect(Tier.options).toEqual(['key', 'lexical', 'semantic', 'manual', 'rule']);

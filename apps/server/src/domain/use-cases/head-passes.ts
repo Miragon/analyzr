@@ -110,9 +110,9 @@ function busyRefusal(): DomainError {
 }
 
 /**
- * {@link landscapeVersion} of `projectFacts` with its models' facts hashes;
- * a model whose hash `hashes` lacks is hashed here, so every landscape has
- * a version.
+ * {@link landscapeVersion} of `projectFacts` with the hashes of what its
+ * models hold (`RevisionRepo.heldHashes`); a model whose hash `hashes` lacks
+ * is hashed here, so every landscape has a version.
  */
 export function passVersion(
   deps: UseCaseDeps,
@@ -130,19 +130,17 @@ export function passVersion(
 }
 
 /**
- * The head pass of a project in a transaction, by its version alone
- * (`hashes`: every live model's head facts hash): ask for it before reading
- * the head's facts, so a transaction that runs again for it has not read
- * them for nothing.
+ * The head pass of a project in a transaction, by its version alone: ask for
+ * it before reading the head's facts, so a transaction that runs again for it
+ * has not read them for nothing.
  */
 export async function headPass(
   tx: Tx,
   deps: UseCaseDeps,
   passes: PassLookup,
   projectId: ProjectId,
-  hashes: ReadonlyMap<string, string>,
 ): Promise<CandidatePassOutcome> {
-  const version = headLandscapeVersion(hashes);
+  const version = await headLandscapeVersion(tx, projectId);
   const seq = (await tx.projects.findByRef(projectId))?.lastSeq ?? 0;
   return passes({
     version,
@@ -163,7 +161,7 @@ function headFacts(
 ): () => Promise<ProjectFacts | null> {
   return () =>
     deps.store.read(async (tx) => {
-      const now = headLandscapeVersion(await tx.revisions.headHashes(projectId));
+      const now = await headLandscapeVersion(tx, projectId);
       return now === version ? tx.facts.headProjectFacts(projectId) : null;
     });
 }
@@ -183,7 +181,7 @@ export async function warmHeadPass(
 ): Promise<{ version: string; outcome: CandidatePassOutcome }> {
   const head = await deps.store.read(async (tx) => ({
     seq: (await tx.projects.findByRef(projectId))?.lastSeq ?? 0,
-    version: headLandscapeVersion(await tx.revisions.headHashes(projectId)),
+    version: await headLandscapeVersion(tx, projectId),
   }));
   const kept = deps.analysis.cachedCandidatePass(head.version);
   if (kept !== undefined) return { version: head.version, outcome: kept };

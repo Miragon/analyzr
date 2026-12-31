@@ -740,10 +740,10 @@ describe('validateNoLink', () => {
     const known = ['a/x#E', 'a/x#M', 'a/x#S', 'b/y#C', 'b/y#M', 'b/y#T'];
     if (!known.includes(from) || !known.includes(to)) return { ok: false, reason: 'unknown-ref' };
     if (from === 'a/x#E' && to === 'b/y#C' && type === 'message') {
-      return { ok: true, tier: 'lexical', score: 0.5, signals: {} };
+      return { ok: true, tier: 'lexical', score: 0.5, signals: {}, hinted: false };
     }
     if (from === 'a/x#M' && to === 'b/y#M' && (type === 'message' || type === 'signal')) {
-      return { ok: true, tier: 'key', score: 1, signals: {} };
+      return { ok: true, tier: 'key', score: 1, signals: {}, hinted: false };
     }
     if (from === 'a/x#S' && to === 'b/y#T' && type === 'trigger') {
       return { ok: false, reason: 'same-process' };

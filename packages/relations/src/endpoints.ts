@@ -1,13 +1,14 @@
 // Endpoint semantics (CONCEPT §2, eval/README.md "Relation types and
 // endpoints") and the landscape index shared by rules, candidates and the
 // baseline.
-import type {
-  EventDef,
-  Fact,
-  ModelFacts,
-  ProjectFacts,
-  Ref,
-  RelationType,
+import {
+  parseRef,
+  type EventDef,
+  type Fact,
+  type ModelFacts,
+  type ProjectFacts,
+  type Ref,
+  type RelationType,
 } from '@analyzr/contracts';
 
 import { compareStrings } from './order.ts';
@@ -80,6 +81,88 @@ export function endpointRole(fact: Fact): { type: LinkType; side: Side } | null 
   return inEndpointScope(fact) ? role : null;
 }
 
+/**
+ * The ends a fact may be although its model does not say so (M6 §3.12): what
+ * a model drawn without an engine shows in place of a call or a message.
+ *
+ * - A subprocess without content may stand for a process drawn elsewhere, so
+ *   it may call it.
+ * - A task with a message flow to a named pool without a process sends, one
+ *   with a flow from such a pool receives, as a send or receive task would.
+ *   A flow to a pool whose process is in the file joins the two already.
+ *
+ * @param talks the model's {@link poolTalks}
+ */
+export function inferredRoles(fact: Fact, talks: PoolTalks): { type: LinkType; side: Side }[] {
+  if (fact.kind === 'subprocess') return [{ type: 'call', side: 'from' }];
+  if (fact.kind !== 'task') return [];
+  return [...(talks.get(fact.ref)?.keys() ?? [])].map((side) => ({ type: 'message', side }));
+}
+
+/**
+ * Per element, the pools without a process it sends to (`from`) and receives
+ * from (`to`), sorted; a side without one is missing.
+ */
+export type PoolTalks = ReadonlyMap<Ref, ReadonlyMap<Side, readonly string[]>>;
+
+/** {@link PoolTalks} of a model, or of several, by their message flows. */
+export function poolTalks(facts: Iterable<Fact>): PoolTalks {
+  const pools = new Map<Ref, Map<Side, Set<string>>>();
+  const add = (ref: Ref | undefined, side: Side, pool: string | undefined): void => {
+    if (ref === undefined || pool === undefined) return;
+    const sides = pools.get(ref) ?? new Map<Side, Set<string>>();
+    pools.set(ref, sides);
+    const names = sides.get(side) ?? new Set();
+    sides.set(side, names.add(pool));
+  };
+  for (const { kind, attrs } of facts) {
+    if (kind !== 'message_flow') continue;
+    add(attrs.sourceRef, 'from', attrs.targetPool);
+    add(attrs.targetRef, 'to', attrs.sourcePool);
+  }
+  return new Map(
+    [...pools].map(([ref, sides]) => [
+      ref,
+      new Map([...sides].map(([side, names]) => [side, [...names].sort(compareStrings)])),
+    ]),
+  );
+}
+
+/** Which ends of a pair their models only hint at ({@link inferredRoles}). */
+export interface HintedPairs {
+  /** Whether one of its ends is such an end. */
+  has(pair: { type: string; from: string; to: string }): boolean;
+  /**
+   * Whether another model than `modelKey` hints at its end while the end in
+   * `modelKey` is stated: that model's claim ranks the pair, for its own end.
+   */
+  others(pair: { type: string; from: string; to: string }, modelKey: string): boolean;
+}
+
+/** {@link HintedPairs} of these models. */
+export function hintedPairs(projectFacts: ProjectFacts): HintedPairs {
+  const ends = new Set<string>();
+  for (const { facts } of projectFacts.models) {
+    const talks = poolTalks(facts);
+    for (const fact of facts) {
+      for (const { type, side } of inferredRoles(fact, talks)) {
+        ends.add(`${type}|${side}|${fact.ref}`);
+      }
+    }
+  }
+  const at = (type: string, side: Side, ref: string) => ends.has(`${type}|${side}|${ref}`);
+  return {
+    has: ({ type, from, to }) => at(type, 'from', from) || at(type, 'to', to),
+    others({ type, from, to }, modelKey) {
+      const own = (ref: string) => parseRef(ref).modelKey === modelKey;
+      return (
+        (at(type, 'from', from) && !own(from) && !at(type, 'to', to)) ||
+        (at(type, 'to', to) && !own(to) && !at(type, 'from', from))
+      );
+    },
+  };
+}
+
 /** Ref of the process a fact belongs to; `null` for collaboration-level facts. */
 export function processRefOf(fact: Fact): Ref | null {
   return fact.processId === null ? null : `${fact.modelKey}#${fact.processId}`;
@@ -100,6 +183,8 @@ export interface Endpoint {
    * or an expression (rules never match those).
    */
   readonly name: string | null;
+  /** The model does not say that the element is such an end ({@link inferredRoles}). */
+  readonly inferred: boolean;
 }
 
 /** A process with the names that may identify it. */
@@ -114,13 +199,21 @@ export interface ProcessEntry {
   readonly endpoint: Endpoint | null;
 }
 
+type EndpointSides = Readonly<Record<LinkType, Readonly<Record<Side, readonly Endpoint[]>>>>;
+
 export interface LandscapeIndex {
   readonly models: readonly ModelFacts[];
   readonly processes: readonly ProcessEntry[];
   /** Process id → every process with that id, ordered by ref. */
   readonly processesById: ReadonlyMap<string, readonly ProcessEntry[]>;
-  /** Endpoints per type and side, ordered by ref. */
-  readonly endpoints: Readonly<Record<LinkType, Readonly<Record<Side, readonly Endpoint[]>>>>;
+  /** The endpoints the models state, per type and side, ordered by ref. */
+  readonly endpoints: EndpointSides;
+  /**
+   * The inferred ones ({@link inferredRoles}), ordered by ref: apart from the
+   * stated ones, so that no rule, finding or stated endpoint's ranking reads
+   * them. Only candidates for agents and the check of a proposed pair do.
+   */
+  readonly inferred: EndpointSides;
   /** `from>to` of every message flow inside a file. */
   readonly messageFlowPairs: ReadonlySet<string>;
   /** Refs that are the source or target of a message flow inside their file. */
@@ -145,9 +238,12 @@ function nameOf(fact: Fact, type: LinkType): string | null {
 /** Builds the index over a project's head facts. Deterministic for any input order. */
 export function indexLandscape(projectFacts: ProjectFacts): LandscapeIndex {
   const models = [...projectFacts.models].sort((a, b) => compareStrings(a.modelKey, b.modelKey));
-  const endpoints = Object.fromEntries(
-    LINK_TYPES.map((t) => [t, { from: [] as Endpoint[], to: [] as Endpoint[] }]),
-  ) as Record<LinkType, Record<Side, Endpoint[]>>;
+  const noSides = () =>
+    Object.fromEntries(
+      LINK_TYPES.map((t) => [t, { from: [] as Endpoint[], to: [] as Endpoint[] }]),
+    ) as Record<LinkType, Record<Side, Endpoint[]>>;
+  const endpoints = noSides();
+  const inferred = noSides();
   const processes: ProcessEntry[] = [];
   const messageFlowPairs = new Set<string>();
   const messageFlowRefs = new Set<Ref>();
@@ -155,10 +251,24 @@ export function indexLandscape(projectFacts: ProjectFacts): LandscapeIndex {
   for (const model of models) {
     const processFacts = new Map<string, Endpoint>();
     const seen = new Set<string>();
+    const talks = poolTalks(model.facts);
     for (const fact of model.facts) {
       const role = endpointRole(fact);
       const process = processRefOf(fact);
-      if (role === null || process === null) continue;
+      if (process === null) continue;
+      for (const { type, side } of inferredRoles(fact, talks)) {
+        inferred[type][side].push({
+          ref: fact.ref,
+          modelKey: model.modelKey,
+          process,
+          type,
+          side,
+          fact,
+          name: null,
+          inferred: true,
+        });
+      }
+      if (role === null) continue;
       const identity = `${role.type}|${role.side}|${fact.ref}`;
       if (seen.has(identity)) continue; // e.g. a `multiple` event with two message definitions
       seen.add(identity);
@@ -170,6 +280,7 @@ export function indexLandscape(projectFacts: ProjectFacts): LandscapeIndex {
         side: role.side,
         fact,
         name: nameOf(fact, role.type),
+        inferred: false,
       };
       endpoints[role.type][role.side].push(endpoint);
       if (fact.kind === 'process') processFacts.set(fact.elementId, endpoint);
@@ -197,6 +308,7 @@ export function indexLandscape(projectFacts: ProjectFacts): LandscapeIndex {
   for (const type of LINK_TYPES) {
     for (const side of ['from', 'to'] as const) {
       endpoints[type][side].sort((a, b) => compareStrings(a.ref, b.ref));
+      inferred[type][side].sort((a, b) => compareStrings(a.ref, b.ref));
     }
   }
   processes.sort((a, b) => compareStrings(a.ref, b.ref));
@@ -206,7 +318,15 @@ export function indexLandscape(projectFacts: ProjectFacts): LandscapeIndex {
     list.push(p);
     processesById.set(p.processId, list);
   }
-  return { models, processes, processesById, endpoints, messageFlowPairs, messageFlowRefs };
+  return {
+    models,
+    processes,
+    processesById,
+    endpoints,
+    inferred,
+    messageFlowPairs,
+    messageFlowRefs,
+  };
 }
 
 /**

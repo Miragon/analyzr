@@ -4,12 +4,14 @@
  * ({@link isAssignedRelation}) and its candidates of an assigned basis
  * (`CandidatePass.own`, best first), the relations first (blind review 14:
  * a claim lists a relation it does not name nowhere, since the procedure
- * judges every relation it lists), at most {@link CLAIM_PAIRS} and as many
+ * judges every relation it lists) and those with an end a model only hints
+ * at last (M6 §3.12), at most {@link CLAIM_PAIRS} and as many
  * as fit in {@link CLAIM_PAIR_BYTES} of the claim input, shared out fairly
  * over the model's endpoints (`claimPairItems` and `claimPairQuota` of
  * `@analyzr/relations`, the bytes as `renderClaimInput` renders them); the
  * rest is no candidate of the claim, no assignment and no pair to judge,
- * and one finding `claim-bound` per model names it. A function of the
+ * and one finding `claim-bound` per model names it, but for the pairs only
+ * the other model hints at. A function of the
  * landscape version (its facts and its candidate pass) and the relations,
  * so the claim (`renderClaims`), the summary's pairs to judge
  * (`loadOpenQuestionInput`), the dry runs' (`ingest`'s `taskInput` and the
@@ -28,6 +30,8 @@ import {
   claimBoundFinding,
   claimPairItems,
   claimPairQuota,
+  claimPairTier,
+  hintedPairs,
   type ClaimPair,
   type ClaimPairBudget,
 } from '@analyzr/relations';
@@ -91,6 +95,7 @@ export function claimPairs(
 ): ClaimPairs {
   let landscape: ClaimLandscape | undefined;
   const indexed = () => (landscape ??= claimLandscape(projectFacts));
+  let hinted: ReturnType<typeof hintedPairs> | undefined;
   // The assigned relations by the models they touch.
   const relationsOf = new Map<string, TypedPair[]>();
   for (const r of relations) {
@@ -111,19 +116,20 @@ export function claimPairs(
       if (own.length === 0 && touching.length === 0) {
         known = NONE;
       } else {
+        hinted ??= hintedPairs(projectFacts);
         const quota = claimPairQuota(
           claimPairItems(own, touching),
           modelKey,
           claimPairCost(indexed(), modelKey),
           budget,
-          (p) => p.relation,
+          claimPairTier(hinted),
         );
         known = {
           within: quota.within.flatMap((p) => (p.candidate === null ? [] : [p.candidate])),
           relations: quota.within.filter((p) => p.relation).map(typed),
           named: quota.within.map(typed),
           beyond: new Set(quota.beyond.map(pairKey)),
-          finding: claimBoundFinding(quota, modelKey, budget),
+          finding: claimBoundFinding(quota, modelKey, budget, hinted),
         };
       }
       memo.set(modelKey, known);

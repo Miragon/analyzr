@@ -12,6 +12,7 @@ import type {
   Ref,
 } from '@analyzr/contracts';
 
+import { withEmptyBoxes } from './boxes.ts';
 import { BpmnInputError } from './errors.ts';
 import { factFingerprint } from './fingerprint.ts';
 import { assertSafeXml, resolveLimits } from './input.ts';
@@ -879,7 +880,8 @@ async function parse(
  * `fingerprint` and `attrs`. Timer, conditional, error, escalation, link and
  * compensation events that are neither starts nor ends of the listed kinds
  * produce no facts (out of v1). Pools without a process and subprocesses
- * without content are listed beside the facts (`emptyBoxes`).
+ * without content are listed beside the facts (`emptyBoxes`) and say what
+ * they add to them (`withEmptyBoxes`).
  *
  * Runs `assertSafeXml` first, counts elements and measures the reader's
  * work on the markup before parsing, and parses with bpmn-moddle plus the
@@ -962,16 +964,17 @@ export async function extractFacts(
     }
   }
 
+  const emptyBoxes = [...x.emptyBoxes.values()].sort(
+    (a, b) => compareStrings(a.kind, b.kind) || compareStrings(a.elementId, b.elementId),
+  );
   return {
     modelKey,
     factsVersion: FACTS_VERSION,
     engine,
     processes: processes.sort((a, b) => compareStrings(a.processId, b.processId)),
-    facts: [...x.facts.values()].sort(compareFacts),
+    facts: withEmptyBoxes(modelKey, [...x.facts.values()].sort(compareFacts), emptyBoxes),
     messageFlows: messageFlows.sort((a, b) => compareStrings(a.elementId, b.elementId)),
-    emptyBoxes: [...x.emptyBoxes.values()].sort(
-      (a, b) => compareStrings(a.kind, b.kind) || compareStrings(a.elementId, b.elementId),
-    ),
+    emptyBoxes,
     warnings: x.finishWarnings(),
   };
 }

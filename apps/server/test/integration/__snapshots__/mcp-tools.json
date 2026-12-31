@@ -444,6 +444,12 @@
               "to": {
                 "$ref": "#/$defs/Ref"
               },
+              "fromPool": {
+                "type": "string"
+              },
+              "toPool": {
+                "type": "string"
+              },
               "doc": {
                 "type": "string"
               }
@@ -477,7 +483,8 @@
               "data_store",
               "message_flow",
               "lane",
-              "task"
+              "task",
+              "subprocess"
             ],
             "description": "Kind of a fact extracted from a BPMN model."
           },
@@ -572,6 +579,12 @@
               },
               "processName": {
                 "type": "string"
+              },
+              "pools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "doc": {
                 "type": "string"
@@ -1893,7 +1906,7 @@
     {
       "name": "find_unlinked_events",
       "title": "Find unlinked events",
-      "description": "Message and signal throws and catches, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings.",
+      "description": "Message and signal throws and catches, tasks with a message flow to or from a pool without a process, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings. A task says in sendsTo and receivesFrom which pools it talks to on the side that has no relation yet.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1977,6 +1990,18 @@
                 },
                 "keyRaw": {
                   "type": "string"
+                },
+                "sendsTo": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "receivesFrom": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -2732,7 +2757,7 @@
     {
       "name": "get_procedure",
       "title": "Get procedure",
-      "description": "The analysis instructions an agent follows, by id. Available: analyzr-placements@0.2.0, analyzr-relations@0.3.0.",
+      "description": "The analysis instructions an agent follows, by id. Available: analyzr-placements@0.2.0, analyzr-relations@0.4.0.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -6649,7 +6674,7 @@
     {
       "name": "propose_relation",
       "title": "Propose a relation",
-      "description": "Proposes one relation outside the pipeline (call, message, signal or trigger; manual relations are for humans): refs must exist in the head facts and fit the type. The server computes the tier. Ad-hoc proposals are never superseded by a submission; withdraw them with withdraw_proposal.",
+      "description": "Proposes one relation outside the pipeline (call, message, signal or trigger; manual relations are for humans): refs must exist in the head facts and fit the type. A link the models only hint at (from a call without a target or a subprocess without content, or at a task whose message flow joins a pool without a process) needs a question and a confidence of at most 0.7. The server computes the tier. Ad-hoc proposals are never superseded by a submission; withdraw them with withdraw_proposal.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -6801,6 +6826,7 @@
               "invalid:type-mismatch",
               "invalid:same-process",
               "invalid:message-flow",
+              "invalid:question-required",
               "invalid:confidence-out-of-range",
               "invalid:rationale-too-long",
               "invalid:question-too-long",
@@ -7930,6 +7956,7 @@
               "invalid:type-mismatch",
               "invalid:same-process",
               "invalid:message-flow",
+              "invalid:question-required",
               "invalid:confidence-out-of-range",
               "invalid:rationale-too-long",
               "invalid:question-too-long",

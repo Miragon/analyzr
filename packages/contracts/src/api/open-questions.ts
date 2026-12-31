@@ -49,7 +49,8 @@ import { MAX_VALUE_CHAIN_ID_CHARS } from './value-chains.ts';
  * The gap signals, computed from the head facts (M6 §4.3):
  * - `black-box-partner`: a message flow ends outside every process of its file (a pool without a process, as far as facts v1 tell);
  * - `same-name-process` (M6 §3.12): a subprocess without content is named exactly like one to
- *   three processes, none of which its own process has an accepted relation to, and no
+ *   three processes, none of which its own process has an accepted relation to; the subprocess has
+ *   no accepted relation to any process nor an open one to one of these; and no
  *   `black-box-partner` item on it offers them;
  * - `unlabelled-boundary`: a process with a none start or none end event without a label;
  * - `message-without-name`: a message endpoint without a message name and without a message flow, not already a `message-partner-missing` finding (off in S4: it duplicated that finding on every model checked; the kind stays reserved);
@@ -323,7 +324,8 @@ export type OpenQuestionAnswerWithdrawal = z.infer<typeof OpenQuestionAnswerWith
  * as, who gave it, the event seq, and for an outside mark its withdrawal.
  * `questionId` is the question it answers: the item's own id, or that of one
  * merged into the item that shows it. `beforeAgents` marks an answer from
- * before answers kept their question (M6 S7 step 1): no claim carries it, as
+ * before answers kept their question (M6 S7 step 1), or from before agents
+ * saw what it is about (an empty subprocess, M6 §3.12): no claim carries it, as
  * people were told then, so only a new answer gets into the claims, and an
  * identical one is none.
  */

@@ -298,14 +298,14 @@ describe('what an action writes', () => {
     ).toEqual([
       'Verknüpft jeden dieser Nachrichtenflüsse mit „Erstattung“: nimmt die Vorschläge „Fertig“ → „Fertig?“ und „Bezahlt“ → „Fertig?“ an und legt für jeden Fluss ohne Vorschlag eine angenommene Relation in Richtung des Flusses an.',
     ]);
-    // A subprocess named like a process: from the process it lies in (M6 §3.12).
+    // A subprocess named like a process: from itself (M6 §3.12).
     const sub = {
       kind: 'same-name-process' as const,
-      subject: { type: 'ref' as const, id: 'b/pay#Sub' },
+      subject: { type: 'ref' as const, id: 'b/pay#Send_Paid' },
     };
     expect(
       linkPreview(sub, { exclude: ['b/pay#P_Refund'] }, ['b/pay#P_Pay'], resolve, false),
-    ).toEqual(['Legt eine angenommene Relation „Erstattung“ → „Zahlung“ an.']);
+    ).toEqual(['Legt eine angenommene Relation „Bezahlt senden“ → „Zahlung“ an.']);
     expect(chooseCopyNote(resolve, 'b/pay#P_Refund')).toBe(
       'Gültig ist „Erstattung“ in b/pay; die anderen Kopien sind veraltet oder Varianten.',
     );
@@ -431,13 +431,13 @@ describe('what an action writes', () => {
   });
 
   it('says of a no to a subprocess’s question that it is answered (M6 §3.12)', () => {
-    const told = (state: OpenQuestionActionResult['result']) => {
-      const question = openQuestion({
-        id: 'q-00000000000000a2',
-        kind: 'same-name-process',
-        agentsNever: true,
+    const told = (state: OpenQuestionActionResult['result'], beforeAgents?: true) => {
+      const question = openQuestion({ id: 'q-00000000000000a2', kind: 'same-name-process' });
+      const answer = openQuestionAnswer({
+        questionId: question.id,
+        role: 'outside-mark',
+        ...(beforeAgents ? { beforeAgents } : {}),
       });
-      const answer = openQuestionAnswer({ questionId: question.id, role: 'outside-mark' });
       const rest = { relations: [], placements: [], warnings: [] };
       const result = { result: state, question, answer, ...rest };
       return actionToast('outside', result, resolve, 'same-name-process');
@@ -445,9 +445,13 @@ describe('what an action writes', () => {
     expect(told('applied')).toEqual({
       tone: 'success',
       title: 'Mit Nein beantwortet',
-      description: 'Die Frage ist erledigt. „Rückgängig“ nimmt die Antwort zurück.',
+      description:
+        'Die Frage ist erledigt. Agenten berücksichtigen die Antwort, sobald du sie startest. „Rückgängig“ nimmt die Antwort zurück.',
     });
     expect(told('unchanged').title).toBe('Schon beantwortet');
+    expect(told('unchanged', true).description).toBe(
+      'Die Frage ist schon mit Nein beantwortet; nichts geändert. Die Analysen der Agenten berücksichtigen diese Antwort erst, wenn du sie zurücknimmst und neu setzt.',
+    );
   });
 
   it('says a refusal in German where the server gives its reason', () => {

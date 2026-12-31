@@ -137,3 +137,22 @@ export async function libraryInput(
     answers: [],
   };
 }
+
+/** The input as of models the server has not read for their empty boxes yet: neither the boxes nor their facts. */
+export function withoutBoxes(input: OpenQuestionInput): OpenQuestionInput {
+  return {
+    ...input,
+    projectFacts: {
+      models: input.projectFacts.models.map((m) => ({
+        ...m,
+        emptyBoxes: null,
+        facts: m.facts
+          .filter((f) => f.kind !== 'subprocess')
+          .map(({ attrs: { sourcePool: _s, targetPool: _t, ...attrs }, ...f }) => ({
+            ...f,
+            attrs,
+          })),
+      })),
+    },
+  };
+}

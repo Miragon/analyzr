@@ -125,7 +125,9 @@ export const MAX_UNCOVERED_PAIRS = 50;
  * first pair that would exceed either bound ends it. The rest is left out of
  * the claim (a relation of it is not listed unless judged) and of what
  * agents are assigned, and one finding `claim-bound` per model names it for
- * a human ({@link ClaimBounds} `pairsOmitted`). Bounded by the landscape
+ * a human ({@link ClaimBounds} `pairsOmitted`), but for the pairs only the
+ * other model hints at (M6 §3.12), which that model's claim or finding
+ * names. Bounded by the landscape
  * version (the facts and the candidate pass) and the relations, so the
  * claim, the summary's and the dry runs' pairs to judge read the same pairs. The largest claim on the eval corpus takes
  * 82 KB in all. A claim's own facts and findings are not bounded (the
@@ -259,8 +261,10 @@ export type ClaimAnalysisBody = z.infer<typeof ClaimAnalysisBody>;
 /**
  * A fact of the claimed model in the claim input. Empty or default fields
  * are left out to keep the input small: `eventDef` for non-events, `key`
- * when it equals the label, `scope` when it is `process`, `process` for
- * collaboration-level facts, `from` and `to` on anything but message flows,
+ * when it equals the label (of a `call` only when it has no target), `scope`
+ * when it is `process`, `process` for
+ * collaboration-level facts, `from`, `to` and the pools' names on anything
+ * but message flows,
  * `doc` without documentation.
  */
 export const ClaimFact = z
@@ -282,6 +286,10 @@ export const ClaimFact = z
     from: Ref.optional(),
     /** `message_flow`: ref of the target, an element or a participant (pool). */
     to: Ref.optional(),
+    /** `message_flow`: name of the pool at `from`, where the file has no process for it. */
+    fromPool: z.string().optional(),
+    /** `message_flow`: name of the pool at `to`, where the file has no process for it. */
+    toPool: z.string().optional(),
     /** `bpmn:documentation`, at most {@link CLAIM_DOC_CHARS} characters. */
     doc: z.string().optional(),
   })
@@ -300,6 +308,8 @@ export const ClaimEndpoint = z
     process: Ref,
     /** Process name, else the participant (pool) name. */
     processName: z.string().optional(),
+    /** Names of the pools without a process its message flows join, sorted. */
+    pools: z.array(z.string()).optional(),
     /** `bpmn:documentation` of the element, at most {@link CLAIM_DOC_CHARS} characters. */
     doc: z.string().optional(),
   })
@@ -480,8 +490,9 @@ export type ClaimAnswer = z.infer<typeof ClaimAnswer>;
  * no candidate, no relation in `relations` (unless judged), no assignment,
  * never `uncovered`; the partner model's claim may name the pair within its
  * own bound; the finding `claim-bound` in `findings` names the
- * model's endpoints with such pairs. Each member is left out when it left
- * nothing out.
+ * model's endpoints with such pairs, but not for those only the other model
+ * hints at (M6 §3.12), so it may be missing beside a count. Each member is
+ * left out when it left nothing out.
  */
 export const ClaimBounds = z
   .object({
@@ -945,7 +956,8 @@ export const NoLinkItem = z
  * the agent from judging a pair or finding a partner.
  * - `missing-partner`: an exchange whose other side no model shows;
  * - `unknown-trigger`: a start whose name does not say what starts the process;
- * - `unknown-call-target`: a call without a target the agent can name;
+ * - `unknown-call-target`: a call without a target the agent can name, or a subprocess without
+ *   content that is described elsewhere;
  * - `external-party-unclear`: a partner that may be an outside party or a missing model;
  * - `missing-documentation`: a process or element whose label alone does not decide;
  * - `ambiguous-name`: a name that is missing or does not say what it is about;
@@ -1053,7 +1065,19 @@ export const SubmitAnalysisBody = z
 export type SubmitAnalysisBody = z.infer<typeof SubmitAnalysisBody>;
 export type SubmitAnalysisInput = z.input<typeof SubmitAnalysisBody>;
 
-/** Why an item is invalid (`invalid:<reason>`). */
+/**
+ * The highest confidence of a proposal its models only hint at (M6 §3.12): an
+ * end that is a subprocess without content or a task that talks to a pool, or
+ * a call without a target. Such a proposal also has a question to a person,
+ * who decides it: no owner's rule accepts a proposal with a question.
+ */
+export const MAX_HINTED_CONFIDENCE = 0.7;
+
+/**
+ * Why an item is invalid (`invalid:<reason>`). `question-required`: the models
+ * only hint at the link, and the item has no question or a confidence above
+ * {@link MAX_HINTED_CONFIDENCE}.
+ */
 export const INVALID_REASONS = [
   'malformed-ref',
   'type-not-allowed',
@@ -1062,6 +1086,7 @@ export const INVALID_REASONS = [
   'type-mismatch',
   'same-process',
   'message-flow',
+  'question-required',
   'confidence-out-of-range',
   'rationale-too-long',
   'question-too-long',

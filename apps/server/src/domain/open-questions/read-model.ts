@@ -20,7 +20,7 @@ import {
 import { encodeCursor } from '../cursor.ts';
 import { answeredGap, resolvedByLink } from '../partner-links.ts';
 import type { StoredOpenQuestionAnswer } from '../ports.ts';
-import { PLACEMENT_ONLY, askedText, subjectVersion } from '../subject-answers.ts';
+import { PLACEMENT_ONLY, askedText, stillHolds } from '../subject-answers.ts';
 import { actionsFor, decidedCopies, offersName, resolvedCopies } from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
 import {
@@ -226,7 +226,8 @@ const KEPT_SOURCE: Partial<Record<OpenQuestionKind, OpenQuestionSource>> = {
 /**
  * The cards of outside marks agents judge on whose question is not raised any
  * more: the agent that saw the mark denied its pairs, or did not repeat its
- * gap. Without its card nobody could take the mark back („Rückgängig“ needs
+ * gap; or, of the no to a subprocess's namesakes, another process has the name
+ * now. Without its card nobody could take the mark back („Rückgängig“ needs
  * a listed item), so it stays as the question it answered, `answered` and
  * thus not in „Zu klären“, until it is withdrawn or stops counting.
  *
@@ -239,7 +240,7 @@ function keptMarks(ix: OpenQuestionIndex, listed: ReadonlyMap<string, unknown>):
   const rows = new Map<string, StoredOpenQuestionAnswer>(ix.input.answers.map((a) => [a.id, a]));
   return ix.heard.counting.flatMap((mark): Draft[] => {
     const row = rows.get(mark.id);
-    if (!mark.outside || row === undefined || listed.has(row.questionId)) return [];
+    if (row?.kind !== 'outside-landscape' || listed.has(row.questionId)) return [];
     const kind = mark.questionKind;
     const ref = mark.subject;
     if (PLACEMENT_ONLY.has(kind) && !ix.openProcesses.has(ref)) return [];
@@ -302,10 +303,9 @@ function notesByQuestion(ix: OpenQuestionIndex): (asked: AskedQuestion) => OpenQ
   return (asked) => {
     const { type, id } = asked.subject;
     const found = rows.get(key(asked.kind, type, id, askedText(asked))) ?? [];
-    const version = found.length === 0 ? null : subjectVersion(ix, asked.subject);
     const own = ix.answersOf(asked.id).filter((a) => a.role === 'note');
     const elsewhere = found
-      .filter((a) => a.questionId !== asked.id && version !== null && a.subjectVersion === version)
+      .filter((a) => a.questionId !== asked.id && stillHolds(ix, asked, a.subjectVersion))
       .map(toOpenQuestionAnswer);
     return [...own, ...elsewhere].sort((a, b) => a.seq - b.seq);
   };
@@ -315,7 +315,8 @@ function notesByQuestion(ix: OpenQuestionIndex): (asked: AskedQuestion) => OpenQ
  * The item that asks already what an agent's coded no-link or reported gap
  * asks, if any: looked up over the drafts once. By the gap's kind (S7):
  * - `unknown-call-target`, like a no-link coded `call-target`: the finding on
- *   the same call, else that no-link;
+ *   the same call, else that no-link; on a subprocess the `same-name-process`
+ *   item, unless a person said no to it, which leaves the gap open;
  * - `missing-partner` and `external-party-unclear`: the partner finding on the
  *   endpoint, else the pool its message flow ends at (also when the gap names
  *   the pool), as for a no-link coded `collaboration`, else that no-link; a
@@ -340,6 +341,7 @@ function askedAlready(
   const undocumented = new Map<string, Draft>();
   const isolated = new Map<string, Draft>();
   const copies = new Map<string, Draft>();
+  const sameName = new Map<string, Draft>();
   /** The no-link items by kind and subject. */
   const coded = new Map<string, Draft>();
   const put = (map: Map<string, Draft>, ref: string, d: Draft) => {
@@ -353,12 +355,7 @@ function askedAlready(
     )
       put(calls, d.subject.id, d);
     if (d.kind === 'message-partner-missing') put(partners, d.subject.id, d);
-    if (d.kind === 'black-box-partner') {
-      put(boxes, d.subject.id, d);
-      for (const ref of d.anchors.refs ?? []) {
-        for (const at of [ref, ix.anchorOf(ref)]) if (at !== undefined) put(boxes, at, d);
-      }
-    }
+    if (d.kind === 'black-box-partner') put(boxes, d.subject.id, d);
     if (d.kind === 'unlabelled-boundary') for (const ref of d.refs) put(unnamed, ref, d);
     if (
       d.kind === 'undocumented-process' ||
@@ -366,7 +363,19 @@ function askedAlready(
     )
       put(undocumented, d.subject.id, d);
     if (d.kind === 'isolated-process') put(isolated, d.subject.id, d);
+    if (d.kind === 'same-name-process' && !marked(ix, d)) put(sameName, d.subject.id, d);
     if (d.kind === 'duplicate-process-id') for (const ref of d.refs) put(copies, ref, d);
+  }
+  // At a box its own item asks, at the other ends of its flows the one that is still open: what is
+  // said there must not go with a box that has its answer.
+  const drawn = drafts.filter((d) => d.kind === 'black-box-partner');
+  for (const gone of [false, true]) {
+    for (const d of drawn) {
+      if (resolved(ix, d) !== gone) continue;
+      for (const ref of d.anchors.refs ?? []) {
+        for (const at of [ref, ix.anchorOf(ref)]) if (at !== undefined) put(boxes, at, d);
+      }
+    }
   }
   const has = (ref: string, kinds: readonly string[]): boolean =>
     ix.factsAt(ref).some((f) => kinds.includes(f.kind));
@@ -375,11 +384,11 @@ function askedAlready(
     const kind = d.source === 'no-link' ? d.kind : d.gap;
     switch (kind) {
       case 'call-target-unknown':
-        return calls.get(at);
+        return calls.get(at) ?? sameName.get(at);
       case 'external-partner':
         return boxes.get(at);
       case 'unknown-call-target':
-        return calls.get(at) ?? coded.get(`call-target-unknown ${at}`);
+        return calls.get(at) ?? sameName.get(at) ?? coded.get(`call-target-unknown ${at}`);
       case 'missing-partner':
       case 'external-party-unclear':
         return (

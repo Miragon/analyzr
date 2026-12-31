@@ -59,7 +59,9 @@ export function answerRole(a: {
 /**
  * A stored answer as the API shows it. One on an element, process or pool
  * from before answers kept their question enters no claim (M6 S7 step 1),
- * and says so: repeating it is `unchanged` and changes nothing about that.
+ * nor does one from before its subject had a fact (an empty subprocess, M6
+ * §3.12), and it says so: repeating it is `unchanged` and changes nothing
+ * about that.
  */
 export function toOpenQuestionAnswer(a: StoredOpenQuestionAnswer): OpenQuestionAnswer {
   return {
@@ -85,7 +87,9 @@ export function toOpenQuestionAnswer(a: StoredOpenQuestionAnswer): OpenQuestionA
             seq: a.withdrawal.seq,
             at: a.withdrawal.createdAt.toISOString(),
           },
-    ...(a.questionKind === null && (a.subjectType === 'ref' || a.subjectType === 'process')
+    ...((a.questionKind === null ||
+      (a.questionKind === 'same-name-process' && a.subjectVersion === null)) &&
+    (a.subjectType === 'ref' || a.subjectType === 'process')
       ? { beforeAgents: true as const }
       : {}),
   };

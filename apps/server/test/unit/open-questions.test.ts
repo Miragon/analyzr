@@ -108,6 +108,7 @@ import {
   assertionId,
   libraryInput,
   relationId,
+  withoutBoxes,
 } from '../support/open-questions.ts';
 import {
   A,
@@ -290,19 +291,17 @@ describe('the gap signals', () => {
       // The calls drawn as subprocesses without content keep the name of what they call.
       descriptive: { ...named, 'black-box-partner': 6, 'descriptive-model': 31 },
       pools: { ...named, 'black-box-partner': 50, 'descriptive-model': 31 },
-      tasks: { ...named, 'black-box-partner': 50, 'isolated-process': 2, 'descriptive-model': 31 },
+      tasks: { ...named, 'black-box-partner': 50, 'descriptive-model': 31 },
       'no-docs': {
         ...named,
         'black-box-partner': 50,
         'undocumented-process': 32,
-        'isolated-process': 2,
         'descriptive-model': 31,
       },
       // In people's own words no call and no pool is named exactly like a process.
       'own-words': {
         ...none,
         'black-box-partner': 38,
-        'isolated-process': 2,
         'descriptive-model': 31,
       },
     });
@@ -1545,12 +1544,6 @@ describe('the names of empty pools and subprocesses', () => {
     <bpmn:subProcess id="Sub" name="Packen"/>
   </bpmn:process>
 </bpmn:definitions>`;
-  const withoutBoxes = (input: OpenQuestionInput): OpenQuestionInput => ({
-    ...input,
-    projectFacts: {
-      models: input.projectFacts.models.map((m) => ({ ...m, emptyBoxes: null })),
-    },
-  });
   const labels = (input: OpenQuestionInput) =>
     new Map(
       openQuestions(input)
@@ -1617,8 +1610,10 @@ describe('the names of empty pools and subprocesses', () => {
       const [named, unread] = [input, withoutBoxes(input)].map((i) =>
         openQuestions(i).find((q) => q.kind === 'missing-info'),
       );
-      expect(named).toMatchObject({ text, subjectLabel: after });
-      expect(unread).toEqual({ ...named, subjectLabel: before });
+      expect(named).toMatchObject({ text: 'Was ist mit „Packen“ gemeint?', subjectLabel: after });
+      expect(unread).toMatchObject({ text, subjectLabel: before });
+      // With its name it is another question: what was asked about „Sub“ is not about „Packen“.
+      expect(unread?.id).not.toBe(named?.id);
     }
   });
 });
@@ -2359,7 +2354,7 @@ describe('where an answer lands (the use case on a stand-in transaction)', () =>
       [relation, placementItem, finding, pool].map((q) => [
         q.kind,
         q.text,
-        subjectVersion(index, q.subject),
+        subjectVersion(index, q),
       ]),
     ).toEqual(
       [1, 3, 4, 5].map((i) => {

@@ -231,16 +231,35 @@ export interface NewRevision extends Omit<RevisionRecord, 'createdAt'> {
   messageFlows: MessageFlowInfo[];
   /** As {@link Extracted.emptyBoxes}. */
   emptyBoxes: EmptyBox[] | null;
+  /**
+   * The hash of these facts ({@link AnalysisPort.factsHash}). `factsHash` is
+   * the one judgements on them name: the same, unless the model had one of
+   * them under another one before (`judgedHash`). `null`: stored facts that
+   * lack what the boxes say, which nobody has read yet.
+   */
+  boxedFactsHash: string | null;
   /** The extractor's warnings for these bytes, as stored (M6 S2a: messages cut, `[]` for none). */
   extractWarnings: ExtractWarning[];
 }
 
-/** A revision to read for its empty boxes. */
+/** A revision whose facts lack what its empty boxes say. */
 export interface UnreadBoxes {
   projectId: ProjectId;
   modelId: ModelId;
   modelKey: string;
   revisionId: RevisionId;
+  /** Its boxes, where the version that stored it read them; `null`: its bytes say. */
+  boxes: EmptyBox[] | null;
+}
+
+/** A stored revision's `facts_hash` and what it stands for ({@link RevisionRepo.namedFacts}). */
+export interface NamedFacts {
+  modelId: ModelId;
+  factsHash: string;
+  /** {@link NewRevision.boxedFactsHash}. */
+  boxedFactsHash: string | null;
+  contentHash: string;
+  factsVersion: string;
 }
 
 /** Facts of one revision, as stored. */
@@ -849,23 +868,34 @@ export interface RevisionRepo {
     id: RevisionId,
   ): Promise<RevisionFactsRecord | null>;
   /**
-   * The revisions of all projects the server works with that were stored
-   * before it read their empty boxes (M6 §3.12): the heads of live models
-   * and, for an amended head, its uploaded revision. By project and model key.
+   * The revisions of all projects the server works with whose facts lack
+   * what their empty boxes say (M6 §3.12): the heads of live models and, for
+   * an amended head, its uploaded revision. By project and model key.
    */
   unreadBoxes(): Promise<UnreadBoxes[]>;
   /**
-   * Stores the empty boxes read from a revision's bytes, for every revision
-   * of its model with these bytes that has none: a withdrawal of the last
-   * amendment since then has made another head of the uploaded bytes. `false`
-   * where all have some already. The one write to a stored revision: it adds
-   * what the bytes say, and nothing hashed or judged rests on it.
+   * Adds to a stored revision what its bytes say of its empty boxes, the one
+   * write to a stored revision: the boxes, and its facts with them
+   * (`AnalysisPort.withEmptyBoxes`: new `subprocess` facts, and the
+   * attributes of its message flows; any other fact stays as it is), whose
+   * hash is `boxedFactsHash`. Its `facts_hash` stays, and with it everything
+   * that rests on these facts. For every revision of its model with these
+   * bytes and the facts it had: a withdrawal of the last amendment since
+   * then has made another head of the uploaded bytes. `false` where none
+   * lacks them any more.
    */
-  setEmptyBoxes(
+  addBoxes(
     projectId: ProjectId,
     id: RevisionId,
-    emptyBoxes: readonly EmptyBox[],
+    boxes: readonly EmptyBox[],
+    facts: readonly Fact[],
+    boxedFactsHash: string,
   ): Promise<boolean>;
+  /**
+   * What the `facts_hash` of each revision of these models stands for, the
+   * oldest first: `judgedHash` names the facts of a new head by them.
+   */
+  namedFacts(projectId: ProjectId, modelIds: readonly ModelId[]): Promise<NamedFacts[]>;
   maxRev(projectId: ProjectId, modelId: ModelId): Promise<number>;
   /**
    * The `content_hash` of every amended revision of the model (`source.kind`
@@ -907,8 +937,18 @@ export interface RevisionRepo {
    * warnings are missing. By model key.
    */
   headWarnings(projectId: ProjectId): Promise<Map<string, ExtractWarning[]>>;
-  /** `facts_hash` of the head revision of every live model, by model key. */
+  /**
+   * `facts_hash` of the head revision of every live model, by model key: what
+   * judgements rest on. What the heads hold is {@link heldHashes}.
+   */
   headHashes(projectId: ProjectId): Promise<Map<string, string>>;
+  /**
+   * The hash of the facts the head revision of every live model holds, by
+   * model key: `boxed_facts_hash`, or `facts_hash` while nobody has read its
+   * boxes. The same facts have the same one in every model and project, as a
+   * landscape version needs ({@link headLandscapeVersion}).
+   */
+  heldHashes(projectId: ProjectId): Promise<Map<string, string>>;
   /** `facts_hash` and seq of the head revision of every live model, by model key. */
   heads(projectId: ProjectId): Promise<Map<string, { factsHash: string; seq: number }>>;
   /**
@@ -1787,6 +1827,11 @@ export interface AnalysisPort {
    */
   readonly factsVersion: string;
   factsHash(facts: readonly Fact[]): string;
+  /**
+   * Stored facts with what the model's empty boxes add to them, as
+   * {@link extract} adds it: for a model stored before the facts had it.
+   */
+  withEmptyBoxes(modelKey: string, facts: readonly Fact[], boxes: readonly EmptyBox[]): Fact[];
   runRules(projectFacts: ProjectFacts): RuleOutput;
   /**
    * The candidate pass over a landscape version (owner decision 36, „Budget
@@ -1900,8 +1945,9 @@ export type CandidatePassOutcome =
 
 /**
  * A landscape version's name for {@link AnalysisPort.candidatePass}: the
- * sorted `modelKey=factsHash` of its models, whatever their order; `null`
- * where a model's hash is unknown.
+ * sorted `modelKey=hash` of its models, whatever their order, each with the
+ * hash of the facts it holds ({@link RevisionRepo.heldHashes}), never the one
+ * its judgements name; `null` where a model's hash is unknown.
  */
 export function landscapeVersion(
   models: Iterable<string>,
@@ -1916,8 +1962,12 @@ export function landscapeVersion(
   return parts.sort().join('\n');
 }
 
-/** {@link landscapeVersion} of a project's head: every live model with its head's facts hash. */
-export function headLandscapeVersion(hashes: ReadonlyMap<string, string>): string {
+/** {@link landscapeVersion} of a project's head: every live model with the facts its head holds. */
+export async function headLandscapeVersion(
+  tx: { revisions: Pick<RevisionRepo, 'heldHashes'> },
+  projectId: ProjectId,
+): Promise<string> {
+  const hashes = await tx.revisions.heldHashes(projectId);
   return landscapeVersion(hashes.keys(), hashes) ?? '';
 }
 

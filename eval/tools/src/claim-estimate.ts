@@ -6,7 +6,7 @@
 // `lexical` within the claim's pair bounds, `CLAIM_PAIRS`, `CLAIM_PAIR_BYTES`,
 // `claimPairItems` and `claimPairQuota` as the server's `claimPairs` reads
 // them, owner decision 36, „Kappen, Rest als Befund“, the rule tier's
-// proposed and held relations first, blind review 14; the `compatible` ones
+// proposed and held relations first, blind review 14, hinted ends last; the `compatible` ones
 // all but a relation's pair beyond the bound), the partner endpoints and
 // processes they name, the rule tier's relations touching the model (source
 // `rule`, endpoints `ok`; not those the bound leaves out), the visible
@@ -47,7 +47,9 @@ import {
   claimBoundFinding,
   claimPairItems,
   claimPairQuota,
+  claimPairTier,
   generateCandidates,
+  hintedPairs,
   type ClaimPair,
   type PairCost,
   type RuleResult,
@@ -108,17 +110,20 @@ function docOf(f: Fact): { doc?: string } {
 }
 
 function compactFact(f: Fact): ClaimFact {
-  const { sourceRef, targetRef } = f.attrs;
+  const { sourceRef, targetRef, sourcePool, targetPool } = f.attrs;
   return {
     ref: f.ref,
     kind: f.kind,
     ...(f.eventDef === null ? {} : { eventDef: f.eventDef }),
     label: f.label,
-    ...(f.keyRaw === '' || f.keyRaw === f.label ? {} : { key: f.keyRaw }),
+    // A call without one has no target.
+    ...(f.keyRaw === '' || (f.keyRaw === f.label && f.kind !== 'call') ? {} : { key: f.keyRaw }),
     ...(f.scope === 'process' ? {} : { scope: f.scope }),
     ...(f.processId === null ? {} : { process: f.processId }),
     ...(f.kind === 'message_flow' && sourceRef !== undefined ? { from: sourceRef } : {}),
     ...(f.kind === 'message_flow' && targetRef !== undefined ? { to: targetRef } : {}),
+    ...(sourcePool === undefined ? {} : { fromPool: sourcePool }),
+    ...(targetPool === undefined ? {} : { toPool: targetPool }),
     ...docOf(f),
   };
 }
@@ -138,11 +143,19 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   const own = projectFacts.models.find((m) => m.modelKey === modelKey);
   const factsByRef = new Map<string, Fact[]>();
   const processNames = new Map<string, string | null>();
+  /** The pools without a process each element's message flows join. */
+  const pools = new Map<string, Set<string>>();
+  const talks = (ref: string | undefined, pool: string | undefined): void => {
+    if (ref === undefined || pool === undefined) return;
+    pools.set(ref, (pools.get(ref) ?? new Set<string>()).add(pool));
+  };
   for (const m of projectFacts.models) {
     for (const f of m.facts) {
       const list = factsByRef.get(f.ref) ?? [];
       list.push(f);
       factsByRef.set(f.ref, list);
+      talks(f.attrs.sourceRef, f.attrs.targetPool);
+      talks(f.attrs.targetRef, f.attrs.sourcePool);
     }
     for (const p of m.processes) processNames.set(p.ref, p.name ?? p.participantName);
   }
@@ -162,6 +175,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
       ...(c.scope === undefined ? {} : { scope: c.scope }),
       process: processRef as ClaimEndpoint['process'],
       ...(processName ? { processName } : {}),
+      ...(pools.has(ref) ? { pools: [...(pools.get(ref) ?? [])].sort(compareStrings) } : {}),
       ...(c.doc === undefined ? {} : { doc: c.doc }),
     };
   };
@@ -205,6 +219,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   // tier, the proposed and held ones; they count into the bound first.
   const touching = (r: { from: string; to: string }): boolean => r.from.startsWith(prefix) || r.to.startsWith(prefix);
   const assigned = rules.relations.filter((r) => ASSIGNED.has(r.status) && touching(r));
+  const hinted = hintedPairs(projectFacts);
   const quota = claimPairQuota(
     claimPairItems(
       all.filter((c) => c.basis !== 'compatible'),
@@ -213,7 +228,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     modelKey,
     cost,
     PAIR_BUDGET,
-    (p) => p.relation,
+    claimPairTier(hinted),
   );
   const beyond = new Set(quota.beyond.map(pairKeyOf));
   const candidates: ClaimCandidate[] = all
@@ -248,7 +263,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   const processRefs = [...new Set(Object.values(partners).map((p) => p.process))];
   for (const ref of processRefs.sort(compareStrings)) partnerProcesses[ref] = processEntry(ref);
 
-  const bound = claimBoundFinding(quota, modelKey, PAIR_BUDGET);
+  const bound = claimBoundFinding(quota, modelKey, PAIR_BUDGET, hinted);
   // A name-fan-out with the model's own refs only, as the server's claim input (owner decision 35).
   const findings = [...visibleRuleFindings(rules.findings, rules.relations), ...(bound === null ? [] : [bound])]
     .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))

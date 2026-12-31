@@ -1,15 +1,17 @@
 // The candidates of the corpus landscapes, pinned by digest to those of the
 // unbounded generation (29628bc, before owner decision 36): the whole-project
 // candidates, each focus model's own of a basis other than `compatible` from
-// the same pass, and each focus model's candidates. The holdout is compared by
-// digest only, so a failure shows no ref of it (AGENTS.md "Holdout hygiene").
+// the same pass, and each focus model's candidates. Only pairs both of whose
+// ends the models state: those of the inferred ends (M6 §3.12) came later and
+// must leave these as they were. The holdout is compared by digest only, so a
+// failure shows no ref of it (AGENTS.md "Holdout hygiene").
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FACTS_VERSION, extractFacts } from '@analyzr/bpmn-facts';
-import type { ProjectFacts } from '@analyzr/contracts';
+import type { Candidate, ProjectFacts } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { generateCandidates, projectCandidates } from '../src/index.ts';
@@ -35,11 +37,19 @@ async function corpusFacts(name: string): Promise<ProjectFacts> {
 }
 
 function digest(facts: ProjectFacts): string {
-  const all = generateCandidates(facts);
-  const { byFocus } = projectCandidates(facts);
-  const own = facts.models.map((m) => [m.modelKey, generateCandidates(facts, m.modelKey)]);
+  const inferred = new Set(
+    facts.models
+      .flatMap((m) => m.facts)
+      .filter((f) => f.kind === 'task' || f.kind === 'subprocess')
+      .map((f) => f.ref),
+  );
+  const stated = (list: readonly Candidate[]) =>
+    list.filter((c) => !inferred.has(c.from) && !inferred.has(c.to));
+  const all = stated(generateCandidates(facts));
+  const byFocus = [...projectCandidates(facts).byFocus].map(([key, list]) => [key, stated(list)]);
+  const own = facts.models.map((m) => [m.modelKey, stated(generateCandidates(facts, m.modelKey))]);
   return createHash('sha256')
-    .update(JSON.stringify([all, [...byFocus], own]))
+    .update(JSON.stringify([all, byFocus, own]))
     .digest('hex');
 }
 

@@ -7,12 +7,14 @@
  * item with its notes and marks, and a gap of another kind on the subject is
  * another question. Pure.
  */
-import type { GapKind, TypedPair } from '@analyzr/contracts';
+import type { GapKind, OpenQuestionSubject, TypedPair } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
 import { pairKey } from '../judgements.ts';
 import type { StoredNoLink } from '../ports.ts';
-import type { Draft, OpenQuestionIndex } from './model.ts';
+import { stillHolds } from '../subject-answers.ts';
+import type { AskedQuestion } from './answers.ts';
+import { openQuestionId, type Draft, type OpenQuestionIndex } from './model.ts';
 import { linkedPair, noLinkCode } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -41,7 +43,10 @@ function boxQuestion(kind: GapKind, model: string): string {
 
 /** The question of a gap kind at its subject (German, from code). */
 function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): string {
-  if (ix.isBlackBox(subject)) return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
+  const subprocess = ix.subprocessAt(subject) !== undefined;
+  if (!subprocess && ix.isBlackBox(subject)) {
+    return boxQuestion(kind, quoteDe(ix.modelTitle(ix.modelOf(subject))));
+  }
   const name = quoteDe(ix.nameInText(subject));
   const process = ix.processes.get(subject);
   switch (kind) {
@@ -56,7 +61,9 @@ function gapQuestion(ix: OpenQuestionIndex, subject: string, kind: GapKind): str
     case 'unknown-trigger':
       return process ? `Was startet ${name}?` : `Was löst ${name} aus?`;
     case 'unknown-call-target':
-      return `Welchen Prozess ruft ${name} auf?`;
+      return subprocess
+        ? `Für welchen Prozess steht der Teilprozess ${name}?`
+        : `Welchen Prozess ruft ${name} auf?`;
     case 'external-party-unclear':
       return `Ist der Partner von ${name} extern, oder fehlt sein Modell?`;
     case 'missing-documentation':
@@ -76,20 +83,43 @@ export const subjectLabel = (ix: OpenQuestionIndex, ref: string): string =>
     ? `${ix.boxName(ref)} in ${quoteDe(ix.boxPlace(ref) ?? ix.modelTitle(ix.modelOf(ref)))}`
     : quoteDe(ix.elementName(ref));
 
+/**
+ * A gap at an empty subprocess had another id before that was a fact
+ * (M6 §3.12). The question is the same, so it keeps that id while an answer
+ * given under it holds, and otherwise takes what is sent to it as a merged
+ * question. That shows a note nothing dates (a subprocess listed in a lane had
+ * no version to keep), but not one on what was drawn differently then.
+ */
+function formerQuestion(
+  ix: OpenQuestionIndex,
+  gap: GapKind,
+  asked: Omit<AskedQuestion, 'id'>,
+): Pick<Draft, 'id' | 'merged'> {
+  const { subject } = asked;
+  if (ix.subprocessAt(subject.id) === undefined) return {};
+  const id = openQuestionId('missing-info', subject, `gap:${gap}|${ix.factVersion([subject.id])}`);
+  const dated = ix.input.answers.filter((a) => a.questionId === id && a.subjectVersion !== null);
+  if (dated.some((a) => stillHolds(ix, asked, a.subjectVersion))) return { id };
+  return dated.length > 0 ? {} : { merged: [{ ...asked, id }] };
+}
+
 /** One question per reported gap; which of them an existing item asks already, the read model decides. */
 export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
   return [...ix.gapAt.values()].map((gap): Draft => {
     const ref = gap.subject;
     const process = ix.processes.has(ref);
+    const subject: OpenQuestionSubject = { type: process ? 'process' : 'ref', id: ref };
+    const text = gapQuestion(ix, ref, gap.kind);
     return {
       kind: 'missing-info',
       source: 'gap',
       gap: gap.kind,
-      subject: { type: process ? 'process' : 'ref', id: ref },
+      subject,
+      ...formerQuestion(ix, gap.kind, { kind: 'missing-info', text, subject }),
       subjectLabel: subjectLabel(ix, ref),
-      version: `gap:${gap.kind}|${ix.factVersion([ref])}`,
+      version: `gap:${gap.kind}|${ix.elementVersion(ref)}`,
       modelKeys: [gap.modelKey],
-      text: gapQuestion(ix, ref, gap.kind),
+      text,
       detail: gap.text,
       refs: [ref],
       raisedBy: { sourceKind: 'agent', handle: gap.handle, seq: gap.seq },
@@ -119,8 +149,8 @@ function stillAsked(ix: OpenQuestionIndex, pair: TypedPair): boolean {
   return (
     !ix.settled.has(pairKey(pair)) &&
     !linkedPair(ix, pair) &&
-    ix.factsAt(pair.from).length > 0 &&
-    ix.factsAt(pair.to).length > 0 &&
+    ix.isElement(pair.from) &&
+    ix.isElement(pair.to) &&
     !(ix.relationsAt.get(pair.from) ?? []).some(
       (r) =>
         r.status === 'held' &&
@@ -156,7 +186,7 @@ export function missingInfoQuestions(ix: OpenQuestionIndex): Draft[] {
       source: 'no-link',
       subject: { type: 'ref', id: subject },
       subjectLabel: quoteDe(ix.elementName(subject)),
-      version: `no-link|${ix.factVersion([subject])}`,
+      version: `no-link|${ix.elementVersion(subject)}`,
       modelKeys: refs.map((r) => ix.modelOf(r)),
       text:
         listed.length === 1

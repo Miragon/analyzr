@@ -17,7 +17,11 @@
  * rows' placement change: the same history with `ANALYZE relation` in
  * between leaves the same end state, and the digest was taken once more
  * (`a83c10ba…` before; only the order of two withdrawals and of four
- * endpoint changes moved, with the withdrawals' seqs).
+ * endpoint changes moved, with the withdrawals' seqs). M6 §3.12 made a
+ * subprocess without content a fact and gave message flows the names of the
+ * pools without a process they join (`3527a02d…` before; only the
+ * `factsHash` of 14 `model.revised` events moved, no relation, assertion or
+ * finding).
  */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -31,8 +35,8 @@ import { startTestApp, type TestApp } from '../support/app.ts';
 import { corpusFiles, importAll } from '../support/corpus.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
 
-/** The digest of the seeded history's end state since the recompute plans in natural key order. */
-const GOLDEN = '3527a02d37325169f9a3803c126ff3df79ab90e30efe43f835ac68f340a2432d';
+/** The digest of the seeded history's end state since the facts know empty boxes. */
+const GOLDEN = '5d03e60bffca251a893bf9b954396845fd8b805b2f9244e4e3c1ef610776f73a';
 
 const P = 'golden';
 

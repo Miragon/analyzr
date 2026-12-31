@@ -14,6 +14,10 @@
  * - **ask**, i.e. propose with a question for the reviewer, when
  *   `askAt ≤ score < proposeAt` (default 0.5): the borderline cases, such
  *   as near-miss labels or a call target defined in two models (score 0.5);
+ *   and, whatever the score, where the models only hint at the link (a
+ *   subprocess without content, a task that talks to a pool, a call without a
+ *   target): the server takes those as a question at
+ *   {@link MAX_HINTED_CONFIDENCE} or less only;
  * - **no-link** for `key`, `rule` and `lexical` candidates below `askAt`:
  *   judged and found unrelated, recorded in `noLinks`;
  * - **no-link** too, whatever the score, for a pair with an end a person
@@ -43,6 +47,7 @@
  * id: under one id the same input always gives the same pairs.
  */
 import {
+  MAX_HINTED_CONFIDENCE,
   MAX_QUESTION_CHARS,
   MAX_RATIONALE_CHARS,
   MAX_SUBMISSION_NO_LINKS,
@@ -121,7 +126,10 @@ interface EndpointInfo {
   kind: FactKind;
   eventDef: string | null;
   label: string;
-  /** Matching key (message or signal name, `calledElement`, process id) if it differs from the label. */
+  /**
+   * Matching key (message or signal name, `calledElement`, process id) if it
+   * differs from the label; of a call whenever it has a target.
+   */
   key: string | null;
   modelKey: string;
   processName: string | null;
@@ -140,6 +148,7 @@ const KIND_TEXT: Readonly<Record<FactKind, string>> = {
   message_flow: 'message flow',
   lane: 'lane',
   task: 'task',
+  subprocess: 'subprocess without content',
 };
 
 const pairKey = (type: string, from: string, to: string) => `${type}|${from}|${to}`;
@@ -235,8 +244,26 @@ function basisPhrase(
   return `Compatible endpoints with little lexical overlap (score ${s})`;
 }
 
-function questionFor(type: LinkType, score: number, from: EndpointInfo, to: EndpointInfo): string {
+/** Whether the models only hint at a link of these ends (procedure §8.11). */
+const isHinted = (type: LinkType, from: EndpointInfo, to: EndpointInfo): boolean =>
+  from.kind === 'subprocess' ||
+  from.kind === 'task' ||
+  to.kind === 'task' ||
+  (type === 'call' && from.key === null);
+
+function questionFor(
+  type: LinkType,
+  score: number,
+  from: EndpointInfo,
+  to: EndpointInfo,
+  hinted: boolean,
+): string {
   const s = fmt(score);
+  if (hinted) {
+    return type === 'call'
+      ? `Does "${from.label}" in ${from.modelKey} stand for the process "${to.processName ?? to.label}" (${to.ref})? The model names no target (score ${s}).`
+      : `Do "${from.label}" (${from.modelKey}) and "${to.label}" (${to.modelKey}) hand over the same message? A model shows only a pool on the other side (score ${s}).`;
+  }
   if (type === 'call') {
     return `Is "${to.processName ?? to.label}" (${to.ref}) the process that the call "${from.label}" in ${from.modelKey} starts? The target is not unique (score ${s}).`;
   }
@@ -299,7 +326,8 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
   const noLinks: Array<NoLink & { score: number }> = [];
   const seen = new Set<string>();
 
-  for (const [type, from, to, basis, score] of input.candidates) {
+  for (const candidate of input.candidates) {
+    const [type, from, to, basis, score] = candidate;
     const key = pairKey(type, from, to);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -312,13 +340,15 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
     else if (score < askAt && basis === 'compatible' && !again.has(key)) verdict = 'not-judged';
     else if (outside.has(from) || outside.has(to) || score < askAt) verdict = 'no-link';
     else verdict = score >= proposeAt ? 'propose' : 'ask';
+    const kinds = RELATION_ENDPOINT_KINDS[type];
+    const a = endpoint(from, kinds.from);
+    const b = endpoint(to, kinds.to);
+    const hinted = isHinted(type, a, b);
+    if (verdict === 'propose' && hinted) verdict = 'ask';
     counts[verdict]++;
     judgements.push({ type, from, to, basis, score, verdict });
 
     if (verdict !== 'propose' && verdict !== 'ask' && verdict !== 'no-link') continue;
-    const kinds = RELATION_ENDPOINT_KINDS[type];
-    const a = endpoint(from, kinds.from);
-    const b = endpoint(to, kinds.to);
     if (verdict === 'no-link') {
       const marked = [a, b].find((e) => outside.has(e.ref));
       noLinks.push({
@@ -335,7 +365,8 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
       continue;
     }
     const parts = [`${basisPhrase(type, basis, score, a, b)}: ${describe(a)} → ${describe(b)}.`];
-    if (verdict === 'ask')
+    if (hinted) parts.push('The model only hints at this link, so a person decides it.');
+    else if (verdict === 'ask')
       parts.push(`Borderline: below the proposal threshold ${fmt(proposeAt)}.`);
     if (rel?.status === 'rejected') {
       parts.push('An endpoint changed since a reviewer rejected this pair, so it is judged again.');
@@ -344,10 +375,11 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
       type,
       from,
       to,
-      confidence: round2(score),
+      confidence: round2(hinted ? Math.min(score, MAX_HINTED_CONFIDENCE) : score),
       rationale: clip(parts.join(' '), MAX_RATIONALE_CHARS),
       evidence: [from, to],
-      question: verdict === 'ask' ? clip(questionFor(type, score, a, b), MAX_QUESTION_CHARS) : null,
+      question:
+        verdict === 'ask' ? clip(questionFor(type, score, a, b, hinted), MAX_QUESTION_CHARS) : null,
       score,
     });
   }

@@ -7,6 +7,7 @@ import {
   factFingerprint,
   factsHash,
   normalizeKey,
+  withEmptyBoxes,
 } from '../src/index.ts';
 
 import {
@@ -981,7 +982,7 @@ describe('empty boxes', () => {
     });
   });
 
-  it('adds no fact and no warning, and changes no facts hash', async () => {
+  it('adds a fact per subprocess and the pool names to its message flows, and nothing else', async () => {
     const long = 'x'.repeat(5_000);
     const xml = (named: boolean): string =>
       definitions(
@@ -1002,9 +1003,62 @@ describe('empty boxes', () => {
       [200, undefined],
     ]);
     expect(bare.emptyBoxes).toEqual([]);
-    expect({ ...named, emptyBoxes: [] }).toEqual(bare);
     expect(named.warnings).toEqual([]);
-    expect(factsHash(named.facts)).toBe(factsHash(bare.facts));
+    const cut = named.emptyBoxes[0]?.name;
+    const [subprocess] = named.facts.filter((f) => f.kind === 'subprocess');
+    expect(subprocess).toMatchObject({
+      ref: 'test/model#Sub_1',
+      processId: 'Process_1',
+      label: cut,
+      keyRaw: cut,
+      scope: 'process',
+      eventDef: null,
+      attrs: { elementType: 'bpmn:SubProcess' },
+    });
+    const flow = named.facts.find((f) => f.kind === 'message_flow');
+    expect([flow?.attrs.sourcePool, flow?.attrs.targetPool]).toEqual([cut, undefined]);
+    // Without them it is the same model, its flow under the same fingerprint.
+    const without = named.facts
+      .filter((f) => f.kind !== 'subprocess')
+      .map(({ attrs: { sourcePool: _, ...attrs }, ...f }) => ({ ...f, attrs }));
+    expect({ ...named, facts: without, emptyBoxes: [] }).toEqual(bare);
+    expect(factsHash(without)).toBe(factsHash(bare.facts));
+    expect(factsHash(named.facts)).not.toBe(factsHash(bare.facts));
+  });
+
+  it('adds the same facts to stored ones, once, and leaves facts without boxes alone', async () => {
+    const r = await extract(
+      definitions(
+        'none',
+        `<bpmn:collaboration id="Collaboration_1">
+           ${pool('id="Pool_Kunde" name="Kunde"')}
+           ${pool('id="Pool_Eigen" name="Vertrieb" processRef="Process_1"')}
+           <bpmn:messageFlow id="Flow_Hin" sourceRef="Task_1" targetRef="Pool_Kunde" />
+           <bpmn:messageFlow id="Flow_Her" sourceRef="Pool_Kunde" targetRef="Task_1" />
+         </bpmn:collaboration>
+         ${process(
+           `<bpmn:task id="Task_1" name="Prüfen" />
+            <bpmn:subProcess id="Sub_1" name="Mahnung">${doc('Siehe Mahnwesen.')}</bpmn:subProcess>`,
+         )}`,
+      ),
+    );
+    const stored = r.facts
+      .filter((f) => f.kind !== 'subprocess')
+      .map(({ attrs: { sourcePool: _s, targetPool: _t, ...attrs }, ...f }) => ({ ...f, attrs }));
+    expect(withEmptyBoxes('test/model', stored, r.emptyBoxes)).toEqual(r.facts);
+    expect(withEmptyBoxes('test/model', r.facts, r.emptyBoxes)).toEqual(r.facts);
+    expect(withEmptyBoxes('test/model', stored, [])).toEqual(stored);
+    expect(r.facts.find((f) => f.kind === 'subprocess')?.attrs.documentation).toBe(
+      'Siehe Mahnwesen.',
+    );
+    expect(
+      r.facts
+        .filter((f) => f.kind === 'message_flow')
+        .map((f) => [f.elementId, f.attrs.sourcePool, f.attrs.targetPool]),
+    ).toEqual([
+      ['Flow_Her', 'Kunde', undefined],
+      ['Flow_Hin', undefined, 'Kunde'],
+    ]);
   });
 
   it('leaves out the subprocesses of a render of analyzr-spec, not its pools', async () => {
@@ -1058,7 +1112,7 @@ describe('lane', () => {
 
 describe('task', () => {
   it.each(['c7', 'c8'] as const)(
-    '%s: every plain task type is a task fact; gateways and subprocesses are none',
+    '%s: every plain task type is a task fact, an empty subprocess one of its own; gateways are none',
     async (engine) => {
       const r = await extract(
         model(
@@ -1085,6 +1139,7 @@ describe('task', () => {
         ['task', 'Task_Script', 'bpmn:ScriptTask', 'summe bilden'],
         ['task', 'Task_Service', 'bpmn:ServiceTask', 'bonitaet abfragen'],
         ['task', 'Task_User', 'bpmn:UserTask', 'antrag pruefen'],
+        ['subprocess', 'Sub_Empty', 'bpmn:SubProcess', 'leer'],
       ]);
     },
   );

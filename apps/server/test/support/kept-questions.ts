@@ -3,7 +3,7 @@
  * computed from the head facts, for the integration tests of every way to
  * answer.
  */
-import type { OpenQuestion, OpenQuestionSubject } from '@analyzr/contracts';
+import type { OpenQuestion } from '@analyzr/contracts';
 import { sql } from 'drizzle-orm';
 
 import type { Db } from '../../src/db/client.ts';
@@ -34,14 +34,14 @@ export async function keptQuestions(db: Db, projectKey: string): Promise<KeptQue
 export async function headSubjectVersion(
   db: Db,
   projectKey: string,
-  subject: OpenQuestionSubject,
+  asked: Pick<OpenQuestion, 'kind' | 'subject'>,
 ): Promise<string | null> {
   const empty = await libraryInput([]);
   return createStore(db).read(async (tx) => {
     const project = await tx.projects.findByRef(projectKey);
     if (!project) throw new Error(`no project ${projectKey}`);
     const projectFacts = await tx.facts.headProjectFacts(project.id);
-    return subjectVersion(new OpenQuestionIndex({ ...empty, projectFacts }), subject);
+    return subjectVersion(new OpenQuestionIndex({ ...empty, projectFacts }), asked);
   });
 }
 
@@ -55,6 +55,6 @@ export async function keptOf(
     question_id: item.id,
     question_kind: item.kind,
     question_text: item.text,
-    subject_version: await headSubjectVersion(db, projectKey, item.subject),
+    subject_version: await headSubjectVersion(db, projectKey, item),
   };
 }

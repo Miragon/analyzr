@@ -91,6 +91,7 @@ import {
   amendedSource,
   contentHash,
   derivedCallRulesFor,
+  judgedHash,
   rulesPrincipalOf,
   storeHead,
 } from '../ingest.ts';
@@ -208,7 +209,7 @@ interface Loaded extends LoadedBase {
  */
 async function storedExtracted(
   tx: Tx,
-  analysis: Pick<AnalysisPort, 'factsVersion'>,
+  analysis: Pick<AnalysisPort, 'factsVersion' | 'withEmptyBoxes'>,
   projectId: ProjectId,
   modelId: ModelId,
   revisionId: RevisionId,
@@ -221,7 +222,8 @@ async function storedExtracted(
     factsVersion: stored.factsVersion,
     engine: revision.engine,
     processes: stored.processes,
-    facts: stored.facts,
+    // Boxes a server read, whose facts may still lack what they say (`readEmptyBoxes`).
+    facts: analysis.withEmptyBoxes(stored.modelKey, stored.facts, stored.emptyBoxes ?? []),
     messageFlows: stored.messageFlows,
     emptyBoxes: stored.emptyBoxes,
     warnings: (await tx.revisions.warnings(projectId, modelId, revisionId)) ?? [],
@@ -490,7 +492,13 @@ export function amendmentUseCases(deps: AmendmentDeps) {
   ): Promise<AmendmentCost> {
     if (!derivation) return { factsChange: false, pairsToRejudge: 0, taskClaimed: false };
     const projectId = project.id;
-    const factsHash = deps.analysis.factsHash(derivation.extracted.facts);
+    const hash = deps.analysis.factsHash(derivation.extracted.facts);
+    const named = await tx.revisions.namedFacts(projectId, [l.model.id]);
+    const factsHash = judgedHash(named, l.model.id, {
+      hash,
+      contentHash: contentHash(derivation.xml),
+      factsVersion: derivation.extracted.factsVersion,
+    });
     const factsChange = factsHash !== l.head.factsHash;
     const open = await tx.tasks.latest(projectId, l.model.id, ['queued', 'claimed']);
     // Only the cancellation matters here, which never depends on the done task.
@@ -570,7 +578,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     };
     // The new head is a landscape version of its own (owner decision 36), its pass computed once:
     // kept, or after this transaction.
-    const version = passVersion(deps, afterFacts, after);
+    const held = new Map(await tx.revisions.heldHashes(projectId)).set(l.model.key, hash);
+    const version = passVersion(deps, afterFacts, held);
     const kept = deps.analysis.cachedCandidatePass(version);
     if (kept !== undefined) return finish(kept);
     const provisional = finish({ ok: false, reason: 'server-busy' });

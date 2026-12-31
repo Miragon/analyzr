@@ -173,6 +173,38 @@ export function task(elementId: string, label: string, init: FactInit = {}) {
   return build('task', elementId, { label, ...init }, { attrs: { elementType: 'bpmn:Task' } });
 }
 
+/** A subprocess without content. */
+export function subprocess(elementId: string, label: string, init: FactInit = {}) {
+  return build(
+    'subprocess',
+    elementId,
+    { label, ...init },
+    { attrs: { elementType: 'bpmn:SubProcess' } },
+  );
+}
+
+/** A message flow's fact: the ids at its ends, and the names of the pools without a process there. */
+export function flow(
+  elementId: string,
+  at: { from?: string; to?: string; fromPool?: string; toPool?: string },
+) {
+  return (modelKey: string, defaultProcess: string): Fact =>
+    build(
+      'message_flow',
+      elementId,
+      { processId: null },
+      {
+        attrs: {
+          elementType: 'bpmn:MessageFlow',
+          ...(at.from === undefined ? {} : { sourceRef: `${modelKey}#${at.from}` }),
+          ...(at.to === undefined ? {} : { targetRef: `${modelKey}#${at.to}` }),
+          ...(at.fromPool === undefined ? {} : { sourcePool: at.fromPool }),
+          ...(at.toPool === undefined ? {} : { targetPool: at.toPool }),
+        },
+      },
+    )(modelKey, defaultProcess);
+}
+
 /** A model with its process facts, the given facts and message flows (ids, not refs). */
 export function model(modelKey: string, init: ModelInit): ModelFacts {
   const [first] = init.processes;

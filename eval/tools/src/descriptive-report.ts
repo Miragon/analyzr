@@ -81,7 +81,7 @@ export const ASSUMPTIONS: readonly string[] = [
 /** What facts v1 makes of the variants, apart from tool behaviour (gaps for a later facts version). */
 export const FACTS_EFFECTS: readonly string[] = [
   'engine-stripped copies a C8 FEEL call target (`=expr`) verbatim into `calledElement`. Without an engine, facts v1 treats only a JUEL expression there as dynamic, so such a call counts as a static target: an unresolved call instead of a dynamic one. The shift of unresolved-call and dynamic-call in engine-stripped is this facts gap, not tool behaviour; `descriptive.test.ts` pins it until a facts version fixes it.',
-  'Facts v1 makes no relation endpoint of a collapsed subprocess (descriptive: no call relations left), of a task with a message flow (tasks: the message endpoints it converts are gone) or of a black-box pool.',
+  'A collapsed subprocess (from descriptive on) and a task with a message flow to a pool (from tasks on) state no call and no message: no rule relation and no finding comes from them, and the columns of endpoints leave them out. Since M6 §3.12 step 4 candidates pair them as ends a model only hints at, so their pairs count among the candidates and the pairs covered. A black-box pool is never an end itself.',
   'A message flow to a black-box pool answers its throw or catch: from pools on, no dangling-throw or unmatched-catch is computed for it, while candidates still pair it (only the exact pair a flow connects in one file is excluded).',
 ];
 

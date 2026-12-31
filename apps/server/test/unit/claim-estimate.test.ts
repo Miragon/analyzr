@@ -141,6 +141,31 @@ describe('the claim estimate of eval:descriptive', () => {
     expect(Math.max(...[...estimates.values()].map(claimBytes))).toBeLessThan(100 * 1024);
   }, 30_000);
 
+  it('leaves the key out of a call only where it has no target, whatever its label', async () => {
+    const call = (id: string, name: string, target?: string) =>
+      `<bpmn:callActivity id="${id}" name="${name}"${target === undefined ? '' : ` calledElement="${target}"`}/>`;
+    const calls = [call('Same', 'Mahnung', 'Mahnung'), call('Other', 'Mahnen', 'Mahnung')];
+    const files = [
+      fanModel('a/rechnung', 3, (i) => [...calls, call('None', 'Mahnung')][i] ?? ''),
+      fanModel('b/bestellung', 1, (i) => throwEvent(i).replace(' id=', ' name="Bestellung" id=')),
+    ];
+    const { estimates } = await compareClaims(files);
+    const facts = estimates.get('a/rechnung')?.facts ?? [];
+    expect(facts.filter((f) => f.kind === 'call').map((f) => [f.ref.split('#')[1], f.key])).toEqual(
+      [
+        ['None', undefined],
+        ['Other', 'Mahnung'],
+        ['Same', 'Mahnung'],
+      ],
+    );
+    // Of a message the label says it already.
+    const [sent] = (estimates.get('b/bestellung')?.facts ?? []).filter(
+      (f) => f.kind === 'msg_throw',
+    );
+    expect(sent).toMatchObject({ label: 'Bestellung' });
+    expect(sent).not.toHaveProperty('key');
+  });
+
   it('equals renderClaimInput where a name-fan-out spans three models: each claim its own refs', async () => {
     // 11 throws against 6 + 5 catches of „Bestellung“: 121 pairs, above KEY_PAIRS_PER_NAME.
     const ends = { 'fan/bestellung-senden': 11, 'fan/lager': 6, 'fan/versand': 5 };

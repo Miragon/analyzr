@@ -14,6 +14,7 @@ import { orNull } from './zod-utils.ts';
  * | `sig_throw`, `sig_catch` | signal events | signal name |
  * | `evt_start`, `evt_end` | none/timer/conditional starts, none/terminate ends | label |
  * | `data_store`, `message_flow`, `lane`, `task` | inside one file | name |
+ * | `subprocess` | a named subprocess without content ({@link EmptyBox}) | name |
  */
 export const FactKind = z
   .enum([
@@ -29,6 +30,7 @@ export const FactKind = z
     'message_flow',
     'lane',
     'task',
+    'subprocess',
   ])
   .meta({ id: 'FactKind', description: 'Kind of a fact extracted from a BPMN model.' });
 export type FactKind = z.infer<typeof FactKind>;
@@ -116,6 +118,10 @@ export const FactAttrs = z
     /** `message_flow`: source and target refs. */
     sourceRef: Ref.optional(),
     targetRef: Ref.optional(),
+    /** `message_flow`: name of the pool without a process it starts at ({@link EmptyBox}). */
+    sourcePool: z.string().optional(),
+    /** `message_flow`: name of the pool without a process it ends at. */
+    targetPool: z.string().optional(),
   })
   .meta({ id: 'FactAttrs', description: 'Kind-specific attributes of a fact (open object).' });
 export type FactAttrs = z.infer<typeof FactAttrs>;
@@ -190,9 +196,11 @@ export type EmptyBoxKind = z.infer<typeof EmptyBoxKind>;
  * tools export for a step detailed in another diagram, or in none. Whose
  * process it is, or which diagram it means, the file does not say.
  *
- * It stands beside the facts and is none of them: `facts_hash`, the rules,
- * the candidates and the agents' claims do not read it. So a stored model can
- * be read again for its boxes without outdating a judgement.
+ * Listed beside the facts for what people see, and among them for agents: a
+ * subprocess is a fact of its own (kind `subprocess`), a pool's name an
+ * attribute of the message flows that end at it (`sourcePool`,
+ * `targetPool`). `facts_hash` covers both, so a model without boxes keeps
+ * its hash, and one with some is judged again when a name changes.
  */
 export const EmptyBox = z
   .object({

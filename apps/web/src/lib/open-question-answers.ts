@@ -217,11 +217,12 @@ export function agentsEffect(
  */
 export function repeatedBeforeAgents(
   answer: Pick<OpenQuestionAnswer, 'role' | 'beforeAgents'> | null | undefined,
-  question: Parameters<typeof reachesAgents>[0] | null | undefined,
+  question:
+    (Parameters<typeof reachesAgents>[0] & Partial<Pick<OpenQuestion, 'kind'>>) | null | undefined,
 ): string | null {
   if (answer?.beforeAgents !== true || !question || !reachesAgents(question)) return null;
   return answer.role === 'outside-mark'
-    ? 'Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.'
+    ? `Die Analysen der Agenten berücksichtigen diese ${markWord(question.kind)} erst, wenn du sie zurücknimmst und neu setzt.`
     : 'Die Analysen der Agenten berücksichtigen sie erst, wenn du sie anders formulierst.';
 }
 
@@ -247,9 +248,9 @@ export function withdrawnMarkText(
   question: Parameters<typeof reachesAgents>[0] & Pick<OpenQuestion, 'kind' | 'state'>,
 ): string {
   const agents = answer.beforeAgents !== true && reachesAgents(question);
-  const again =
-    'Was Agenten mit der Markierung beurteilt haben, beurteilen sie neu, sobald du sie startest. ';
-  if (question.state !== 'open') return `${agents ? again : ''}Eine andere Markierung gilt noch.`;
+  const mark = markWord(question.kind);
+  const again = `Was Agenten mit der ${mark} beurteilt haben, beurteilen sie neu, sobald du sie startest. `;
+  if (question.state !== 'open') return `${agents ? again : ''}Eine andere ${mark} gilt noch.`;
   if (!agents) return 'Die Frage ist wieder offen.';
   const where =
     question.kind === 'missing-info'

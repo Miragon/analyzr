@@ -327,9 +327,17 @@ export const modelRevision = pgTable(
      * `ExtractResult.emptyBoxes` (M6 §3.12): pools without a process and
      * subprocesses without content, beside the facts and never hashed; `[]`
      * for none, null for revisions stored before (migration 0029), of which
-     * the server reads those it works with again when it starts.
+     * the server reads those it works with when it starts.
      */
     emptyBoxes: jsonb().$type<EmptyBox[]>(),
+    /**
+     * The hash of the facts with what the empty boxes say in them (M6 §3.12
+     * step 4): `facts_hash` for a revision stored with it; another one where
+     * the server added it to a stored revision when it started, which keeps
+     * `facts_hash`, so what was judged on it stays judged on it; null for
+     * revisions stored before (migration 0030) whose facts lack it.
+     */
+    boxedFactsHash: text(),
     source: jsonb().$type<RevisionSource>().notNull(),
     /**
      * The extractor's warnings for these bytes, written at insert (M6 S2a;

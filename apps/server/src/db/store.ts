@@ -423,6 +423,25 @@ function taskRow(t: TaskRecord): typeof s.analysisTask.$inferInsert {
       };
 }
 
+const factRow = (
+  projectId: ProjectId,
+  revisionId: string,
+  f: Fact,
+): typeof s.fact.$inferInsert => ({
+  revisionId,
+  projectId,
+  kind: f.kind,
+  elementId: f.elementId,
+  processId: f.processId,
+  scope: f.scope,
+  eventDef: f.eventDef,
+  label: f.label,
+  keyRaw: f.keyRaw,
+  keyNorm: f.keyNorm,
+  fingerprint: f.fingerprint,
+  attrs: f.attrs,
+});
+
 const toFact = (r: FactRow, modelKey: string): Fact => ({
   modelKey,
   ref: formatRef(modelKey, r.elementId),
@@ -1505,8 +1524,10 @@ function repos(db: Conn): Tx {
             modelKey: s.model.key,
             headId: s.modelRevision.id,
             headBoxes: s.modelRevision.emptyBoxes,
+            headHash: s.modelRevision.boxedFactsHash,
             upstreamId: uploadedRevision.id,
             upstreamBoxes: uploadedRevision.emptyBoxes,
+            upstreamHash: uploadedRevision.boxedFactsHash,
           })
           .from(s.model)
           .innerJoin(s.modelRevision, liveHead)
@@ -1522,8 +1543,8 @@ function repos(db: Conn): Tx {
             and(
               isNull(s.model.deletedSeq),
               or(
-                isNull(s.modelRevision.emptyBoxes),
-                and(isNotNull(uploadedRevision.id), isNull(uploadedRevision.emptyBoxes)),
+                isNull(s.modelRevision.boxedFactsHash),
+                and(isNotNull(uploadedRevision.id), isNull(uploadedRevision.boxedFactsHash)),
               ),
             ),
           )
@@ -1535,19 +1556,21 @@ function repos(db: Conn): Tx {
             modelKey: r.modelKey,
           };
           return [
-            ...(r.headBoxes === null ? [{ ...of, revisionId: r.headId as RevisionId }] : []),
-            ...(r.upstreamId !== null && r.upstreamBoxes === null
-              ? [{ ...of, revisionId: r.upstreamId as RevisionId }]
+            ...(r.headHash === null
+              ? [{ ...of, revisionId: r.headId as RevisionId, boxes: r.headBoxes }]
+              : []),
+            ...(r.upstreamId !== null && r.upstreamHash === null
+              ? [{ ...of, revisionId: r.upstreamId as RevisionId, boxes: r.upstreamBoxes }]
               : []),
           ];
         });
       },
-      async setEmptyBoxes(projectId, id, emptyBoxes) {
+      async addBoxes(projectId, id, boxes, facts, boxedFactsHash) {
         const r = s.modelRevision;
         const read = alias(r, 'read');
         const rows = await db
           .update(r)
-          .set({ emptyBoxes: [...emptyBoxes] })
+          .set({ emptyBoxes: [...boxes], boxedFactsHash })
           .from(read)
           .where(
             and(
@@ -1556,11 +1579,40 @@ function repos(db: Conn): Tx {
               eq(r.projectId, read.projectId),
               eq(r.modelId, read.modelId),
               eq(r.contentHash, read.contentHash),
-              isNull(r.emptyBoxes),
+              eq(r.factsHash, read.factsHash),
+              isNull(r.boxedFactsHash),
             ),
           )
           .returning({ id: r.id });
+        if (boxes.length === 0) return rows.length > 0;
+        const changed = facts.filter((f) => f.kind === 'subprocess' || f.kind === 'message_flow');
+        const added = rows.flatMap((row) => changed.map((f) => factRow(projectId, row.id, f)));
+        for (const chunk of chunks(added, INSERT_CHUNK)) {
+          await db
+            .insert(s.fact)
+            .values(chunk)
+            .onConflictDoUpdate({
+              target: [s.fact.revisionId, s.fact.kind, s.fact.elementId],
+              set: { attrs: sql`excluded.attrs` },
+            });
+        }
         return rows.length > 0;
+      },
+      async namedFacts(projectId, modelIds) {
+        if (modelIds.length === 0) return [];
+        const r = s.modelRevision;
+        const rows = await db
+          .select({
+            modelId: r.modelId,
+            factsHash: r.factsHash,
+            boxedFactsHash: r.boxedFactsHash,
+            contentHash: r.contentHash,
+            factsVersion: r.factsVersion,
+          })
+          .from(r)
+          .where(and(eq(r.projectId, projectId), inArray(r.modelId, [...modelIds])))
+          .orderBy(asc(r.seq));
+        return rows.map((row) => ({ ...row, modelId: row.modelId as ModelId }));
       },
       async maxRev(projectId, modelId) {
         const rows = await db
@@ -1730,6 +1782,18 @@ function repos(db: Conn): Tx {
           .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
         return new Map(rows.map((r) => [r.key, r.factsHash]));
       },
+      async heldHashes(projectId) {
+        const r = s.modelRevision;
+        const rows = await db
+          .select({
+            key: s.model.key,
+            held: sql<string>`coalesce(${r.boxedFactsHash}, ${r.factsHash})`,
+          })
+          .from(s.model)
+          .innerJoin(r, liveHead)
+          .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
+        return new Map(rows.map((row) => [row.key, row.held]));
+      },
       async heads(projectId) {
         const rows = await db
           .select({
@@ -1767,22 +1831,7 @@ function repos(db: Conn): Tx {
     facts: {
       async insertMany(projectId, revisionId, facts) {
         for (const chunk of chunks(facts, INSERT_CHUNK)) {
-          await db.insert(s.fact).values(
-            chunk.map((f) => ({
-              revisionId,
-              projectId,
-              kind: f.kind,
-              elementId: f.elementId,
-              processId: f.processId,
-              scope: f.scope,
-              eventDef: f.eventDef,
-              label: f.label,
-              keyRaw: f.keyRaw,
-              keyNorm: f.keyNorm,
-              fingerprint: f.fingerprint,
-              attrs: f.attrs,
-            })),
-          );
+          await db.insert(s.fact).values(chunk.map((f) => factRow(projectId, revisionId, f)));
         }
       },
       head: headFacts,

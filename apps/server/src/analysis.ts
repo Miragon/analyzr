@@ -20,6 +20,7 @@ import {
   factsHash,
   normalizeAmendmentValue,
   readAmendable,
+  withEmptyBoxes,
   type ExtractResult,
 } from '@analyzr/bpmn-facts';
 import type { ProjectFacts } from '@analyzr/contracts';
@@ -69,14 +70,24 @@ function rejected(err: unknown): { ok: false; error: ExtractFailure } {
  * a pass blocks the thread, so nothing waits long for one and the queue has
  * no bound.
  */
-const libraryPasses = new CandidatePasses(
-  (projectFacts) =>
-    Promise.resolve<ComputedPass>({
-      ok: true,
-      pass: new DecodedPass(encodePass(candidatePass(projectFacts))),
-    }),
-  { maxQueued: Number.POSITIVE_INFINITY, waitMs: Number.POSITIVE_INFINITY },
-);
+const libraryPasses = () =>
+  new CandidatePasses(
+    (projectFacts) =>
+      Promise.resolve<ComputedPass>({
+        ok: true,
+        pass: new DecodedPass(encodePass(candidatePass(projectFacts))),
+      }),
+    { maxQueued: Number.POSITIVE_INFINITY, waitMs: Number.POSITIVE_INFINITY },
+  );
+
+/** The two reads of the passes of a server that keeps its own from now on. */
+export function candidateReads(): Pick<AnalysisPort, 'candidatePass' | 'cachedCandidatePass'> {
+  const passes = libraryPasses();
+  return {
+    candidatePass: (request) => passes.get(request),
+    cachedCandidatePass: (version) => passes.peek(version),
+  };
+}
 
 export const libraryAnalysis: AnalysisPort = {
   async extract(xml, modelKey) {
@@ -89,9 +100,9 @@ export const libraryAnalysis: AnalysisPort = {
   },
   factsVersion: FACTS_VERSION,
   factsHash: (facts) => factsHash(facts),
+  withEmptyBoxes: (modelKey, facts, boxes) => withEmptyBoxes(modelKey, facts, boxes),
   runRules: (projectFacts) => runRules(projectFacts),
-  candidatePass: (request) => libraryPasses.get(request),
-  cachedCandidatePass: (version) => libraryPasses.peek(version),
+  ...candidateReads(),
   pairAssessor: (projectFacts) => createPairAssessor(projectFacts),
   async amend(xml, amendments, modelKey) {
     try {

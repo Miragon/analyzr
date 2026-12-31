@@ -391,10 +391,10 @@ test('eval:descriptive: a holdout landscape as headline ranges per variant', asy
   assert.ok(v !== undefined && isHoldout(v));
   assert.deepEqual(keyPaths(v), HOLDOUT_KEYS.descriptive);
   assert.equal(strayNumbers(v), 0);
-  // must_link in rules ∪ candidates: pools 33/42, tasks 9/42.
+  // must_link in rules ∪ candidates: 42/42 on both since a model's hints count as ends (M6 §3.12).
   const at = (variant: string) => v.variants.find((x) => x.variant === variant)?.headline.mustLinkInCandidates;
-  assert.deepEqual(at('pools'), range(0.75, 0.8));
-  assert.deepEqual(at('tasks'), range(0.2, 0.25));
+  assert.deepEqual(at('pools'), range(0.95, 1));
+  assert.deepEqual(at('tasks'), range(0.95, 1));
   const md = renderDescriptiveMarkdown(report);
   const lines = sectionLines(md, NAME);
   assert.ok(lines.includes(`## ${NAME} (holdout)`));

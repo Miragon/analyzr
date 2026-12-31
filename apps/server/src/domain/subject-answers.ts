@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 
 import {
   MAX_ANSWER_CHARS,
+  NO_PROCESS_LABEL,
   parseRef,
   type GapKind,
   type OpenQuestion,
@@ -40,10 +41,14 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
   return cutText(question.text, MAX_ASKED_CHARS);
 }
 
+/** What the version of an answer's subject goes by: the question it answers. */
+type Asked = Pick<OpenQuestion, 'kind' | 'subject'>;
+
 /**
- * The version of an answer's subject, from the subject and the head facts
- * alone, so it can be computed again later: an answer holds for the subject
- * as long as its stored version is the head's.
+ * The version of an answer's subject, from the subject, the kind of its
+ * question and the head facts alone, so it can be computed again later: an
+ * answer holds for the subject as long as its stored version is the head's
+ * ({@link stillHolds}).
  *
  * It is the version the items about the subject have (M6 §4.2), hashed: an
  * element's or process's kinds and fingerprints (its name, the name or target
@@ -54,7 +59,9 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
  * id and is asked again. A question that only goes (its partner was imported,
  * a link accepted) leaves it as it is, and it leaves out what a kind reads
  * beyond its subject (the other copies of a duplicated process id, a
- * process's unnamed events).
+ * process's unnamed events, the processes a subprocess is named like). A
+ * subprocess without content has its own fact's, but for the question who is
+ * behind the flows drawn at it, which goes by these.
  *
  * `null` for every other subject type, which has no facts of its own, and
  * where the head facts do not say what the subject is: an element or process
@@ -62,35 +69,47 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
  * a name amendment writes. Nothing tells whether such an answer still holds,
  * so `null` never equals a version, not even another `null`.
  */
-export function subjectVersion(ix: FactsIndex, subject: OpenQuestionSubject): string | null {
-  const version = factsOf(ix, subject);
-  return version === null ? null : createHash('sha256').update(version, 'utf8').digest('hex');
-}
-
-/**
- * Kinds whose answers never reach an agent: they are about a subprocess
- * without content, which no released procedure knows of (M6 §3.12).
- */
-const UNKNOWN_TO_AGENTS: ReadonlySet<OpenQuestionKind> = new Set(['same-name-process']);
-
-/**
- * The version an answer to a question of this kind is stored with: its
- * subject's, `null` where no agent is to see it, since only an answer with a
- * version counts ({@link canCount}).
- */
-export const answerVersion = (
-  ix: FactsIndex,
-  kind: OpenQuestionKind,
-  subject: OpenQuestionSubject,
-): string | null => (UNKNOWN_TO_AGENTS.has(kind) ? null : subjectVersion(ix, subject));
-
-function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | null {
+export function subjectVersion(ix: FactsIndex, { kind, subject }: Asked): string | null {
+  const { type, id } = subject;
   if (type !== 'ref' && type !== 'process') return null;
-  if (ix.factsAt(id).length > 0) return ix.factVersion([id]);
-  if (!ix.isBlackBox(id)) return null;
-  const flows = ix.messageFlowsAt(id);
-  return flows.length === 0 ? null : ix.boxVersion(id, flows);
+  if (ix.factsAt(id).length > 0) return hashed(ix.factVersion([id]));
+  if (kind !== 'black-box-partner' && ix.subprocessAt(id) !== undefined) {
+    return hashed(ix.elementVersion(id));
+  }
+  return flowsVersion(ix, id);
 }
+
+const hashed = (version: string): string =>
+  createHash('sha256').update(version, 'utf8').digest('hex');
+
+/** The version of a black box by the flows drawn at it; `null` without one. */
+function flowsVersion(ix: FactsIndex, box: string): string | null {
+  const flows = ix.isBlackBox(box) ? ix.messageFlowsAt(box) : [];
+  return flows.length === 0 ? null : hashed(ix.boxVersion(box, flows));
+}
+
+/**
+ * Whether an answer given for `version` of its subject still holds:
+ * {@link subjectVersion} is the same, or, for one from before an empty
+ * subprocess had a fact (M6 §3.12), its flows are the same, which was its
+ * version then.
+ */
+export function stillHolds(ix: FactsIndex, asked: Asked, version: string | null): boolean {
+  if (version === null) return false;
+  const { id } = asked.subject;
+  return (
+    subjectVersion(ix, asked) === version ||
+    (ix.subprocessAt(id) !== undefined && flowsVersion(ix, id) === version)
+  );
+}
+
+/**
+ * What a mark says to agents where it is not „outside the landscape“: the no
+ * to a `same-name-process` item, before its note. Its partner may well be in
+ * the landscape under another name.
+ */
+const spokenNo = (kind: OpenQuestionKind, note: string | null): string | null =>
+  kind !== 'same-name-process' ? null : `${NO_PROCESS_LABEL}.${note === null ? '' : ` ${note}`}`;
 
 // ------------------------------------------- what agents get to see (M6 S7, the release)
 
@@ -110,7 +129,10 @@ export type AnswerRow = Pick<
   | 'withdrawal'
 >;
 
-/** An answer agents take into account: a note, or a live outside mark (whose note is optional). */
+/**
+ * An answer agents take into account: a note, or a live outside mark (whose
+ * note is optional; the no to a `same-name-process` item reads as a note).
+ */
 export interface CountingAnswer {
   id: string;
   /** An element or process, or a pool without a process. */
@@ -466,11 +488,13 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
   const { questionKind, questionText } = row;
   if (!canCount(row) || questionKind === null || questionText === null) return null;
   const subject: OpenQuestionSubject = { type: row.subjectType, id: row.subjectId };
-  if (subjectVersion(ix, subject) !== row.subjectVersion) return null;
-  const outside = row.kind === 'outside-landscape';
+  if (!stillHolds(ix, { kind: questionKind, subject }, row.subjectVersion)) return null;
+  const mark = row.kind === 'outside-landscape';
+  const no = mark ? spokenNo(questionKind, row.answerText) : null;
+  const outside = mark && no === null;
   // Only a mark that stands: one withdrawn stays the reason to judge again what a claim that
   // showed it led to, whatever is linked by then.
-  const standing = outside && row.withdrawal === null;
+  const standing = mark && row.withdrawal === null;
   if (standing && partnerThere(links(), { kind: questionKind, subject })) return null;
   const own = ix.processes.get(row.subjectId);
   const processes =
@@ -488,7 +512,7 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
       subject: row.subjectId as Ref,
       questionKind,
       question: questionText,
-      text: row.answerText,
+      text: no ?? row.answerText,
       outside,
       seq: row.seq,
       at: row.createdAt,

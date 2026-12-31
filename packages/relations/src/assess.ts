@@ -22,7 +22,18 @@ export type PairRejection = 'unknown-ref' | 'type-mismatch' | 'same-process' | '
 export type ProposalTier = Extract<Tier, 'key' | 'lexical' | 'semantic'>;
 
 export type PairAssessment =
-  | { ok: true; tier: ProposalTier; score: number; signals: CandidateSignals }
+  | {
+      ok: true;
+      tier: ProposalTier;
+      score: number;
+      signals: CandidateSignals;
+      /**
+       * The models only hint at the link: an end its model does not state
+       * ({@link Endpoint.inferred}), or a call without a target. An agent may
+       * propose it as a question to a person only (`MAX_HINTED_CONFIDENCE`).
+       */
+      hinted: boolean;
+    }
   | { ok: false; reason: PairRejection };
 
 export interface PairQuery {
@@ -36,7 +47,8 @@ export interface PairQuery {
  * - `unknown-ref`: an end is not an element of the head facts (no
  *   hallucinated elements);
  * - `type-mismatch`: an end cannot take that side of the type (fact kind,
- *   event definition, scope: `endpointRole`);
+ *   event definition, scope: `endpointRole`; or, where the model does not say
+ *   it, `inferredRoles`);
  * - `same-process`, `message-flow`: both ends in one process, or already
  *   joined by a message flow inside their file (a fact, not a relation);
  * - otherwise the tier: `key` for the rule tier's own pairs and identical
@@ -67,9 +79,11 @@ export function createPairAssessor(
   const refs = new Set<string>();
   for (const model of index.models) for (const fact of model.facts) refs.add(fact.ref);
   const endpoints = new Map<string, Endpoint>();
-  for (const [type, sides] of Object.entries(index.endpoints)) {
-    for (const [side, list] of Object.entries(sides)) {
-      for (const e of list) endpoints.set(`${type}|${side}|${e.ref}`, e);
+  for (const stated of [index.inferred, index.endpoints]) {
+    for (const [type, sides] of Object.entries(stated)) {
+      for (const [side, list] of Object.entries(sides)) {
+        for (const e of list) endpoints.set(`${type}|${side}|${e.ref}`, e);
+      }
     }
   }
   /** Processes by the ref of their endpoint (the `to` end of a call). */
@@ -116,6 +130,7 @@ export function createPairAssessor(
         levenshtein: sim.levenshtein,
         eventDefCompatible: true,
       },
+      hinted: f.inferred || t.inferred || (type === 'call' && f.fact.keyRaw === ''),
     };
   };
 }

@@ -37,6 +37,8 @@ export interface CandidateOptions {
   lexicalPerEndpoint?: number;
   /** Further compatible endpoints per endpoint, by descending similarity (default 30). */
   compatiblePerEndpoint?: number;
+  /** The same per inferred endpoint (`inferredRoles`; default 5). */
+  compatiblePerInferred?: number;
   /**
    * The partner bound (default 100, owner decision 36): an endpoint with at
    * most as many compatible partners as the landscape's bound
@@ -55,6 +57,13 @@ export interface CandidateOptions {
 
 export const DEFAULT_LEXICAL_PER_ENDPOINT = 5;
 export const DEFAULT_COMPATIBLE_PER_ENDPOINT = 30;
+/**
+ * Fewer than for an end the model states: a task that talks to a pool, or a
+ * subprocess without content, often means nothing in the landscape (M6
+ * §3.12), and with 30 such boxes gave four times the pairs for no pair more
+ * that is right (`nordwind-handel` drawn as tasks and pools).
+ */
+export const DEFAULT_COMPATIBLE_PER_INFERRED = 5;
 /**
  * About twice the most compatible partners of an endpoint in `nordwind-handel`
  * (48); every corpus landscape lies within.
@@ -154,7 +163,7 @@ export interface CandidateIndex {
   readonly index: LandscapeIndex;
   /**
    * The endpoints the landscape ranks: every `to` endpoint; every `from`
-   * endpoint but calls whose target is settled.
+   * endpoint but calls whose target is settled; every inferred one.
    */
   readonly perspectives: number;
   /**
@@ -176,8 +185,12 @@ export interface CandidateIndex {
   readonly buckets: Map<Endpoint, ReadonlySet<string>>;
   /** {@link nameKey} of each endpoint's key, filled as needed (the `keyEqual` signal). */
   readonly nameKeys: Map<Endpoint, string>;
-  /** Per relation type, the endpoints the perspectives rank as partners; built when first needed. */
-  readonly partners: Map<LinkType, TypePartners>;
+  /**
+   * Per relation type, the endpoints the perspectives rank as partners; built
+   * when first needed. What inferred endpoints rank besides (`inferred`): the
+   * inferred ones of the other side too.
+   */
+  readonly partners: Map<LinkType | `inferred ${LinkType}`, TypePartners>;
 }
 
 /** The partners one side of a relation type offers the other side's perspectives. */
@@ -239,6 +252,12 @@ export function indexCandidates(projectFacts: ProjectFacts): CandidateIndex {
     const sum = (counts: readonly number[]) => counts.reduce((a, n) => a + n, 0);
     perspectives += from.length + to.length;
     weight += sum(fromTexts) * most(toTexts) + sum(toTexts) * most(fromTexts);
+    const inferredFrom = texts(index.inferred[type].from);
+    const inferredTo = texts(index.inferred[type].to);
+    perspectives += inferredFrom.length + inferredTo.length;
+    weight +=
+      sum(inferredFrom) * Math.max(most(toTexts), most(inferredTo)) +
+      sum(inferredTo) * Math.max(most(fromTexts), most(inferredFrom));
   }
   return {
     projectFacts,
@@ -259,7 +278,7 @@ interface Context {
   readonly forms: Map<Endpoint, readonly TextForm[]>;
   readonly buckets: Map<Endpoint, ReadonlySet<string>>;
   readonly nameKeys: Map<Endpoint, string>;
-  readonly partners: Map<LinkType, TypePartners>;
+  readonly partners: CandidateIndex['partners'];
   /** Pairs fixed by the rule tier, with their basis and score. */
   readonly fixed: ReadonlyMap<string, { basis: CandidateBasis; score: number }>;
   readonly ruleRelations: readonly DerivedRelation[];
@@ -276,8 +295,11 @@ interface Context {
   readonly around?: Map<string, Map<string, Candidate>>;
   /** Per model key, its endpoints with compatible partners left unranked and how many. */
   readonly leftOut: Map<string, { endpoints: number; partners: number }>;
+  /** Per end (`type|side|ref`), the pairs other models' inferred ends have there. */
+  readonly hints: Map<string, Hint[]>;
   readonly lexicalN: number;
   readonly compatibleN: number;
+  readonly compatibleInferredN: number;
   /** The landscape's partner bound ({@link partnerBound}). */
   readonly partnersN: number;
 }
@@ -325,14 +347,26 @@ function partnerSide(endpoints: readonly Endpoint[]): PartnerSide {
   };
 }
 
-/** The partner sides of a relation type and its rule-tier partners, built once per index. */
-function typePartners(ctx: Context, type: LinkType): TypePartners {
-  const known = ctx.partners.get(type);
+/**
+ * The partner sides of a relation type and its rule-tier partners, built once
+ * per index: for a stated endpoint the stated ones, for an inferred one the
+ * inferred ones too (two tasks may talk to each other's pools).
+ */
+function typePartners(ctx: Context, type: LinkType, inferred: boolean): TypePartners {
+  const key = inferred ? (`inferred ${type}` as const) : type;
+  const known = ctx.partners.get(key);
   if (known !== undefined) return known;
   const index = ctx.index;
   const froms = index.endpoints[type].from;
-  const from = partnerSide(type === 'call' ? froms.filter((c) => isOpenCall(index, c)) : froms);
-  const to = partnerSide(index.endpoints[type].to);
+  const open = type === 'call' ? froms.filter((c) => isOpenCall(index, c)) : froms;
+  const side = (stated: readonly Endpoint[], more: readonly Endpoint[]): PartnerSide =>
+    partnerSide(
+      inferred && more.length > 0
+        ? [...stated, ...more].sort((a, b) => compareStrings(a.ref, b.ref))
+        : stated,
+    );
+  const from = side(open, index.inferred[type].from);
+  const to = side(index.endpoints[type].to, index.inferred[type].to);
   const fixedPartners = new Map<string, Endpoint[]>();
   const add = (self: Endpoint, partner: Endpoint) => {
     const key = `${self.side}|${self.ref}`;
@@ -365,7 +399,7 @@ function typePartners(ctx: Context, type: LinkType): TypePartners {
     }
   }
   const made = { from, to, fixedPartners, flowLinked };
-  ctx.partners.set(type, made);
+  ctx.partners.set(key, made);
   return made;
 }
 
@@ -460,7 +494,7 @@ function partnersOf(
   /** The similarities of the partners it scored to select them. */
   scored?: ReadonlyMap<Endpoint, Similarity>;
 } {
-  const t = typePartners(ctx, self.type);
+  const t = typePartners(ctx, self.type, self.inferred);
   const side = self.side === 'from' ? t.to : t.from;
   const cap = ctx.partnersN;
   // Without a message flow to a partner, every endpoint of another process is one.
@@ -589,12 +623,33 @@ function isOpenCall(index: LandscapeIndex, e: Endpoint): boolean {
   return e.name === null || !index.processesById.has(e.name);
 }
 
-/** Ranks the partners of one endpoint and emits its candidates. */
+/** The endpoints of a type that rank partners: the stated ones, then the inferred ones. */
+function perspectivesOf(ctx: Context, type: LinkType): Endpoint[] {
+  const { from, to } = typePartners(ctx, type, false);
+  const inferred = ctx.index.inferred[type];
+  return [...from.all, ...to.all, ...inferred.from, ...inferred.to];
+}
+
+/** A `lexical` pair of an inferred end, as {@link hintsAtPartners} ranks it for its partner. */
+interface Hint {
+  self: Endpoint;
+  partner: Endpoint;
+  from: Endpoint;
+  to: Endpoint;
+  sim: Similarity;
+}
+
+/**
+ * Ranks the partners of one endpoint and emits its candidates, for its own
+ * model's focus. The `lexical` ones an inferred end has in another model are
+ * kept for that model as well (`ctx.hints`, {@link hintsAtPartners}); with
+ * `only`, a focus model that is not the endpoint's, just those in it.
+ */
 function perspective(
   ctx: Context,
   self: Endpoint,
-  partners: readonly Endpoint[],
-  scored?: ReadonlyMap<Endpoint, Similarity>,
+  { partners, scored }: Pick<ReturnType<typeof partnersOf>, 'partners' | 'scored'>,
+  only?: string,
 ): void {
   const ranked = partners
     .map((p) => {
@@ -610,17 +665,49 @@ function perspective(
     );
   let lexical = 0;
   let compatible = 0;
-  const owners = [self.modelKey];
+  const compatibleN = self.inferred ? ctx.compatibleInferredN : ctx.compatibleN;
   for (const r of ranked) {
+    const owners = [self.modelKey];
     const fixed = ctx.fixed.get(pairKey(r.from.type, r.from.ref, r.to.ref));
     if (fixed !== undefined) {
       emit(ctx, r.from, r.to, fixed.basis, fixed.score, r.sim, owners);
     } else if (lexical < ctx.lexicalN && hasLexicalEvidence(r.sim)) {
       lexical++;
-      emit(ctx, r.from, r.to, 'lexical', r.sim.score, r.sim, owners);
-    } else if (compatible < ctx.compatibleN) {
+      const theirs = r.partner.modelKey;
+      if (self.inferred && theirs !== self.modelKey && (only ?? theirs) === theirs) {
+        const at = `${r.partner.type}|${r.partner.side}|${r.partner.ref}`;
+        const hints = ctx.hints.get(at);
+        if (hints === undefined) ctx.hints.set(at, [{ self, ...r }]);
+        else hints.push({ self, ...r });
+      }
+      if (only === undefined) emit(ctx, r.from, r.to, 'lexical', r.sim.score, r.sim, owners);
+    } else if (compatible < compatibleN && only === undefined) {
       compatible++;
       emit(ctx, r.from, r.to, 'compatible', r.sim.score, r.sim, owners);
+    }
+  }
+}
+
+/**
+ * Gives each model the pairs other models' inferred ends have in it: no
+ * stated end ranks them (`typePartners`), so a partner uploaded or changed
+ * later would have nobody judge them. As many per end as an end ranks of its
+ * own (`lexicalPerEndpoint`), the best first, since many models that hint at
+ * one end would else fill the claim of its model; the next ones are
+ * `compatible` there (`compatiblePerEndpoint`), so its agent sees them.
+ */
+function hintsAtPartners(ctx: Context): void {
+  for (const hints of ctx.hints.values()) {
+    hints.sort(
+      (a, b) =>
+        b.sim.score - a.sim.score ||
+        b.sim.jaccard - a.sim.jaccard ||
+        compareStrings(a.self.ref, b.self.ref),
+    );
+    for (const [i, { partner, from, to, sim }] of hints.entries()) {
+      if (i >= ctx.lexicalN + ctx.compatibleN) break;
+      const basis = i < ctx.lexicalN ? 'lexical' : 'compatible';
+      emit(ctx, from, to, basis, sim.score, sim, [partner.modelKey]);
     }
   }
 }
@@ -643,10 +730,20 @@ function perspective(
  * ranked against at most the landscape's partner bound of partners besides
  * its rule-tier ones ({@link partnerBound}, owner decision 36).
  *
+ * An inferred endpoint (`inferredRoles`: a subprocess without content, a task
+ * that talks to a pool without a process) ranks partners of its own, at most
+ * `lexicalPerEndpoint` and `compatiblePerInferred`, inferred ones among
+ * them, and is no partner a stated endpoint ranks: what a landscape's stated
+ * ends give is the same with and without them, unless its weight reaches the
+ * pass budget.
+ *
  * With `focusModelKey`, the perspectives of that model's endpoints only:
  * its throws, ends and calls towards every other process, and every other
  * process's throws, ends and calls towards its catches, starts and
- * processes. Without it, the union over all endpoints.
+ * processes; and the lexical matches other models' inferred ends have in it,
+ * which no perspective of its own gives: at each of its ends the best
+ * `lexicalPerEndpoint`, and up to `compatiblePerEndpoint` more as
+ * `compatible` ones. Without it, the union over all endpoints.
  *
  * Sorted by score descending, then `(type, from, to)`; deterministic.
  *
@@ -707,9 +804,10 @@ export interface CandidatePass extends ProjectCandidates {
  * {@link generateCandidates} without a focus model and, from the same pass,
  * what each focus model's own call gives of a basis other than `compatible`
  * (the server's summary of the agents' next run, M6 S2b follow-up step 3b):
- * a focus model's candidates are those its own endpoints' perspectives emit,
- * which the pass computes anyway, so the per-model part costs no call per
- * model. The candidates are those {@link generateCandidates} returns.
+ * a focus model's candidates are those its own endpoints' perspectives emit
+ * (and other models' inferred ends towards it), which the pass computes
+ * anyway, so the per-model part costs no call per model. The candidates are
+ * those {@link generateCandidates} returns.
  *
  * @throws {Error} when `prepared` indexes other facts
  */
@@ -771,8 +869,10 @@ function contextOf(
     ...(focus.byFocus === undefined ? {} : { byFocus: focus.byFocus }),
     ...(focus.around === undefined ? {} : { around: focus.around }),
     leftOut: new Map(),
+    hints: new Map(),
     lexicalN: options?.lexicalPerEndpoint ?? DEFAULT_LEXICAL_PER_ENDPOINT,
     compatibleN: options?.compatiblePerEndpoint ?? DEFAULT_COMPATIBLE_PER_ENDPOINT,
+    compatibleInferredN: options?.compatiblePerInferred ?? DEFAULT_COMPATIBLE_PER_INFERRED,
     partnersN: partnerBound(prepared.weight, options),
   };
 }
@@ -789,8 +889,7 @@ export function rankedPartners(
   const ctx = contextOf(prepared, options);
   const out = new Map<string, Ref[]>();
   for (const type of LINK_TYPES) {
-    const sides = typePartners(ctx, type);
-    for (const self of [...sides.from.all, ...sides.to.all]) {
+    for (const self of perspectivesOf(ctx, type)) {
       out.set(
         `${type}|${self.side}|${self.ref}`,
         partnersOf(ctx, self)
@@ -824,17 +923,20 @@ function run(
   for (const type of LINK_TYPES) {
     const froms = index.endpoints[type].from;
     const tos = index.endpoints[type].to;
-    const sides = typePartners(ctx, type);
-    for (const self of [...sides.from.all, ...sides.to.all]) {
-      if (!inFocus(self)) continue;
-      const { partners, compatible, scored } = partnersOf(ctx, self);
+    for (const self of perspectivesOf(ctx, type)) {
+      if (!inFocus(self)) {
+        if (self.inferred) perspective(ctx, self, partnersOf(ctx, self), focusModelKey);
+        continue;
+      }
+      const ranked = partnersOf(ctx, self);
+      const { partners, compatible } = ranked;
       if (partners.length < compatible) {
         const left = ctx.leftOut.get(self.modelKey) ?? { endpoints: 0, partners: 0 };
         left.endpoints++;
         left.partners += compatible - partners.length;
         ctx.leftOut.set(self.modelKey, left);
       }
-      perspective(ctx, self, partners, scored);
+      perspective(ctx, self, ranked);
     }
     // Pairs of settled calls (accepted, or ambiguous ids) are not ranked above; add them directly.
     if (type === 'call') {
@@ -860,6 +962,8 @@ function run(
       }
     }
   }
+
+  hintsAtPartners(ctx);
 
   return {
     candidates: sortCandidates([...ctx.out.values()]),

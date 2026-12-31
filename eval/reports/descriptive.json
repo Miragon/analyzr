@@ -21,7 +21,7 @@
   ],
   "factsEffects": [
     "engine-stripped copies a C8 FEEL call target (`=expr`) verbatim into `calledElement`. Without an engine, facts v1 treats only a JUEL expression there as dynamic, so such a call counts as a static target: an unresolved call instead of a dynamic one. The shift of unresolved-call and dynamic-call in engine-stripped is this facts gap, not tool behaviour; `descriptive.test.ts` pins it until a facts version fixes it.",
-    "Facts v1 makes no relation endpoint of a collapsed subprocess (descriptive: no call relations left), of a task with a message flow (tasks: the message endpoints it converts are gone) or of a black-box pool.",
+    "A collapsed subprocess (from descriptive on) and a task with a message flow to a pool (from tasks on) state no call and no message: no rule relation and no finding comes from them, and the columns of endpoints leave them out. Since M6 §3.12 step 4 candidates pair them as ends a model only hints at, so their pairs count among the candidates and the pairs covered. A black-box pool is never an end itself.",
     "A message flow to a black-box pool answers its throw or catch: from pools on, no dangling-throw or unmatched-catch is computed for it, while candidates still pair it (only the exact pair a flow connects in one file is excluded)."
   ],
   "landscapes": [
@@ -62,8 +62,8 @@
             "compatible": 1599
           },
           "claim": {
-            "meanBytes": 41770,
-            "maxBytes": 82086,
+            "meanBytes": 41959,
+            "maxBytes": 82415,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -198,8 +198,8 @@
             "compatible": 1599
           },
           "claim": {
-            "meanBytes": 41770,
-            "maxBytes": 82086,
+            "meanBytes": 41958,
+            "maxBytes": 82415,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -312,11 +312,11 @@
           },
           "processes": 32,
           "executableProcesses": 0,
-          "facts": 369,
+          "facts": 383,
           "mustLink": {
             "total": 42,
-            "covered": 33,
-            "keyLexical": 31,
+            "covered": 42,
+            "keyLexical": 40,
             "rules": 0
           },
           "ruleTier": {
@@ -327,15 +327,15 @@
             "acceptedUnderTrustPolicy": 0
           },
           "candidates": {
-            "total": 1670,
+            "total": 1769,
             "rule": 0,
             "key": 0,
-            "lexical": 174,
-            "compatible": 1496
+            "lexical": 203,
+            "compatible": 1566
           },
           "claim": {
-            "meanBytes": 36510,
-            "maxBytes": 62565,
+            "meanBytes": 38592,
+            "maxBytes": 72439,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -376,15 +376,15 @@
               "type": "call",
               "coverage": {
                 "total": 9,
-                "covered": 0,
-                "keyLexical": 0,
+                "covered": 9,
+                "keyLexical": 9,
                 "rules": 0
               },
               "endpoints": {
                 "from": 0,
                 "to": 32
               },
-              "candidates": 0,
+              "candidates": 99,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -448,11 +448,11 @@
           },
           "processes": 32,
           "executableProcesses": 0,
-          "facts": 421,
+          "facts": 435,
           "mustLink": {
             "total": 42,
-            "covered": 33,
-            "keyLexical": 31,
+            "covered": 42,
+            "keyLexical": 40,
             "rules": 0
           },
           "ruleTier": {
@@ -463,15 +463,15 @@
             "acceptedUnderTrustPolicy": 0
           },
           "candidates": {
-            "total": 1670,
+            "total": 1769,
             "rule": 0,
             "key": 0,
-            "lexical": 174,
-            "compatible": 1496
+            "lexical": 203,
+            "compatible": 1566
           },
           "claim": {
-            "meanBytes": 36596,
-            "maxBytes": 62653,
+            "meanBytes": 39768,
+            "maxBytes": 74386,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -512,15 +512,15 @@
               "type": "call",
               "coverage": {
                 "total": 9,
-                "covered": 0,
-                "keyLexical": 0,
+                "covered": 9,
+                "keyLexical": 9,
                 "rules": 0
               },
               "endpoints": {
                 "from": 0,
                 "to": 32
               },
-              "candidates": 0,
+              "candidates": 99,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -584,11 +584,11 @@
           },
           "processes": 32,
           "executableProcesses": 0,
-          "facts": 421,
+          "facts": 435,
           "mustLink": {
             "total": 42,
-            "covered": 9,
-            "keyLexical": 9,
+            "covered": 42,
+            "keyLexical": 40,
             "rules": 0
           },
           "ruleTier": {
@@ -599,16 +599,16 @@
             "acceptedUnderTrustPolicy": 0
           },
           "candidates": {
-            "total": 989,
+            "total": 1273,
             "rule": 0,
             "key": 0,
-            "lexical": 100,
-            "compatible": 889
+            "lexical": 201,
+            "compatible": 1072
           },
           "claim": {
-            "meanBytes": 25240,
-            "maxBytes": 44615,
-            "maxModel": "einkauf/bestellanforderung",
+            "meanBytes": 30363,
+            "maxBytes": 57261,
+            "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
           "findings": [
@@ -648,15 +648,15 @@
               "type": "call",
               "coverage": {
                 "total": 9,
-                "covered": 0,
-                "keyLexical": 0,
+                "covered": 9,
+                "keyLexical": 9,
                 "rules": 0
               },
               "endpoints": {
                 "from": 0,
                 "to": 32
               },
-              "candidates": 0,
+              "candidates": 99,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -664,15 +664,15 @@
               "type": "message",
               "coverage": {
                 "total": 25,
-                "covered": 1,
-                "keyLexical": 1,
+                "covered": 25,
+                "keyLexical": 23,
                 "rules": 0
               },
               "endpoints": {
                 "from": 13,
                 "to": 26
               },
-              "candidates": 314,
+              "candidates": 499,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -720,11 +720,11 @@
           },
           "processes": 32,
           "executableProcesses": 0,
-          "facts": 421,
+          "facts": 435,
           "mustLink": {
             "total": 42,
-            "covered": 9,
-            "keyLexical": 9,
+            "covered": 42,
+            "keyLexical": 40,
             "rules": 0
           },
           "ruleTier": {
@@ -735,16 +735,16 @@
             "acceptedUnderTrustPolicy": 0
           },
           "candidates": {
-            "total": 989,
+            "total": 1273,
             "rule": 0,
             "key": 0,
-            "lexical": 100,
-            "compatible": 889
+            "lexical": 201,
+            "compatible": 1072
           },
           "claim": {
-            "meanBytes": 22117,
-            "maxBytes": 40645,
-            "maxModel": "einkauf/bestellanforderung",
+            "meanBytes": 26637,
+            "maxBytes": 50789,
+            "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
           "findings": [
@@ -784,15 +784,15 @@
               "type": "call",
               "coverage": {
                 "total": 9,
-                "covered": 0,
-                "keyLexical": 0,
+                "covered": 9,
+                "keyLexical": 9,
                 "rules": 0
               },
               "endpoints": {
                 "from": 0,
                 "to": 32
               },
-              "candidates": 0,
+              "candidates": 99,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -800,15 +800,15 @@
               "type": "message",
               "coverage": {
                 "total": 25,
-                "covered": 1,
-                "keyLexical": 1,
+                "covered": 25,
+                "keyLexical": 23,
                 "rules": 0
               },
               "endpoints": {
                 "from": 13,
                 "to": 26
               },
-              "candidates": 314,
+              "candidates": 499,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -856,11 +856,11 @@
           },
           "processes": 32,
           "executableProcesses": 0,
-          "facts": 394,
+          "facts": 432,
           "mustLink": {
             "total": 42,
-            "covered": 13,
-            "keyLexical": 12,
+            "covered": 42,
+            "keyLexical": 37,
             "rules": 0
           },
           "ruleTier": {
@@ -871,15 +871,15 @@
             "acceptedUnderTrustPolicy": 0
           },
           "candidates": {
-            "total": 1206,
+            "total": 1613,
             "rule": 0,
             "key": 0,
-            "lexical": 112,
-            "compatible": 1094
+            "lexical": 216,
+            "compatible": 1397
           },
           "claim": {
-            "meanBytes": 30945,
-            "maxBytes": 58546,
+            "meanBytes": 37158,
+            "maxBytes": 71409,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },
@@ -920,15 +920,15 @@
               "type": "call",
               "coverage": {
                 "total": 9,
-                "covered": 4,
-                "keyLexical": 3,
+                "covered": 9,
+                "keyLexical": 6,
                 "rules": 0
               },
               "endpoints": {
                 "from": 7,
                 "to": 32
               },
-              "candidates": 217,
+              "candidates": 439,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -936,15 +936,15 @@
               "type": "message",
               "coverage": {
                 "total": 25,
-                "covered": 1,
-                "keyLexical": 1,
+                "covered": 25,
+                "keyLexical": 23,
                 "rules": 0
               },
               "endpoints": {
                 "from": 13,
                 "to": 26
               },
-              "candidates": 314,
+              "candidates": 499,
               "ruleAccepted": 0,
               "ruleAcceptedCorrect": 0
             },
@@ -990,11 +990,11 @@
           "covered": [
             9,
             9,
-            0,
-            0,
-            0,
-            0,
-            4
+            9,
+            9,
+            9,
+            9,
+            9
           ]
         },
         {
@@ -1003,11 +1003,11 @@
           "covered": [
             25,
             25,
-            22,
-            22,
-            3,
-            3,
-            5
+            25,
+            25,
+            25,
+            25,
+            25
           ]
         },
         {
@@ -1018,9 +1018,9 @@
             14,
             14,
             14,
-            1,
-            1,
-            1
+            14,
+            14,
+            14
           ]
         },
         {
@@ -1031,9 +1031,9 @@
             2,
             2,
             2,
-            0,
-            0,
-            0
+            2,
+            2,
+            2
           ]
         },
         {
@@ -1044,9 +1044,9 @@
             8,
             8,
             8,
-            0,
-            0,
-            0
+            8,
+            8,
+            8
           ]
         },
         {
@@ -1057,9 +1057,9 @@
             1,
             1,
             1,
-            0,
-            0,
-            0
+            1,
+            1,
+            1
           ]
         },
         {
@@ -1083,9 +1083,9 @@
             3,
             3,
             3,
-            1,
-            1,
-            1
+            3,
+            3,
+            3
           ]
         },
         {
@@ -1137,8 +1137,8 @@
           "variant": "descriptive",
           "headline": {
             "mustLinkInCandidates": {
-              "from": 0.9,
-              "to": 0.95
+              "from": 0.95,
+              "to": 1
             },
             "mustLinkInRuleTier": {
               "from": 0,
@@ -1150,8 +1150,8 @@
           "variant": "pools",
           "headline": {
             "mustLinkInCandidates": {
-              "from": 0.9,
-              "to": 0.95
+              "from": 0.95,
+              "to": 1
             },
             "mustLinkInRuleTier": {
               "from": 0,
@@ -1163,8 +1163,8 @@
           "variant": "tasks",
           "headline": {
             "mustLinkInCandidates": {
-              "from": 0.3,
-              "to": 0.35
+              "from": 0.95,
+              "to": 1
             },
             "mustLinkInRuleTier": {
               "from": 0,
@@ -1176,8 +1176,8 @@
           "variant": "no-docs",
           "headline": {
             "mustLinkInCandidates": {
-              "from": 0.3,
-              "to": 0.35
+              "from": 0.95,
+              "to": 1
             },
             "mustLinkInRuleTier": {
               "from": 0,
@@ -1189,8 +1189,8 @@
           "variant": "own-words",
           "headline": {
             "mustLinkInCandidates": {
-              "from": 0.35,
-              "to": 0.4
+              "from": 0.95,
+              "to": 1
             },
             "mustLinkInRuleTier": {
               "from": 0,

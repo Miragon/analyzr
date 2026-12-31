@@ -372,8 +372,7 @@ export async function requeueUnsettled(
   const settled = settledPairs(relations);
   const freed = new Set([...was].filter((key) => !settled.has(key)));
   if (freed.size === 0) return;
-  const heads = await tx.revisions.headHashes(projectId);
-  const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
+  const pass = deps.analysis.cachedCandidatePass(await headLandscapeVersion(tx, projectId));
   const gone = before.filter((r) => [...settledPairs([r])].some((key) => freed.has(key)));
   const ends = [...new Set(gone.flatMap((r) => [modelOf(r.fromRef), modelOf(r.toRef)]))].sort();
   if (pass === undefined) {
@@ -381,6 +380,7 @@ export async function requeueUnsettled(
     await requeueAfterLoss(tx, actor, projectId, ends, 'human note');
     return;
   }
+  const heads = await tx.revisions.headHashes(projectId);
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const pairs = claimPairs(projectFacts, pass, relations);
   const named = (modelKey: string): readonly TypedPair[] => pairs.named(modelKey);
@@ -476,7 +476,7 @@ export async function requeueMarksBack(
   const back = answers.counting.filter((a) => !silent.has(a.id)).map((a) => a.id);
   if (back.length === 0) return;
   const heads = await tx.revisions.headHashes(projectId);
-  const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
+  const pass = deps.analysis.cachedCandidatePass(await headLandscapeVersion(tx, projectId));
   const pairs = pass === undefined ? null : claimPairs(projectFacts, pass, relations);
   const analyses = await tx.submissions.currentAnalyses(projectId, procedure);
   await requeueAnswered(

@@ -24,7 +24,7 @@ import {
   type RelationPage,
   type RelationQuery,
 } from '@analyzr/contracts';
-import { nameKey } from '@analyzr/relations';
+import { nameKey, poolTalks } from '@analyzr/relations';
 
 import type { Actor } from '../actor.ts';
 import { claimPairs } from '../claim-pairs.ts';
@@ -91,6 +91,9 @@ export interface UnlinkedEvent {
   eventDef: EventDef | null;
   label: string;
   keyRaw: string;
+  /** For a task: the pools without a process it sends to, and those it receives from. */
+  sendsTo?: string[];
+  receivesFrom?: string[];
 }
 
 export interface ProcessSummary {
@@ -159,13 +162,7 @@ async function listedFindings(
   projectId: ProjectId,
   relations: readonly RelationRecord[],
 ): Promise<{ findings: Finding[]; claimBoundUnavailable?: ClaimBoundUnavailable }> {
-  const pass = await headPass(
-    tx,
-    deps,
-    passes,
-    projectId,
-    await tx.revisions.headHashes(projectId),
-  );
+  const pass = await headPass(tx, deps, passes, projectId);
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const stored = visibleFindings(await tx.findings.list(projectId), relations);
   const models = projectFacts.models.map((m) => m.modelKey).sort(compareStrings);
@@ -334,7 +331,10 @@ export function landscapeUseCases(deps: UseCaseDeps) {
 
     /**
      * Message and signal throws and catches, and labelled none start and end
-     * events, that no live relation (proposed, accepted or held) touches.
+     * events, that no live relation (proposed, accepted or held) touches. A
+     * task with a message flow to a pool without a process counts as a throw,
+     * one with a flow from such a pool as a catch, each on its own (M6 §3.12);
+     * it names the pools, since its kind does not tell the side.
      */
     async findUnlinkedEvents(
       actor: Actor,
@@ -343,20 +343,33 @@ export function landscapeUseCases(deps: UseCaseDeps) {
     ): Promise<{ items: UnlinkedEvent[] }> {
       return deps.store.read(async (tx) => {
         const { project } = await policy.require(tx, actor, 'read', projectRef);
+        const kinds: ReadonlySet<EventKind> = new Set(
+          input.kinds && input.kinds.length > 0 ? input.kinds : EVENT_KINDS,
+        );
+        const messages = kinds.has('msg_throw') || kinds.has('msg_catch');
         const facts = await tx.facts.head(project.id, {
-          kinds: input.kinds && input.kinds.length > 0 ? input.kinds : EVENT_KINDS,
+          kinds: [...kinds, ...(messages ? (['task', 'message_flow'] as const) : [])],
           ...(input.modelKey ? { modelKey: input.modelKey } : {}),
         });
+        const talks = poolTalks(facts);
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const linked = new Set<string>();
+        /** The ends live relations have, as sender (`from`) and as receiver (`to`). */
+        const linked = { from: new Set<string>(), to: new Set<string>() };
         for (const r of relations) {
           if (r.status === 'rejected') continue;
-          linked.add(r.fromRef);
-          linked.add(r.toRef);
+          // A manual one says nothing of who sends: it links both ends on either side.
+          const manual = r.type === 'manual' ? [r.fromRef, r.toRef] : [];
+          for (const ref of [r.fromRef, ...manual]) linked.from.add(ref);
+          for (const ref of [r.toRef, ...manual]) linked.to.add(ref);
         }
-        const items = facts
-          .filter((f) => isEndpoint(f) && !linked.has(f.ref))
-          .map((f) => ({
+        /** The pools a task talks to on a side that was asked for and has no link yet. */
+        const open = (f: Fact, side: 'from' | 'to'): readonly string[] | undefined =>
+          kinds.has(side === 'from' ? 'msg_throw' : 'msg_catch') && !linked[side].has(f.ref)
+            ? talks.get(f.ref)?.get(side)
+            : undefined;
+        const items = facts.flatMap((f): UnlinkedEvent[] => {
+          if (f.kind === 'message_flow') return [];
+          const item = {
             ref: f.ref,
             modelKey: f.modelKey,
             processId: f.processId,
@@ -365,7 +378,22 @@ export function landscapeUseCases(deps: UseCaseDeps) {
             eventDef: f.eventDef,
             label: f.label,
             keyRaw: f.keyRaw,
-          }));
+          };
+          if (f.kind !== 'task') {
+            const listed = isEndpoint(f) && !linked.from.has(f.ref) && !linked.to.has(f.ref);
+            return listed ? [item] : [];
+          }
+          const to = open(f, 'from');
+          const from = open(f, 'to');
+          if (to === undefined && from === undefined) return [];
+          return [
+            {
+              ...item,
+              ...(to ? { sendsTo: [...to] } : {}),
+              ...(from ? { receivesFrom: [...from] } : {}),
+            },
+          ];
+        });
         return { items };
       });
     },

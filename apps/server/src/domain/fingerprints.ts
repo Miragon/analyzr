@@ -10,22 +10,27 @@ import {
   FactKind,
   RELATION_ENDPOINT_KINDS,
   type ProjectFacts,
+  type Ref,
   type RelationType,
 } from '@analyzr/contracts';
+import { poolTalks } from '@analyzr/relations';
 
 export type EndpointSide = 'from' | 'to';
 
 export interface HeadFingerprints {
   /**
    * Fingerprint of the head fact at `ref` whose kind fits `side` of `type`;
-   * `undefined` if the head has no such fact (endpoint missing). `manual`
-   * relations accept any kind; the first in `FactKind` order wins.
+   * `undefined` if the head has no such fact (endpoint missing). A task is a
+   * message's end only on the side its message flows give it, with a pool
+   * without a process (M6 §3.12). `manual` relations accept any kind; the
+   * first in `FactKind` order wins.
    */
   get(type: RelationType, side: EndpointSide, ref: string): string | undefined;
 }
 
 export function headFingerprints(projectFacts: ProjectFacts): HeadFingerprints {
   const byRef = new Map<string, Map<FactKind, string>>();
+  const talks = poolTalks(projectFacts.models.flatMap((m) => m.facts));
   for (const model of projectFacts.models) {
     for (const fact of model.facts) {
       let kinds = byRef.get(fact.ref);
@@ -42,6 +47,7 @@ export function headFingerprints(projectFacts: ProjectFacts): HeadFingerprints {
       if (!kinds) return undefined;
       const allowed: readonly FactKind[] = RELATION_ENDPOINT_KINDS[type][side] ?? FactKind.options;
       for (const kind of allowed) {
+        if (type === 'message' && kind === 'task' && !talks.get(ref as Ref)?.has(side)) continue;
         const fingerprint = kinds.get(kind);
         if (fingerprint !== undefined) return fingerprint;
       }

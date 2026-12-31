@@ -156,7 +156,7 @@ describe('the cache of candidate passes', () => {
 });
 
 describe('a landscape version', () => {
-  it('names its models with their facts hashes whatever their order, and none where a hash is unknown', () => {
+  it('names its models with their facts hashes whatever their order, and none where a hash is unknown', async () => {
     const hashes = new Map([
       ['vertrieb/b', 'h2'],
       ['einkauf/a', 'h1'],
@@ -165,8 +165,9 @@ describe('a landscape version', () => {
     const version = landscapeVersion(['vertrieb/b', 'einkauf/a', 'vertrieb/a'], hashes);
     expect(version).toBe('einkauf/a=h1\nvertrieb/a=h3\nvertrieb/b=h2');
     expect(landscapeVersion(['vertrieb/a', 'einkauf/a', 'vertrieb/b'], hashes)).toBe(version);
-    // A head's version from its hashes alone is the one its facts' models give.
-    expect(headLandscapeVersion(hashes)).toBe(version);
+    // A head's version is the one of what its models hold.
+    const revisions = { heldHashes: () => Promise.resolve(hashes) };
+    expect(await headLandscapeVersion({ revisions }, 'prj_1')).toBe(version);
     expect(landscapeVersion(['einkauf/a', 'unbekannt/x'], hashes)).toBeNull();
   });
 });

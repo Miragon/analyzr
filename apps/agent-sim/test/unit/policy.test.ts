@@ -90,6 +90,24 @@ describe('decide (sim-policy-1)', () => {
     );
   });
 
+  it('asks about a call without a target, not about one whose target equals its label', () => {
+    const input = claimInput();
+    // A claim shows every target a call has, also one that equals its label.
+    const asks = (target?: string) =>
+      decide({
+        ...input,
+        facts: input.facts.map(({ key, ...f }) => {
+          const shown = f.ref === ORDERS.callBilling ? target : key;
+          return shown === undefined ? f : { ...f, key: shown };
+        }),
+        relations: [],
+        candidates: [['call', ORDERS.callBilling, BILLING.process, 'lexical', 1]],
+      }).relations.map((r) => r.question !== null);
+    expect(asks()).toEqual([true]);
+    const label = input.facts.find((f) => f.ref === ORDERS.callBilling)?.label;
+    expect(asks(label)).toEqual([false]);
+  });
+
   it('records judged pairs below askAt as typed no-links, never compatible ones', () => {
     expect(d.noLinks).toEqual([
       {

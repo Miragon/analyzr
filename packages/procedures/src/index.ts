@@ -8,8 +8,9 @@
  * (`wrappers.ts`); so do the skill `/analyzr:placements` and, for ad-hoc work,
  * the MCP prompt `place_processes`.
  *
- * Status: `analyzr-relations@0.3.0` (`relations.md`, judges each pair once;
- * 0.3.0 reports gaps, says `missing-info` and reads people's answers) and
+ * Status: `analyzr-relations@0.4.0` (`relations.md`, judges each pair once;
+ * since 0.3.0 it reports gaps, says `missing-info` and reads people's answers;
+ * 0.4.0 asks about links a drawing only hints at) and
  * `analyzr-placements@0.2.0` (`placements.md`, M4b, frontmatter
  * `kind: placement`: the claims name that task kind; 0.2.0 says why an agent
  * is unsure and reads people's answers). The

@@ -222,17 +222,17 @@ function missedPairs(
 }
 
 /**
- * The pairs each model's claim would name now, by the candidate pass at hand;
+ * The pairs each model's claim would name now, by the head's candidate pass at hand (`version`);
  * none without one: rather a follow-up that finds nothing than a pair nobody
  * judges.
  */
 function namedNow(
   deps: Pick<UseCaseDeps, 'analysis'>,
   projectFacts: ProjectFacts,
-  heads: ReadonlyMap<string, string>,
+  version: string,
   relations: Iterable<RelationRecord>,
 ): (modelKey: string) => readonly TypedPair[] {
-  const pass = deps.analysis.cachedCandidatePass(headLandscapeVersion(heads));
+  const pass = deps.analysis.cachedCandidatePass(version);
   if (pass === undefined) return () => [];
   const live = [...relations].filter((r) => r.status !== 'obsolete');
   const pairs = claimPairs(projectFacts, pass, live);
@@ -362,7 +362,8 @@ function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
  * its pair bound (`claimPairs`, „Kappen, Rest als Befund“, the relations
  * first) are no candidates here and no relations it lists (unless judged),
  * so no assignment and never `uncovered`; `bounds.pairsOmitted` counts them
- * and the model's finding `claim-bound` names them. Each project's candidate pass
+ * and the model's finding `claim-bound` names them (but not those only the
+ * other model hints at, `claimBoundFinding`). Each project's candidate pass
  * is one at hand (`passes`, computed before the transaction): the claim
  * takes no relations task of a project without one.
  */
@@ -869,7 +870,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
             for (const p of ordered) {
               const tasks = counts.get(p.id) ?? 0;
               if (tasks === 0) continue;
-              const version = headLandscapeVersion(await tx.revisions.headHashes(p.id));
+              const version = await headLandscapeVersion(tx, p.id);
               // The cache first: a pass the warm-up was refused (`server-busy`) may be kept by now.
               const pass = deps.analysis.cachedCandidatePass(version) ?? warmed.get(version);
               if (pass === undefined || (!pass.ok && pass.reason === 'server-busy')) {
@@ -1530,6 +1531,7 @@ export function analysisUseCases(deps: UseCaseDeps) {
         // Nor does a no-link on a pair no claim names stand that what they said meanwhile left
         // without ground: this model judges it again.
         let named: ((key: string) => readonly TypedPair[]) | undefined;
+        const version = fresh.length > 0 ? await headLandscapeVersion(tx, project.id) : '';
         const own = fresh.map((n): JudgementBasis => ({
           kind: 'no-link',
           ...noLinkPair(n),
@@ -1543,7 +1545,8 @@ export function analysisUseCases(deps: UseCaseDeps) {
         }));
         for (const { pair } of reopenedPairs({
           judgements: own,
-          named: (key) => (named ??= namedNow(deps, projectFacts, heads, relations.values()))(key),
+          named: (key) =>
+            (named ??= namedNow(deps, projectFacts, version, relations.values()))(key),
           heads,
           procedure,
           answers,

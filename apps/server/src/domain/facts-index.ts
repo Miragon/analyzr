@@ -71,6 +71,8 @@ export class FactsIndex {
   readonly poolProcess = new Map<string, string>();
   /** The pools without a process and subprocesses without content whose names are known, by ref. */
   private readonly emptyBoxes = new Map<string, EmptyBox>();
+  /** The fact of each subprocess without content ({@link subprocessAt}), by ref. */
+  private readonly subprocesses = new Map<string, Fact>();
   /** The message flows at each of their ends, in the order of their file. */
   private readonly flowsByEnd = new Map<string, MessageFlowInfo[]>();
 
@@ -101,6 +103,14 @@ export class FactsIndex {
       // Flow nodes facts v1 only name: placed after the facts, which win.
       const named: [string, string][] = [];
       for (const f of model.facts) {
+        if (f.kind === 'subprocess') {
+          this.subprocesses.set(f.ref, f);
+          const process = f.processId === null ? undefined : at(f.processId);
+          const entry = process === undefined ? undefined : this.processes.get(process);
+          if (entry !== undefined) entry.refs.add(f.ref);
+          modelRefs.add(f.ref);
+          continue;
+        }
         this.factsByRef.set(f.ref, [...(this.factsByRef.get(f.ref) ?? []), f]);
         if (f.kind === 'process') {
           const entry = this.processes.get(f.ref);
@@ -152,7 +162,33 @@ export class FactsIndex {
 
   /** The process (ref) a ref lies in: its own for a process ref; `undefined` when unknown. */
   processOf(ref: string): string | undefined {
-    return this.processOfRef.get(ref) ?? (this.processes.has(ref) ? ref : undefined);
+    return (
+      this.processOfRef.get(ref) ??
+      (this.processes.has(ref) ? ref : undefined) ??
+      this.processOfSubprocess(ref)
+    );
+  }
+
+  private processOfSubprocess(ref: string): string | undefined {
+    const { modelKey, processId } = this.subprocesses.get(ref) ?? {};
+    const process = `${modelKey}#${processId}`;
+    return this.processes.has(process) ? process : undefined;
+  }
+
+  /**
+   * The fact of a subprocess without content. It is kept apart from the facts
+   * at a ref ({@link factsAt}): a message flow's end at one is asked about as
+   * a black box since before there was such a fact, and what a question asks
+   * about, its id and its version stay as they are (M6 §3.12). A relation may
+   * end at it like at any element ({@link isElement}).
+   */
+  subprocessAt(ref: string): Fact | undefined {
+    return this.subprocesses.get(ref);
+  }
+
+  /** Whether a ref is in the head facts, so that a relation can end at it. */
+  isElement(ref: string): boolean {
+    return this.factsAt(ref).length > 0 || this.subprocesses.has(ref);
   }
 
   /**
@@ -185,7 +221,7 @@ export class FactsIndex {
    * subprocess without content, with its name; `undefined` where it has none
    * or its revision was not read for it. For a card's label and detail only:
    * what a question asks about, its text, id and version stay as they are
-   * without it, and so do claims.
+   * without it.
    */
   emptyBoxAt(ref: string): EmptyBox | undefined {
     return this.emptyBoxes.get(ref);
@@ -230,6 +266,18 @@ export class FactsIndex {
   }
 
   /**
+   * {@link factVersion} of the one element a gap or no-link names, which may
+   * be an empty subprocess ({@link subprocessAt}): with its name, so a
+   * question about another name is another question.
+   */
+  elementVersion(ref: string): string {
+    const subprocess = this.factsAt(ref).length > 0 ? undefined : this.subprocessAt(ref);
+    return subprocess === undefined
+      ? this.factVersion([ref])
+      : `${ref}=${subprocess.kind}:${subprocess.fingerprint}`;
+  }
+
+  /**
    * {@link factVersion} of a black box, which has no fact of its own (S5c-1):
    * the facts at its message flows' other ends, the box and its flows' ends
    * and names, in any order.
@@ -245,7 +293,7 @@ export class FactsIndex {
     return parseRef(ref).modelKey;
   }
 
-  /** The facts at a ref (several kinds may share one element). */
+  /** The facts at a ref (several kinds may share one element), but for {@link subprocessAt}. */
   factsAt(ref: string): readonly Fact[] {
     return this.factsByRef.get(ref) ?? [];
   }

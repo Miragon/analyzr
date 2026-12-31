@@ -1317,6 +1317,59 @@ from a call target or message name the variants strip:
 - For the boxes that stand for nothing, step 4 reports how often one is linked, not precision alone:
   here 7 of 38 subprocesses stand for a process, in the MIWG exports one of 110.
 
+**Step 4 as delivered** (2026-12-31), with `analyzr-relations@0.4.0` and the plugin `analyzr` 0.5.0
+([M3](M3-RELATIONS-PROCEDURE.md#procedure-040-ends-the-models-only-hint-at)):
+
+- **The boxes are facts now.** A subprocess without content is one of its own (`subprocess`), the
+  name of a pool without a process stands on every message flow at it (`sourcePool`, `targetPool`).
+  Every other fact keeps its fingerprint, so relations, answers and the ids of the open questions
+  stay.
+- **Ends the model only hints at** (`inferredRoles`): such a subprocess may call a process, a task
+  that talks to such a pool may send or receive. They stand beside the stated ends, never among
+  them: no rule and no finding reads them, and a stated end's candidates are the ones of before.
+  Each gets its 5 best `lexical` and up to 5 `compatible` partners. The `lexical` ones are in the
+  claims of both models, since the partner may be uploaded, or changed, long after the subprocess's
+  model was judged; in the partner's model that is the 5 best at each end, or a process every other
+  model hints at would fill its claim, and up to 30 more are `compatible` there. Where a claim's
+  bound leaves pairs out, they come after those of stated ends. A task is an end only on the side it
+  talks to a pool on: once that flow is gone, or the pool gets its process, a relation at it has
+  lost its end.
+- **An agent asks, a person decides** (owner decision 66 (2)). A proposal from such an end, or from
+  a call without a target, needs a question and has at most 0.7; the server answers anything else
+  with `invalid:question-required`. An auto-accept rule never takes a proposal with a question.
+- **What agents see beside it:** the pools' names in the facts (`fromPool`, `toPool`) and at the
+  partners (`pools`), and in `find_unlinked_events` the tasks that talk to a pool, with its name
+  (`sendsTo`, `receivesFrom`), until that side has a link, or a person drew one either way. A `call`
+  shows its target also where that equals its label, so one without `key` has none.
+- **What changes for people:** the picker „Verknüpfen“ and a correction offer these ends too. The
+  link of `same-name-process` starts at the subprocess itself, no longer at its process, and so does
+  „Verknüpfen mit …“ in the model view. Where an agent has proposed a process of that name, the
+  question waits for that decision; where it reports the target as missing, that joins the question;
+  where a person rejects one, the question is settled for that process. A person who links by hand
+  what an agent proposed accepts that proposal, so there is one relation, and with it every question
+  who stands behind the box is answered. „Steht für keinen gleichnamigen Prozess“ reaches agents
+  from now on, as a note; one given before does not, and says so.
+- **Stored models** get their new facts when the server starts (migration 0030), before it answers
+  anyone. Their `facts_hash` stays, though an upload of the same bytes would compute another
+  (`boxed_facts_hash`): it is what judgements, objections, answers about a model and "open before
+  the update" are kept under, and an update must neither drop an objection nor let a rule accept
+  what was open. The same facts uploaded again, or left by an amendment, keep that name, also for a
+  model that was deleted; a model that loses its only box changes, as it should. Then everything
+  undecided is offered to agents once, as with S7's release: their judgements were made under
+  another procedure version.
+- **A task's kind stays `task`.** Nothing in a drawing says for certain that a task sends, so no
+  fact claims it.
+- **Measured with Claude Sonnet 5.6** ([M3-LIVE-RUNS](M3-LIVE-RUNS.md#results)): on models that
+  state their links nothing changes, and the live gates pass on both dev landscapes and on the
+  holdout. On `own-words`, where the released agent could link nothing a drawing only hints at, four
+  runs found all 42 links and none that is wrong, each with a question; no box that stands for
+  nothing was linked. Without any documentation about one in twenty links is wrong, all of them
+  below 0.5. The corpus's labels and texts make this an upper bound.
+- **Tried as an update** of a server of the version before with four projects, their decisions,
+  answers, amendments and an auto-accept rule: the switch took six seconds, every relation, model
+  and answer was as before, and after everything was judged again no decision had changed and the
+  rule had accepted nothing.
+
 ## 4. Part B: Gap analysis
 
 ### 4.1 Sources that exist today
@@ -1400,7 +1453,7 @@ and `no-link`, §4.6) and these new signals, computed from head facts:
 | Signal | Rule | Question it asks |
 |---|---|---|
 | `black-box-partner` | a message flow (`MessageFlowInfo.from/to`) ends at a participant that no process fact names as its `attrs.participantId` | external partner or a missing model? (by its own name since §3.12, without one „Pool in „…““; S4 showed its id) |
-| `same-name-process` (§3.12) | a subprocess without content is named exactly like one to three processes, none of which its own process has an accepted relation to and no `black-box-partner` item on it offers | does it stand for that process? |
+| `same-name-process` (§3.12) | a subprocess without content is named exactly like one to three processes, none of which its own process has an accepted relation to and no `black-box-partner` item on it offers; one whose link from it a person rejected is left out | does it stand for that process? |
 | `unlabelled-boundary` | a process whose none start or none end events have no label | what starts or ends it? (trigger relations need labelled none events) |
 | `message-without-name` | a message event without a `messageRef` name | which message? (no key-tier pairing possible) |
 | `undocumented-process` | a process fact without documentation | what does it do? (agents' main evidence for placements) |
@@ -1643,7 +1696,7 @@ call of a CMMN case (`camunda:caseRef`, no `calledElement`) also arrives as „A
 | `summary-note`, `descriptive-model` (informational) | none | – | – | with their source (a newer submission, a new revision) |
 | `unjudged` „Paare ohne Urteil“ | `requeue` „Erneut einplanen“ | `link` „Paar verknüpfen …“ (`pick: 'pair'`: one of the listed pairs) | `requeueAnalyses` for the analysed model (existing, permission `write`); as for `link` above | when every listed pair has a current judgement or a settling decision (existing rule, `submissionQuestions`), or (S5c-1) an accepted relation of any type between its two refs, so a manual link from „Paar verknüpfen …“ answers its pair |
 | `black-box-partner` „Pool ohne Prozess“ | `outside`, next to „Im Modell zeigen“ (the model view at `?element=<box>`, where the canvas highlights and names the pool) | `link` „Verknüpfen mit …“ (process picker): one relation per anchor of the box's flows (below), directed like its flow, in one transaction; offered while at least one anchor exists. First, and with one click, where exactly one process has the box's name (§3.12) | an answer row; as for `link` above, per anchor | `answered`; R1 |
-| `same-name-process` „Teilprozess heißt wie ein Prozess“ (§3.12) | `link` „Ja, verknüpfen“ to the one process of the name; with two or three, or a proposal, „Ja, verknüpfen mit …“ and only those | `outside` „Nein, steht nicht dafür“ | as for `link` above, from the process the subprocess lies in; an answer row | an accepted relation from that process to one of the named ones; `answered` |
+| `same-name-process` „Teilprozess heißt wie ein Prozess“ (§3.12) | `link` „Ja, verknüpfen“ to the one process of the name; with two or three, or a proposal, „Ja, verknüpfen mit …“ and only those | `outside` „Nein, steht nicht dafür“ | as for `link` above, from the subprocess itself (step 4); an answer row | an accepted relation from the subprocess to any process, or from its process to one of the named ones; `answered` |
 | `unlabelled-boundary` „Start oder Ende ohne Namen“ | `amend` `event-name` „Namen eintragen …“, one target per unnamed none start or end event of the process (S5c-2; in S5c-1 only the note) | – | the amendment | the facts change |
 | `message-without-name` (off since S4, reserved) | `amend` `message-name` (S5c-2) | `link`, `outside` | as for `message-partner-missing` | the facts change |
 | `undocumented-process` „Prozess ohne Dokumentation“ | `amend` `process-documentation` „Dokumentation ergänzen …“ (S5c-2; in S5c-1 only the note) | – | the amendment | the facts change |
@@ -1771,9 +1824,9 @@ panels and forms load with the tab's and the section's lazy chunks, their labels
 `@analyzr/contracts/open-question-labels` (entry ceiling, decision 21; S4 saw rolldown split
 shared modules into the entry, so the bundle guard is re-checked). In the model view, selecting a
 collapsed subprocess (no fact in facts v1; in Signavio-style exports often a link to another
-diagram, c) offers „Verknüpfen mit …“ too: an accepted manual relation from its process to the
-picked process through the existing `POST …/relations` (kind `manual`, humans only), without a
-question.
+diagram, c) offers „Verknüpfen mit …“ too: an accepted manual relation from its process (since
+§3.12's step 4 from the subprocess itself where it has no content) to the picked process through
+the existing `POST …/relations` (kind `manual`, humans only), without a question.
 
 **CLI.** `analyzr questions list` prints each item's primary action label and, with `--format
 text`, the suggested targets with their refs; `analyzr questions outside <id> -p <project>

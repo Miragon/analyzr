@@ -62,7 +62,10 @@ export function answerRows(answers: readonly TestAnswer[]): AnswerRow[] {
       subjectId: a.ref,
       questionKind: 'message-partner-missing',
       questionText: a.question ?? 'Wer nimmt die Nachricht an?',
-      subjectVersion: subjectVersion(ix, { type: 'ref', id: a.ref }),
+      subjectVersion: subjectVersion(ix, {
+        kind: 'message-partner-missing',
+        subject: { type: 'ref', id: a.ref },
+      }),
       kind: a.outside === undefined ? 'answer' : 'outside-landscape',
       answerText: a.text ?? (a.outside === undefined ? 'Das macht DHL.' : null),
       seq,

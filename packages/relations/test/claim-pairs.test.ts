@@ -156,14 +156,14 @@ describe('claimPairQuota', () => {
       { from: 'm/a#A', to: 'p/x#5', score: 0.1, relation: true },
     ];
     const flat = () => ({ bytes: 10, adds: [] });
-    const relation = (p: Pair & { relation?: boolean }) => p.relation === true;
+    const relation = (p: Pair & { relation?: boolean }) => (p.relation === true ? 0 : 1);
     const quota = claimPairQuota(list, 'm/a', flat, { pairs: 3, bytes: 1000 }, relation);
     expect(quota.within.map((p) => p.score)).toEqual([0.9, 0.2, 0.1]);
     expect(quota.beyond.map((p) => p.score)).toEqual([0.8, 0.7]);
     // A first pair past the bounds ends the quota: no other pair is kept.
     const one = claimPairQuota(list, 'm/a', flat, { pairs: 1, bytes: 1000 }, relation);
     expect(one.within.map((p) => p.score)).toEqual([0.2]);
-    // Without `first`, one round robin over both endpoints.
+    // Without tiers, one round robin over both endpoints.
     expect(
       claimPairQuota(list, 'm/a', flat, { pairs: 3, bytes: 1000 }).within.map((p) => p.score),
     ).toEqual([0.9, 0.8, 0.2]);
@@ -204,17 +204,42 @@ describe('claimPairItems', () => {
   });
 });
 
+describe('a claim quota of many pairs', () => {
+  it('is shared out in a time that grows with them', () => {
+    const pairs = Array.from({ length: 100_000 }, (_, i) => ({
+      from: `m/a#E${i % 20_000}`,
+      to: `p/x#E${i}`,
+    }));
+    const began = performance.now();
+    const { within, beyond } = claimPairQuota(
+      pairs,
+      'm/a',
+      () => ({ bytes: 1, adds: [] }),
+      { pairs: 500, bytes: 400_000 },
+      () => 1,
+    );
+    expect([within.length, beyond.length]).toEqual([500, 99_500]);
+    // Copying a tier for every pair took 40 s, this takes well below one.
+    expect(performance.now() - began).toBeLessThan(5_000);
+  });
+});
+
 describe('claimBoundFinding', () => {
+  const budget = { pairs: 500, bytes: 400_000 };
+  const none = { others: () => false };
+  const pair = (from: string, to: string) => ({
+    type: 'message',
+    from,
+    to,
+    candidate: null,
+    relation: false,
+  });
+
   it('names the model’s endpoints with pairs left out and counts the pairs, none when none is', () => {
-    const within = [{ from: 'm/a#A', to: 'p/x#C' }];
-    const beyond = [
-      { from: 'm/a#B', to: 'p/x#C' },
-      { from: 'q/y#T', to: 'm/a#A' },
-      { from: 'm/a#B', to: 'p/x#D' },
-    ];
-    const budget = { pairs: 500, bytes: 400_000 };
-    expect(claimBoundFinding({ within, beyond: [] }, 'm/a', budget)).toBeNull();
-    expect(claimBoundFinding({ within, beyond }, 'm/a', budget)).toEqual({
+    const within = [pair('m/a#A', 'p/x#C')];
+    const beyond = [pair('m/a#B', 'p/x#C'), pair('q/y#T', 'm/a#A'), pair('m/a#B', 'p/x#D')];
+    expect(claimBoundFinding({ within, beyond: [] }, 'm/a', budget, none)).toBeNull();
+    expect(claimBoundFinding({ within, beyond }, 'm/a', budget, none)).toEqual({
       kind: 'claim-bound',
       refs: ['m/a#A', 'm/a#B'],
       detail:
@@ -223,5 +248,21 @@ describe('claimBoundFinding', () => {
         '2 Elementen nennt sie nicht. Was davon auch die Analyse des anderen Modells nicht nennt, prüft kein ' +
         'Agent; welche zusammengehören, entscheidet ein Mensch.',
     });
+  });
+
+  it('leaves the pairs another model hints at to the claim of that model', () => {
+    const hinted = { others: (p: { from: string }) => p.from.startsWith('h/') };
+    const within = [pair('m/a#A', 'p/x#C')];
+    const theirs = [pair('h/i#Task', 'm/a#A'), pair('h/i#Task', 'm/a#B')];
+    expect(claimBoundFinding({ within, beyond: theirs }, 'm/a', budget, hinted)).toBeNull();
+    const own = pair('q/y#T', 'm/a#B');
+    const both = claimBoundFinding({ within, beyond: [...theirs, own] }, 'm/a', budget, hinted);
+    expect(both?.refs).toEqual(['m/a#B']);
+    expect(both?.detail).toContain('nennt dem Agenten 1 von 2 möglichen Paaren');
+    // A relation is judged where a claim lists it, whoever hints at it.
+    const relation = { ...pair('h/i#Task', 'm/a#A'), relation: true };
+    expect(claimBoundFinding({ within, beyond: [relation] }, 'm/a', budget, hinted)?.refs).toEqual([
+      'm/a#A',
+    ]);
   });
 });

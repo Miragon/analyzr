@@ -31,7 +31,7 @@ async function asked(before: RelationRecord[], after: RelationRecord[]): Promise
   const out: string[] = [];
   const tx = {
     relations: { all: () => Promise.resolve(after) },
-    revisions: { headHashes: () => Promise.resolve(new Map()) },
+    revisions: { heldHashes: () => Promise.resolve(new Map()) },
     tasks: {
       offers: (_: string, keys: Iterable<string>) => {
         out.push(...keys);
@@ -46,7 +46,7 @@ async function asked(before: RelationRecord[], after: RelationRecord[]): Promise
     {} as Actor,
     'prj_1',
     before,
-    { id: 'analyzr-relations', version: '0.3.0' },
+    { id: 'analyzr-relations', version: '0.4.0' },
   );
   return out;
 }

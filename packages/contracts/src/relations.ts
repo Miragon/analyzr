@@ -82,10 +82,16 @@ export type DeclaredProcedure = z.infer<typeof DeclaredProcedure>;
 /** Identifier of the rule tier, recorded as procedure of rule assertions. */
 export const RULES_PROCEDURE = 'analyzr-rules/1.0.0';
 
-/** Fact kinds allowed at each end of a relation type (`manual`: any kind). */
+/**
+ * Fact kinds allowed at each end of a relation type (`manual`: any kind), the
+ * one the model states first. `subprocess` and `task` are inferred ends
+ * (`@analyzr/relations`, M6 §3.12): a subprocess without content may stand
+ * for a process, a task that talks to a pool without a process sends or
+ * receives.
+ */
 export const RELATION_ENDPOINT_KINDS = {
-  call: { from: ['call'], to: ['process'] },
-  message: { from: ['msg_throw'], to: ['msg_catch'] },
+  call: { from: ['call', 'subprocess'], to: ['process'] },
+  message: { from: ['msg_throw', 'task'], to: ['msg_catch', 'task'] },
   signal: { from: ['sig_throw'], to: ['sig_catch'] },
   trigger: { from: ['evt_end'], to: ['evt_start'] },
   manual: { from: null, to: null },
