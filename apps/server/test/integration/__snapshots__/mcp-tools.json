@@ -1906,7 +1906,7 @@
     {
       "name": "find_unlinked_events",
       "title": "Find unlinked events",
-      "description": "Message and signal throws and catches, tasks with a message flow to or from a pool without a process, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings.",
+      "description": "Message and signal throws and catches, tasks with a message flow to or from a pool without a process, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings. A task says in sendsTo and receivesFrom which pools it talks to on the side that has no relation yet.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1990,6 +1990,18 @@
                 },
                 "keyRaw": {
                   "type": "string"
+                },
+                "sendsTo": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "receivesFrom": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [

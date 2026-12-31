@@ -64,7 +64,13 @@ export type {
   CandidatePass,
   ProjectCandidates,
 } from './candidates.ts';
-export { claimBoundFinding, claimPairItems, claimPairQuota, quotaEndpoint } from './claim-pairs.ts';
+export {
+  claimBoundFinding,
+  claimPairItems,
+  claimPairQuota,
+  claimPairTier,
+  quotaEndpoint,
+} from './claim-pairs.ts';
 export type {
   ClaimPair,
   ClaimPairBudget,
@@ -117,6 +123,7 @@ export {
   inEndpointScope,
   indexLandscape,
   inferredRoles,
+  hintedPairs,
   poolTalks,
   processRefOf,
 } from './endpoints.ts';

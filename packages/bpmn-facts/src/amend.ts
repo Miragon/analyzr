@@ -1308,6 +1308,7 @@ export async function readAmendable(
         break;
       }
       case 'task':
+      case 'subprocess':
       case 'data_store':
       case 'message_flow':
       case 'lane':

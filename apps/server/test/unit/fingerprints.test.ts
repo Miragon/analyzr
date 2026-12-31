@@ -61,6 +61,36 @@ describe('headFingerprints', () => {
     expect(fps.get('message', 'from', 'm/x#T')).toBeUndefined();
   });
 
+  it('takes a task for a message’s end only on the side it talks to a pool on (M6 §3.12)', () => {
+    const flow = (id: string, attrs: Fact['attrs']): Fact => ({
+      ...fact(`m/a#${id}`, 'message_flow', 'ffffffffffff'),
+      processId: null,
+      attrs,
+    });
+    const tasks = ['Send', 'Quiet', 'Joined'].map((id) => fact(`m/a#${id}`, 'task', `${id}-fp`));
+    const [model] = projectFacts.models;
+    if (!model) throw new Error('no model');
+    const drawn = headFingerprints({
+      models: [
+        {
+          ...model,
+          facts: [
+            ...tasks,
+            flow('F1', { sourceRef: 'm/a#Send', targetRef: 'm/a#Pool', targetPool: 'Lager' }),
+            // Its pool has a process, so the flow names none.
+            flow('F2', { sourceRef: 'm/a#Joined', targetRef: 'm/a#Pool_2' }),
+          ],
+        },
+      ],
+    });
+    expect(drawn.get('message', 'from', 'm/a#Send')).toBe('Send-fp');
+    expect(drawn.get('message', 'to', 'm/a#Send')).toBeUndefined();
+    for (const id of ['Quiet', 'Joined']) {
+      expect(drawn.get('message', 'from', `m/a#${id}`), id).toBeUndefined();
+      expect(drawn.get('manual', 'from', `m/a#${id}`), id).toBe(`${id}-fp`);
+    }
+  });
+
   it('accepts any kind for manual relations, first in FactKind order', () => {
     expect(fps.get('manual', 'from', 'm/a#T')).toBe('aaaaaaaaaaaa');
     expect(fps.get('manual', 'to', 'm/b#P')).toBe('dddddddddddd');

@@ -90,29 +90,52 @@ export function endpointRole(fact: Fact): { type: LinkType; side: Side } | null 
  *   with a flow from such a pool receives, as a send or receive task would.
  *   A flow to a pool whose process is in the file joins the two already.
  *
- * @param talks per task ref, the sides it has by its model's message flows ({@link poolTalks})
+ * @param talks the model's {@link poolTalks}
  */
-export function inferredRoles(
-  fact: Fact,
-  talks: ReadonlyMap<Ref, ReadonlySet<Side>>,
-): { type: LinkType; side: Side }[] {
+export function inferredRoles(fact: Fact, talks: PoolTalks): { type: LinkType; side: Side }[] {
   if (fact.kind === 'subprocess') return [{ type: 'call', side: 'from' }];
   if (fact.kind !== 'task') return [];
-  return [...(talks.get(fact.ref) ?? [])].map((side) => ({ type: 'message', side }));
+  return [...(talks.get(fact.ref)?.keys() ?? [])].map((side) => ({ type: 'message', side }));
 }
 
-/** Per element of a model, whether it sends to (`from`) or receives from (`to`) a pool without a process. */
-export function poolTalks(facts: Iterable<Fact>): Map<Ref, Set<Side>> {
-  const out = new Map<Ref, Set<Side>>();
-  const add = (ref: Ref | undefined, side: Side): void => {
-    if (ref !== undefined) out.set(ref, (out.get(ref) ?? new Set<Side>()).add(side));
+/**
+ * Per element, the pools without a process it sends to (`from`) and receives
+ * from (`to`), sorted; a side without one is missing.
+ */
+export type PoolTalks = ReadonlyMap<Ref, ReadonlyMap<Side, readonly string[]>>;
+
+/** {@link PoolTalks} of a model, or of several, by their message flows. */
+export function poolTalks(facts: Iterable<Fact>): PoolTalks {
+  const out = new Map<Ref, Map<Side, string[]>>();
+  const add = (ref: Ref | undefined, side: Side, pool: string | undefined): void => {
+    if (ref === undefined || pool === undefined) return;
+    const sides = out.get(ref) ?? new Map<Side, string[]>();
+    out.set(ref, sides);
+    const pools = sides.get(side) ?? [];
+    if (!pools.includes(pool)) sides.set(side, [...pools, pool].sort(compareStrings));
   };
   for (const { kind, attrs } of facts) {
     if (kind !== 'message_flow') continue;
-    if (attrs.targetPool !== undefined) add(attrs.sourceRef, 'from');
-    if (attrs.sourcePool !== undefined) add(attrs.targetRef, 'to');
+    add(attrs.sourceRef, 'from', attrs.targetPool);
+    add(attrs.targetRef, 'to', attrs.sourcePool);
   }
   return out;
+}
+
+/** Whether a pair of these models has an end its model only hints at ({@link inferredRoles}). */
+export function hintedPairs(
+  projectFacts: ProjectFacts,
+): (pair: { type: string; from: string; to: string }) => boolean {
+  const ends = new Set<string>();
+  for (const { facts } of projectFacts.models) {
+    const talks = poolTalks(facts);
+    for (const fact of facts) {
+      for (const { type, side } of inferredRoles(fact, talks)) {
+        ends.add(`${type}|${side}|${fact.ref}`);
+      }
+    }
+  }
+  return ({ type, from, to }) => ends.has(`${type}|from|${from}`) || ends.has(`${type}|to|${to}`);
 }
 
 /** Ref of the process a fact belongs to; `null` for collaboration-level facts. */

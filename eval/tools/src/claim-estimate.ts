@@ -6,7 +6,7 @@
 // `lexical` within the claim's pair bounds, `CLAIM_PAIRS`, `CLAIM_PAIR_BYTES`,
 // `claimPairItems` and `claimPairQuota` as the server's `claimPairs` reads
 // them, owner decision 36, „Kappen, Rest als Befund“, the rule tier's
-// proposed and held relations first, blind review 14; the `compatible` ones
+// proposed and held relations first, blind review 14, hinted ends last; the `compatible` ones
 // all but a relation's pair beyond the bound), the partner endpoints and
 // processes they name, the rule tier's relations touching the model (source
 // `rule`, endpoints `ok`; not those the bound leaves out), the visible
@@ -47,7 +47,9 @@ import {
   claimBoundFinding,
   claimPairItems,
   claimPairQuota,
+  claimPairTier,
   generateCandidates,
+  hintedPairs,
   type ClaimPair,
   type PairCost,
   type RuleResult,
@@ -224,7 +226,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     modelKey,
     cost,
     PAIR_BUDGET,
-    (p) => p.relation,
+    claimPairTier(hintedPairs(projectFacts)),
   );
   const beyond = new Set(quota.beyond.map(pairKeyOf));
   const candidates: ClaimCandidate[] = all

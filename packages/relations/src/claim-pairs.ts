@@ -66,7 +66,7 @@ const endsKey = (p: TypedEnds): string => `${p.type} ${p.from} ${p.to}`;
 
 /**
  * The pairs a claim of a model may name, in the order {@link claimPairQuota}
- * takes them with `first` = the relations (blind review 14): the assigned
+ * takes them with {@link claimPairTier} (blind review 14): the assigned
  * relations touching the model first, by the rank of their pair among
  * `candidates`, those whose pair is no candidate after them by type, `from`
  * and `to`; then the candidates whose pair is no relation, in their order. A
@@ -115,6 +115,18 @@ export function claimPairItems<T extends TypedEnds>(
   return [...first, ...rest];
 }
 
+/**
+ * The order in which a claim's pairs share out its bounds
+ * ({@link claimPairQuota}): the relations (blind review 14), then the
+ * candidates of ends the models state, then those with an end a model only
+ * hints at (`hinted`, `hintedPairs`), which so take no place of a stated
+ * end's pair.
+ */
+export const claimPairTier =
+  (hinted: (pair: TypedEnds) => boolean) =>
+  (pair: ClaimPair<TypedEnds>): number =>
+    pair.relation ? 0 : hinted(pair) ? 2 : 1;
+
 /** The endpoint of `modelKey` whose quota a pair takes: its end in the model, its `from` where both are. */
 export function quotaEndpoint(pair: { from: string; to: string }, modelKey: string): string {
   return parseRef(pair.from).modelKey === modelKey ? pair.from : pair.to;
@@ -130,10 +142,10 @@ export function quotaEndpoint(pair: { from: string; to: string }, modelKey: stri
  * while both have pairs left. Within a round the endpoints take their turns
  * in the order of the pairs they take, as `candidates` ranks them (score
  * descending, then type, `from` and `to`), so a round the bound ends keeps
- * its best pairs, not those of the endpoints first by ref. The pairs `first`
- * holds for (the relations of {@link claimPairItems}, blind review 14) are
- * shared out so before any other, which then shares out what they left of
- * the bounds; a first pair past them ends the quota too. `cost` gives a
+ * its best pairs, not those of the endpoints first by ref. With `tier`
+ * ({@link claimPairTier}), the pairs of the lowest are shared out so before
+ * any other, and each further tier shares out what those before it left of
+ * the bounds; a pair past them ends the quota in every tier. `cost` gives a
  * pair's bytes given the entries kept pairs added already (`seen`); the
  * quota adds a kept pair's `adds` to it.
  */
@@ -142,17 +154,17 @@ export function claimPairQuota<T extends { from: string; to: string }>(
   modelKey: string,
   cost: (pair: T, seen: ReadonlySet<string>) => PairCost,
   budget: ClaimPairBudget,
-  first?: (pair: T) => boolean,
+  tier: (pair: T) => number = () => 0,
 ): ClaimPairQuota<T> {
   const seen = new Set<string>();
   const kept = new Set<T>();
   let bytes = 0;
   let full = false;
-  /** Shares the bounds left out over `tier`, round by round; `full` once a pair is past them. */
-  const share = (tier: ReadonlyArray<{ pair: T; rank: number }>): void => {
+  /** Shares the bounds left out over `pairs`, round by round; `full` once a pair is past them. */
+  const share = (pairs: ReadonlyArray<{ pair: T; rank: number }>): void => {
     // Each endpoint's pairs with their rank in `candidates`, best first.
     const byEndpoint = new Map<string, Array<{ pair: T; rank: number }>>();
-    for (const item of tier) {
+    for (const item of pairs) {
       const own = quotaEndpoint(item.pair, modelKey);
       const list = byEndpoint.get(own);
       if (list === undefined) byEndpoint.set(own, [item]);
@@ -181,13 +193,12 @@ export function claimPairQuota<T extends { from: string; to: string }>(
       queues = queues.filter((list) => list.length > round + 1);
     }
   };
-  const ranked = candidates.map((pair, rank) => ({ pair, rank }));
-  if (first === undefined) {
-    share(ranked);
-  } else {
-    share(ranked.filter((item) => first(item.pair)));
-    if (!full) share(ranked.filter((item) => !first(item.pair)));
+  const tiers = new Map<number, Array<{ pair: T; rank: number }>>();
+  for (const [rank, pair] of candidates.entries()) {
+    const of = tier(pair);
+    tiers.set(of, [...(tiers.get(of) ?? []), { pair, rank }]);
   }
+  for (const [, pairs] of [...tiers].sort(([a], [b]) => a - b)) if (!full) share(pairs);
   if (kept.size === candidates.length) return { within: [...candidates], beyond: [], bytes };
   const within: T[] = [];
   const beyond: T[] = [];

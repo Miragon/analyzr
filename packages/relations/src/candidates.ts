@@ -628,12 +628,18 @@ function perspectivesOf(ctx: Context, type: LinkType): Endpoint[] {
   return [...from.all, ...to.all, ...inferred.from, ...inferred.to];
 }
 
-/** Ranks the partners of one endpoint and emits its candidates. */
+/**
+ * Ranks the partners of one endpoint and emits its candidates, for its own
+ * model's focus. A `lexical` one of an inferred end is also its partner
+ * model's: no stated end ranks it (`typePartners`), so a partner uploaded or
+ * changed later would have nobody judge it. With `only`, a focus model that
+ * is not the endpoint's, just those.
+ */
 function perspective(
   ctx: Context,
   self: Endpoint,
-  partners: readonly Endpoint[],
-  scored?: ReadonlyMap<Endpoint, Similarity>,
+  { partners, scored }: Pick<ReturnType<typeof partnersOf>, 'partners' | 'scored'>,
+  only?: string,
 ): void {
   const ranked = partners
     .map((p) => {
@@ -650,15 +656,17 @@ function perspective(
   let lexical = 0;
   let compatible = 0;
   const compatibleN = self.inferred ? ctx.compatibleInferredN : ctx.compatibleN;
-  const owners = [self.modelKey];
   for (const r of ranked) {
+    const owners = [self.modelKey];
     const fixed = ctx.fixed.get(pairKey(r.from.type, r.from.ref, r.to.ref));
     if (fixed !== undefined) {
       emit(ctx, r.from, r.to, fixed.basis, fixed.score, r.sim, owners);
     } else if (lexical < ctx.lexicalN && hasLexicalEvidence(r.sim)) {
       lexical++;
+      if (self.inferred && r.partner.modelKey !== self.modelKey) owners.push(r.partner.modelKey);
+      if (only !== undefined && !owners.includes(only)) continue;
       emit(ctx, r.from, r.to, 'lexical', r.sim.score, r.sim, owners);
-    } else if (compatible < compatibleN) {
+    } else if (compatible < compatibleN && only === undefined) {
       compatible++;
       emit(ctx, r.from, r.to, 'compatible', r.sim.score, r.sim, owners);
     }
@@ -693,7 +701,9 @@ function perspective(
  * With `focusModelKey`, the perspectives of that model's endpoints only:
  * its throws, ends and calls towards every other process, and every other
  * process's throws, ends and calls towards its catches, starts and
- * processes. Without it, the union over all endpoints.
+ * processes; and the lexical matches other models' inferred ends have in it,
+ * which no perspective of its own gives. Without it, the union over all
+ * endpoints.
  *
  * Sorted by score descending, then `(type, from, to)`; deterministic.
  *
@@ -754,8 +764,8 @@ export interface CandidatePass extends ProjectCandidates {
  * {@link generateCandidates} without a focus model and, from the same pass,
  * what each focus model's own call gives of a basis other than `compatible`
  * (the server's summary of the agents' next run, M6 S2b follow-up step 3b):
- * a focus model's candidates are those its own endpoints' perspectives emit,
- * which the pass computes anyway, so the per-model part costs no call per
+ * a focus model's candidates are those its own endpoints' perspectives emit
+ * (and other models' inferred ends towards it), which the pass computes anyway, so the per-model part costs no call per
  * model. The candidates are those {@link generateCandidates} returns.
  *
  * @throws {Error} when `prepared` indexes other facts
@@ -872,15 +882,19 @@ function run(
     const froms = index.endpoints[type].from;
     const tos = index.endpoints[type].to;
     for (const self of perspectivesOf(ctx, type)) {
-      if (!inFocus(self)) continue;
-      const { partners, compatible, scored } = partnersOf(ctx, self);
+      if (!inFocus(self)) {
+        if (self.inferred) perspective(ctx, self, partnersOf(ctx, self), focusModelKey);
+        continue;
+      }
+      const ranked = partnersOf(ctx, self);
+      const { partners, compatible } = ranked;
       if (partners.length < compatible) {
         const left = ctx.leftOut.get(self.modelKey) ?? { endpoints: 0, partners: 0 };
         left.endpoints++;
         left.partners += compatible - partners.length;
         ctx.leftOut.set(self.modelKey, left);
       }
-      perspective(ctx, self, partners, scored);
+      perspective(ctx, self, ranked);
     }
     // Pairs of settled calls (accepted, or ambiguous ids) are not ranked above; add them directly.
     if (type === 'call') {

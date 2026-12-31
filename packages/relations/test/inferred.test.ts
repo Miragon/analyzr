@@ -8,10 +8,15 @@ import type { Fact, Ref } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+  candidatePass,
+  claimPairItems,
+  claimPairQuota,
+  claimPairTier,
   createPairAssessor,
   DEFAULT_COMPATIBLE_PER_INFERRED,
   DEFAULT_LEXICAL_PER_ENDPOINT,
   generateCandidates,
+  hintedPairs,
   indexLandscape,
   inferredRoles,
   poolTalks,
@@ -163,6 +168,67 @@ describe('candidates of inferred ends', () => {
   });
 });
 
+describe('the claims of the two models of a pair with an inferred end', () => {
+  const around = candidatePass(landscape).around;
+  const of = (modelKey: string, basis: string) =>
+    (around.get(modelKey) ?? [])
+      .filter((c) => c.basis === basis)
+      .map((c) => `${c.type} ${c.from} ${c.to}`);
+
+  it('both name a lexical one, so whichever is analysed last still judges it', () => {
+    const pair = `call ${at('Sub')} finanzen/mahnwesen#P_Mahnwesen`;
+    expect(of(SALES, 'lexical')).toContain(pair);
+    expect(of('finanzen/mahnwesen', 'lexical')).toEqual([pair]);
+    expect(of(BILLS, 'lexical')).toContain(`message ${at('Tell')} ${ref(BILLS, 'Start')}`);
+  });
+
+  it('leave a compatible one to the model with the end', () => {
+    const theirs = of(SALES, 'compatible').filter((p) => p.includes(`${at('Sub')} ${BILLS}#`));
+    expect(theirs).toHaveLength(1);
+    expect(of(BILLS, 'compatible').filter((p) => p.includes(at('Sub')))).toEqual([]);
+  });
+
+  it('are what a run with that focus model gives', () => {
+    for (const { modelKey } of landscape.models) {
+      expect(generateCandidates(landscape, modelKey), modelKey).toEqual(around.get(modelKey) ?? []);
+    }
+  });
+
+  it('share out their bounds over the stated ends first', () => {
+    type Drawn = ReturnType<typeof task>;
+    const names = <T>(n: number, of: (i: number) => T) =>
+      Array.from({ length: n }, (_, i) => of(i));
+    const throws = names(30, (i) => msgThrow(`T${i}`, `Ware ${i} da`, { label: `Ware ${i} da` }));
+    const tasks = names(30, (i) => [
+      task(`A${i}`, `Ware ${i} melden`),
+      flow(`F${i}`, { from: `A${i}`, to: 'Pool', toPool: 'Lager' }),
+    ]).flat();
+    const partner = model('lager/ware', {
+      processes: [{ id: 'P_Ware', name: 'Ware' }],
+      facts: names(30, (i) => msgCatch(`C${i}`, `Ware ${i}`, { label: `Ware ${i} melden` })),
+    });
+    const named = (facts: Drawn[]) => {
+      const all = project(
+        model(SALES, { processes: [{ id: 'P', name: 'Verkauf' }], facts }),
+        partner,
+      );
+      const own = generateCandidates(all, SALES).filter((c) => c.basis !== 'compatible');
+      const quota = claimPairQuota(
+        claimPairItems(own, []),
+        SALES,
+        () => ({ bytes: 1, adds: [] }),
+        { pairs: 120, bytes: 1_000_000 },
+        claimPairTier(hintedPairs(all)),
+      );
+      return quota.within.map((p) => `${p.from} ${p.to}`);
+    };
+    const stated = named(throws);
+    expect(stated).toHaveLength(120);
+    expect(named([...throws, ...tasks])).toEqual(stated);
+    expect(named(tasks)).toHaveLength(120);
+  });
+});
+
 describe('the assessment of a link the models only hint at', () => {
   const assess = createPairAssessor(landscape);
   const MAHNWESEN = 'finanzen/mahnwesen#P_Mahnwesen' as Ref;
@@ -177,6 +243,10 @@ describe('the assessment of a link the models only hint at', () => {
     ] as const) {
       expect(assess({ type, from, to }), `${from} ${to}`).toMatchObject({ ok: true, hinted });
     }
+    // A subprocess's name is no call target, so the model's file name makes no key match of it.
+    expect(assess({ type: 'call', from: at('Sub'), to: MAHNWESEN })).toMatchObject({
+      tier: 'lexical',
+    });
   });
 
   it('says no for a target the model names, resolved or not, or computes', () => {

@@ -442,7 +442,7 @@ export function createMcpServer(ctx: McpContext): McpServer {
     {
       title: 'Find unlinked events',
       description:
-        'Message and signal throws and catches, tasks with a message flow to or from a pool without a process, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings.',
+        'Message and signal throws and catches, tasks with a message flow to or from a pool without a process, and labelled none start and end events at process level, that no live relation (proposed, accepted or held) touches: candidates for new relations or findings. A task says in sendsTo and receivesFrom which pools it talks to on the side that has no relation yet.',
       inputSchema: z.object({
         projectId,
         modelKey: ModelKey.optional(),
@@ -459,6 +459,8 @@ export function createMcpServer(ctx: McpContext): McpServer {
             eventDef: z.string().nullable(),
             label: z.string(),
             keyRaw: z.string(),
+            sendsTo: z.array(z.string()).optional(),
+            receivesFrom: z.array(z.string()).optional(),
           }),
         ),
       }),

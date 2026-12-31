@@ -4,7 +4,8 @@
  * ({@link isAssignedRelation}) and its candidates of an assigned basis
  * (`CandidatePass.own`, best first), the relations first (blind review 14:
  * a claim lists a relation it does not name nowhere, since the procedure
- * judges every relation it lists), at most {@link CLAIM_PAIRS} and as many
+ * judges every relation it lists) and those with an end a model only hints
+ * at last (M6 §3.12), at most {@link CLAIM_PAIRS} and as many
  * as fit in {@link CLAIM_PAIR_BYTES} of the claim input, shared out fairly
  * over the model's endpoints (`claimPairItems` and `claimPairQuota` of
  * `@analyzr/relations`, the bytes as `renderClaimInput` renders them); the
@@ -28,6 +29,8 @@ import {
   claimBoundFinding,
   claimPairItems,
   claimPairQuota,
+  claimPairTier,
+  hintedPairs,
   type ClaimPair,
   type ClaimPairBudget,
 } from '@analyzr/relations';
@@ -91,6 +94,7 @@ export function claimPairs(
 ): ClaimPairs {
   let landscape: ClaimLandscape | undefined;
   const indexed = () => (landscape ??= claimLandscape(projectFacts));
+  let hinted: ReturnType<typeof hintedPairs> | undefined;
   // The assigned relations by the models they touch.
   const relationsOf = new Map<string, TypedPair[]>();
   for (const r of relations) {
@@ -116,7 +120,7 @@ export function claimPairs(
           modelKey,
           claimPairCost(indexed(), modelKey),
           budget,
-          (p) => p.relation,
+          claimPairTier((hinted ??= hintedPairs(projectFacts))),
         );
         known = {
           within: quota.within.flatMap((p) => (p.candidate === null ? [] : [p.candidate])),

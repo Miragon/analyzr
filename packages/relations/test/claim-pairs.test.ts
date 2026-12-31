@@ -156,14 +156,14 @@ describe('claimPairQuota', () => {
       { from: 'm/a#A', to: 'p/x#5', score: 0.1, relation: true },
     ];
     const flat = () => ({ bytes: 10, adds: [] });
-    const relation = (p: Pair & { relation?: boolean }) => p.relation === true;
+    const relation = (p: Pair & { relation?: boolean }) => (p.relation === true ? 0 : 1);
     const quota = claimPairQuota(list, 'm/a', flat, { pairs: 3, bytes: 1000 }, relation);
     expect(quota.within.map((p) => p.score)).toEqual([0.9, 0.2, 0.1]);
     expect(quota.beyond.map((p) => p.score)).toEqual([0.8, 0.7]);
     // A first pair past the bounds ends the quota: no other pair is kept.
     const one = claimPairQuota(list, 'm/a', flat, { pairs: 1, bytes: 1000 }, relation);
     expect(one.within.map((p) => p.score)).toEqual([0.2]);
-    // Without `first`, one round robin over both endpoints.
+    // Without tiers, one round robin over both endpoints.
     expect(
       claimPairQuota(list, 'm/a', flat, { pairs: 3, bytes: 1000 }).within.map((p) => p.score),
     ).toEqual([0.9, 0.8, 0.2]);

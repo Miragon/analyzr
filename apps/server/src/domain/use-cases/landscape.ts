@@ -91,6 +91,9 @@ export interface UnlinkedEvent {
   eventDef: EventDef | null;
   label: string;
   keyRaw: string;
+  /** For a task: the pools without a process it sends to, and those it receives from. */
+  sendsTo?: string[];
+  receivesFrom?: string[];
 }
 
 export interface ProcessSummary {
@@ -336,7 +339,8 @@ export function landscapeUseCases(deps: UseCaseDeps) {
      * Message and signal throws and catches, and labelled none start and end
      * events, that no live relation (proposed, accepted or held) touches. A
      * task with a message flow to a pool without a process counts as a throw,
-     * one with a flow from such a pool as a catch (M6 §3.12).
+     * one with a flow from such a pool as a catch, each on its own (M6 §3.12);
+     * it names the pools, since its kind does not tell the side.
      */
     async findUnlinkedEvents(
       actor: Actor,
@@ -354,25 +358,22 @@ export function landscapeUseCases(deps: UseCaseDeps) {
           ...(input.modelKey ? { modelKey: input.modelKey } : {}),
         });
         const talks = poolTalks(facts);
-        const isAsked = (f: Fact): boolean => {
-          if (f.kind === 'message_flow') return false;
-          if (f.kind !== 'task') return isEndpoint(f);
-          const sides = talks.get(f.ref);
-          return (
-            (kinds.has('msg_throw') && sides?.has('from') === true) ||
-            (kinds.has('msg_catch') && sides?.has('to') === true)
-          );
-        };
         const relations = await tx.relations.list(project.id, {}, { limit: ALL });
-        const linked = new Set<string>();
+        /** The ends live relations have, as sender (`from`) and as receiver (`to`). */
+        const linked = { from: new Set<string>(), to: new Set<string>() };
         for (const r of relations) {
           if (r.status === 'rejected') continue;
-          linked.add(r.fromRef);
-          linked.add(r.toRef);
+          linked.from.add(r.fromRef);
+          linked.to.add(r.toRef);
         }
-        const items = facts
-          .filter((f) => isAsked(f) && !linked.has(f.ref))
-          .map((f) => ({
+        /** The pools a task talks to on a side that was asked for and has no link yet. */
+        const open = (f: Fact, side: 'from' | 'to'): readonly string[] | undefined =>
+          kinds.has(side === 'from' ? 'msg_throw' : 'msg_catch') && !linked[side].has(f.ref)
+            ? talks.get(f.ref)?.get(side)
+            : undefined;
+        const items = facts.flatMap((f): UnlinkedEvent[] => {
+          if (f.kind === 'message_flow') return [];
+          const item = {
             ref: f.ref,
             modelKey: f.modelKey,
             processId: f.processId,
@@ -381,7 +382,22 @@ export function landscapeUseCases(deps: UseCaseDeps) {
             eventDef: f.eventDef,
             label: f.label,
             keyRaw: f.keyRaw,
-          }));
+          };
+          if (f.kind !== 'task') {
+            const listed = isEndpoint(f) && !linked.from.has(f.ref) && !linked.to.has(f.ref);
+            return listed ? [item] : [];
+          }
+          const to = open(f, 'from');
+          const from = open(f, 'to');
+          if (to === undefined && from === undefined) return [];
+          return [
+            {
+              ...item,
+              ...(to ? { sendsTo: [...to] } : {}),
+              ...(from ? { receivesFrom: [...from] } : {}),
+            },
+          ];
+        });
         return { items };
       });
     },
