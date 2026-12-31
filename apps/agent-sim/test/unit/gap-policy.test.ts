@@ -294,6 +294,22 @@ describe('gaps', () => {
       ['external-party-unclear', 'Participant_CustomerCommunications'],
     ]);
     expect(gapsOf(pool('Participant_Bank'))).toEqual([]);
+    // Nor one whose name says what its id does not, nor one only tasks talk to.
+    const drawn = (id: string, end: string, toPool: string) =>
+      claim([
+        fact(end, end.startsWith('Task') ? 'task' : 'msg_throw', 'Anmeldung weiterleiten'),
+        {
+          ref: own('Flow_1'),
+          kind: 'message_flow',
+          label: '',
+          from: own(end),
+          to: own(id),
+          toPool,
+        },
+      ]);
+    expect(gapsOf(drawn('Participant_Kontakt', 'Event_1', 'Kunde'))).toEqual([]);
+    expect(gapsOf(drawn('Participant_Kontakt', 'Event_1', 'Prüfungsamt'))).toHaveLength(1);
+    expect(gapsOf(drawn('Participant_Kontakt', 'Task_1', 'Prüfungsamt'))).toEqual([]);
     // An id that spells no name: only the XML could tell.
     expect(gapsOf(pool('Participant_0x3k2jq'))).toEqual([]);
     // With two processes the pool may be the other's: the claim does not say so.

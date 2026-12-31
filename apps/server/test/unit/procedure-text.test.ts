@@ -487,6 +487,9 @@ describe('the relations procedure text', () => {
       call: { from: ['call', 'subprocess'], to: ['process'] },
       message: { from: ['msg_throw', 'task'], to: ['msg_catch', 'task'] },
     });
+    // How to tell a call without a target: a claim leaves its `key` out for no other reason.
+    expect(section('The claim input')).toContain('but a `call` shows every target it has');
+    expect(flat(text)).toContain('a `call` without a target (no `key`)');
     // Most stand for nothing here: a department alone is no evidence, and no link is no lack.
     const rules = section('Judgement rules');
     expect(rules).toContain('so staying without a link is their normal result.');

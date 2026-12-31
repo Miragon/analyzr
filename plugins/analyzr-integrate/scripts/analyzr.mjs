@@ -12554,7 +12554,7 @@ withDemoReadOnly({
 		operationId: "proposeRelation",
 		tags: ["review"],
 		summary: "Propose a relation ad hoc (analyzr:propose), or add an accepted manual relation (humans)",
-		description: "Agents and humans propose `call`, `message`, `signal` and `trigger` relations; the server computes the tier. An invalid proposal (unknown ref, wrong endpoint kinds, same process) is 422 with `reason`. `manual` relations are for humans only and are accepted at once.",
+		description: "Agents and humans propose `call`, `message`, `signal` and `trigger` relations; the server computes the tier. An invalid proposal (unknown ref, wrong endpoint kinds, same process) is 422 with `reason`. `manual` relations are for humans only and are accepted at once; where agents proposed that the empty subprocess in `from` stands for the process in `to`, that `call` is accepted instead, and returned.",
 		request: {
 			params: projectParams,
 			body: jsonBody(ProposeRelationBody)

@@ -105,7 +105,8 @@ function compactFact(f: Fact): ClaimFact {
     kind: f.kind,
     ...(f.eventDef === null ? {} : { eventDef: f.eventDef }),
     label: f.label,
-    ...(f.keyRaw === '' || f.keyRaw === f.label ? {} : { key: f.keyRaw }),
+    // A call without one has no target.
+    ...(f.keyRaw === '' || (f.keyRaw === f.label && f.kind !== 'call') ? {} : { key: f.keyRaw }),
     ...(f.scope === 'process' ? {} : { scope: f.scope }),
     ...(f.processId === null ? {} : { process: f.processId }),
     ...(f.kind === 'message_flow' && sourceRef !== undefined ? { from: sourceRef } : {}),

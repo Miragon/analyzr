@@ -122,7 +122,8 @@ receive tasks becoming plain tasks with the same flows; start, end and boundary
 events and catches after an event-based gateway stay events) and `no-docs`
 (plus every documentation removed). `pools` and `tasks` are separate so the
 report shows which assumption costs what: the message flows silence
-dangling-throw and unmatched-catch, the tasks cost the message endpoints.
+dangling-throw and unmatched-catch, the tasks cost the stated message endpoints and
+with them the rule tier's pairs, not the candidates (M6 §3.12).
 Element ids never change, so `expected.yaml` applies unchanged. The partners and
 callee names come from the unchanged models' facts (the rule tier's
 message-name pairs), never from `expected.yaml`, so a transformed model carries

@@ -241,20 +241,12 @@ function basisPhrase(
   return `Compatible endpoints with little lexical overlap (score ${s})`;
 }
 
-/**
- * Whether the models only hint at a link of these ends (procedure §8.11). A
- * call's `key` is also missing where it equals the label; then a candidate of
- * basis `rule` or `key` tells that it has a target.
- */
-const isHinted = (
-  [type, , , basis]: ClaimCandidate,
-  from: EndpointInfo,
-  to: EndpointInfo,
-): boolean =>
+/** Whether the models only hint at a link of these ends (procedure §8.11). */
+const isHinted = (type: LinkType, from: EndpointInfo, to: EndpointInfo): boolean =>
   from.kind === 'subprocess' ||
   from.kind === 'task' ||
   to.kind === 'task' ||
-  (type === 'call' && from.key === null && basis !== 'rule' && basis !== 'key');
+  (type === 'call' && from.key === null);
 
 function questionFor(
   type: LinkType,
@@ -348,7 +340,7 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
     const kinds = RELATION_ENDPOINT_KINDS[type];
     const a = endpoint(from, kinds.from);
     const b = endpoint(to, kinds.to);
-    const hinted = isHinted(candidate, a, b);
+    const hinted = isHinted(type, a, b);
     if (verdict === 'propose' && hinted) verdict = 'ask';
     counts[verdict]++;
     judgements.push({ type, from, to, basis, score, verdict });

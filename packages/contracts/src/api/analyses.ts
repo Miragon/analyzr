@@ -259,7 +259,8 @@ export type ClaimAnalysisBody = z.infer<typeof ClaimAnalysisBody>;
 /**
  * A fact of the claimed model in the claim input. Empty or default fields
  * are left out to keep the input small: `eventDef` for non-events, `key`
- * when it equals the label, `scope` when it is `process`, `process` for
+ * when it equals the label (of a `call` only when it has no target), `scope`
+ * when it is `process`, `process` for
  * collaboration-level facts, `from`, `to` and the pools' names on anything
  * but message flows,
  * `doc` without documentation.

@@ -116,7 +116,8 @@ function compactFact(f: Fact): ClaimFact {
     kind: f.kind,
     ...(f.eventDef === null ? {} : { eventDef: f.eventDef }),
     label: f.label,
-    ...(f.keyRaw === '' || f.keyRaw === f.label ? {} : { key: f.keyRaw }),
+    // A call without one has no target.
+    ...(f.keyRaw === '' || (f.keyRaw === f.label && f.kind !== 'call') ? {} : { key: f.keyRaw }),
     ...(f.scope === 'process' ? {} : { scope: f.scope }),
     ...(f.processId === null ? {} : { process: f.processId }),
     ...(f.kind === 'message_flow' && sourceRef !== undefined ? { from: sourceRef } : {}),
@@ -218,6 +219,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   // tier, the proposed and held ones; they count into the bound first.
   const touching = (r: { from: string; to: string }): boolean => r.from.startsWith(prefix) || r.to.startsWith(prefix);
   const assigned = rules.relations.filter((r) => ASSIGNED.has(r.status) && touching(r));
+  const hinted = hintedPairs(projectFacts);
   const quota = claimPairQuota(
     claimPairItems(
       all.filter((c) => c.basis !== 'compatible'),
@@ -226,7 +228,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
     modelKey,
     cost,
     PAIR_BUDGET,
-    claimPairTier(hintedPairs(projectFacts)),
+    claimPairTier(hinted),
   );
   const beyond = new Set(quota.beyond.map(pairKeyOf));
   const candidates: ClaimCandidate[] = all
@@ -261,7 +263,7 @@ export function estimateClaimInput(src: ClaimEstimateSource): ClaimInput {
   const processRefs = [...new Set(Object.values(partners).map((p) => p.process))];
   for (const ref of processRefs.sort(compareStrings)) partnerProcesses[ref] = processEntry(ref);
 
-  const bound = claimBoundFinding(quota, modelKey, PAIR_BUDGET);
+  const bound = claimBoundFinding(quota, modelKey, PAIR_BUDGET, hinted);
   // A name-fan-out with the model's own refs only, as the server's claim input (owner decision 35).
   const findings = [...visibleRuleFindings(rules.findings, rules.relations), ...(bound === null ? [] : [bound])]
     .filter((f) => f.refs.some((ref) => ref.startsWith(prefix)))

@@ -5,7 +5,7 @@
  * and of this run's verdicts alone. It changes no verdict: a `missing-info`
  * no-link is one the score gave already, with another reason.
  *
- * It follows `analyzr-relations@0.3.0` §9 and §11 as far as a claim alone can
+ * It follows `analyzr-relations@0.4.0` §9 and §11 as far as a claim alone can
  * tell, and stays quiet where it cannot (a wrong gap costs a person's time):
  *
  * - **`missing-info`** ({@link MissingFacts.missingInfo}): a message or signal
@@ -24,9 +24,10 @@
  *      of an outside party ({@link OUTSIDE_PARTIES}) or a `missing-info`
  *      no-link asks about it already;
  *   3. `external-party-unclear`: a pool without a process whose id names
- *      something else than an outside party. No fact holds a pool's name, so an
- *      id that spells none, and any pool in a file with several processes (the
- *      claim does not say which pool is whose), is left out;
+ *      something else than an outside party. One whose name speaks of such a
+ *      party, one only tasks talk to (analyzr itself asks people about it,
+ *      §8.11), one whose id spells no name, and any pool in a file with several
+ *      processes (the claim does not say which pool is whose), is left out;
  *   4. `missing-partner`: a none end whose label hands something over to
  *      somebody („… an QM gemeldet“) whom no process or call of the claim is
  *      named after;
@@ -321,16 +322,20 @@ export function missingFacts(input: ClaimInput, plausibleAt: number): MissingFac
       );
       return [...gaps.values()].slice(0, MAX_SUBMISSION_GAPS);
 
-      /** Pools without a process that nothing links and whose id names no outside party. */
+      /** Pools without a process that nothing links and that are no outside party by id or name. */
       function pools(): Gap[] {
         if (model.processes.length !== 1) return [];
         const at = new Map<string, { flow: string; end: string }[]>();
-        for (const { from, to, label } of flows) {
+        const names = new Map<string, string | undefined>();
+        for (const { from, to, label, fromPool, toPool } of flows) {
           if (from === undefined || to === undefined || own.has(from) === own.has(to)) continue;
           const [pool, end] = own.has(from) ? [to, from] : [from, to];
           at.set(pool, [...(at.get(pool) ?? []), { flow: label, end }]);
+          names.set(pool, own.has(from) ? toPool : fromPool);
         }
         return [...at].flatMap(([pool, exchanges]): Gap[] => {
+          if (exchanges.every(({ end }) => own.get(end)?.kind === 'task')) return [];
+          if (speaksOfOutside(names.get(pool))) return [];
           const name = words(pool.slice(pool.indexOf('#') + 1)).filter(
             (w) => w !== 'participant' && w !== 'pool',
           );
