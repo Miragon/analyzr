@@ -39,7 +39,7 @@ overrides:
   'zod@4': 4.6.7
   # `pnpm audit` fixes in transitive packages (2026-12-07, semver 2026-12-21,
   # postcss-selector-parser 2026-12-27, esbuild 2026-12-29, minimatch
-  # 2026-12-30).
+  # 2026-12-30, js-yaml again 2026-12-31).
   # Each is the newest patch, at least three days old (Dependabot's patch
   # cool-down), of the first release line that fixes the advisories, keyed by
   # major so that a parent moving to the next major is not held back. Remove an
@@ -51,10 +51,11 @@ overrides:
   # 7.1 only changes how commands are quoted and run through cmd.exe.
   'cross-spawn@7': 7.1.2
   # js-yaml 4.2.0 (GHSA-52cp-r559-cp3m, GHSA-5p4m-2wfm-xmqj,
-  # GHSA-2883-xcg3-v3hh: quadratic CPU through merge keys and !!omap):
-  # @hey-api/openapi-ts' ref parser pins 4.2.0 exactly; 4.3 only backports the
-  # merge limits and the !!omap fix from js-yaml 5.
-  'js-yaml@4': 4.3.2
+  # GHSA-2883-xcg3-v3hh: quadratic CPU through merge keys and !!omap) and
+  # 4.3.2 (GHSA-2xrw-5p2q-h55j, since 2026-12-30: memory exhausted by aliases
+  # repeated in a sequence used as a key): @hey-api/openapi-ts' ref parser pins
+  # 4.2.0 exactly; 4.3 only backports the limits and fixes from js-yaml 5.
+  'js-yaml@4': 4.3.3
   # shadcn's CLI: ip-address 10.7.3 (GHSA-rxp7-6hxx-x8q5, socks takes
   # ^10.1.1), fast-uri 3.1.8 (GHSA-w74x-v6f9-j3xg, GHSA-wjr9-j795-jxcr,
   # GHSA-xhq7-xmqj-769h, GHSA-333x-w4r6-6crp, ajv takes ^3.0.1) and

@@ -22,7 +22,7 @@
     "@miragon/modeler-diagram-js": "0.1.0",
     "@miragon/value-chain-renderer": "0.13.0",
     "@miragon/value-chain-schema-model": "0.9.0",
-    "@tanstack/react-query": "5.108.10",
+    "@tanstack/react-query": "5.108.11",
     "@tanstack/react-router": "1.172.1",
     "bpmn-js": "18.33.1",
     "class-variance-authority": "0.7.1",
