@@ -10,16 +10,16 @@ import { useProjectFacts } from './use-project-facts';
 /**
  * The bulk accept's name flags in a rule's preview and apply
  * (UX-SIMPLIFICATION.md §3.11 item 5, UX9; Q8: shown, never blocking): „davon
- * N mit allgemeinem oder mehrfach genutztem Namen“. Only the rules page
+ * N mit allgemeinem oder mehrdeutigem Namen“. Only the rules page
  * loads this (the revoke dialog, which the review screen carries, does not).
  */
 
 /**
  * How many relation items carry a bulk accept name flag (`genericFlags`: a
- * generic name, or a name more than two processes use), judged on the
- * relation as the landscape has it (its declared message or signal name),
- * else on the item's ends. A unique call from a derived model names its
- * target by id and carries none (M6 S2c-3, as `bulkFlags`).
+ * generic name, or one several processes send and several receive), judged
+ * on the relation as the landscape has it (its declared message or signal
+ * name), else on the item's ends. A unique call from a derived model names
+ * its target by id and carries none (M6 S2c-3, as `bulkFlags`).
  */
 export function countNameFlags(
   items: readonly (Pick<AutoAcceptItem, 'id' | 'kind' | 'type' | 'from' | 'to'> & {

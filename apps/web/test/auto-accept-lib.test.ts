@@ -238,7 +238,7 @@ describe('the rules page’s helpers (UX9)', () => {
     expect(openMatchesText(1)).toBe('1 offener Vorschlag passt');
     expect(openMatchesText(2)).toBe('2 offene Vorschläge passen');
     expect(nameFlagsText(3, false)).toBe(
-      'davon 3 mit allgemeinem oder mehrfach genutztem Namen (in der Sammelannahme markiert)',
+      'davon 3 mit allgemeinem oder mehrdeutigem Namen (in der Sammelannahme markiert)',
     );
     expect(nameFlagsText(3, true)).toContain('davon mindestens 3 mit');
   });
@@ -266,21 +266,36 @@ describe('the rules page’s helpers (UX9)', () => {
     );
   });
 
-  it('counts the items with a generic or shared name, as the bulk accept flags them', () => {
+  it('counts the items with a generic or ambiguous name, as the bulk accept flags them', () => {
+    const labels: Record<string, string> = {
+      Antwort: 'Antwort',
+      Rechnung: 'Rechnung gestellt',
+      Zahlung: 'Zahlung zugeordnet',
+      Pruefung: 'Bonität geprüft',
+    };
     const facts = [
       ['a/angebot', 'Send_Antwort', 'msg_throw', 'P_a'],
       ['b/anfrage', 'Catch_Antwort', 'msg_catch', 'P_b'],
-      ['c/ticket', 'Catch_Antwort', 'msg_catch', 'P_c'],
       ['d/auftrag', 'Send_Rechnung', 'msg_throw', 'P_d'],
       ['e/debitoren', 'Catch_Rechnung', 'msg_catch', 'P_e'],
+      // One sends, three wait: clear, however many processes use the name (owner decision 68).
+      ['e/debitoren', 'Send_Zahlung', 'msg_throw', 'P_e'],
+      ['a/angebot', 'Catch_Zahlung', 'msg_catch', 'P_a'],
+      ['b/anfrage', 'Catch_Zahlung', 'msg_catch', 'P_b'],
+      ['d/auftrag', 'Catch_Zahlung', 'msg_catch', 'P_d'],
+      // Two send, two wait: open which belong together.
+      ['d/auftrag', 'Send_Pruefung', 'msg_throw', 'P_d'],
+      ['e/debitoren', 'Send_Pruefung', 'msg_throw', 'P_e'],
+      ['a/angebot', 'Catch_Pruefung', 'msg_catch', 'P_a'],
+      ['b/anfrage', 'Catch_Pruefung', 'msg_catch', 'P_b'],
     ].map(([modelKey, elementId, kind, processId]) =>
       fact({
         modelKey: modelKey!,
         elementId: elementId!,
         kind: kind as 'msg_throw' | 'msg_catch',
         processId: processId!,
-        label: elementId!.endsWith('Antwort') ? 'Antwort' : 'Rechnung gestellt',
-        attrs: { messageName: elementId!.endsWith('Antwort') ? 'Antwort' : 'RechnungGestellt' },
+        label: labels[elementId!.split('_')[1]!]!,
+        attrs: { messageName: labels[elementId!.split('_')[1]!]! },
       }),
     );
     const resolve = resolverOf(buildRefIndex(facts, []));
@@ -297,14 +312,21 @@ describe('the rules page’s helpers (UX9)', () => {
       from,
       to,
     });
-    const items = [
-      item(antwort.id, antwort.from, antwort.to),
+    const clear = [
       item('rel_01RECHNUNG', 'd/auftrag#Send_Rechnung', 'e/debitoren#Catch_Rechnung'),
+      item('rel_01ZAHLUNG', 'e/debitoren#Send_Zahlung', 'd/auftrag#Catch_Zahlung'),
       { ...item('plc_01X', '', ''), kind: 'placement' as const, type: null },
     ];
-    expect(countNameFlags(items, new Map([[antwort.id, antwort]]), resolve, nameUsage(facts))).toBe(
-      1,
-    );
+    const count = (items: Parameters<typeof countNameFlags>[0]) =>
+      countNameFlags(items, new Map([[antwort.id, antwort]]), resolve, nameUsage(facts));
+    expect(count(clear)).toBe(0);
+    expect(count([...clear, item(antwort.id, antwort.from, antwort.to)])).toBe(1);
+    expect(
+      count([
+        ...clear,
+        item('rel_01PRUEFUNG', 'd/auftrag#Send_Pruefung', 'b/anfrage#Catch_Pruefung'),
+      ]),
+    ).toBe(1);
   });
 });
 

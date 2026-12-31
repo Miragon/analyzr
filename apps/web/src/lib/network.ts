@@ -672,8 +672,8 @@ const NO_USAGE: NameUsage = new Map();
  * A member's flag line, „Allgemeiner Name“ or `''` (§4.3, decision 26 (6)): `genericFlags` of
  * the bulk accept over the member's element labels and, where the edge has one message or signal
  * name, that name (with several the browser cannot tell which member carries which, so only the
- * labels count, as the bulk accept falls back to the sending label). „in n Prozessen“ needs every
- * head fact's names (`nameUsage`), which the map does not load: it stays in the review.
+ * labels count, as the bulk accept falls back to the sending label). „n senden, m empfangen“ needs
+ * every head fact's names (`nameUsage`), which the map does not load: it stays in the review.
  */
 export function memberFlagLine(
   edge: Pick<NetworkEdge, 'type' | 'keys' | 'keyCount'>,

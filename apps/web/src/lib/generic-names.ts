@@ -7,7 +7,8 @@ import { DERIVED_CALLER_MATCH } from './limits';
  * identical names, which is right for "RechnungVersendet" and risky for
  * "Antwort" or "Daten aktualisiert". A pair is flagged when its message or
  * signal name, or an end's label, consists of generic words only, or when
- * more than two processes use the same name ({@link genericFlags}); and,
+ * several processes send the name and several receive it ({@link genericFlags},
+ * owner decision 68: only then is it open which belong together); and,
  * once agents work the pipeline, when the proposal asks the reviewer a
  * question, an agent judged the pair unrelated (a no-link) or a call target
  * is not unique ({@link bulkFlags}).
@@ -311,8 +312,18 @@ export interface GenericFlag {
   text: string;
   /** One German sentence for the preview. */
   detail: string;
-  /** The few words a bulk dialog's flag line shows („Allgemeiner Name“, „in 4 Prozessen“; UX5). */
+  /** The few words a bulk dialog's flag line shows („Allgemeiner Name“, „2 senden, 3 empfangen“; UX5). */
   short: string;
+}
+
+/**
+ * Whether a name leaves open which of its processes belong together: several
+ * send it and several receive it. One sender that several wait for (a
+ * broadcast) and several senders to one receiver do not, nor two processes
+ * that both send and receive it: they have only each other.
+ */
+function leavesPartnerOpen(use: NameUse): boolean {
+  return use.senders.size > 1 && use.receivers.size > 1 && use.processes.size > 2;
 }
 
 /**
@@ -351,14 +362,13 @@ export function genericFlags(
   const family = relation.type === 'message' || relation.type === 'signal' ? relation.type : null;
   if (family !== null && name !== null) {
     const use = usage.get(`${family}:${nameKey(name)}`);
-    if (use && use.processes.size > 2) {
-      const senders = use.senders.size === 1 ? '1 sendet' : `${use.senders.size} senden`;
-      const receivers = use.receivers.size === 1 ? '1 empfängt' : `${use.receivers.size} empfangen`;
+    if (use && leavesPartnerOpen(use)) {
+      const { senders, receivers } = use;
       flags.push({
         kind: 'shared-name',
         text: name,
-        detail: `„${name}“ kommt in ${use.processes.size} Prozessen vor (${senders}, ${receivers}); prüfe, ob genau dieses Paar zusammengehört.`,
-        short: `in ${use.processes.size} Prozessen`,
+        detail: `„${name}“ senden ${senders.size} Prozesse und empfangen ${receivers.size}; prüfe, ob genau dieses Paar zusammengehört.`,
+        short: `${senders.size} senden, ${receivers.size} empfangen`,
       });
     }
   }
@@ -433,7 +443,7 @@ export function bulkFlags(
   return flags;
 }
 
-/** A pair's flags in one line, each kind once: „Allgemeiner Name · in 4 Prozessen“ (UX5). */
+/** A pair's flags in one line, each kind once: „Allgemeiner Name · 2 senden, 3 empfangen“ (UX5). */
 export function flagLine(flags: readonly Pick<GenericFlag, 'short'>[]): string {
   return [...new Set(flags.map((f) => f.short))].join(' · ');
 }

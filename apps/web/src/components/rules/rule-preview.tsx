@@ -43,7 +43,7 @@ export function RulePreview({
   preview: AutoAcceptPreview;
   /** The rule's minimum confidence: its row of the curve is marked. */
   minConfidence: number | null;
-  /** Open items with a generic or shared name; `null` while the facts load. */
+  /** Open items with a generic or ambiguous name; `null` while the facts load. */
   flagged: number | null;
   /** The criteria changed since this preview (a newer one is loading). */
   stale?: boolean;

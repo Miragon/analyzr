@@ -1,3 +1,4 @@
+import type { Fact } from '@analyzr/client';
 import { UNSEEN_DERIVATIONS as CONTRACT_UNSEEN_DERIVATIONS } from '@analyzr/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -284,7 +285,7 @@ describe('generic names', () => {
     expect(isGenericName('')).toBe(false);
   });
 
-  it('flags generic message names and names more than two processes share', () => {
+  it('flags generic message names, and no name for its number of processes alone', () => {
     const facts = [
       fact({
         modelKey: 'a',
@@ -340,9 +341,7 @@ describe('generic names', () => {
       ['generic-word', 'Antwort'],
       ['generic-word', 'Antwort senden'],
       ['generic-word', 'Antwort erhalten'],
-      ['shared-name', 'Antwort'],
     ]);
-    expect(generic[3]!.detail).toContain('in 3 Prozessen vor (1 sendet, 2 empfangen)');
 
     expect(
       genericFlags(
@@ -356,6 +355,54 @@ describe('generic names', () => {
         usage,
       ),
     ).toEqual([]);
+  });
+
+  it('flags a name only when several processes send it and several receive it (owner decision 68)', () => {
+    /** The flags of the first sender's pair with the first receiver, by who throws and catches. */
+    const flagsOf = (
+      senders: string[],
+      receivers: string[],
+      family: 'message' | 'signal' = 'message',
+    ) => {
+      const name = 'Zahlung zugeordnet';
+      const [throws, catches] =
+        family === 'message'
+          ? (['msg_throw', 'msg_catch'] as const)
+          : (['sig_throw', 'sig_catch'] as const);
+      const attrs = family === 'message' ? { messageName: name } : { signalName: name };
+      const end = (kind: Fact['kind'], elementId: string) => (key: string) =>
+        fact({ modelKey: key, elementId, kind, processId: `P_${key}`, label: name, attrs });
+      const facts = [...senders.map(end(throws, 'Throw')), ...receivers.map(end(catches, 'Catch'))];
+      return genericFlags(
+        relation({
+          id: 'rel_1',
+          type: family,
+          from: `${senders[0]!}#Throw`,
+          to: `${receivers[0]!}#Catch`,
+          attrs,
+        }),
+        () => name,
+        nameUsage(facts),
+      );
+    };
+    // Whoever waits for the one sender belongs to it, and the other way round.
+    expect(flagsOf(['a'], ['b', 'c', 'd'])).toEqual([]);
+    expect(flagsOf(['a'], ['b', 'c', 'd'], 'signal')).toEqual([]);
+    expect(flagsOf(['a', 'b', 'c'], ['d'])).toEqual([]);
+    // Two processes that both send and wait have only each other.
+    expect(flagsOf(['a', 'b'], ['b', 'a'])).toEqual([]);
+
+    const detail =
+      '„Zahlung zugeordnet“ senden 2 Prozesse und empfangen 3; prüfe, ob genau dieses Paar zusammengehört.';
+    const flag = { kind: 'shared-name', text: 'Zahlung zugeordnet', detail };
+    expect(flagsOf(['a', 'b'], ['c', 'd', 'e'])).toEqual([
+      { ...flag, short: '2 senden, 3 empfangen' },
+    ]);
+    expect(flagsOf(['a', 'b'], ['c', 'd', 'e'], 'signal')).toEqual([
+      { ...flag, short: '2 senden, 3 empfangen' },
+    ]);
+    // A process may do both; three of them leave it open again.
+    expect(flagsOf(['a', 'b'], ['b', 'c']).map((f) => f.short)).toEqual(['2 senden, 2 empfangen']);
   });
 });
 

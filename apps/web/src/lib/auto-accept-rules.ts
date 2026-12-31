@@ -392,7 +392,7 @@ export function openMatchesText(count: number): string {
  * of them.
  */
 export function nameFlagsText(count: number, atLeast: boolean): string {
-  return `davon ${atLeast ? 'mindestens ' : ''}${count} mit allgemeinem oder mehrfach genutztem Namen (in der Sammelannahme markiert)`;
+  return `davon ${atLeast ? 'mindestens ' : ''}${count} mit allgemeinem oder mehrdeutigem Namen (in der Sammelannahme markiert)`;
 }
 
 /**
