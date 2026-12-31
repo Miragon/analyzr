@@ -741,9 +741,10 @@ export const draftId = (d: Draft): string => d.id ?? openQuestionId(d.kind, d.su
  */
 const reachesNoAgent = (
   index: OpenQuestionIndex,
-  { subject }: Pick<OpenQuestion, 'subject'>,
+  item: Pick<OpenQuestion, 'kind' | 'subject'>,
 ): boolean =>
-  (subject.type === 'ref' || subject.type === 'process') && subjectVersion(index, subject) === null;
+  (item.subject.type === 'ref' || item.subject.type === 'process') &&
+  subjectVersion(index, item) === null;
 
 /**
  * A draft as an open question: `answered` while a live outside mark names

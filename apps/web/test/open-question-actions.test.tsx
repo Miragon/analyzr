@@ -1809,6 +1809,7 @@ describe('„Verknüpfen mit …“ on a collapsed subprocess (M6 S5c-1)', () =>
     elementId: string,
     role: Project['role'] = 'owner',
     more: RevisionFacts['facts'] = [],
+    linked: Pick<Relation, 'type'> = { type: 'manual' },
   ) {
     const calls = stubApi({
       [`GET ${PROJECT}/models`]: () => json({ items: models, nextCursor: null }),
@@ -1817,7 +1818,7 @@ describe('„Verknüpfen mit …“ on a collapsed subprocess (M6 S5c-1)', () =>
           result: 'applied',
           relation: relation({
             id: 'rel_01SUB',
-            type: 'manual',
+            type: linked.type,
             from: 'a/order#Process_Order',
             to: 'c/payment#Process_Pay',
             status: 'accepted',
@@ -1960,6 +1961,27 @@ describe('„Verknüpfen mit …“ on a collapsed subprocess (M6 S5c-1)', () =>
       from: 'a/order#Sub_Pay',
       to: 'c/payment#Process_Pay',
     });
+  });
+
+  it('says that an agent’s proposal is accepted, which nothing takes back unseen', async () => {
+    const empty = fact({
+      modelKey: 'a/order',
+      elementId: 'Sub_Pay',
+      kind: 'subprocess',
+      label: 'Zahlung',
+      processId: 'Process_Order',
+    });
+    const { user } = await renderLink('Sub_Pay', 'owner', [empty], { type: 'call' });
+    const card = await screen.findByTestId('subprocess-link');
+    await user.click(within(card).getByRole('button', { name: 'Verknüpfen mit …' }));
+    const options = within(card).getAllByTestId('action-option');
+    await user.click(options.find((o) => o.dataset['ref'] === 'c/payment#Process_Pay')!);
+    await user.click(within(card).getByTestId('action-submit'));
+    const told = await findToast('Verknüpft');
+    expect(told.textContent).toContain(
+      'Der Vorschlag „Zahlung“ → „Zahlungsdienst“ ist angenommen.',
+    );
+    expect(within(told).queryByRole('button', { name: 'Rückgängig' })).toBeNull();
   });
 
   it('offers nothing for other elements, and nothing to a viewer', async () => {

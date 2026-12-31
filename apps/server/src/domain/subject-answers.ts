@@ -41,10 +41,14 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
   return cutText(question.text, MAX_ASKED_CHARS);
 }
 
+/** What the version of an answer's subject goes by: the question it answers. */
+type Asked = Pick<OpenQuestion, 'kind' | 'subject'>;
+
 /**
- * The version of an answer's subject, from the subject and the head facts
- * alone, so it can be computed again later: an answer holds for the subject
- * as long as its stored version is the head's.
+ * The version of an answer's subject, from the subject, the kind of its
+ * question and the head facts alone, so it can be computed again later: an
+ * answer holds for the subject as long as its stored version is the head's
+ * ({@link stillHolds}).
  *
  * It is the version the items about the subject have (M6 §4.2), hashed: an
  * element's or process's kinds and fingerprints (its name, the name or target
@@ -56,7 +60,8 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
  * a link accepted) leaves it as it is, and it leaves out what a kind reads
  * beyond its subject (the other copies of a duplicated process id, a
  * process's unnamed events, the processes a subprocess is named like). A
- * subprocess without content where no message flow ends has its fact's.
+ * subprocess without content has its own fact's, but for the question who is
+ * behind the flows drawn at it, which goes by these.
  *
  * `null` for every other subject type, which has no facts of its own, and
  * where the head facts do not say what the subject is: an element or process
@@ -64,17 +69,38 @@ export function askedText(question: Pick<OpenQuestion, 'text'>): string {
  * a name amendment writes. Nothing tells whether such an answer still holds,
  * so `null` never equals a version, not even another `null`.
  */
-export function subjectVersion(ix: FactsIndex, subject: OpenQuestionSubject): string | null {
-  const version = factsOf(ix, subject);
-  return version === null ? null : createHash('sha256').update(version, 'utf8').digest('hex');
+export function subjectVersion(ix: FactsIndex, { kind, subject }: Asked): string | null {
+  const { type, id } = subject;
+  if (type !== 'ref' && type !== 'process') return null;
+  if (ix.factsAt(id).length > 0) return hashed(ix.factVersion([id]));
+  if (kind !== 'black-box-partner' && ix.subprocessAt(id) !== undefined) {
+    return hashed(ix.elementVersion(id));
+  }
+  return flowsVersion(ix, id);
 }
 
-function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | null {
-  if (type !== 'ref' && type !== 'process') return null;
-  if (ix.factsAt(id).length > 0) return ix.factVersion([id]);
-  const flows = ix.isBlackBox(id) ? ix.messageFlowsAt(id) : [];
-  if (flows.length > 0) return ix.boxVersion(id, flows);
-  return ix.subprocessAt(id) === undefined ? null : ix.elementVersion(id);
+const hashed = (version: string): string =>
+  createHash('sha256').update(version, 'utf8').digest('hex');
+
+/** The version of a black box by the flows drawn at it; `null` without one. */
+function flowsVersion(ix: FactsIndex, box: string): string | null {
+  const flows = ix.isBlackBox(box) ? ix.messageFlowsAt(box) : [];
+  return flows.length === 0 ? null : hashed(ix.boxVersion(box, flows));
+}
+
+/**
+ * Whether an answer given for `version` of its subject still holds:
+ * {@link subjectVersion} is the same, or, for one from before an empty
+ * subprocess had a fact (M6 §3.12), its flows are the same, which was its
+ * version then.
+ */
+export function stillHolds(ix: FactsIndex, asked: Asked, version: string | null): boolean {
+  if (version === null) return false;
+  const { id } = asked.subject;
+  return (
+    subjectVersion(ix, asked) === version ||
+    (ix.subprocessAt(id) !== undefined && flowsVersion(ix, id) === version)
+  );
 }
 
 /**
@@ -462,7 +488,7 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
   const { questionKind, questionText } = row;
   if (!canCount(row) || questionKind === null || questionText === null) return null;
   const subject: OpenQuestionSubject = { type: row.subjectType, id: row.subjectId };
-  if (subjectVersion(ix, subject) !== row.subjectVersion) return null;
+  if (!stillHolds(ix, { kind: questionKind, subject }, row.subjectVersion)) return null;
   const mark = row.kind === 'outside-landscape';
   const no = mark ? spokenNo(questionKind, row.answerText) : null;
   const outside = mark && no === null;

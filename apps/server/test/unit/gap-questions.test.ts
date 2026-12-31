@@ -454,7 +454,7 @@ describe('an answer to a gap that joined a card', () => {
       questionText: asked.text,
       subjectType: asked.subject.type,
       subjectId: asked.subject.id,
-      subjectVersion: subjectVersion(index, asked.subject),
+      subjectVersion: subjectVersion(index, asked),
       kind: 'answer',
       text,
       answerText: text,
@@ -529,7 +529,7 @@ describe('an answer to a gap that joined a card', () => {
         questionText: card.text,
         subjectType: card.subject.type,
         subjectId: card.subject.id,
-        subjectVersion: subjectVersion(index, card.subject),
+        subjectVersion: subjectVersion(index, card),
       };
       const named = (list: ReportedGap[]) =>
         list.map((g) => `${g.kind} ${g.subject.replace('service/rand#', '')}`);
@@ -577,7 +577,7 @@ describe('an answer to a gap that joined a card', () => {
       questionText: card.text,
       subjectType: card.subject.type,
       subjectId: card.subject.id,
-      subjectVersion: subjectVersion(index, card.subject),
+      subjectVersion: subjectVersion(index, card),
     };
     const { heard } = buildOpenQuestions({ ...input, answers: [row] }).index;
     const joined = GAP_KINDS.filter((kind) =>

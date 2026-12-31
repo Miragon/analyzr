@@ -657,7 +657,7 @@ export const listRelations = <ThrowOnError extends boolean = false>(
 /**
  * Propose a relation ad hoc (analyzr:propose), or add an accepted manual relation (humans)
  *
- * Agents and humans propose `call`, `message`, `signal` and `trigger` relations; the server computes the tier. An invalid proposal (unknown ref, wrong endpoint kinds, same process) is 422 with `reason`. `manual` relations are for humans only and are accepted at once.
+ * Agents and humans propose `call`, `message`, `signal` and `trigger` relations; the server computes the tier. An invalid proposal (unknown ref, wrong endpoint kinds, same process) is 422 with `reason`. `manual` relations are for humans only and are accepted at once; where agents proposed that the empty subprocess in `from` stands for the process in `to`, that `call` is accepted instead, and returned.
  */
 export const proposeRelation = <ThrowOnError extends boolean = false>(
   options: Options<ProposeRelationData, ThrowOnError>,

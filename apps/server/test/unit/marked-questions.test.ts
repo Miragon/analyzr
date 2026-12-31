@@ -60,7 +60,7 @@ function marked(
     questionText: question.text,
     subjectType: question.subject.type,
     subjectId: subject,
-    subjectVersion: subjectVersion(index, question.subject),
+    subjectVersion: subjectVersion(index, question),
     kind: 'outside-landscape',
     text: null,
     answerText: null,

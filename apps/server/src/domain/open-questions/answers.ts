@@ -87,7 +87,8 @@ export function toOpenQuestionAnswer(a: StoredOpenQuestionAnswer): OpenQuestionA
             seq: a.withdrawal.seq,
             at: a.withdrawal.createdAt.toISOString(),
           },
-    ...((a.questionKind === null || a.subjectVersion === null) &&
+    ...((a.questionKind === null ||
+      (a.questionKind === 'same-name-process' && a.subjectVersion === null)) &&
     (a.subjectType === 'ref' || a.subjectType === 'process')
       ? { beforeAgents: true as const }
       : {}),

@@ -8,6 +8,7 @@ import path from 'node:path';
 import {
   NO_PROCESS_LABEL,
   OpenQuestion,
+  type GapKind,
   type OpenQuestionKind,
   type Ref,
 } from '@analyzr/contracts';
@@ -15,9 +16,11 @@ import { landscapeVariants } from '@analyzr/eval-tools/descriptive';
 import { describe, expect, it, vi } from 'vitest';
 
 import { actionRationale, linkPlan, linkSteps } from '../../src/domain/open-questions/actions.ts';
+import { toOpenQuestionAnswer } from '../../src/domain/open-questions/answers.ts';
 import { buildOpenQuestions } from '../../src/domain/open-questions/read-model.ts';
 import {
   OpenQuestionIndex,
+  openQuestionId,
   type OpenQuestionInput,
 } from '../../src/domain/open-questions/model.ts';
 import { FactsIndex } from '../../src/domain/facts-index.ts';
@@ -138,6 +141,17 @@ const noLink = (reason: string) =>
     seq: 301,
   }) as unknown as OpenQuestionInput['noLinks'][number];
 
+/** What an agent found missing, at the subprocess or elsewhere. */
+const gap = (kind: GapKind, subject: Ref = SUB, text = 'Unklar.') => ({
+  modelKey: SALES,
+  subject,
+  kind,
+  text,
+  handle: 'agent:claude',
+  seq: 300,
+  view: { claimedSeq: 299, shownAnswers: null },
+});
+
 const at = (input: OpenQuestionInput, kind: OpenQuestionKind) =>
   buildOpenQuestions(input).items.filter((q) => q.kind === kind);
 const asked = (input: OpenQuestionInput) => at(input, 'same-name-process');
@@ -163,7 +177,7 @@ const answered = (
       subjectId: q.subject.id,
       questionKind: q.kind,
       questionText: q.text,
-      subjectVersion: subjectVersion(new FactsIndex(input.projectFacts), q.subject),
+      subjectVersion: subjectVersion(new FactsIndex(input.projectFacts), q),
       kind: 'outside-landscape',
       text: null,
       noteAssertionId: null,
@@ -515,6 +529,142 @@ describe('an empty subprocess named like a process', () => {
     expect(
       at(withRelations(input, { ...stands, status: 'proposed' }), 'black-box-partner'),
     ).toHaveLength(1);
+  });
+
+  it('keeps a no as long as its card, whatever is drawn at it', async () => {
+    const drawn = (flow: string) =>
+      sales({ sub: 'Mahnwesen', flowTo: 'Sub', partner: 'Shop' }).replace('"Angebot"', `"${flow}"`);
+    const input = await read(drawn('Angebot'), DUNNING);
+    const q = one(input);
+    const later = await read(drawn('Anfrage'), DUNNING);
+    const none = await read(sales({ sub: 'Mahnwesen' }), DUNNING);
+    /** What the lists say of the answer, and whether agents hear it. */
+    const after = (now: OpenQuestionInput, from: OpenQuestionInput) => {
+      const all = { ...now, answers: from.answers };
+      const { counting } = new SubjectAnswers(new FactsIndex(now.projectFacts), all.answers, []);
+      return [one(all).id === q.id, one(all).state, counting.length];
+    };
+    const no = answered(input, q);
+    for (const now of [input, later, none]) expect(after(now, no)).toEqual([true, 'answered', 1]);
+    // Who is behind the flows is another question once these change.
+    const box = at(input, 'black-box-partner').find((x) => x.subject.id === SUB);
+    if (!box) throw new Error('no card of the box');
+    const outside = answered(input, box);
+    const heard = (now: OpenQuestionInput) =>
+      new SubjectAnswers(new FactsIndex(now.projectFacts), outside.answers, []).counting.length;
+    expect([heard(input), heard(later)]).toEqual([1, 0]);
+    // One given before the subprocess was a fact went by the flows as well.
+    const { projectFacts } = input;
+    const before = subjectVersion(new FactsIndex(projectFacts), {
+      ...q,
+      kind: 'black-box-partner',
+    });
+    const former = answered(input, q, { subjectVersion: before });
+    expect(after(input, former)).toEqual([true, 'answered', 1]);
+  });
+
+  it('says of an answer from before agents heard them, and of no other, that they do not', async () => {
+    const input = await read(sales({ sub: 'Mahnwesen' }), DUNNING);
+    const early = (over: Partial<StoredOpenQuestionAnswer>) => {
+      const [row] = answered(input, one(input), over).answers;
+      return row === undefined ? undefined : toOpenQuestionAnswer(row).beforeAgents;
+    };
+    expect(early({})).toBeUndefined();
+    expect(early({ subjectVersion: null })).toBe(true);
+    expect(early({ questionKind: null, questionText: null, subjectVersion: null })).toBe(true);
+    // Of an element the models lack, however new it is: agents never hear it, reworded or not.
+    expect(early({ questionKind: 'amendment-conflict', subjectVersion: null })).toBeUndefined();
+  });
+
+  it('keeps what was said to a gap at it before it was a fact, while that holds', async () => {
+    const reported = (input: OpenQuestionInput) => ({ ...input, gaps: [gap('ambiguous-name')] });
+    const drawn = sales({ sub: 'Packen', flowTo: 'Sub', partner: 'Shop' });
+    const input = reported(await read(drawn, DUNNING));
+    const now = one(input, 'missing-info');
+    const { projectFacts } = input;
+    const former = openQuestionId('missing-info', now.subject, `gap:ambiguous-name|${SUB}=-`);
+    const version = subjectVersion(new FactsIndex(projectFacts), {
+      ...now,
+      kind: 'black-box-partner',
+    });
+    const said = {
+      questionId: former,
+      subjectVersion: version,
+      answerText: 'Das Kommissionieren.',
+    };
+    const noted = one(answered(input, now, { ...said, kind: 'answer' }), 'missing-info');
+    expect(noted).toMatchObject({ id: former, state: 'open', text: now.text });
+    expect(noted.answers.map((a) => a.text)).toEqual(['Das Kommissionieren.']);
+    // Drawn otherwise since: the note is about what was there, and the question has its new id.
+    const other = reported(await read(drawn.replace('"Angebot"', '"Anfrage"'), DUNNING));
+    const { answers } = answered(input, now, { ...said, kind: 'answer' });
+    expect(one({ ...other, answers }, 'missing-info')).toMatchObject({ id: now.id, answers: [] });
+  });
+
+  it('leaves what an agent said of a pool it talks to when it is known what it stands for', async () => {
+    const pool = `${SALES}#Pool` as Ref;
+    const input: OpenQuestionInput = {
+      ...(await read(sales({ sub: 'Packen', pool: 'Zollamt', partner: 'Sub' }), DUNNING)),
+      gaps: [gap('external-party-unclear', pool, 'Ist das Zollamt eine Abteilung hier?')],
+    };
+    const stands = relation(1, SUB, DUNNING_P, { type: 'call', tier: 'semantic' });
+    for (const [now, subjects] of [
+      [input, [pool, SUB]],
+      [withRelations(input, stands), [pool]],
+    ] as const) {
+      const cards = at(now, 'black-box-partner');
+      expect(cards.map((q) => q.subject.id).sort()).toEqual(subjects);
+      const own = cards.find((q) => q.subject.id === pool);
+      expect(own?.detail).toContain('Laut Agent: Ist das Zollamt eine Abteilung hier?');
+      expect(at(now, 'missing-info')).toEqual([]);
+    }
+  });
+
+  it('has no open partner question once it is known what it stands for', async () => {
+    const plain = await read(sales({ sub: 'Packen' }), DUNNING);
+    const stands = relation(1, SUB, DUNNING_P, { type: 'call', tier: 'semantic' });
+    const elsewhere = {
+      ...noLink('collaboration: extern.'),
+      toRef: 'finanzen/mahnwesen#Task_Mahnwesen',
+      type: 'message',
+    } as OpenQuestionInput['noLinks'][number];
+    for (const [kind, input] of [
+      ['missing-info', { ...plain, gaps: [gap('missing-partner')] }],
+      ['missing-info', { ...plain, gaps: [gap('external-party-unclear')] }],
+      ['external-partner', { ...plain, noLinks: [elsewhere] }],
+    ] as const) {
+      const q = one(input, kind);
+      expect(at(withRelations(input, stands), kind), q.text).toEqual([]);
+      // So does a mark that its partner lies outside, for agents too.
+      const mark = answered(input, q);
+      const heard = (...links: RelationRecord[]) =>
+        new SubjectAnswers(new FactsIndex(input.projectFacts), mark.answers, links).counting;
+      expect(heard()).toMatchObject([{ outside: true }]);
+      expect(heard(stands)).toEqual([]);
+    }
+    // The call of a call activity says nothing of whom it exchanges messages with.
+    const call = `${SALES}#Call` as Ref;
+    const calls: OpenQuestionInput = {
+      ...(await read(sales({ call: 'Packen' }), DUNNING)),
+      gaps: [gap('missing-partner', call)],
+    };
+    const made = relation(1, call, DUNNING_P, { type: 'call', tier: 'semantic' });
+    expect(at(withRelations(calls, made), 'missing-info')).toHaveLength(1);
+  });
+
+  it('is not offered a process again that a person rejected for it', async () => {
+    const input: OpenQuestionInput = {
+      ...(await read(sales({ sub: 'Mahnwesen' }), DUNNING)),
+      noLinks: [{ ...noLink('call-target: nicht genannt.'), toRef: `${DUNNING_P}_2` as Ref }],
+    };
+    const rejected = relation(1, SUB, DUNNING_P, {
+      type: 'call',
+      tier: 'semantic',
+      status: 'rejected',
+    });
+    const q = one(withRelations(input, rejected), 'call-target-unknown');
+    expect(q.actions.find((a) => a.type === 'link')).toBeDefined();
+    expect(q.actions.flatMap((a) => a.sameName ?? [])).toEqual([]);
   });
 
   it('names whom to ask by the step its process is on', async () => {

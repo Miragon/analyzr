@@ -73,11 +73,14 @@ async function read(edits: readonly (readonly [string, string])[] = [], other = 
   ]);
 }
 
+/** A question about the subject whose kind changes nothing about the version. */
+const about = (subject: OpenQuestionSubject) => ({ kind: 'missing-info' as const, subject });
+
 async function version(
   subject: OpenQuestionSubject,
   ...edits: readonly (readonly [string, string])[]
 ): Promise<string | null> {
-  return subjectVersion(new OpenQuestionIndex(await read(edits)), subject);
+  return subjectVersion(new OpenQuestionIndex(await read(edits)), about(subject));
 }
 
 describe('subjectVersion', () => {
@@ -93,11 +96,11 @@ describe('subjectVersion', () => {
       'value-chain': 'main',
     };
     const versioned = OpenQuestionSubjectType.options.filter(
-      (type) => subjectVersion(ix, { type, id: ids[type] }) !== null,
+      (type) => subjectVersion(ix, about({ type, id: ids[type] })) !== null,
     );
     expect(versioned).toEqual(['ref', 'process']);
     const digests = [ref('Call_Druck'), ref('Task_Zoll'), process('P_Versand'), POOL].map((s) =>
-      subjectVersion(ix, s),
+      subjectVersion(ix, about(s)),
     );
     for (const digest of digests) expect(digest).toMatch(/^[0-9a-f]{64}$/);
     expect(new Set(digests).size).toBe(digests.length);
@@ -139,7 +142,7 @@ describe('subjectVersion', () => {
       await version(ref('Call_Druck'), ['Zoll anmelden', 'Ausfuhr anmelden'], ['"Versand"', '"V"']),
     ).toBe(call);
     const other = await read([], NOTIZ.replace('Notiz schreiben', 'Notiz ablegen'));
-    expect(subjectVersion(new OpenQuestionIndex(other), ref('Call_Druck'))).toBe(call);
+    expect(subjectVersion(new OpenQuestionIndex(other), about(ref('Call_Druck')))).toBe(call);
   });
 
   it("changes with a process's name, never with its content or documentation", async () => {
@@ -212,7 +215,7 @@ describe('subjectVersion', () => {
     expect(await version(ref('Call_Weg'))).toBeNull();
     expect(await version(process('P_Weg'))).toBeNull();
     const ix = new OpenQuestionIndex(await read());
-    expect(subjectVersion(ix, { type: 'ref', id: 'weg/weg#Task' })).toBeNull();
+    expect(subjectVersion(ix, about({ type: 'ref', id: 'weg/weg#Task' }))).toBeNull();
     // The pool without its flows, or with a process by now: no black box any more.
     const flow1 = ['targetRef="Pool_Spediteur"', 'targetRef="Pool_Versand"'] as const;
     const flow2 = ['sourceRef="Pool_Spediteur"', 'sourceRef="Pool_Versand"'] as const;
@@ -235,7 +238,7 @@ describe('subjectVersion', () => {
       return new Map(
         items
           .filter((q) => q.actions.some((a) => a.type === 'outside'))
-          .map((q) => [`${q.kind} ${q.subject.id}`, [q.id, subjectVersion(index, q.subject)]]),
+          .map((q) => [`${q.kind} ${q.subject.id}`, [q.id, subjectVersion(index, q)]]),
       );
     };
     const before = await asked();
@@ -340,7 +343,7 @@ function row(
     subjectId: subject.id,
     questionKind,
     questionText: questionKind === null ? null : 'Frage?',
-    subjectVersion: subjectVersion(ix, subject),
+    subjectVersion: subjectVersion(ix, { kind: questionKind ?? 'missing-info', subject }),
     kind: 'answer',
     answerText: 'Antwort.',
     seq: rowNumber,

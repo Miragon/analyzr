@@ -334,13 +334,7 @@ export async function loadOpenQuestionInput(
 ): Promise<LoadedOpenQuestionInput> {
   const procedure = deps.expectedProcedure();
   const revisionHeads = await tx.revisions.heads(projectId);
-  const outcome = await headPass(
-    tx,
-    deps,
-    passes,
-    projectId,
-    new Map([...revisionHeads].map(([k, h]) => [k, h.factsHash])),
-  );
+  const outcome = await headPass(tx, deps, passes, projectId);
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const warnings = await tx.revisions.headWarnings(projectId);
   const models = new Map<string, ModelHead>();
@@ -499,7 +493,7 @@ export async function recordAnswers(
       subjectId: subject.id,
       questionKind: asked.kind,
       questionText: askedText(asked),
-      subjectVersion: subjectVersion(index, subject),
+      subjectVersion: subjectVersion(index, asked),
       kind: draft.kind,
       text: noteAssertionId === null ? draft.text : null,
       noteAssertionId,

@@ -32,8 +32,9 @@ import { OptionalNote, ProcessLabel } from './action-panels';
  * an accepted manual relation to it through `POST …/relations` (kind
  * `manual`, humans only), without a question, the rationale from code: from
  * the subprocess where it has no content, which makes it a fact of its own
- * (M6 §3.12) and answers what is asked about it, else from its process.
- * „Rückgängig“ rejects it again. The button stays (expanded while the form is open), and
+ * (M6 §3.12) and answers what is asked about it, else from its process. An
+ * agent's proposal of the same is accepted instead.
+ * „Rückgängig“ rejects a relation it made again. The button stays (expanded while the form is open), and
  * the focus returns to it when the form closes; render it keyed by the
  * selected element, so another element starts closed. Nothing for any other
  * element, for viewers and on the read-only demo.
@@ -158,7 +159,14 @@ function SubprocessLinkForm({
         rationale: trimmed ? `${rationale}\n\n${trimmed}` : rationale,
       });
       const pair = `„${refName(resolve, from)}“ → „${refName(resolve, picked)}“`;
-      if (result.result === 'applied' || result.result === 'reopened') {
+      if (result.result === 'applied' && result.relation.type !== 'manual') {
+        // An agent had proposed it: taken back it would be rejected, not proposed again.
+        toast({
+          tone: 'success',
+          title: 'Verknüpft',
+          description: `Der Vorschlag ${pair} ist angenommen.`,
+        });
+      } else if (result.result === 'applied' || result.result === 'reopened') {
         const relation = result.relation;
         toast({
           tone: 'success',

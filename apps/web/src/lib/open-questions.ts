@@ -687,7 +687,7 @@ export function viewLink(
   return { link, label };
 }
 
-/** Fact kinds that start a relation (the sending, throwing or calling end). */
+/** Fact kinds that always start a relation (the sending, throwing or calling end). */
 const FROM_KINDS: ReadonlySet<string> = new Set([
   'msg_throw',
   'sig_throw',
@@ -695,8 +695,10 @@ const FROM_KINDS: ReadonlySet<string> = new Set([
   'evt_end',
   'subprocess',
 ]);
-/** Those that end one; a task that talks to a pool may do either (M6 §3.12). */
-const TO_KINDS: ReadonlySet<string> = new Set(['msg_catch', 'sig_catch', 'process', 'evt_start']);
+
+/** Whether the card's subject says where it is: „Teilprozess „Zahlung“ in „Vertrieb““, a pool alike. */
+export const namesItsPlace = (q: Pick<OpenQuestion, 'subjectLabel'>): boolean =>
+  /^(Pool|Teilprozess)\b.* in „/u.test(q.subjectLabel);
 
 /**
  * The processes of a relation's two ends, as the card's muted line (UX2b
@@ -714,9 +716,9 @@ export function relationProcessesText(
   const [a, b] = q.refs.map(resolve) as [RefLabel, RefLabel];
   const name = (r: RefLabel) => r.label ?? r.elementId;
   const label = (x: RefLabel, y: RefLabel) => `„${name(x)}“ → „${name(y)}“`;
-  const is = (kinds: ReadonlySet<string>, r: RefLabel) => r.kind !== null && kinds.has(r.kind);
+  // A task that talks to a pool may start a message or end one (M6 §3.12).
   const starts = (r: RefLabel, other: RefLabel) =>
-    is(FROM_KINDS, r) || (r.kind === 'task' && is(TO_KINDS, other));
+    FROM_KINDS.has(r.kind ?? '') || (r.kind === 'task' && other.kind === 'msg_catch');
   let ends: [RefLabel, RefLabel] | null = null;
   if (name(a) !== name(b) && q.subjectLabel === label(a, b)) ends = [a, b];
   else if (name(a) !== name(b) && q.subjectLabel === label(b, a)) ends = [b, a];

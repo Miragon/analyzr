@@ -33,8 +33,9 @@ export function processesNamedLike(
 }
 
 /**
- * Of the processes named like an empty subprocess, those nobody decided it
- * does not stand for: a rejected call between the two is the no to them.
+ * Of the processes named like an empty subprocess or a call, those nobody
+ * decided it does not stand for: a rejected call between the two is the no to
+ * them.
  */
 export const stillNamedLike = (
   ix: OpenQuestionIndex,

@@ -429,7 +429,7 @@ describe('notes and outside marks on nordwind-handel', () => {
     expect(await csvIds()).toEqual(ids);
     expect((await listAll()).find((q) => q.id === findingItem.id)?.state).toBe('answered');
     const answered = (await keptQuestions(database.db, P)).at(-1)?.subject_version;
-    expect(await headSubjectVersion(database.db, P, findingItem.subject)).toBe(answered);
+    expect(await headSubjectVersion(database.db, P, findingItem)).toBe(answered);
     // The subject changes: a new id, open again; the rows stay with the old id.
     expect(
       (
@@ -444,7 +444,7 @@ describe('notes and outside marks on nordwind-handel', () => {
     expect(items.some((q) => q.id === findingItem.id)).toBe(false);
     const reopened = items.find((q) => q.source === 'finding' && q.subject.id === FRAUD_CHECK);
     expect(reopened).toMatchObject({ state: 'open', answers: [] });
-    expect(await headSubjectVersion(database.db, P, findingItem.subject)).not.toBe(answered);
+    expect(await headSubjectVersion(database.db, P, findingItem)).not.toBe(answered);
     changedId = findingItem.id;
     // The held relation is untouched by the other model's change.
     expect(items.find((q) => q.id === heldItem.id)?.answers).toHaveLength(1);

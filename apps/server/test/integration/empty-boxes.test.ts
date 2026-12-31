@@ -20,6 +20,7 @@ import type {
   OpenQuestionActionResult,
   OpenQuestionPage,
   ProjectId,
+  ProposeRelationResult,
   PutModelResult,
   RelationPage,
   RevisionFacts,
@@ -237,6 +238,16 @@ async function poolQuestion(key: string): Promise<OpenQuestion> {
   return found[0] as OpenQuestion;
 }
 
+/** A person's link between two ends. */
+const byHand = (key: string, link: { type: string; from: string; to: string }) =>
+  json<ProposeRelationResult>(
+    t.asOwner(api(key, '/relations'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...link, confidence: 1, rationale: 'Von Hand.' }),
+    }),
+  );
+
 /** Withdraws every amendment of a model. */
 const withdraw = (key: string, model: Model) =>
   json<{ model: Model }>(
@@ -359,6 +370,25 @@ describe('an upload', () => {
       expect(await task()).toEqual({ sendsTo: undefined, receivesFrom: ['Kunde'] });
       expect(await task(['msg_throw'])).toBeUndefined();
       expect(await task(['msg_catch'])).toEqual({ sendsTo: undefined, receivesFrom: ['Kunde'] });
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it('lists no task a person linked by hand, whichever way the link is drawn', async () => {
+    await project('by-hand');
+    const agent = await mcpCaller(t, (await t.createToken('by-hand', SCOPES)).secret);
+    const listed = async () => {
+      const { data } = await agent.call('find_unlinked_events', { projectId: 'by-hand' });
+      return (data as unknown as { items: UnlinkedEvent[] }).items.map((i) => i.ref);
+    };
+    const TASK = `${SALES}#Task_Angebot`;
+    try {
+      expect(await listed()).toContain(TASK);
+      // The task sends; the link is drawn towards it.
+      const link = { type: 'manual', from: `${DUNNING}#Process_Mahnwesen`, to: TASK };
+      await byHand('by-hand', link);
+      expect(await listed()).not.toContain(TASK);
     } finally {
       await agent.close();
     }
@@ -578,6 +608,47 @@ describe('a subprocess named like a process', () => {
     expect(items.find((f) => f.process === `${DUNNING}#Process_Mahnwesen`)).toMatchObject({
       calledFrom: [{ elementId: 'step-vertrieb', process }],
     });
+  });
+
+  it('has one relation to it, also where a person links by hand what an agent proposed', async () => {
+    const pair = { from: SUB, to: `${DUNNING}#Process_Mahnwesen` };
+    const relations = async (key: string) =>
+      (await json<RelationPage>(t.asOwner(api(key, '/relations?limit=200')))).items
+        .filter((r) => r.from === SUB)
+        .map((r) => [r.type, r.status]);
+    await project('proposed-first');
+    const { secret } = await t.createToken('proposed-first', SCOPES);
+    await json(
+      t.asToken(secret, api('proposed-first', '/relations'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...item('call', pair.from, pair.to),
+          confidence: 0.6,
+          question: 'Steht „Mahnwesen“ für den Prozess?',
+        }),
+      }),
+    );
+    const manual = { type: 'manual', ...pair };
+    expect(await byHand('proposed-first', manual)).toMatchObject({
+      result: 'applied',
+      relation: { type: 'call', status: 'accepted' },
+    });
+    // Once more it is there already, as it is where a rule or a person accepted the call.
+    expect(await byHand('proposed-first', manual)).toMatchObject({
+      result: 'duplicate',
+      relation: { type: 'call', status: 'accepted' },
+    });
+    expect(await relations('proposed-first')).toEqual([['call', 'accepted']]);
+    const { items } = await json<OpenQuestionPage>(
+      t.asOwner(api('proposed-first', '/open-questions?limit=200&kind=agent-question')),
+    );
+    expect(items.filter((q) => q.state === 'open')).toEqual([]);
+
+    // Without a proposal it is the person's own.
+    await project('by-hand-first');
+    expect(await byHand('by-hand-first', manual)).toMatchObject({ relation: { type: 'manual' } });
+    expect(await relations('by-hand-first')).toEqual([['manual', 'accepted']]);
   });
 
   it('is linked to no process of another name', async () => {
@@ -846,6 +917,90 @@ describe('models stored before', () => {
   });
 });
 
+describe('a model stored before whose only box goes, or comes back', () => {
+  /** The sales model with the subprocess as its only box, and without any. */
+  const BOXED = sales()
+    .replace(/<bpmn:messageFlow [^>]*>/, '')
+    .replace(/<bpmn:participant id="Pool_Kunde"[^>]*>/, '');
+  const PLAIN = BOXED.replace(/<bpmn:subProcess [^>]*>/, '');
+
+  /** Both models as the version before left them, read by the server's start. */
+  async function updated(key: string) {
+    await t.createProject(key);
+    await put(key, DUNNING, DUNNING_XML);
+    const model = await put(key, SALES, BOXED);
+    await asStoredBefore(key);
+    const server = restarted();
+    expect(await server.useCases.readEmptyBoxes()).toMatchObject({ projects: 1, failed: [] });
+    return { model, server, secret: (await t.createToken(key, SCOPES)).secret };
+  }
+  const dryRun = async (server: TestApp, key: string, xml: string) => {
+    const form = new FormData();
+    form.append('files', new File([xml], `${SALES}.bpmn`));
+    const { impact } = await json<ImportResult>(
+      server.asOwner(api(key, '/imports?dryRun=true'), { method: 'POST', body: form }),
+    );
+    if (!impact) throw new Error('no impact');
+    return impact;
+  };
+  /** Claims and submits all there is; what the claims offered. */
+  const judgeAll = async (server: TestApp, secret: string, key: string) => {
+    const agent = asAgent(server, secret);
+    const claimed = await claim(agent, { projectId: key, max: 2 });
+    for (const c of claimed) await submit(agent, c.taskId, submission(c, []));
+    return claimed.flatMap((c) => c.input.candidates ?? []);
+  };
+  const upload = (server: TestApp, key: string, xml: string) =>
+    json<PutModelResult>(server.putModel(key, SALES, xml), 200);
+
+  it('is offered with the pairs of the facts it has, whatever a dry run looked at', async () => {
+    const { server, secret } = await updated('dry-run');
+    expect((await dryRun(server, 'dry-run', PLAIN)).files).toMatchObject([{ factsChanged: true }]);
+    expect(await judgeAll(server, secret, 'dry-run')).toContainEqual(STANDS_FOR);
+  });
+
+  it('is judged again each time, with the box and without', async () => {
+    const { server, secret } = await updated('back');
+    expect(await judgeAll(server, secret, 'back')).toContainEqual(STANDS_FOR);
+    await upload(server, 'back', PLAIN);
+    const without = await judgeAll(server, secret, 'back');
+    expect(JSON.stringify(without)).not.toContain('Sub_Mahnung');
+    expect((await dryRun(server, 'back', BOXED)).files).toMatchObject([{ factsChanged: true }]);
+    await upload(server, 'back', BOXED);
+    expect(await claim(asAgent(server, secret), { projectId: 'back' })).toMatchObject([
+      { modelKey: SALES },
+    ]);
+  });
+
+  it('shares no candidates with the same model of a project without the box', async () => {
+    const { server, secret } = await updated('two-boxed');
+    await t.createProject('two-plain');
+    await put('two-plain', DUNNING, DUNNING_XML);
+    await put('two-plain', SALES, PLAIN);
+    const plain = (await t.createToken('two-plain', SCOPES)).secret;
+    const without = await judgeAll(server, plain, 'two-plain');
+    expect(JSON.stringify(without)).not.toContain('Sub_Mahnung');
+    expect(await judgeAll(server, secret, 'two-boxed')).toContainEqual(STANDS_FOR);
+  });
+
+  it('has nothing left to judge when it is deleted and uploaded again, as its dry run says', async () => {
+    const { model, server, secret } = await updated('revived');
+    await judgeAll(server, secret, 'revived');
+    const gone = await t.asOwner(api('revived', `/models/${model.id}`), { method: 'DELETE' });
+    expect(gone.status).toBe(204);
+    const { relationsTasks } = await dryRun(server, 'revived', BOXED);
+    const { revision } = await json<PutModelResult>(server.putModel('revived', SALES, BOXED), 201);
+    const { rows } = await database.db.execute<{ names: number }>(sql`
+      SELECT count(DISTINCT facts_hash)::int AS names FROM model_revision
+      WHERE model_id = ${model.id}`);
+    expect(revision.rev).toBe(2);
+    expect(rows).toEqual([{ names: 1 }]);
+    const [again] = await claim(asAgent(server, secret), { projectId: 'revived', max: 2 });
+    const own = (again?.input.candidates ?? []).filter((c) => c[3] !== 'compatible');
+    expect(relationsTasks.pairs).toBe(own.length);
+  });
+});
+
 describe('an update of models judged before', () => {
   const NEXT: DeclaredProcedure = { ...RELATIONS_PROCEDURE, version: '9.9.9' };
   const link = () => item(TRIGGER.type, TRIGGER.from, TRIGGER.to);
@@ -903,6 +1058,28 @@ describe('an update of models judged before', () => {
     );
     expect(left).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 0 });
     expect((await relationOf('objection'))?.noLinks).toEqual(disputed?.noLinks);
+  });
+
+  it('keeps an objection to a model that was deleted, or had another head, at the update', async () => {
+    for (const how of ['deleted', 'replaced']) {
+      const key = `objection-${how}`;
+      const { model } = await judgedBefore(key);
+      const other = asAgent(t, (await t.createToken(key, SCOPES)).secret);
+      const [received] = await claim(other, { projectId: key, modelKey: DUNNING });
+      if (!received) throw new Error('no task of the dunning model');
+      const against = { ...TRIGGER, reason: 'near-miss: andere Rechnung.' };
+      await submit(other, received.taskId, submission(received, [], { noLinks: [against] }));
+      if (how === 'deleted') {
+        await t.asOwner(api(key, `/models/${model.id}`), { method: 'DELETE' });
+      } else {
+        await put(key, SALES, sales('Angebot erstellen'), 200);
+        await database.db.execute(sql`UPDATE model_revision SET boxed_facts_hash = NULL
+          WHERE model_id = ${model.id}`);
+      }
+      const server = await start();
+      await json(server.putModel(key, SALES, sales()), how === 'deleted' ? 201 : 200);
+      expect((await relationOf(key))?.noLinks, how).toMatchObject([{ origin: DUNNING }]);
+    }
   });
 
   it('leaves open what a rule did not accept before', async () => {

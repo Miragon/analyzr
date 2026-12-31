@@ -37,6 +37,7 @@ import {
   handleName,
   isVerbatim,
   latestNote,
+  namesItsPlace,
   relationProcessesText,
   subjectLink,
   unlocksText,
@@ -305,13 +306,11 @@ export function QuestionItem({
   const hint = askWhoText(q.askWho);
   const meta = unlocksText(q);
   const note = latestNote(q);
-  // The process an element lies in, where the subject is an element of a process; for a
-  // relation (a hold) the processes of both ends, whose element names are often the same.
+  // The process an element lies in, where the subject is an element of a process and its label
+  // does not say where it is, as a pool's and a subprocess's may; for a relation (a hold) the
+  // processes of both ends, whose element names are often the same.
   const inProcess =
-    !compact &&
-    q.subject.type === 'ref' &&
-    q.kind !== 'black-box-partner' &&
-    q.kind !== 'same-name-process'
+    !compact && q.subject.type === 'ref' && !namesItsPlace(q)
       ? resolve(q.subject.id).processName
       : null;
   const relationIn = compact ? null : relationProcessesText(q, resolve);

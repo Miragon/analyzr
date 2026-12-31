@@ -255,9 +255,7 @@ function linkAction(
     action.pick === 'process' && NAMED_KINDS.has(item.kind)
       ? processesNamedLike(ix, kind, item.subject.id)
       : [];
-  const sameName = (
-    item.kind === 'same-name-process' ? stillNamedLike(ix, item.subject.id, named) : named
-  ).map((p) => p.ref as Ref);
+  const sameName = stillNamedLike(ix, item.subject.id, named).map((p) => p.ref as Ref);
   return {
     type: 'link',
     ...action,

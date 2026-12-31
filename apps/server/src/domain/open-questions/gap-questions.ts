@@ -7,12 +7,13 @@
  * item with its notes and marks, and a gap of another kind on the subject is
  * another question. Pure.
  */
-import type { GapKind, TypedPair } from '@analyzr/contracts';
+import type { GapKind, OpenQuestionSubject, TypedPair } from '@analyzr/contracts';
 import { quoteDe } from '@analyzr/relations';
 
 import { pairKey } from '../judgements.ts';
 import type { StoredNoLink } from '../ports.ts';
-import type { Draft, OpenQuestionIndex } from './model.ts';
+import { stillHolds } from '../subject-answers.ts';
+import { openQuestionId, type Draft, type OpenQuestionIndex } from './model.ts';
 import { linkedPair, noLinkCode } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -81,16 +82,34 @@ export const subjectLabel = (ix: OpenQuestionIndex, ref: string): string =>
     ? `${ix.boxName(ref)} in ${quoteDe(ix.boxPlace(ref) ?? ix.modelTitle(ix.modelOf(ref)))}`
     : quoteDe(ix.elementName(ref));
 
+/**
+ * The id a gap at an empty subprocess had before that was a fact (M6 §3.12),
+ * while an answer given under it holds: the question is the same, so it keeps
+ * its answers.
+ */
+function formerId(ix: OpenQuestionIndex, gap: GapKind, subject: OpenQuestionSubject) {
+  if (ix.subprocessAt(subject.id) === undefined) return undefined;
+  const id = openQuestionId('missing-info', subject, `gap:${gap}|${ix.factVersion([subject.id])}`);
+  const held = ix.input.answers.some(
+    (a) =>
+      a.questionId === id && stillHolds(ix, { kind: 'missing-info', subject }, a.subjectVersion),
+  );
+  return held ? id : undefined;
+}
+
 /** One question per reported gap; which of them an existing item asks already, the read model decides. */
 export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
   return [...ix.gapAt.values()].map((gap): Draft => {
     const ref = gap.subject;
     const process = ix.processes.has(ref);
+    const subject: OpenQuestionSubject = { type: process ? 'process' : 'ref', id: ref };
+    const id = formerId(ix, gap.kind, subject);
     return {
       kind: 'missing-info',
       source: 'gap',
       gap: gap.kind,
-      subject: { type: process ? 'process' : 'ref', id: ref },
+      subject,
+      ...(id === undefined ? {} : { id }),
       subjectLabel: subjectLabel(ix, ref),
       version: `gap:${gap.kind}|${ix.elementVersion(ref)}`,
       modelKeys: [gap.modelKey],

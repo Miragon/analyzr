@@ -20,7 +20,7 @@ import {
 import { encodeCursor } from '../cursor.ts';
 import { answeredGap, resolvedByLink } from '../partner-links.ts';
 import type { StoredOpenQuestionAnswer } from '../ports.ts';
-import { PLACEMENT_ONLY, askedText, subjectVersion } from '../subject-answers.ts';
+import { PLACEMENT_ONLY, askedText, stillHolds } from '../subject-answers.ts';
 import { actionsFor, decidedCopies, offersName, resolvedCopies } from './actions.ts';
 import { amendmentQuestions } from './amendment-questions.ts';
 import {
@@ -303,10 +303,9 @@ function notesByQuestion(ix: OpenQuestionIndex): (asked: AskedQuestion) => OpenQ
   return (asked) => {
     const { type, id } = asked.subject;
     const found = rows.get(key(asked.kind, type, id, askedText(asked))) ?? [];
-    const version = found.length === 0 ? null : subjectVersion(ix, asked.subject);
     const own = ix.answersOf(asked.id).filter((a) => a.role === 'note');
     const elsewhere = found
-      .filter((a) => a.questionId !== asked.id && version !== null && a.subjectVersion === version)
+      .filter((a) => a.questionId !== asked.id && stillHolds(ix, asked, a.subjectVersion))
       .map(toOpenQuestionAnswer);
     return [...own, ...elsewhere].sort((a, b) => a.seq - b.seq);
   };
@@ -356,12 +355,7 @@ function askedAlready(
     )
       put(calls, d.subject.id, d);
     if (d.kind === 'message-partner-missing') put(partners, d.subject.id, d);
-    if (d.kind === 'black-box-partner') {
-      put(boxes, d.subject.id, d);
-      for (const ref of d.anchors.refs ?? []) {
-        for (const at of [ref, ix.anchorOf(ref)]) if (at !== undefined) put(boxes, at, d);
-      }
-    }
+    if (d.kind === 'black-box-partner') put(boxes, d.subject.id, d);
     if (d.kind === 'unlabelled-boundary') for (const ref of d.refs) put(unnamed, ref, d);
     if (
       d.kind === 'undocumented-process' ||
@@ -371,6 +365,17 @@ function askedAlready(
     if (d.kind === 'isolated-process') put(isolated, d.subject.id, d);
     if (d.kind === 'same-name-process' && !marked(ix, d)) put(sameName, d.subject.id, d);
     if (d.kind === 'duplicate-process-id') for (const ref of d.refs) put(copies, ref, d);
+  }
+  // At a box its own item asks, at the other ends of its flows the one that is still open: what is
+  // said there must not go with a box that has its answer.
+  const drawn = drafts.filter((d) => d.kind === 'black-box-partner');
+  for (const gone of [false, true]) {
+    for (const d of drawn) {
+      if (resolved(ix, d) !== gone) continue;
+      for (const ref of d.anchors.refs ?? []) {
+        for (const at of [ref, ix.anchorOf(ref)]) if (at !== undefined) put(boxes, at, d);
+      }
+    }
   }
   const has = (ref: string, kinds: readonly string[]): boolean =>
     ix.factsAt(ref).some((f) => kinds.includes(f.kind));

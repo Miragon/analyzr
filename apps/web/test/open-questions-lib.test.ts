@@ -22,6 +22,7 @@ import {
   parseOpenQuestionFilters,
   questionView,
   questionsOfModel,
+  namesItsPlace,
   relationProcessesText,
   subjectLink,
   unlocksText,
@@ -378,11 +379,26 @@ describe('a relation’s processes on its card (UX2b review)', () => {
       ['task', 'msg_catch', 'in „Einkauf“ → „Vertrieb“'],
       ['task', 'msg_throw', 'in „Vertrieb“ → „Einkauf“'],
       ['task', 'task', null],
+      // Only a link made by hand joins a task to a process or a start, and that goes either way.
+      ['task', 'process', null],
+      ['process', 'task', null],
+      ['task', 'evt_start', null],
       [null, null, null],
     ] as const)
       expect(relationProcessesText(hold('„Auftrag“ → „Auftrag“'), named(a, b)), `${a} ${b}`).toBe(
         text,
       );
+  });
+
+  it('knows a label that names the place of its subject already', () => {
+    for (const label of [
+      'Teilprozess „Zahlung“ in „Vertrieb“',
+      'Pool „Kunde“ in „Vertrieb“',
+      'Pool in „Vertrieb“',
+    ])
+      expect(namesItsPlace({ subjectLabel: label }), label).toBe(true);
+    for (const label of ['„Zahlung“', 'Zahlung', '„Pool in „Süd““', 'Teilprozess „Zahlung“'])
+      expect(namesItsPlace({ subjectLabel: label }), label).toBe(false);
   });
 
   it('adds nothing for two processes the label names, nor for other subjects', () => {

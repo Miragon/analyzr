@@ -28,7 +28,7 @@ export type LinkRelation = Pick<
 /** What the rules read; the open-questions index is one. */
 export interface LinkFacts extends Pick<
   FactsIndex,
-  'factsAt' | 'processOf' | 'boxFlows' | 'processes'
+  'factsAt' | 'processOf' | 'boxFlows' | 'processes' | 'subprocessAt'
 > {
   /** Every relation that is not obsolete, at each of its two refs. */
   readonly relationsAt: ReadonlyMap<string, readonly LinkRelation[]>;
@@ -40,6 +40,7 @@ export const linkFacts = (ix: FactsIndex, relations: Iterable<LinkRelation>): Li
   processOf: (ref) => ix.processOf(ref),
   boxFlows: (box) => ix.boxFlows(box),
   processes: ix.processes,
+  subprocessAt: (ref) => ix.subprocessAt(ref),
   relationsAt: relationsByEnd(relations),
 });
 
@@ -190,7 +191,8 @@ const LINKED_GAPS: ReadonlySet<GapKind> = new Set([
  * Whether a partner or call gap is answered (S7): a relation joins its
  * subject, or for a process any of its elements, to another process: for a
  * partner any but a `call`, in either direction, for a call target a `call`
- * or a `manual` link that leaves it ({@link answersAt}). An accepted one ends
+ * or a `manual` link that leaves it ({@link answersAt}); for an empty
+ * subprocess also what it stands for ({@link identified}). An accepted one ends
  * the gap; one proposed or held hides it, since the reviewer answers the same
  * there and a rejection brings it back. The other gaps end only with the
  * facts they were reported on.
@@ -213,6 +215,7 @@ function gapLinked(
   states: ReadonlySet<RelationStatus>,
 ): boolean {
   if (!LINKED_GAPS.has(gap)) return false;
+  if (identified(ix, subject.id, states)) return true;
   const directions = gap === 'unknown-call-target' ? [true] : [true, false];
   return refsOf(ix, subject).some((ref) =>
     (ix.relationsAt.get(ref) ?? []).some(
@@ -250,8 +253,8 @@ function answersElsewhere(
  * end unless it only catches, along each of the pool's flows), of any type
  * but `call` for a partner question; decided by a human, an owner's rule or
  * the rule tier (an agent's proposal never is accepted without one), with
- * both ends live. A `black-box-partner` item on an empty subprocess also
- * once a relation tells what it stands for ({@link identified}). An item
+ * both ends live. A partner question on an empty subprocess also once a
+ * relation tells what it stands for ({@link identified}). An item
  * without an anchor is never resolved this way otherwise.
  * Read model only: `visibleFindings` and „Befunde“ stay as they are.
  */
@@ -263,20 +266,22 @@ export function resolvedByLink(
   return (
     anchors !== null &&
     (allLinked(ix, item.kind, anchors) ||
-      (item.kind === 'black-box-partner' && identified(ix, item.subject.id)))
+      (PARTNER_KINDS.has(item.kind) && identified(ix, item.subject.id, ACCEPTED)))
   );
 }
 
 /**
- * Whether an accepted relation tells which process an empty subprocess
- * stands for (M6 §3.12): it leaves the subprocess itself, for another
- * process. A pool has none.
+ * Whether a relation of these states tells which process an empty subprocess
+ * stands for (M6 §3.12), and with it who its partner is: it leaves the
+ * subprocess itself, for another process. A `call` that leaves a call
+ * activity tells nothing of its partners.
  */
-const identified = (ix: LinkFacts, box: string): boolean =>
-  (ix.relationsAt.get(box) ?? []).some(
+const identified = (ix: LinkFacts, ref: string, states: ReadonlySet<RelationStatus>): boolean =>
+  ix.subprocessAt(ref) !== undefined &&
+  (ix.relationsAt.get(ref) ?? []).some(
     (r) =>
-      r.fromRef === box &&
-      r.status === 'accepted' &&
+      r.fromRef === ref &&
+      states.has(r.status) &&
       r.endpointState !== 'missing' &&
       processKey(ix, r.toRef) !== processKey(ix, r.fromRef),
   );
@@ -325,7 +330,7 @@ export function partnerThere(
     case 'black-box-partner':
       return resolvedByLink(ix, { kind, subject });
     case 'same-name-process':
-      return identified(ix, subject.id);
+      return identified(ix, subject.id, ACCEPTED);
     case 'message-partner-missing':
     case 'message-without-name':
       return allLinked(ix, kind, directedAnchors(ix, kind, subject));

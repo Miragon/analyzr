@@ -2354,7 +2354,7 @@ describe('where an answer lands (the use case on a stand-in transaction)', () =>
       [relation, placementItem, finding, pool].map((q) => [
         q.kind,
         q.text,
-        subjectVersion(index, q.subject),
+        subjectVersion(index, q),
       ]),
     ).toEqual(
       [1, 3, 4, 5].map((i) => {

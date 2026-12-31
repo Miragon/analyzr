@@ -8,6 +8,7 @@
 import {
   newId,
   parseRef,
+  type ProjectFacts,
   reviewPath,
   type BulkDecisionBody,
   type BulkDecisionResult,
@@ -272,6 +273,30 @@ export async function acceptManual(
   return { relation, recorded: true };
 }
 
+/**
+ * The live `call` from an empty subprocess to what a person links it to by
+ * hand (M6 §3.12): it says the same, that the subprocess stands for the
+ * process, so it is accepted instead of a second relation beside it, as the
+ * `link` action on its question does. `undefined` without one that is
+ * accepted, proposed or held with both ends live.
+ */
+async function subprocessCall(
+  tx: Tx,
+  projectId: ProjectId,
+  projectFacts: ProjectFacts,
+  pair: { from: Ref; to: Ref },
+): Promise<RelationRecord | undefined> {
+  const { modelKey } = parseRef(pair.from);
+  const model = projectFacts.models.find((m) => m.modelKey === modelKey);
+  if (!model?.facts.some((f) => f.ref === pair.from && f.kind === 'subprocess')) return undefined;
+  const call = await tx.relations.findByNaturalKey(projectId, 'call', pair.from, pair.to);
+  return call &&
+    call.endpointState !== 'missing' &&
+    (call.status === 'accepted' || call.status === 'proposed' || call.status === 'held')
+    ? call
+    : undefined;
+}
+
 function decisionFields(body: Exclude<DecisionBody, { verdict: 'correct' }>): DecisionFields {
   const base = { linkedRelationId: null, tier: null, confidence: null } as const;
   switch (body.verdict) {
@@ -530,7 +555,8 @@ export function reviewUseCases(deps: UseCaseDeps) {
     /**
      * `propose_relation` / `POST …/relations`: an ad-hoc proposal outside the
      * pipeline (never superseded by a submission), or, for humans, an
-     * accepted `manual` relation.
+     * accepted `manual` relation; from an empty subprocess the `call` agents
+     * propose for the same two is what a person links ({@link subprocessCall}).
      *
      * @throws {DomainError} `validation-failed` with `reason` for an invalid proposal; policy errors
      */
@@ -548,7 +574,27 @@ export function reviewUseCases(deps: UseCaseDeps) {
               reason: 'rationale-required',
             });
           }
-          const fps = headFingerprints(await tx.facts.headProjectFacts(project.id));
+          const projectFacts = await tx.facts.headProjectFacts(project.id);
+          const fps = headFingerprints(projectFacts);
+          const known = await subprocessCall(tx, project.id, projectFacts, body);
+          if (known) {
+            const relation =
+              known.status === 'accepted'
+                ? known
+                : await recordDecision(
+                    tx,
+                    project.id,
+                    actor,
+                    known,
+                    await tx.assertions.listForRelations(project.id, [known.id]),
+                    fps,
+                    decisionFields({ verdict: 'accept', note: body.rationale }),
+                  );
+            return {
+              result: relation === known ? 'duplicate' : 'applied',
+              relation: await view(tx, project.id, relation),
+            };
+          }
           const { relation, recorded } = await acceptManual(
             tx,
             project.id,

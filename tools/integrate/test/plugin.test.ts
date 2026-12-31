@@ -276,7 +276,7 @@ const RELEASES: Readonly<Record<string, string>> = {
   '0.1.23': '877ef3c99caf3621c0c7286ee1069435fc2d45760f7ff38b4593f0e11ab1c1d6',
   // Facts v2 step 4: the contracts analyzr.mjs bundles know the fact kind `subprocess`, the pools of a
   // message flow and `question-required`. No command, skill or other script changed.
-  '0.1.24': 'e660e7e32aae63374e0bd5322d7b9fe853a76b16b827b0076d8cfe69fc257f40',
+  '0.1.24': 'bcf55450c8a7428bf90607bcb03d7739dc693de82d800eeb99ff16ad5a6dcdf9',
 };
 
 async function pluginFiles(): Promise<string[]> {
