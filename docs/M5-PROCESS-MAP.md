@@ -1226,8 +1226,9 @@ Reported per landscape, the holdout through its view:
 
 ### 6.5 Playwright
 
-Not in CI. Each slice names explicit runs against an agent-owned compose project `analyzr-m5` on
-free ports, seeded with `nordwind-handel` only and removed afterwards (AGENTS.md).
+Not in CI until 2026-12-31 (HANDOFF decision 69), since then with all other specs. Each slice names
+explicit runs against an agent-owned compose project `analyzr-m5` on free ports, seeded with
+`nordwind-handel` only and removed afterwards (AGENTS.md).
 
 - `e2e/network-harness.spec.ts`: a Vite-served harness, like
   `apps/web/e2e/value-chain-import.spec.ts`. The DOM's geometry equals the layout module's output

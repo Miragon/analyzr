@@ -129,7 +129,7 @@ jobs:
   docker:
     name: Docker image and compose stack
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,6 +176,23 @@ jobs:
         run: pnpm --filter @analyzr/cli test:live
         env:
           ANALYZR_LIVE_URL: http://127.0.0.1:7400
+
+      # The web UI in Chromium: every Playwright spec but the demo's and the
+      # screenshots', on a fresh stack, where each makes its own projects. So the
+      # holdout landscape the seed above brought is gone, and no failure prints it.
+      # A test that skips itself fails the run (apps/web/e2e/no-skips.ts). Ubuntu
+      # 24.04 denies the user namespaces Chromium's sandbox needs, hence the sysctl.
+      - name: Browser tests, a fresh stack and Chromium
+        run: |
+          docker compose -p analyzr -f docker/compose.yaml down -v
+          docker compose -p analyzr -f docker/compose.yaml up -d --wait
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pnpm --filter @analyzr/web exec playwright install --with-deps --only-shell chromium
+
+      - name: Browser tests
+        run: pnpm --filter @analyzr/web e2e:all
+        env:
+          ANALYZR_E2E_URL: http://127.0.0.1:7400
 
       - name: Logs
         if: always()
