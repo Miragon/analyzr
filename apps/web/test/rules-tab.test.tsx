@@ -476,7 +476,7 @@ describe('RuleDialog', () => {
     });
     const preview = await screen.findByTestId('rule-preview');
     expect((await within(preview).findByTestId('preview-flags')).textContent).toBe(
-      'davon 1 mit allgemeinem oder mehrfach genutztem Namen (in der Sammelannahme markiert)',
+      'davon 1 mit allgemeinem oder mehrdeutigem Namen (in der Sammelannahme markiert)',
     );
   });
 
@@ -487,7 +487,7 @@ describe('RuleDialog', () => {
         json(autoAcceptPreview({ open: { count: 80, items: [itemOf(ANTWORT, 1)], blocked: [] } })),
     });
     expect((await screen.findByTestId('preview-flags')).textContent).toBe(
-      'davon mindestens 1 mit allgemeinem oder mehrfach genutztem Namen (in der Sammelannahme markiert)',
+      'davon mindestens 1 mit allgemeinem oder mehrdeutigem Namen (in der Sammelannahme markiert)',
     );
   });
 
@@ -1454,7 +1454,7 @@ describe('ApplyDialog and RevokeDialog', () => {
     );
     expect(dialog.textContent).not.toContain('vertrieb/angebot#');
     expect(within(dialog).getByTestId('apply-flags').textContent).toBe(
-      'davon 1 mit allgemeinem oder mehrfach genutztem Namen (in der Sammelannahme markiert)',
+      'davon 1 mit allgemeinem oder mehrdeutigem Namen (in der Sammelannahme markiert)',
     );
   });
 

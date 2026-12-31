@@ -1007,9 +1007,18 @@ describe('UploadPanel', () => {
     const button = within(preview).getByTestId('preview-import');
     expect(button.textContent).toBe('Importieren');
     expect(button.getAttribute('aria-describedby')).toBe(warning.id);
+    // a hidden live region is there before it has anything to say (owner decision 68)
+    const status = within(preview).getByTestId('second-click-status');
+    expect(status.className).toBe('sr-only');
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe('');
     fireEvent.click(button);
     expect(button.textContent).toBe('Trotzdem importieren');
     expect(imports(calls)).toHaveLength(0);
+    expect(within(preview).getByTestId('second-click-status')).toBe(status);
+    expect(status.textContent).toBe(
+      'Noch nichts importiert. Klick noch einmal, um trotzdem zu importieren.',
+    );
     // „Abbrechen“ disarms: the next preview asks again
     fireEvent.click(within(preview).getByTestId('preview-cancel'));
     expect(screen.queryByTestId('upload-preview')).toBeNull();
@@ -1027,6 +1036,7 @@ describe('UploadPanel', () => {
     await waitFor(() =>
       expect(screen.getByTestId('preview-import').textContent).toBe('Importieren'),
     );
+    expect(screen.getByTestId('second-click-status').textContent).toBe('');
     preview = screen.getByTestId('upload-preview');
     fireEvent.click(within(preview).getByTestId('preview-import'), { detail: 1 });
     expect(imports(calls)).toHaveLength(0);

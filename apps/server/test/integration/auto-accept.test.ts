@@ -21,6 +21,7 @@ import type {
   AutoAcceptRuleList,
   ClaimedPlacementAnalysis,
   CreatedAgentToken,
+  DecisionResult,
   Me,
   Placement,
   PlacementPage,
@@ -590,6 +591,50 @@ describe('relations: revocation outcomes', () => {
     });
     const list = await json<AutoAcceptRuleList>(await t.asOwner(rulesPath(p.key)));
     expect(list.items[0]?.stats).toMatchObject({ inForce: 0, overruled: 1 });
+  });
+
+  it('counts a correction towards an accepted pair as one, and that pair as confirmed (owner decision 68)', async () => {
+    const p = await relationProject('aa-correct');
+    const { rule } = await createRule(p.key, { name: 'Regel' });
+    const wrong: [string, string] = [SHIPPED[0], INVOICE[1]];
+    await submitModel(p, ORDER, [msg(SHIPPED), msg(wrong)]);
+    const right = await relation(p.key, SHIPPED);
+    expect(right.status).toBe('accepted');
+    const { corrected } = await json<DecisionResult>(
+      await send(
+        'POST',
+        `/api/v1/projects/${p.key}/relations/${(await relation(p.key, wrong)).id}/decision`,
+        { verdict: 'correct', from: SHIPPED[0], to: SHIPPED[1], note: 'Diese ist es.' },
+      ),
+    );
+    expect(corrected).toMatchObject({ id: right.id, type: 'message', status: 'accepted' });
+    // The person's own acceptance now: a revocation of the rule's takes nothing back.
+    expect((await ledger(p.key))[0]).toMatchObject({
+      id: right.id,
+      state: 'human-decided',
+      laterVerdict: 'accept',
+    });
+    expect(
+      await json<AutoAcceptRevocationResult>(await revoke(p.key, { ruleId: rule.id }, true)),
+    ).toMatchObject({ count: 0, humanDecidedSince: 1 });
+    // The preview knows the correction by the link of the rejection.
+    const history = async (tier: 'key' | 'lexical' | 'semantic') =>
+      (
+        await json<AutoAcceptPreview>(
+          await send('POST', rulesPath(p.key, '/preview'), {
+            kind: 'relation',
+            tier,
+            minConfidence: 0.5,
+          }),
+        )
+      ).history;
+    expect(await history('key')).toMatchObject({ wouldAccept: 1, accepted: 1, corrected: 0 });
+    const tier = (await relation(p.key, wrong)).tier;
+    expect(await history(tier as 'lexical' | 'semantic')).toMatchObject({
+      wouldAccept: 1,
+      rejected: 0,
+      corrected: 1,
+    });
   });
 
   it('turns an item obsolete when its proposal was superseded, and queues the models again', async () => {

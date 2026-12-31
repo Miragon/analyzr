@@ -1,4 +1,4 @@
-import type { Fact, Model } from '@analyzr/client';
+import type { DecisionResult, Fact, Model } from '@analyzr/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createRoute } from '@tanstack/react-router';
 import { cn } from 'cn';
@@ -466,10 +466,12 @@ function ReviewScreen() {
     ArrowLeft: () => nav.previous && goTo(nav.previous.id),
   });
 
-  function onDecided(outcome: DecisionOutcome) {
+  function onDecided(outcome: DecisionOutcome, { corrected }: DecisionResult) {
     // not from the queue (held, decided), from a result view or from the map: stay and show it
     if (nav.index < 0 || results || fromNetwork) return;
-    if (nav.next) goTo(nav.next.id);
+    // A correction may have accepted the proposal that comes next: nothing is left to decide there.
+    const next = queue.slice(nav.index + 1).find((q) => q.relation.id !== corrected?.id);
+    if (next) goTo(next.relation.id);
     else {
       toast({
         tone: 'info',

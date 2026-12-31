@@ -31,7 +31,7 @@ import { autoAcceptRelations } from '../auto-accept/apply.ts';
 import { DomainError } from '../errors.ts';
 import { headFingerprints, type HeadFingerprints } from '../fingerprints.ts';
 import { requeueAfterLoss } from '../ingest.ts';
-import { modelOf, settles } from '../judgements.ts';
+import { JUDGED_TYPES, modelOf, settles } from '../judgements.ts';
 import { requeueMarksBack, requeueNotedRelations, requeueUnsettled } from '../rejudge.ts';
 import { policy, type ProjectAccess } from '../policy.ts';
 import type { AssertionRecord, RelationRecord, StoredAssertion, Tx } from '../ports.ts';
@@ -179,7 +179,8 @@ export async function recordDecision(
 /**
  * The accepted manual relation for `from → to` (created if new), linked to
  * `linked`, in the caller's transaction (the project lock held). Both refs
- * must be head facts in different processes. Used by `correct`, `POST
+ * must be head facts in different processes. Used by `correct` (where no
+ * typed relation stands for the pair, {@link knownForCorrection}), `POST
  * …/relations` (kind `manual`) and the `link` action on open questions (M6
  * S5c-1).
  */
@@ -274,6 +275,15 @@ export async function acceptManual(
 }
 
 /**
+ * Whether a typed relation can stand for the pair a person links by hand:
+ * accepted, or open for them to accept (proposed, held), with both ends in
+ * the head. Not one a person rejected: that decision was about this pair.
+ */
+const standsForLink = (r: RelationRecord): boolean =>
+  r.endpointState !== 'missing' &&
+  (r.status === 'accepted' || r.status === 'proposed' || r.status === 'held');
+
+/**
  * The live `call` from an empty subprocess to what a person links it to by
  * hand (M6 §3.12): it says the same, that the subprocess stands for the
  * process, so it is accepted instead of a second relation beside it, as the
@@ -290,11 +300,69 @@ async function subprocessCall(
   const model = projectFacts.models.find((m) => m.modelKey === modelKey);
   if (!model?.facts.some((f) => f.ref === pair.from && f.kind === 'subprocess')) return undefined;
   const call = await tx.relations.findByNaturalKey(projectId, 'call', pair.from, pair.to);
-  return call &&
-    call.endpointState !== 'missing' &&
-    (call.status === 'accepted' || call.status === 'proposed' || call.status === 'held')
-    ? call
-    : undefined;
+  return call && standsForLink(call) ? call : undefined;
+}
+
+/**
+ * The typed relations a correction to `pair` accepts instead of adding a
+ * `manual` one beside them, which would leave the same connection to be
+ * decided twice (owner decision 68, 2026-12-31); none where a person rejected
+ * the pair or an end is gone ({@link standsForLink}). Of the corrected
+ * relation's own type and in its direction: the person said which element is
+ * wrong, not that the connection is of another kind. A corrected `manual`
+ * relation has no type, so it goes by what „Verknüpfen mit …“ does with a
+ * picked element (`linkSteps`): whatever type waits between the two is
+ * accepted, else what is accepted there already stands. Only ever between
+ * exactly these two: the process picker there also takes what ends inside the
+ * process, but it offers no elements and names those proposals first; the
+ * correction's dialog offers both and names none. In natural key order.
+ */
+async function knownForCorrection(
+  tx: Tx,
+  projectId: ProjectId,
+  corrected: RelationRecord,
+  pair: { from: Ref; to: Ref },
+): Promise<RelationRecord[]> {
+  const known: RelationRecord[] = [];
+  for (const type of corrected.type === 'manual' ? JUDGED_TYPES : [corrected.type]) {
+    const r = await tx.relations.findByNaturalKey(projectId, type, pair.from, pair.to);
+    if (r && standsForLink(r)) known.push(r);
+  }
+  const waiting = known.filter((r) => r.status !== 'accepted');
+  return waiting.length > 0 ? waiting : known;
+}
+
+/**
+ * Accepts a relation {@link knownForCorrection} found as the human's
+ * decision, linked to the corrected one. One a person accepted already stays
+ * as it is, unless an end changed since (it would stay an open item). What only
+ * a rule accepted says less than the person does now, as for a placement: a
+ * revocation would take an owner's rule's acceptance back, and a second
+ * process with the called id the rule tier's.
+ */
+async function acceptKnown(
+  tx: Tx,
+  projectId: ProjectId,
+  actor: Actor,
+  fps: HeadFingerprints,
+  known: RelationRecord,
+  note: string,
+  linked: RelationId,
+): Promise<RelationRecord> {
+  const history = await tx.assertions.listForRelations(projectId, [known.id]);
+  const basis = basisOf(history);
+  if (
+    known.status === 'accepted' &&
+    known.endpointState === 'ok' &&
+    basis?.sourceKind === 'human' &&
+    (basis.autoAcceptRuleId ?? null) === null
+  ) {
+    return known;
+  }
+  return recordDecision(tx, projectId, actor, known, history, fps, {
+    ...decisionFields({ verdict: 'accept', note }),
+    linkedRelationId: linked,
+  });
 }
 
 function decisionFields(body: Exclude<DecisionBody, { verdict: 'correct' }>): DecisionFields {
@@ -345,8 +413,9 @@ export function reviewUseCases(deps: UseCaseDeps) {
   return {
     /**
      * One human decision: accept, reject (reason), hold (note, optional
-     * question and label) or correct (accept another pair as a `manual`
-     * relation linked to this one, which is rejected).
+     * question and label) or correct: accept another pair, the typed
+     * relation it has already ({@link knownForCorrection}) or else a `manual`
+     * one, linked to this one, which is rejected.
      *
      * @param ifMatch the version from `If-Match` (412 on mismatch)
      * @throws {DomainError} `human-decision-required`, `conflict`, `precondition-failed`, `not-found`, `validation-failed`
@@ -404,27 +473,37 @@ export function reviewUseCases(deps: UseCaseDeps) {
         if (body.from === relation.fromRef && body.to === relation.toRef) {
           throw new DomainError('validation-failed', 'a correction names another pair');
         }
-        const manual = await acceptManual(
-          tx,
-          project.id,
-          actor,
-          fps,
-          { from: body.from, to: body.to, rationale: body.note, confidence: null },
-          relation.id,
-        );
+        const accepted: RelationRecord[] = [];
+        for (const known of await knownForCorrection(tx, project.id, relation, body)) {
+          accepted.push(
+            await acceptKnown(tx, project.id, actor, fps, known, body.note, relation.id),
+          );
+        }
+        const corrected =
+          accepted[0] ??
+          (
+            await acceptManual(
+              tx,
+              project.id,
+              actor,
+              fps,
+              { from: body.from, to: body.to, rationale: body.note, confidence: null },
+              relation.id,
+            )
+          ).relation;
         const rejected = await recordDecision(tx, project.id, actor, relation, history, fps, {
           verdict: 'reject',
           rationale: body.note,
           question: null,
           label: null,
-          linkedRelationId: manual.relation.id,
+          linkedRelationId: corrected.id,
           tier: null,
           confidence: null,
         });
         await decisionsEnded(tx, actor, project.id, [relation]);
         return {
           relation: await view(tx, project.id, rejected),
-          corrected: await view(tx, project.id, manual.relation),
+          corrected: await view(tx, project.id, corrected),
         };
       });
     },

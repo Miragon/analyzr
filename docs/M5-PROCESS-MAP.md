@@ -678,7 +678,7 @@ the button.
     - a member whose message or signal name or element label is a generic name gets the flag
       „Allgemeiner Name“, as the bulk accept marks it (`isGenericName` and `flagLine`,
       `apps/web/src/lib/generic-names.ts`; HANDOFF decision 26 (6)), computed in the browser from
-      the edge's keys and labels. „in n Prozessen“ needs every head fact's names
+      the edge's keys and labels. „n senden, m empfangen“ needs every head fact's names
       (`nameUsage`), which the map does not load, so it stays in the review;
     - the last line: „Entscheiden kannst du in der Prüfung; das Netz zeigt nur.“
   - A name two processes share reads with its „Kurzname“ everywhere but on the drawing:

@@ -428,7 +428,7 @@ function RevokeButton({
           toast({
             tone: 'danger',
             title: 'Automatische Annahmen nicht widerrufen',
-            description: `${errorMessage(error)} Widerrufe sie unter „Einstellungen › Annahmeregeln“ bei „Annahmen eines Agenten widerrufen“.`,
+            description: `${errorMessage(error)} Widerrufe sie unter „Einstellungen › Annahmeregeln“ mit „Mehr › Nach Agent widerrufen…“.`,
             error,
           }),
         );

@@ -228,7 +228,7 @@ export const RelationAssertion = z
     evidence: z.array(z.string()),
     question: z.string().nullable(),
     label: z.string().nullable(),
-    /** `correct`: the manual relation accepted instead (on the rejection) or the corrected proposal (on the acceptance). */
+    /** `correct`: the relation accepted instead (on the rejection) or the corrected proposal (on the acceptance). */
     linkedRelationId: orNull(RelationId),
     /** Endpoint fingerprints when the assertion was made. */
     fromFp: z.string().nullable(),

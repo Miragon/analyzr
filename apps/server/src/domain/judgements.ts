@@ -466,7 +466,7 @@ export function settles(r: Pick<RelationRecord, 'status' | 'endpointState'>): bo
 }
 
 /** The types agents judge. */
-const JUDGED_TYPES = RelationType.exclude(['manual']).options;
+export const JUDGED_TYPES = RelationType.exclude(['manual']).options;
 
 /**
  * The keys of the pairs decisions settle ({@link settles}): the relation's own

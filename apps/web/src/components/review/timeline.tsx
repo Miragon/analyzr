@@ -159,7 +159,7 @@ export interface AssertionTimelineProps<T extends TimelineAssertion> {
   callRelation?: boolean;
 }
 
-/** The link between a corrected relation proposal and the manual relation that replaced it. */
+/** The link between a corrected relation proposal and the relation accepted instead. */
 export function RelationLink({
   project,
   assertion: a,
@@ -175,7 +175,7 @@ export function RelationLink({
       className="text-sm text-link hover:underline"
     >
       {a.kind === 'decision' && a.verdict === 'reject'
-        ? 'Korrigiert durch die manuelle Relation'
+        ? 'Korrigiert durch die Relation'
         : 'Korrektur dieses Vorschlags'}{' '}
       <span className="font-mono text-xs">{a.linkedRelationId}</span>
     </Link>

@@ -459,6 +459,12 @@ test('reject with a reason (twice) and hold with a question; answer it in the he
 });
 
 test('correct: the dynamic call goes to the letter channel instead', async ({ page }) => {
+  const toLetter = async () =>
+    (await relations()).filter((r) => r.from === PAIRS.correct[0] && r.to === CORRECTED_TO);
+  // Did the agent propose that call, too? Then the correction accepts it instead of a second one.
+  const known = (await toLetter()).find(
+    (r) => r.type === 'call' && !['rejected', 'obsolete'].includes(r.status),
+  );
   await review(page, ids.correct, 1);
   await page.keyboard.press('c');
   const dialog = page.getByRole('dialog', { name: 'Relation korrigieren' });
@@ -470,11 +476,9 @@ test('correct: the dynamic call goes to the letter channel instead', async ({ pa
   await expect(page.getByTestId('toast').filter({ hasText: 'Korrigiert' })).toBeVisible();
 
   expect((await relationOf(ids.correct)).status).toBe('rejected');
-  const manual = (await relations()).find(
-    (r) => r.type === 'manual' && r.from === PAIRS.correct[0] && r.to === CORRECTED_TO,
-  );
-  expect(manual?.status).toBe('accepted');
-  expect(manual?.provenance).toMatchObject({ sourceKind: 'human', verdict: 'accept' });
+  const accepted = (await toLetter()).filter((r) => r.status === 'accepted');
+  expect(accepted.map((r) => r.type)).toEqual([known ? 'call' : 'manual']);
+  expect(accepted[0]?.provenance).toMatchObject({ sourceKind: 'human', verdict: 'accept' });
 });
 
 test('bulk accept of „Gleicher Name“: flagged pairs stay open', async ({ page }) => {

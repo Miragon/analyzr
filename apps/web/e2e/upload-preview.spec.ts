@@ -188,6 +188,9 @@ test('„Vorschau“ names the agent work and asks a second time before cancelli
   // a double click arms only: its later click sends nothing
   await button.dblclick();
   await expect(button).toHaveText('Trotzdem importieren');
+  await expect(page.getByTestId('second-click-status')).toHaveText(
+    'Noch nichts importiert. Klick noch einmal, um trotzdem zu importieren.',
+  );
   await expect(page.getByTestId('upload-preview')).toBeVisible();
   expect(await heads()).toEqual(before);
   // „Abbrechen“ disarms: the next preview asks again

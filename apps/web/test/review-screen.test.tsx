@@ -42,6 +42,7 @@ const facts: Fact[] = [
   fact({ modelKey: 'b/two', elementId: 'C', kind: 'msg_catch', label: 'Ware angekommen' }),
   fact({ modelKey: 'b/two', elementId: 'U', kind: 'task', label: 'Rechnung prüfen' }),
   fact({ modelKey: 'c/three', elementId: 'Z', kind: 'task', label: 'Archivieren' }),
+  fact({ modelKey: 'c/three', elementId: 'K', kind: 'msg_catch', label: 'Ware versandbereit' }),
 ];
 
 const X = relation({
@@ -356,6 +357,42 @@ describe('the review screen since UX5', () => {
     expect(await within(panel).findByTestId('hold-answer')).toBeTruthy();
     expect(within(panel).queryByRole('button', { name: /Vormerken/ })).toBeNull();
     expect(within(panel).getByRole('button', { name: /Annehmen/ })).toBeTruthy();
+  });
+});
+
+describe('after a correction', () => {
+  it('goes on past the proposal it accepted (owner decision 68)', async () => {
+    const [wrong, right, other] = ['b/two#C', 'c/three#Z', 'c/three#Y'].map((to, i) =>
+      relation({
+        id: `rel_01N${i + 1}`,
+        from: 'a/one#S',
+        to,
+        tier: 'semantic',
+        confidence: 0.9 - i / 10,
+      }),
+    ) as [Relation, Relation, Relation];
+    const { router, user } = setup(`/projects/demo/review/${wrong.id}`, {
+      role: 'owner',
+      relations: [wrong, right, other],
+      routes: {
+        [`POST /api/v1/projects/demo/relations/${wrong.id}/decision`]: () =>
+          json({
+            relation: { ...wrong, status: 'rejected', version: 2 },
+            corrected: { ...right, status: 'accepted', version: 2 },
+          }),
+      },
+      processOf: { 'a/one#S': 'P_One', 'b/two#C': 'P_Two', 'c/three#K': 'P_Three' },
+    });
+    const panel = await screen.findByTestId('decision-panel');
+    expect(screen.getByTestId('queue-position').textContent).toBe('1 von 3');
+    await user.click(within(panel).getByRole('button', { name: /Korrigieren/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Relation korrigieren' });
+    await user.click(within(dialog).getAllByTestId('correction-candidate')[0]!);
+    await user.type(within(dialog).getByLabelText('Begründung'), 'Diese.');
+    await user.click(within(dialog).getByRole('button', { name: 'Korrigieren' }));
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe(`/projects/demo/review/${other.id}`),
+    );
   });
 });
 

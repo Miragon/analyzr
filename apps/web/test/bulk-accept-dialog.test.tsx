@@ -61,6 +61,16 @@ const facts = [
     label: 'Kunde hat geantwortet',
     attrs: { messageName: 'Antwort' },
   }),
+  // A second sender: which of them do the two receivers belong to?
+  fact({
+    modelKey: 'marketing/umfrage',
+    elementId: 'Send_Antwort',
+    kind: 'msg_throw',
+    eventDef: 'message',
+    processId: 'P_umfrage',
+    label: 'Antwort senden',
+    attrs: { messageName: 'Antwort' },
+  }),
   fact({
     modelKey: 'lager/versand',
     elementId: 'Send_Ware',
@@ -76,6 +86,16 @@ const facts = [
     kind: 'msg_catch',
     eventDef: 'message',
     processId: 'P_deb',
+    label: 'Ware versandbereit',
+    attrs: { messageName: 'WareVersandbereit' },
+  }),
+  // One sender, two receivers: used by three processes and still clear (owner decision 68).
+  fact({
+    modelKey: 'service/ticket',
+    elementId: 'Catch_Ware',
+    kind: 'msg_catch',
+    eventDef: 'message',
+    processId: 'P_ticket',
     label: 'Ware versandbereit',
     attrs: { messageName: 'WareVersandbereit' },
   }),
@@ -195,7 +215,7 @@ describe('BulkAcceptDialog („Gleicher Name“, UX5)', () => {
     const antwort = row('rel_01ANTWORT');
     expect(within(antwort).queryByRole('checkbox')).toBeNull();
     expect(within(antwort).getByTestId('generic-flag').textContent).toBe(
-      'Allgemeiner Name · in 3 Prozessen',
+      'Allgemeiner Name · 2 senden, 2 empfangen',
     );
     expect(
       within(antwort).getByRole('link', { name: 'Vorschlag öffnen' }).getAttribute('href'),

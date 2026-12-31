@@ -45,17 +45,17 @@ import { PlainText } from './plain-text';
  * [key-tier proposals] briefly and accepts them in bulk"; UX5, owner decision
  * 26 (6): the key tier only). Its button names the unflagged pairs, „8
  * unauffällige annehmen …“, and the dialog selects exactly those; the
- * flagged ones (a generic name, a name more than two processes share, an
- * open agent question, an agent's no-link, an ambiguous call target) sit in
- * a closed „Genauer ansehen (n)“, each with its flags and „Vorschlag öffnen“:
- * they are decided one by one and stay in the queue. The unique calls from
- * derived models (M6 S2c, `isDerivedCall`) come first, under „Eindeutige
- * Aufrufe aus abgeleiteten Modellen (n)“ (a flagged one stays in that group,
- * flagged); opened from a „Gesammelt annehmen“ link (`?bulk=calls`), the
- * dialog selects exactly the unflagged ones (`bulkPreselection`: at most
- * 500, the rest follow), the others stay listed unselected. The
- * request carries ids, versions, the tier and the count, so a list that
- * changed meanwhile fails as a whole (409). After the accept, an owner is
+ * flagged ones (a generic name, a name several processes send and several
+ * receive, an open agent question, an agent's no-link, an ambiguous call
+ * target) sit in a closed „Genauer ansehen (n)“, each with its flags and
+ * „Vorschlag öffnen“: they are decided one by one and stay in the queue.
+ * The unique calls from derived models (M6 S2c, `isDerivedCall`) come first,
+ * under „Eindeutige Aufrufe aus abgeleiteten Modellen (n)“ (a flagged one
+ * stays in that group, flagged); opened from a „Gesammelt annehmen“ link
+ * (`?bulk=calls`), the dialog selects exactly the unflagged ones
+ * (`bulkPreselection`: at most 500, the rest follow), the others stay listed
+ * unselected. The request carries ids, versions, the tier and the count, so
+ * a list that changed meanwhile fails as a whole (409). After the accept, an owner is
  * offered the rule that would have accepted them („Gleicher Name ab 100 %
  * künftig automatisch annehmen?“), unless each of them has an end in a
  * model declared reconstructed or as-told (owner decision 30 (2):

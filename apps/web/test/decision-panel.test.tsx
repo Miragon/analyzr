@@ -189,6 +189,10 @@ describe('DecisionPanel', () => {
     expect(options.map((o) => o.dataset['ref'])).toEqual(['billing#Right', 'shipping#Other']);
     const submit = within(dialog).getByRole('button', { name: 'Korrigieren' });
     expect((submit as HTMLButtonElement).disabled).toBe(true);
+    // what happens to the pair, said before it is picked (owner decision 68)
+    expect(dialog.textContent).toContain(
+      'Gibt es dafür schon eine offene oder angenommene Relation, gilt diese; sonst legt analyzr eine manuelle an.',
+    );
 
     await user.type(within(dialog).getByLabelText('Passendes Element suchen'), 'versand starten');
     expect(within(dialog).getAllByTestId('correction-candidate')).toHaveLength(1);
@@ -203,7 +207,10 @@ describe('DecisionPanel', () => {
       'Die Rechnung wartet auf den Versand.',
     );
     await user.click(submit);
-    await findToast('Korrigiert');
+    // true for a new one and for one an earlier correction added
+    const said = (await findToast('Korrigiert')).textContent;
+    expect(said).toContain('Es gilt die manuelle Relation Ware versandbereit → Ware ist');
+    expect(said).not.toContain('angelegt');
     expect(decisions(calls)).toEqual([
       {
         verdict: 'correct',
@@ -215,6 +222,31 @@ describe('DecisionPanel', () => {
     ]);
     expect(onDecided).toHaveBeenCalledWith('correct', expect.anything());
   }, 30_000);
+
+  it('says when a correction took the relation the pair had already (owner decision 68)', async () => {
+    const { user } = setup(proposal, () =>
+      json({
+        relation: { ...proposal, status: 'rejected', version: 4 },
+        corrected: relation({
+          id: 'rel_01WAITING',
+          type: 'message',
+          status: 'accepted',
+          from: 'shop#Throw',
+          to: 'billing#Right',
+        }),
+      }),
+    );
+    fireEvent.keyDown(window, { key: 'c' });
+    const dialog = await screen.findByRole('dialog', { name: 'Relation korrigieren' });
+    await user.click(within(dialog).getAllByTestId('correction-candidate')[0]!);
+    fireEvent.change(within(dialog).getByLabelText('Begründung'), { target: { value: 'Diese.' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Korrigieren' }));
+    const toast = await findToast('Korrigiert');
+    expect(toast.textContent).toContain(
+      'Es gilt die vorhandene Relation Ware versandbereit → Ware ist versandbereit.',
+    );
+    expect(toast.textContent).not.toContain('Manuelle');
+  });
 
   it('shows a clear conflict when the relation changed meanwhile', async () => {
     const { calls, onDecided, user } = setup(proposal, () =>

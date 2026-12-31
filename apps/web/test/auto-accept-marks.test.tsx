@@ -501,4 +501,30 @@ describe('agents page: token revoke', () => {
       ],
     ]);
   });
+
+  it('names the menu item that revokes them later when that failed', async () => {
+    const token = agentToken({ id: 'agt_01OLD', name: 'claude', principalId: 'prn_01AGENT' });
+    stubApi({
+      'GET /api/v1/projects/demo/agent-tokens': () => json({ items: [token] }),
+      'DELETE /api/v1/projects/demo/agent-tokens/agt_01OLD': () =>
+        new Response(null, { status: 204 }),
+      'POST /api/v1/projects/demo/auto-accept-revocations': () =>
+        json({ type: 'about:blank', title: 'Internal', status: 500, code: 'internal' }, 500),
+    });
+    renderWithQuery(
+      <ConnectAgent project="demo" origin="http://127.0.0.1:7400" autoIndex={index} />,
+    );
+    const user = userEvent.setup();
+    const table = await screen.findByRole('table', { name: 'Agent-Tokens' });
+    await user.click(within(table).getByRole('button', { name: 'Widerrufen' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await user.click(
+      within(within(dialog).getByTestId('revoke-auto-option')).getByRole('checkbox'),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Widerrufen' }));
+    // as the rules page's „Mehr“ calls it
+    expect((await findToast('Automatische Annahmen nicht widerrufen')).textContent).toContain(
+      'Widerrufe sie unter „Einstellungen › Annahmeregeln“ mit „Mehr › Nach Agent widerrufen…“.',
+    );
+  });
 });

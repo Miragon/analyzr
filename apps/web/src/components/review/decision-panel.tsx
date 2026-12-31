@@ -57,6 +57,16 @@ const TOAST_TITLES: Record<DecisionOutcome, string> = {
   correct: 'Korrigiert',
 };
 
+/**
+ * What a correction accepted: the relation the pair had already (its type
+ * stays; it may have been accepted before), else a manual one. That one is not
+ * always new either, an earlier correction may have added it, and the answer
+ * does not tell: so what holds now, not what was created.
+ */
+function correctedText(pair: Relation, name: (ref: string) => string): string {
+  return `Es gilt die ${pair.type === 'manual' ? 'manuelle' : 'vorhandene'} Relation ${pairText(pair, name)}.`;
+}
+
 function labelText(resolve: RefResolver) {
   return (ref: string) => {
     const l = resolve(ref);
@@ -112,7 +122,7 @@ function Panel({
           title: TOAST_TITLES[outcome],
           description:
             outcome === 'correct'
-              ? `Manuelle Relation ${pairText(pair, labelText(resolve))} angelegt.`
+              ? correctedText(pair, labelText(resolve))
               : pairText(pair, labelText(resolve)),
         });
         onDecided?.(outcome, result);

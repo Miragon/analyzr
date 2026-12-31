@@ -101,11 +101,10 @@ export interface CorrectionCandidate {
 }
 
 /**
- * Elements that can replace one end of `relation` in a correction (accepted
- * as a `manual` relation): the same endpoint role as the replaced end (for a
- * `manual` relation any endpoint), not the replaced element itself, and not
- * in the process of the end that stays. Labels most similar to either end
- * first.
+ * Elements that can replace one end of `relation` in a correction: the same
+ * endpoint role as the replaced end (for a `manual` relation any endpoint),
+ * not the replaced element itself, and not in the process of the end that
+ * stays. Labels most similar to either end first.
  */
 export function correctionCandidates(
   relation: Pick<Relation, 'type' | 'from' | 'to'>,
