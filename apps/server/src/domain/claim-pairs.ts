@@ -10,7 +10,8 @@
  * over the model's endpoints (`claimPairItems` and `claimPairQuota` of
  * `@analyzr/relations`, the bytes as `renderClaimInput` renders them); the
  * rest is no candidate of the claim, no assignment and no pair to judge,
- * and one finding `claim-bound` per model names it. A function of the
+ * and one finding `claim-bound` per model names it, but for the pairs only
+ * the other model hints at. A function of the
  * landscape version (its facts and its candidate pass) and the relations,
  * so the claim (`renderClaims`), the summary's pairs to judge
  * (`loadOpenQuestionInput`), the dry runs' (`ingest`'s `taskInput` and the

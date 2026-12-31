@@ -878,8 +878,8 @@
             "compatible": 1397
           },
           "claim": {
-            "meanBytes": 37136,
-            "maxBytes": 71071,
+            "meanBytes": 37158,
+            "maxBytes": 71409,
             "maxModel": "vertrieb/order-handling",
             "overBudget": 0
           },

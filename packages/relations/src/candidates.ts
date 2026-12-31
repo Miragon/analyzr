@@ -692,8 +692,9 @@ function perspective(
  * Gives each model the pairs other models' inferred ends have in it: no
  * stated end ranks them (`typePartners`), so a partner uploaded or changed
  * later would have nobody judge them. As many per end as an end ranks of its
- * own (`lexicalPerEndpoint`), the best first: many models that hint at one
- * end would else fill the claim of its model.
+ * own (`lexicalPerEndpoint`), the best first, since many models that hint at
+ * one end would else fill the claim of its model; the next ones are
+ * `compatible` there (`compatiblePerEndpoint`), so its agent sees them.
  */
 function hintsAtPartners(ctx: Context): void {
   for (const hints of ctx.hints.values()) {
@@ -703,8 +704,10 @@ function hintsAtPartners(ctx: Context): void {
         b.sim.jaccard - a.sim.jaccard ||
         compareStrings(a.self.ref, b.self.ref),
     );
-    for (const { partner, from, to, sim } of hints.slice(0, ctx.lexicalN)) {
-      emit(ctx, from, to, 'lexical', sim.score, sim, [partner.modelKey]);
+    for (const [i, { partner, from, to, sim }] of hints.entries()) {
+      if (i >= ctx.lexicalN + ctx.compatibleN) break;
+      const basis = i < ctx.lexicalN ? 'lexical' : 'compatible';
+      emit(ctx, from, to, basis, sim.score, sim, [partner.modelKey]);
     }
   }
 }
@@ -737,9 +740,10 @@ function hintsAtPartners(ctx: Context): void {
  * With `focusModelKey`, the perspectives of that model's endpoints only:
  * its throws, ends and calls towards every other process, and every other
  * process's throws, ends and calls towards its catches, starts and
- * processes; and the best lexical matches other models' inferred ends have
- * in it (`lexicalPerEndpoint` at each of its ends), which no perspective of
- * its own gives. Without it, the union over all endpoints.
+ * processes; and the lexical matches other models' inferred ends have in it,
+ * which no perspective of its own gives: at each of its ends the best
+ * `lexicalPerEndpoint`, and up to `compatiblePerEndpoint` more as
+ * `compatible` ones. Without it, the union over all endpoints.
  *
  * Sorted by score descending, then `(type, from, to)`; deterministic.
  *

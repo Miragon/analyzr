@@ -227,10 +227,18 @@ describe('the claims of the two models of a pair with an inferred end', () => {
     );
     const all = project(hub, ...branches);
     const pass = candidatePass(all);
-    const theirs = (pass.around.get(HUB) ?? []).filter((c) => c.basis === 'lexical');
-    const atBill = theirs.filter((c) => c.to === ref(HUB, 'Bill'));
-    expect(atBill).toHaveLength(DEFAULT_LEXICAL_PER_ENDPOINT);
-    expect(atBill[0]?.from).toBe('filiale/f29#Tell');
+    const atBill = (pass.around.get(HUB) ?? []).filter((c) => c.to === ref(HUB, 'Bill'));
+    const best = atBill.filter((c) => c.basis === 'lexical');
+    expect(best).toHaveLength(DEFAULT_LEXICAL_PER_ENDPOINT);
+    expect(best[0]?.from).toBe('filiale/f29#Tell');
+    // The next ones are there to see, as for a call without a target: a branch analysed before the
+    // hub came is asked no more.
+    const more = atBill.filter((c) => c.basis === 'compatible');
+    expect(best.length + more.length).toBe(branches.length);
+    expect(more.every((c) => c.score <= (best.at(-1)?.score ?? 0))).toBe(true);
+    // None of them is a pair the hub's agent has to judge.
+    const owed = (pass.byFocus.get(HUB) ?? []).filter((c) => c.to === ref(HUB, 'Bill'));
+    expect(owed).toHaveLength(DEFAULT_LEXICAL_PER_ENDPOINT);
     // Each branch still judges its own, and a run for the one model gives the same.
     for (const { modelKey } of branches) {
       const own = (pass.around.get(modelKey) ?? []).filter((c) => c.basis === 'lexical');

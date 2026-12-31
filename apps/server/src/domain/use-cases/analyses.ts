@@ -362,7 +362,8 @@ function kindsOf(kinds: PendingQuery['kinds']): AnalysisKind[] {
  * its pair bound (`claimPairs`, „Kappen, Rest als Befund“, the relations
  * first) are no candidates here and no relations it lists (unless judged),
  * so no assignment and never `uncovered`; `bounds.pairsOmitted` counts them
- * and the model's finding `claim-bound` names them. Each project's candidate pass
+ * and the model's finding `claim-bound` names them (but not those only the
+ * other model hints at, `claimBoundFinding`). Each project's candidate pass
  * is one at hand (`passes`, computed before the transaction): the claim
  * takes no relations task of a project without one.
  */

@@ -125,7 +125,9 @@ export const MAX_UNCOVERED_PAIRS = 50;
  * first pair that would exceed either bound ends it. The rest is left out of
  * the claim (a relation of it is not listed unless judged) and of what
  * agents are assigned, and one finding `claim-bound` per model names it for
- * a human ({@link ClaimBounds} `pairsOmitted`). Bounded by the landscape
+ * a human ({@link ClaimBounds} `pairsOmitted`), but for the pairs only the
+ * other model hints at (M6 §3.12), which that model's claim or finding
+ * names. Bounded by the landscape
  * version (the facts and the candidate pass) and the relations, so the
  * claim, the summary's and the dry runs' pairs to judge read the same pairs. The largest claim on the eval corpus takes
  * 82 KB in all. A claim's own facts and findings are not bounded (the
@@ -488,8 +490,9 @@ export type ClaimAnswer = z.infer<typeof ClaimAnswer>;
  * no candidate, no relation in `relations` (unless judged), no assignment,
  * never `uncovered`; the partner model's claim may name the pair within its
  * own bound; the finding `claim-bound` in `findings` names the
- * model's endpoints with such pairs. Each member is left out when it left
- * nothing out.
+ * model's endpoints with such pairs, but not for those only the other model
+ * hints at (M6 §3.12), so it may be missing beside a count. Each member is
+ * left out when it left nothing out.
  */
 export const ClaimBounds = z
   .object({

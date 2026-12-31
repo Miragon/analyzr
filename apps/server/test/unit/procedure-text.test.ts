@@ -185,7 +185,7 @@ describe('the relations procedure text', () => {
       `A claim names at most ${n(CLAIM_PAIRS)} pairs to judge, the relations it would assign first, then the candidates of basis \`rule\`, \`key\` and \`lexical\`, those of a \`subprocess\` or a \`task\` last, and only as many as fit in ${n(CLAIM_PAIR_BYTES)} bytes of the input, each endpoint's best first.`,
     );
     expect(input).toContain(
-      "The pairs beyond are not in `candidates` or `relations`, are no assignment and never count as `uncovered`; `bounds.pairsOmitted` counts them, and the finding `claim-bound` names their endpoints in this model for a human. Do not look for them or judge them: a partner model's claim may name them, and a human decides the rest.",
+      "The pairs beyond are not in `candidates` or `relations`, are no assignment and never count as `uncovered`; `bounds.pairsOmitted` counts them, and the finding `claim-bound` names their endpoints in this model for a human (for a pair only the other model hints at, 8.11, that model's claim or finding does). Do not look for them or judge them: a partner model's claim may name them, and a human decides the rest.",
     );
     // as `claimAnalyses` filters them: only a relation past the bound that neither list names
     expect(input).toContain(

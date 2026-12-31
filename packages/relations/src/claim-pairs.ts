@@ -4,7 +4,8 @@
 // (blind review 14), at most as many as one submission can answer and as fit
 // in the claim's byte bound, shared out fairly over the model's endpoints,
 // the best of each first; the rest is named by one finding `claim-bound` per
-// model.
+// model, but for the pairs only the other model hints at (M6 §3.12), which
+// that model's claim or finding names.
 // The server's claim and its counts of pairs to judge read it, and so does
 // eval:descriptive's claim estimate, each with the bytes its own rendering of
 // the claim input gives.
