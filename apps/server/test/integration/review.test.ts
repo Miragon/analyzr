@@ -5,6 +5,7 @@
  * re-uploads (unchanged fingerprints → suppressed, changed → reopened);
  * held items and the stage waiting_for_clarification; the claim input with
  * decisions and notes; findings an agent's relation answers; the timeline;
+ * a correction towards a pair that has a relation already;
  * ad-hoc proposals; agents never decide; the model engine.
  */
 import type {
@@ -805,6 +806,262 @@ describe('a human who decided and later proposes the same relation', () => {
       ['proposal', null, 'human'],
       ['withdrawal', null, 'agent'],
     ]);
+  });
+});
+
+describe('correcting towards a pair that has a relation already (owner decision 68)', () => {
+  const SENDER = 'a/versand';
+  const S = (id: string) => `${SENDER}#${id}`;
+  const R = (n: number, id = 'Catch') => `b/empfang-${n}#${id}`;
+  const receiver = (n: number, catches: 'msg_catch' | 'task' = 'msg_catch', suffix = '') =>
+    fakeBpmn({
+      processes: [
+        {
+          id: `Process_${n}`,
+          name: `Empfang ${n}`,
+          elements: [
+            // No name twice, so the rule tier proposes nothing of its own.
+            catches === 'task'
+              ? { kind: 'task', id: 'Catch', name: `Meldung ${n}` }
+              : { kind: catches, id: 'Catch', name: `Meldung ${n}${suffix}`, ref: `Meldung${n}` },
+            { kind: 'evt_start', id: 'Start', name: `Beginn ${n}` },
+          ],
+        },
+      ],
+    });
+
+  /** A project where an agent proposed what is `asked`; returns how to look and decide. */
+  async function setup(key: string, asked: [type: string, from: string, to: string][]) {
+    const base = `/api/v1/projects/${key}`;
+    await t.createProject(key);
+    const sender = fakeBpmn({
+      processes: [
+        {
+          id: 'Process_Send',
+          name: 'Versand',
+          elements: [
+            { kind: 'msg_throw', id: 'Throw', name: 'Ware versandt', ref: 'WareVersandt' },
+            { kind: 'evt_end', id: 'End', name: 'Auftrag erledigt' },
+          ],
+        },
+      ],
+    });
+    await t.putModel(key, SENDER, sender);
+    for (const n of [1, 2]) await t.putModel(key, `b/empfang-${n}`, receiver(n));
+    const { secret } = await t.createToken(key, ['analyzr:read', 'analyzr:propose']);
+    const proposer = asAgent(t, secret);
+    for (const [type, from, to] of asked) {
+      const res = await post(proposer, `${base}/relations`, item(type, from, to));
+      expect(res.status, await res.clone().text()).toBe(200);
+    }
+    const all = async (): Promise<Relation[]> => relations(key);
+    const get = async (type: string, from: string, to: string): Promise<Relation> => {
+      const found = (await all()).find((r) => r.type === type && r.from === from && r.to === to);
+      if (!found) throw new Error(`no ${type} ${from} → ${to}`);
+      return found;
+    };
+    const send = (r: Relation, body: unknown, headers: Record<string, string> = {}, by = owner) =>
+      by(`${base}/relations/${r.id}/decision`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+    const decided = async (r: Relation, body: unknown): Promise<DecisionResult> => {
+      const res = await send(r, body);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return (await res.json()) as DecisionResult;
+    };
+    const historyOf = async (r: Pick<Relation, 'id'> | null) => {
+      const res = await t.asOwner(`${base}/relations/${r?.id ?? ''}/assertions`);
+      return ((await res.json()) as RelationAssertionList).items;
+    };
+    const manual = async () => (await all()).filter((r) => r.type === 'manual');
+    return { key, proposer, get, send, decided, historyOf, manual };
+  }
+
+  const WRONG: [string, string, string] = ['message', S('Throw'), R(1)];
+  const RIGHT: [string, string, string] = ['message', S('Throw'), R(2)];
+  const NOTE = 'Empfang 2 wartet darauf.';
+  const correct = { verdict: 'correct', from: RIGHT[1], to: RIGHT[2], note: NOTE };
+
+  it('accepts the proposal waiting there, linked both ways, and adds no manual relation', async () => {
+    const f = await setup('correct-proposed', [WRONG, RIGHT]);
+    const [wrong, right] = [await f.get(...WRONG), await f.get(...RIGHT)];
+    // Refused like every decision: a stale version, an agent. Neither relation moves.
+    expect((await f.send(wrong, correct, { 'if-match': '"7"' })).status).toBe(412);
+    expect((await f.send(wrong, { ...correct, version: 7 })).status).toBe(409);
+    const byAgent = await f.send(wrong, correct, {}, f.proposer);
+    expect(await problemOf(byAgent)).toMatchObject({ code: 'human-decision-required' });
+    expect([await f.get(...WRONG), await f.get(...RIGHT)]).toEqual([wrong, right]);
+
+    const res = await f.send(wrong, correct, { 'if-match': `"${wrong.version}"` });
+    expect(res.status).toBe(200);
+    const { relation, corrected } = (await res.json()) as DecisionResult;
+    expect(relation).toMatchObject({ id: wrong.id, status: 'rejected' });
+    // Its type, tier and what the agent found stay: the person only decided it.
+    expect(corrected).toMatchObject({
+      id: right.id,
+      type: 'message',
+      tier: right.tier,
+      status: 'accepted',
+      source: 'human',
+      version: right.version + 1,
+      provenance: { kind: 'decision', verdict: 'accept', handle: 'owner', rationale: NOTE },
+    });
+    expect(await f.manual()).toEqual([]);
+    expect((await f.historyOf(relation)).at(-1)?.linkedRelationId).toBe(right.id);
+    const history = await f.historyOf(corrected);
+    expect(history.map((a) => [a.kind, a.sourceKind])).toEqual([
+      ['proposal', 'agent'],
+      ['decision', 'human'],
+    ]);
+    expect(history.at(-1)?.linkedRelationId).toBe(wrong.id);
+    const { rows } = await database.db.execute(sql`
+      SELECT e.payload->>'relationId' AS id, e.payload->>'verdict' AS verdict,
+             e.payload->>'linkedRelationId' AS linked
+      FROM event e JOIN project p ON p.id = e.project_id
+      WHERE p.key = ${f.key} AND e.type = 'relation.decided' ORDER BY e.seq`);
+    expect(rows).toEqual([
+      { id: right.id, verdict: 'accept', linked: wrong.id },
+      { id: wrong.id, verdict: 'reject', linked: right.id },
+    ]);
+
+    // Taken back like any acceptance.
+    const undone = await f.decided(await f.get(...RIGHT), { verdict: 'reject', reason: 'Nein.' });
+    expect(undone.relation).toMatchObject({ id: right.id, status: 'rejected' });
+  });
+
+  it('ends a hold there, and leaves what a person accepted already as it is', async () => {
+    const f = await setup('correct-held', [WRONG, RIGHT]);
+    const held = await f.decided(await f.get(...RIGHT), { verdict: 'hold', note: 'Klären.' });
+    const first = await f.decided(await f.get(...WRONG), correct);
+    expect(first.corrected).toMatchObject({ id: held.relation.id, status: 'accepted' });
+
+    // Corrected once more: there is nothing new to say about the right one.
+    const again = await f.decided(await f.get(...WRONG), correct);
+    expect(again.corrected).toEqual(first.corrected);
+    expect(await f.historyOf(again.corrected)).toHaveLength(3);
+    expect((await f.historyOf(again.relation)).at(-1)?.linkedRelationId).toBe(held.relation.id);
+    expect(await f.manual()).toEqual([]);
+  });
+
+  it('confirms an accepted relation whose end changed since, which would stay an open item', async () => {
+    const f = await setup('correct-changed', [WRONG, RIGHT]);
+    await f.decided(await f.get(...RIGHT), { verdict: 'accept' });
+    await t.putModel(f.key, 'b/empfang-2', receiver(2, 'msg_catch', ' eingegangen'));
+    expect(await f.get(...RIGHT)).toMatchObject({ status: 'accepted', endpointState: 'changed' });
+    const { corrected } = await f.decided(await f.get(...WRONG), correct);
+    expect(corrected).toMatchObject({ type: 'message', status: 'accepted', endpointState: 'ok' });
+  });
+
+  it('adds a manual relation where a person rejected the pair, or its element is no message any more', async () => {
+    const f = await setup('correct-rejected', [WRONG, RIGHT]);
+    await f.decided(await f.get(...RIGHT), { verdict: 'reject', reason: 'Nicht die Nachricht.' });
+    const { corrected } = await f.decided(await f.get(...WRONG), correct);
+    expect(corrected).toMatchObject({ type: 'manual', status: 'accepted', tier: 'manual' });
+    expect((await f.get(...RIGHT)).status).toBe('rejected');
+
+    const gone = await setup('correct-gone', [WRONG, RIGHT]);
+    await t.putModel(gone.key, 'b/empfang-2', receiver(2, 'task'));
+    expect(await gone.get(...RIGHT)).toMatchObject({
+      status: 'proposed',
+      endpointState: 'missing',
+    });
+    expect((await gone.decided(await gone.get(...WRONG), correct)).corrected).toMatchObject({
+      type: 'manual',
+      status: 'accepted',
+    });
+  });
+
+  it('adds a manual relation beside one of another type or the other direction', async () => {
+    const trigger: [string, string, string] = ['trigger', S('End'), R(2, 'Start')];
+    const f = await setup('correct-other', [WRONG, RIGHT, trigger]);
+    const [, from, to] = trigger;
+    const typed = await f.decided(await f.get(...WRONG), { ...correct, from, to });
+    expect(typed.corrected).toMatchObject({ type: 'manual', from, to });
+    const turned = await f.decided(await f.get(...WRONG), {
+      ...correct,
+      from: RIGHT[2],
+      to: RIGHT[1],
+    });
+    expect(turned.corrected).toMatchObject({ type: 'manual', from: RIGHT[2], to: RIGHT[1] });
+    expect((await f.get(...trigger)).status).toBe('proposed');
+    expect((await f.get(...RIGHT)).status).toBe('proposed');
+  });
+
+  it('accepts whatever type waits there for a corrected manual relation, like „Verknüpfen mit …“', async () => {
+    const trigger: [string, string, string] = ['trigger', S('End'), R(2, 'Start')];
+    const f = await setup('correct-manual', [trigger]);
+    const [, from, to] = trigger;
+    const byHand = async (target: string): Promise<Relation> => {
+      const res = await post(owner, `/api/v1/projects/${f.key}/relations`, {
+        ...item('manual', from, target),
+      });
+      return ((await res.json()) as ProposeRelationResult).relation;
+    };
+    const waiting = await f.get(...trigger);
+    const first = await f.decided(await byHand(R(1, 'Start')), { ...correct, from, to });
+    expect(first.corrected).toMatchObject({ id: waiting.id, type: 'trigger', status: 'accepted' });
+    // Nothing waits any more: the accepted one stands.
+    const second = await f.decided(await byHand(R(1)), { ...correct, from, to });
+    expect(second.corrected).toEqual(first.corrected);
+    expect((await f.manual()).map((r) => r.status)).toEqual(['rejected', 'rejected']);
+  });
+
+  it('takes a process for the process: a proposal towards an element in it stays open', async () => {
+    const f = await setup('correct-process', [RIGHT]);
+    const res = await post(owner, `/api/v1/projects/${f.key}/relations`, {
+      ...item('manual', RIGHT[1], R(1, 'Process_1')),
+    });
+    const { relation } = (await res.json()) as ProposeRelationResult;
+    const to = R(2, 'Process_2');
+    const { corrected } = await f.decided(relation, { ...correct, to });
+    expect(corrected).toMatchObject({ type: 'manual', to, status: 'accepted' });
+    // The person did not see it, and the dialog offers its element as well.
+    expect((await f.get(...RIGHT)).status).toBe('proposed');
+  });
+
+  it('records the choice of a call the rule tier accepted, which a copy of its target would reopen', async () => {
+    const key = 'correct-rule';
+    const base = `/api/v1/projects/${key}`;
+    await t.createProject(key);
+    const process = (id: string, name: string) => fakeBpmn({ processes: [{ id, name }] });
+    await t.putModel(key, 'b/ziel', process('P_B', 'Versand'));
+    await t.putModel(key, 'b/anderes', process('P_C', 'Mahnwesen'));
+    await t.putModel(
+      key,
+      'a/aufruf',
+      fakeBpmn({
+        processes: [
+          { id: 'P_A', elements: [{ kind: 'call', id: 'Call_B', name: 'Versenden', ref: 'P_B' }] },
+        ],
+      }),
+    );
+    const CALL = 'a/aufruf#Call_B';
+    const callTo = async (to: string) =>
+      (await relations(key)).find((r) => r.type === 'call' && r.from === CALL && r.to === to);
+    const byRule = await callTo('b/ziel#P_B');
+    expect(byRule).toMatchObject({ status: 'accepted', source: 'rule' });
+
+    const linked = await post(owner, `${base}/relations`, item('manual', CALL, 'b/anderes#P_C'));
+    const { relation } = (await linked.json()) as ProposeRelationResult;
+    const res = await post(owner, `${base}/relations/${relation.id}/decision`, {
+      verdict: 'correct',
+      from: CALL,
+      to: 'b/ziel#P_B',
+      note: NOTE,
+    });
+    expect(((await res.json()) as DecisionResult).corrected).toMatchObject({
+      id: byRule?.id,
+      status: 'accepted',
+      source: 'human',
+      provenance: { rationale: NOTE },
+    });
+
+    // Two processes have the id now, so the rule tier no longer decides the call; the person did.
+    await t.putModel(key, 'b/ziel-kopie', process('P_B', 'Versand'));
+    expect(await callTo('b/ziel-kopie#P_B')).toMatchObject({ status: 'proposed' });
+    expect(await callTo('b/ziel#P_B')).toMatchObject({ status: 'accepted', source: 'human' });
   });
 });
 

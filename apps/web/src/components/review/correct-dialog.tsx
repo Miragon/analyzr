@@ -45,8 +45,9 @@ function searchText(label: RefLabel): string {
 /**
  * "Korrigieren" (CONCEPT §3): the reviewer keeps one end, picks the right
  * element for the other from the compatible endpoints of the landscape and
- * says why. The server accepts that pair as a `manual` relation linked to
- * the proposal and rejects the proposal with the same note.
+ * says why. The server accepts that pair, the relation it has already (open
+ * or accepted, owner decision 68) or else a new `manual` one, linked to the
+ * proposal, and rejects the proposal with the same note.
  */
 export function CorrectDialog({
   open,
@@ -110,8 +111,9 @@ export function CorrectDialog({
           <DialogHeader>
             <DialogTitle>Relation korrigieren</DialogTitle>
             <DialogDescription id={`${id}-desc`}>
-              Wähle das richtige Element für ein Ende. analyzr legt dieses Paar als manuelle
-              Relation an und lehnt den Vorschlag mit deiner Begründung ab.
+              Wähle das richtige Element für ein Ende. analyzr lehnt den Vorschlag mit deiner
+              Begründung ab und nimmt das neue Paar an. Gibt es dafür schon eine offene oder
+              angenommene Relation, gilt diese; sonst legt analyzr eine manuelle an.
             </DialogDescription>
           </DialogHeader>
 

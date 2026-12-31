@@ -1792,8 +1792,9 @@ entscheiden“, an agent's question its proposal with „Vorschlag öffnen“; t
 went; the API's actions are unchanged), `requeue` the existing `requeueAnalyses`, and
 `fix-link` the chain page; no route edits one step's link today,
 and S5c needs none. Typed human links (a human-accepted `call` where no proposal exists) are a
-later choice that M5's network map may want; the review's „Korrigieren“ stays as it is (HANDOFF
-§8 "`correct` on a typed pair").
+later choice that M5's network map may want; the review's „Korrigieren“ accepts the typed relation
+the pair has already, open or accepted, and adds a manual one only where there is none (owner
+decision 68, 2026-12-31).
 
 **Competing calls (decision 19).** After S5c-1 a link from a call element is often a `manual`
 relation, which today's safeguard `competing-call` does not see: it counts relations of type
@@ -3832,7 +3833,9 @@ plugin and the recordings are untouched.
   disarms, and a new preview disarms. A double click arms only (`repeated`: while a second click is
   needed, a click with `detail` above 1 sends nothing and its default is prevented; a keyboard's
   click, `detail` 0, still confirms), in all three places that ask a second time: the „Vorschau“,
-  the amend form's „Speichern“ and the action panel's submit.
+  the amend form's „Speichern“ and the action panel's submit. Each of the three also has a visually
+  hidden polite live region that tells a screen reader once the button is armed that nothing is
+  saved yet and one more click does it (`SecondClickStatus`, owner decision 68, 2026-12-31).
 - **The batch note** (`batchNoteText`): „Vorschau je 50 Dateien; Aufrufe zwischen den Teilen
   erscheinen hier als unaufgelöst.“, and when new models lie in two or more batches „Vorschau je 50
   Dateien; Aufrufe zwischen den Teilen erscheinen hier als unaufgelöst, mögliche Relationen zwischen
@@ -3955,8 +3958,9 @@ open UX point for the owner (HANDOFF §8). Open:
   and `analyzr status` give the whole number).
 - **The deletion's requeue hint** shows also when a placement task already waits (a deletion's
   impact is always `not-triggered`, so it cannot tell); `requeue` then answers that one waits.
-- **Arming is not announced to a screen reader**: the warning is announced when the preview renders
-  and the button points to it, but its new name is not reliably read out (as in the amend form).
+- **Arming was not announced to a screen reader**: the warning is announced when the preview renders
+  and the button points to it, but its new name is not reliably read out (as in the amend form). A
+  hidden live region says it now, in all three places (owner decision 68, 2026-12-31).
 
 Left: optionally 3b (`ProjectSummary.pairsToJudge` in „Als Nächstes“ and the CLI's waiting line, the
 first run's size that a preview in batches cannot give; delivered the same day, "S2b follow-up step

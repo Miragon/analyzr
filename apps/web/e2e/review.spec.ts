@@ -419,7 +419,16 @@ test('correct: another endpoint becomes a manual relation; the timeline links bo
   await expect(dialog).toBeVisible();
   const candidates = dialog.getByTestId('correction-candidate');
   await expect(candidates.first()).toBeVisible();
-  await candidates.first().click();
+  // A pair that has a relation already would get that one accepted instead (owner decision 68).
+  const { from } = await relationOf(original);
+  const landscape = (await (await owner.get(`/api/v1/projects/${PROJECT}/landscape`)).json()) as {
+    relations: Relation[];
+  };
+  const taken = new Set(landscape.relations.filter((r) => r.from === from).map((r) => r.to));
+  const refs = await candidates.evaluateAll((els) => els.map((e) => e.getAttribute('data-ref')));
+  const to = refs.find((ref) => ref !== null && !taken.has(ref));
+  expect(to).toBeDefined();
+  await dialog.locator(`[data-testid=correction-candidate][data-ref="${to}"]`).click();
   await dialog.getByLabel('Begründung').fill('Der Vorgang endet beim anderen Empfänger.');
   await shot(page, 'm2-05-correct');
   await dialog.getByRole('button', { name: 'Korrigieren' }).click();

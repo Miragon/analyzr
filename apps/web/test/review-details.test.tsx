@@ -222,6 +222,8 @@ describe('ReviewDetails', () => {
     expect(within(entries[3]!).getByText('Falscher Empfänger')).toBeTruthy();
     const link = within(entries[3]!).getByRole('link', { name: /Korrigiert durch/ });
     expect(link.getAttribute('href')).toBe('/projects/demo/review/rel_01MANUAL000000000000000001');
+    // manual or the one the pair had already: the history does not know which (owner decision 68)
+    expect(link.textContent).toBe('Korrigiert durch die Relation rel_01MANUAL000000000000000001');
   });
 
   it('shows a hold’s question, note and label read-only; the answer is in the decision bar (UX5)', async () => {

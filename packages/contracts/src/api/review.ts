@@ -42,8 +42,11 @@ const version = z.number().int().min(1).optional();
  * - `reject` with a reason, which agents see in their next claim;
  * - `hold` ("vormerken") with a note and an optional question and label;
  *   the relation becomes `held`, an open item outside the review inbox;
- * - `correct`: accept a different pair as a `manual` relation linked to
- *   this one, which is rejected with the note as reason.
+ * - `correct`: accept a different pair, linked to this one, which is
+ *   rejected with the note as reason. Where a relation of the same type and
+ *   direction is proposed, held or accepted for that pair, it is the one
+ *   accepted (or stays accepted); else a `manual` relation is added (owner
+ *   decision 68, 2026-12-31).
  */
 export const DecisionBody = z
   .discriminatedUnion('verdict', [
@@ -61,7 +64,7 @@ export const DecisionBody = z
       /** The pair to accept instead (at least one end differs). */
       from: Ref,
       to: Ref,
-      /** Why: the rationale of the manual relation and the reason of the rejection. */
+      /** Why: the rationale of the acceptance and the reason of the rejection. */
       note: note(true),
       version,
     }),
@@ -72,7 +75,7 @@ export type DecisionBody = z.infer<typeof DecisionBody>;
 export const DecisionResult = z
   .object({
     relation: Relation,
-    /** `correct`: the accepted manual relation. */
+    /** `correct`: the accepted relation, the one the pair had already or a new `manual` one. */
     corrected: z.union([Relation, z.null()]),
   })
   .meta({ id: 'DecisionResult', description: 'The decided relation (and its correction).' });

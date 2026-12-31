@@ -543,7 +543,8 @@ Appendix A.
    save" holds. Since M6 S2b's follow-up step 3 the same second click also comes before an import
    that cancels a relations task an agent holds („Trotzdem importieren“ in the „Vorschau“, §6), and
    in all three places that ask a second time (the amend form, the action panel, the „Vorschau“) a
-   double click arms only: its later click sends nothing.
+   double click arms only: its later click sends nothing. A visually hidden live region tells a
+   screen reader once the button is armed that nothing is saved yet (owner decision 68, 2026-12-31).
 5. **Note field**: „Notiz (optional)“ with its two-sentence hint in every link, place and
    choose-copy panel → a link „+ Notiz“. (G18)
 6. **„Gültige Kopie wählen“**: rows titled by model path („einkauf/archiv/bestellfreigabe-2019“,
@@ -625,22 +626,23 @@ Appendix A.
 5. **Bulk accept** (`bulk-accept-dialog.tsx`): the primary blue „Schlüssel: 29 annehmen…“
    promised 29 and selected 8 (R6). It becomes the outline „8 unauffällige annehmen …“, the count
    equal to the default selection. The dialog lists the 8 (selected) and a closed „Genauer ansehen
-   (21)“ (per row one flag line such as „Allgemeiner Name · in 4 Prozessen“ and a link „Vorschlag
-   öffnen“); the 21 stay in the queue. The 40-word description → „Markierte mögliche Relationen
-   wählst du bewusst selbst aus.“ After a bulk accept, owners get one line: „Gleicher Name ab
-   100 % künftig automatisch annehmen? · Annahmeregel anlegen“, opening the rule dialog prefilled
-   (agent rules match agent proposals only, decision 19; since M6 S2c-3 a rule for derived calls
-   matches the rule tier's call proposals; whether the flags block is Q8). The lexical bulk
-   („Ähnlich: 13 annehmen…“, preselecting pairs at 65 % and 66 %) goes (Q7). (R6, R7) Since M6
-   S2c-2 the unique calls of derived models come first as their own group, which „Gesammelt
-   annehmen“ and the system rule card's count open with exactly those selected; a flagged one
-   stays in that group, flagged and without a checkbox, instead of under „Genauer ansehen“, the
-   other unflagged pairs are headed „Gleicher Name (n)“ only next to that group, and after
-   accepting only such calls the toast says „Eindeutige Aufrufe aus abgeleiteten Modellen.“ with
-   no rule offer (§7 "M6 S2c-2's texts as delivered"); since S2c-3 it asks owners „Eindeutige
-   Aufrufe aus abgeleiteten Modellen künftig automatisch annehmen?“ with „Annahmeregel anlegen“
-   instead, unless no source can be named or a rule already names it (§7 "M6 S2c-3's texts as
-   delivered").
+   (21)“ (per row one flag line such as „Allgemeiner Name · in 4 Prozessen“, now „… · 2 senden, 3
+   empfangen“, and a link „Vorschlag öffnen“; a shared name is flagged only when several processes
+   send it and several receive it, owner decision 68, 2026-12-31); the 21 stay in the queue. The
+   40-word description → „Markierte mögliche Relationen wählst du bewusst selbst aus.“ After a bulk
+   accept, owners get one line: „Gleicher Name ab 100 % künftig automatisch annehmen? · Annahmeregel
+   anlegen“, opening the rule dialog prefilled (agent rules match agent proposals only, decision 19;
+   since M6 S2c-3 a rule for derived calls matches the rule tier's call proposals; whether the flags
+   block is Q8). The lexical bulk („Ähnlich: 13 annehmen…“, preselecting pairs at 65 % and 66 %)
+   goes (Q7). (R6, R7) Since M6 S2c-2 the unique calls of derived models come first as their own
+   group, which „Gesammelt annehmen“ and the system rule card's count open with exactly those
+   selected; a flagged one stays in that group, flagged and without a checkbox, instead of under
+   „Genauer ansehen“, the other unflagged pairs are headed „Gleicher Name (n)“ only next to that
+   group, and after accepting only such calls the toast says „Eindeutige Aufrufe aus abgeleiteten
+   Modellen.“ with no rule offer (§7 "M6 S2c-2's texts as delivered"); since S2c-3 it asks owners
+   „Eindeutige Aufrufe aus abgeleiteten Modellen künftig automatisch annehmen?“ with „Annahmeregel
+   anlegen“ instead, unless no source can be named or a rule already names it (§7 "M6 S2c-3's texts
+   as delivered").
 6. **Filters** „Stufe“ and „Modell“ → „Grundlage“ and „Modell“ (§4); hidden while the list is
    empty. (R8, R24)
 7. **„Vorgemerkt“** (`held-list.tsx`): rows without open text areas (today two large text areas
@@ -867,8 +869,9 @@ Appendix A.
    „Konvertiert“) instead of „Grundlage“, „ab Konfidenz“ and „Typ“, one hint line, only „Notiz“
    behind „Weiter einschränken“ and no curve, so the dialog shows at most three fields („Art“,
    „Herkunft“, „Konverter“) and the name (§7 "M6 S2c-3's texts as delivered").
-5. **Preview and apply** also say „davon N mit allgemeinem oder mehrfach genutztem Namen (in der
-   Sammelannahme markiert)“ from the same `bulkFlags`; whether flags should block is Q8. (R14)
+5. **Preview and apply** also say „davon N mit allgemeinem oder mehrdeutigem Namen (in der
+   Sammelannahme markiert)“ from the same `bulkFlags` (until owner decision 68, 2026-12-31 „mehrfach
+   genutztem“); whether flags should block is Q8. (R14)
 6. **Texts**: the safeguard sentence once on the page („analyzr nimmt neue Agentenvorschläge ab
    deiner Konfidenz selbst an – nie bei einer offenen Frage, einem Einwand oder wenn du schon
    entschieden hast.“; since M6 S2c-3 „analyzr nimmt neue Vorschläge, die eine aktive Regel
@@ -2190,7 +2193,7 @@ keep list's „rules off by default“). Measured with the UI load guard on `ana
 | A rule row | 6 controls | 3 („Aktiv“, „Bearbeiten“, „Mehr“; „N in Kraft“ and the open hint when they apply) |
 | The rule dialog | 10 fields | 4 criteria and the prefilled name, 4 more behind „Weiter einschränken“ |
 | Enabling with open proposals or another author | no question | one confirmation naming both |
-| Preview and apply | no flags | „davon N mit allgemeinem oder mehrfach genutztem Namen …“ |
+| Preview and apply | no flags | „davon N mit allgemeinem oder mehrdeutigem Namen …“ |
 | Projects list | „Stand“, „Angelegt“ | „Offen für dich“ (the sum of the badges) and „Zuletzt geändert“; `Project` unchanged |
 
 Not verified: other browsers than Chromium, a real phone, a screen reader, the summary on a stack

@@ -476,7 +476,7 @@ export const relationAssertion = pgTable(
     question: text(),
     /** Label of a hold. */
     label: text(),
-    /** `correct`: the manual relation accepted instead, or the corrected proposal. */
+    /** `correct`: the relation accepted instead, or the corrected proposal. */
     linkedRelationId: text(),
     fromFp: text(),
     toFp: text(),

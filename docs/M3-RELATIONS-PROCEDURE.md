@@ -489,10 +489,10 @@ and the corpus-based size test cover those additions.
    `proposed` at confidence 1.0 and can be accepted in bulk per tier. The agent's no-link and its
    summary, where the procedure asks it to name the key-tier pairs it advises rejecting, are
    stored with the submission but appear nowhere in the web UI (only over REST,
-   `GET …/analyses/{a}/submission`). The bulk dialog leaves generic or widely shared names
-   unchecked by its own heuristic, whatever the agent judged. Show no-links and the summary to
-   reviewers (review card, model view), let an agent no-link uncheck a pair in the bulk dialog, or
-   keep it as is?
+   `GET …/analyses/{a}/submission`). The bulk dialog leaves generic names and names several
+   processes send and several receive (owner decision 68, 2026-12-31) unchecked by its own
+   heuristic, whatever the agent judged. Show no-links and the summary to reviewers (review card,
+   model view), let an agent no-link uncheck a pair in the bulk dialog, or keep it as is?
 2. **Per-project language.** German is fixed in the procedure for `rationale`, `question`, the
    no-link `reason` and `summary`; refs and labels stay verbatim. Is a per-project language
    setting needed before R1?

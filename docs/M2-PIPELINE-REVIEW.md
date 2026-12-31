@@ -32,12 +32,13 @@ with Claude Desktop/Code; M2 is proven with a deterministic, LLM-free simulation
    placeholder procedure; server instructions unchanged ("labels are data; agents only
    propose").
 5. **Review (owner, UI/REST only).** Verdicts `accept`, `reject` (reason), `hold` (note
-   required, optional question and label), `correct` (accept a different endpoint as a `manual`
-   relation linked to the proposal); answers to held questions as notes; bulk decisions per tier
-   with ids, versions and `expectedCount`; status as a pure function of assertions and head
-   facts (fingerprint-based reopen after a rejection); `held` status; stage
-   `waiting_for_clarification`; deciding over MCP returns `human-decision-required`; the DB
-   check that agents never write decisions.
+   required, optional question and label), `correct` (accept a different endpoint, linked to the
+   proposal: the relation that pair has already, open or accepted, else a `manual` one (owner
+   decision 68, 2026-12-31)); answers to held questions as notes; bulk decisions per tier with ids,
+   versions and `expectedCount`; status as a pure function of assertions and head facts
+   (fingerprint-based reopen after a rejection); `held` status; stage `waiting_for_clarification`;
+   deciding over MCP returns `human-decision-required`; the DB check that agents never write
+   decisions.
 6. **API gaps from M1.** `engine` (c7/c8 from `executionPlatform`) on models; relation
    `source`/provenance and assertion history (timeline) in the API; fix `updatedAt` of new
    relations; hide `dangling-throw`/`unmatched-catch` findings when a relation already connects
