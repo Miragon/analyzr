@@ -1,8 +1,9 @@
 // Model amendments (M6 §4.8 c, S5c-2): byte-preserving splices of the fields
 // open questions name, checked by extracting the result again. Regression
 // snapshots pin what applyAmendments writes on hand-written C7 and C8
-// fixtures in the Camunda Modeler's layout (not Modeler saves, S5c-2 as
-// delivered), and a dependency-free check of the BPMN XSD's child order
+// fixtures in the Camunda Modeler's layout, whose elements are in the order the
+// Modeler's own writer gives them (`support/modeler-save.ts`), and a
+// dependency-free check of the BPMN XSD's child order
 // (`support/xsd-order.ts`) runs over them and over every corpus model; a
 // Signavio-style export pins that every byte outside the spliced ranges
 // stays, BOM and CRLF included.
@@ -32,7 +33,8 @@ import type {
 } from '../src/index.ts';
 
 import { BPMN_NS, MODEL_KEY, definitions, expectValid, factOf, model } from './support/bpmn.ts';
-import { xsdOrderViolations } from './support/xsd-order.ts';
+import { modelerSave } from './support/modeler-save.ts';
+import { elementOrder, xsdOrderViolations } from './support/xsd-order.ts';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/amend/', import.meta.url));
 const CORPUS = fileURLToPath(new URL('../../../eval/corpus/', import.meta.url));
@@ -55,6 +57,39 @@ function amendment(elementId: string, op: AmendmentOp, after: string, id?: strin
 function createdId(kind: 'Message' | 'Signal', amendmentId: string): string {
   return `${kind}_${createHash('sha256').update(amendmentId, 'utf8').digest('hex').slice(0, 8)}`;
 }
+
+/** Every operation at once, on `c7-modeler.bpmn`. */
+const C7_AMENDMENTS: Amendment[] = [
+  amendment('Call_Rechnung', 'call-target', 'Process_Rechnung', 'mam_c7_1'),
+  amendment('Call_Versand', 'call-target', 'Process_Versand', 'mam_c7_2'),
+  amendment('Event_Bestaetigung', 'message-name', 'Auftragsbestätigung', 'mam_c7_3'),
+  amendment('StartEvent_1', 'event-name', 'Auftrag eingegangen', 'mam_c7_4'),
+  amendment('EndEvent_1', 'event-name', 'Auftrag abgeschlossen', 'mam_c7_5'),
+  amendment(
+    'Process_Auftrag',
+    'process-documentation',
+    'Vom Auftragseingang bis zur Zahlung.',
+    'mam_c7_6',
+  ),
+];
+
+/** Every operation at once, on `c8-modeler.bpmn`. */
+const C8_AMENDMENTS: Amendment[] = [
+  amendment('Call_A', 'call-target', 'Process_A', 'mam_c8_1'),
+  amendment('Call_B', 'call-target', 'Process_B', 'mam_c8_2'),
+  amendment('Call_C', 'call-target', 'Process_C', 'mam_c8_3'),
+  amendment('Call_D', 'call-target', 'Process_D', 'mam_c8_4'),
+  amendment('Call_E', 'call-target', 'Process_E', 'mam_c8_5'),
+  amendment('End_Meldung', 'message-name', 'Wareneingang gemeldet', 'mam_c8_6'),
+  amendment('StartEvent_1', 'event-name', 'Lieferung eingetroffen', 'mam_c8_7'),
+  amendment('EndEvent_1', 'event-name', 'Ohne Folge', 'mam_c8_8'),
+  amendment(
+    'Process_Lager',
+    'process-documentation',
+    'Nimmt Lieferungen an\nund prüft sie.',
+    'mam_c8_9',
+  ),
+];
 
 /** Applies amendments that must all apply; returns the text and its facts. */
 async function applied(
@@ -168,6 +203,25 @@ describe('normalizeAmendmentValue', () => {
   });
 });
 
+// ------------------------------------------------------- the Modeler's order
+
+describe('the order of elements', () => {
+  it.each([
+    ['c7-modeler', 'camunda' as const, C7_AMENDMENTS],
+    ['c8-modeler', 'zeebe' as const, C8_AMENDMENTS],
+  ])('is the one the Camunda Modeler saves: %s', async (name, extension, amendments) => {
+    const saved = await modelerSave(
+      decode(await fixture(`${name}.bpmn`)),
+      extension,
+      amendments,
+      (id) => createdId('Message', id),
+    );
+    expect(elementOrder(decode(await fixture(`${name}.amended.bpmn`)))).toEqual(
+      elementOrder(saved),
+    );
+  });
+});
+
 // --------------------------------------------------------------------- C7
 
 describe('Camunda 7', () => {
@@ -212,19 +266,7 @@ describe('Camunda 7', () => {
   it('regression snapshot: every operation at once, in the XSD child order', async () => {
     const input = await fixture('c7-modeler.bpmn');
     expect(xsdOrderViolations(decode(input))).toEqual([]);
-    const { result } = await applied(input, [
-      amendment('Call_Rechnung', 'call-target', 'Process_Rechnung', 'mam_c7_1'),
-      amendment('Call_Versand', 'call-target', 'Process_Versand', 'mam_c7_2'),
-      amendment('Event_Bestaetigung', 'message-name', 'Auftragsbestätigung', 'mam_c7_3'),
-      amendment('StartEvent_1', 'event-name', 'Auftrag eingegangen', 'mam_c7_4'),
-      amendment('EndEvent_1', 'event-name', 'Auftrag abgeschlossen', 'mam_c7_5'),
-      amendment(
-        'Process_Auftrag',
-        'process-documentation',
-        'Vom Auftragseingang bis zur Zahlung.',
-        'mam_c7_6',
-      ),
-    ]);
+    const { result } = await applied(input, C7_AMENDMENTS);
     const golden = await fixture('c7-modeler.amended.bpmn');
     expect(decode(result.xml)).toBe(decode(golden));
     expect(Buffer.from(result.xml).equals(golden)).toBe(true);
@@ -347,22 +389,7 @@ describe('Camunda 8', () => {
   it('regression snapshot: every operation at once, in the XSD child order', async () => {
     const input = await fixture('c8-modeler.bpmn');
     expect(xsdOrderViolations(decode(input))).toEqual([]);
-    const { result } = await applied(input, [
-      amendment('Call_A', 'call-target', 'Process_A', 'mam_c8_1'),
-      amendment('Call_B', 'call-target', 'Process_B', 'mam_c8_2'),
-      amendment('Call_C', 'call-target', 'Process_C', 'mam_c8_3'),
-      amendment('Call_D', 'call-target', 'Process_D', 'mam_c8_4'),
-      amendment('Call_E', 'call-target', 'Process_E', 'mam_c8_5'),
-      amendment('End_Meldung', 'message-name', 'Wareneingang gemeldet', 'mam_c8_6'),
-      amendment('StartEvent_1', 'event-name', 'Lieferung eingetroffen', 'mam_c8_7'),
-      amendment('EndEvent_1', 'event-name', 'Ohne Folge', 'mam_c8_8'),
-      amendment(
-        'Process_Lager',
-        'process-documentation',
-        'Nimmt Lieferungen an\nund prüft sie.',
-        'mam_c8_9',
-      ),
-    ]);
+    const { result } = await applied(input, C8_AMENDMENTS);
     const golden = await fixture('c8-modeler.amended.bpmn');
     expect(decode(result.xml)).toBe(decode(golden));
     expect(xsdOrderViolations(decode(result.xml))).toEqual([]);
