@@ -14,6 +14,7 @@ import { useEffect, useId, useMemo, useState, type FormEvent, type KeyboardEvent
 
 import { ErrorText } from '@/components/error-text';
 import { PickerList } from '@/components/picker-list';
+import { SecondClickStatus } from '@/components/second-click-status';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
@@ -780,6 +781,7 @@ export function AmendForm({
           </Button>
         ) : null}
       </div>
+      <SecondClickStatus armed={confirm.armed} action="save" />
     </form>
   );
 }

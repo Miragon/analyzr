@@ -716,6 +716,20 @@ const options = (scope: HTMLElement, testId = 'action-option') =>
     .getAllByTestId(testId)
     .map((o) => o.dataset['ref']);
 
+/**
+ * The hidden live region beside „Speichern“ (owner decision 68), there and empty before the first
+ * click, and outside the button and the dry run's own status.
+ */
+function secondClickStatus(panel: HTMLElement): HTMLElement {
+  const status = within(panel).getByTestId('second-click-status');
+  expect(status.className).toBe('sr-only');
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  expect(status.textContent).toBe('');
+  expect(status.closest('button, [role="status"]')).toBeNull();
+  return status;
+}
+const NOT_SAVED = 'Noch nichts gespeichert. Klick noch einmal, um trotzdem zu speichern.';
+
 describe('one entry for a link or an amendment (UX4, M6 S5c-2)', () => {
   it('„Ziel wählen …“: the pick, „Im Modell eintragen“ checked, the dry run inline, one „Speichern“', async () => {
     const { calls, user } = setup('/projects/demo/open-questions', {
@@ -880,9 +894,12 @@ describe('one entry for a link or an amendment (UX4, M6 S5c-2)', () => {
     );
     const submit = within(panel).getByTestId('action-submit');
     expect(submit.textContent).toBe('Speichern');
+    const status = secondClickStatus(panel);
     // a double click arms only: its later click submits nothing
     await user.dblClick(submit);
     expect(submit.textContent).toBe('Trotzdem speichern');
+    expect(within(panel).getByTestId('second-click-status')).toBe(status);
+    expect(status.textContent).toBe(NOT_SAVED);
     expect(amendPosts(calls).map((c) => c.search)).toEqual(['?dryRun=true']);
     await user.click(submit);
     expect(await findToast('Ergänzung gespeichert')).toBeDefined();
@@ -1056,6 +1073,30 @@ describe('the amend form at a question (M6 S5c-2, UX4)', () => {
       'Der Text enthält vermutlich eine E-Mail-Adresse. Prüf bitte, ob das wirklich gespeichert werden soll: keine Namen oder anderen personenbezogenen Daten.',
     );
     // only dry runs (of valid values), never a save
+    expect(amendPosts(calls).every((c) => c.search === '?dryRun=true')).toBe(true);
+  });
+
+  it('asks a second time when an agent holds the model’s task, and says so to a screen reader', async () => {
+    const list = fixtures();
+    const { calls, user } = setup('/projects/demo/open-questions', {
+      list,
+      routes: { [`POST ${M}/amendments`]: amendRoute(list, { taskClaimed: true }) },
+    });
+    const item = await row('q-00000000000000d3');
+    await user.click(primary(item));
+    const form = await within(item).findByTestId('amend-form');
+    const [start] = await within(form).findAllByTestId('amend-text');
+    await user.type(start!, 'Auftrag eingegangen');
+    await within(form).findByTestId('amend-claimed', {}, { timeout: 4_000 });
+    const status = secondClickStatus(form);
+    const submit = within(form).getByTestId('amend-submit');
+    await user.click(submit);
+    expect(submit.textContent).toBe('Trotzdem speichern');
+    expect(within(form).getByTestId('second-click-status')).toBe(status);
+    expect(status.textContent).toBe(NOT_SAVED);
+    // another value needs its own first click
+    await user.type(start!, '!');
+    await waitFor(() => expect(status.textContent).toBe(''));
     expect(amendPosts(calls).every((c) => c.search === '?dryRun=true')).toBe(true);
   });
 

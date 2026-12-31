@@ -24,6 +24,7 @@ import { useId, useMemo, useState, type FormEvent, type MouseEvent, type ReactNo
 import { ImportHint } from '@/components/amendments/amend-form';
 import { AmendEffect } from '@/components/amendments/amend-summary';
 import { PICKER_SHOWN, PickerList, PickerTruncated } from '@/components/picker-list';
+import { SecondClickStatus } from '@/components/second-click-status';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -244,7 +245,7 @@ function PanelForm({
   onCancel,
   submitLabel,
   submitIcon,
-  submitVariant = 'default',
+  armed = false,
   submitDescribedBy,
   onSubmitClick,
   canSubmit,
@@ -257,7 +258,8 @@ function PanelForm({
   onCancel: () => void;
   submitLabel: string;
   submitIcon: ReactNode;
-  submitVariant?: 'default' | 'destructive';
+  /** The first click only asked again (`useSecondClick`): the button is red, and said so. */
+  armed?: boolean;
   submitDescribedBy?: string | undefined;
   /** The submit button's click before the form's submit (the second click's `repeated`). */
   onSubmitClick?: ((event: MouseEvent<HTMLButtonElement>) => void) | undefined;
@@ -292,7 +294,7 @@ function PanelForm({
         <Button
           type="submit"
           size="sm"
-          variant={submitVariant}
+          variant={armed ? 'destructive' : 'default'}
           disabled={!canSubmit || pending}
           aria-describedby={submitDescribedBy}
           onClick={onSubmitClick}
@@ -302,6 +304,7 @@ function PanelForm({
           {submitLabel}
         </Button>
       </div>
+      <SecondClickStatus armed={armed} action="save" />
     </form>
   );
 }
@@ -707,7 +710,7 @@ export function LinkPanel(props: PanelProps) {
       submitIcon={
         checked ? <SaveIcon data-icon="inline-start" /> : <LinkIcon data-icon="inline-start" />
       }
-      submitVariant={confirm.armed ? 'destructive' : 'default'}
+      armed={confirm.armed}
       submitDescribedBy={
         checked && draft.check.phase === 'ready'
           ? confirm.claimed

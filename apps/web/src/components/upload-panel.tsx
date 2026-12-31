@@ -37,6 +37,7 @@ import { AgentStart } from '@/components/agent-start';
 import { ToneBadge } from '@/components/badges';
 import { CopyButton } from '@/components/copy-button';
 import { TechnicalDetails } from '@/components/error-text';
+import { SecondClickStatus } from '@/components/second-click-status';
 import { toast } from '@/lib/toast';
 import { candidatesNote, claimedImportWarning, useSecondClick } from '@/lib/agent-cost';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -601,8 +602,8 @@ function impactLists(impact: ImportImpact): { title: string; count: number; item
  * `named`, as the choice above the box says so), the note for a preview of
  * several batches, the warning when the import cancels relations tasks an agent holds (then
  * without the „keine Änderung“ fallback), then „Importieren“ (while that
- * warning shows, `armed` after the first click: „Trotzdem importieren“) and
- * „Abbrechen“.
+ * warning shows, `armed` after the first click: „Trotzdem importieren“, which
+ * {@link SecondClickStatus} says to a screen reader) and „Abbrechen“.
  */
 function PreviewBox({
   run,
@@ -695,6 +696,7 @@ function PreviewBox({
           {canImport ? 'Abbrechen' : 'Schließen'}
         </Button>
       </div>
+      <SecondClickStatus armed={armed} action="import" />
     </section>
   );
 }
