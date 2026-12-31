@@ -154,12 +154,13 @@ test('ELK in its thread: past its time limit a layout rejects; the next warms a 
     const dense = elkGraph(overviewGraph(networkOf(syntheticInput(32, 400, 1))));
     await assert.rejects(limited.run(dense), LayoutTimeout);
     assert.deepEqual([limited.threads, limited.warmUps], [1, 1]);
-    // A fresh thread, warmed up outside the limit first, lays the small one out within 300 ms.
+    // A fresh thread, warmed up first, lays the small one out. Its limit is a generous one of its
+    // own: on a busy CI runner even this one once took more than 300 ms.
     const small = overviewGraph(networkOf(syntheticInput(6, 8, 1)));
-    const run = await limited.run(elkGraph(small));
+    const run = await limited.run(elkGraph(small), 60_000);
     assert.equal(run.result.children?.length, small.nodes.length);
     assert.deepEqual([limited.threads, limited.warmUps], [2, 2]);
-    await limited.run(elkGraph(small));
+    await limited.run(elkGraph(small), 60_000);
     assert.deepEqual([limited.threads, limited.warmUps], [2, 2]);
   } finally {
     await limited.close();
