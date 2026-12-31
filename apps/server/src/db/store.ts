@@ -1598,27 +1598,21 @@ function repos(db: Conn): Tx {
         }
         return rows.length > 0;
       },
-      async formerHashes(projectId, modelId) {
+      async namedFacts(projectId, modelIds) {
+        if (modelIds.length === 0) return [];
         const r = s.modelRevision;
         const rows = await db
-          .select({ modelId: r.modelId, today: r.boxedFactsHash, former: r.factsHash })
+          .select({
+            modelId: r.modelId,
+            factsHash: r.factsHash,
+            boxedFactsHash: r.boxedFactsHash,
+            contentHash: r.contentHash,
+            factsVersion: r.factsVersion,
+          })
           .from(r)
-          .where(
-            and(
-              eq(r.projectId, projectId),
-              modelId === undefined ? undefined : eq(r.modelId, modelId),
-              ne(r.boxedFactsHash, r.factsHash),
-            ),
-          )
+          .where(and(eq(r.projectId, projectId), inArray(r.modelId, [...modelIds])))
           .orderBy(asc(r.seq));
-        const out = new Map<ModelId, Map<string, string>>();
-        for (const row of rows) {
-          const id = row.modelId as ModelId;
-          const of = out.get(id) ?? new Map<string, string>();
-          out.set(id, of);
-          of.set(row.today as string, row.former);
-        }
-        return out;
+        return rows.map((row) => ({ ...row, modelId: row.modelId as ModelId }));
       },
       async maxRev(projectId, modelId) {
         const rows = await db
@@ -1787,6 +1781,18 @@ function repos(db: Conn): Tx {
           .innerJoin(s.modelRevision, liveHead)
           .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
         return new Map(rows.map((r) => [r.key, r.factsHash]));
+      },
+      async heldHashes(projectId) {
+        const r = s.modelRevision;
+        const rows = await db
+          .select({
+            key: s.model.key,
+            held: sql<string>`coalesce(${r.boxedFactsHash}, ${r.factsHash})`,
+          })
+          .from(s.model)
+          .innerJoin(r, liveHead)
+          .where(and(eq(s.model.projectId, projectId), isNull(s.model.deletedSeq)));
+        return new Map(rows.map((row) => [row.key, row.held]));
       },
       async heads(projectId) {
         const rows = await db

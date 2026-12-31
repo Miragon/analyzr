@@ -492,11 +492,13 @@ export function amendmentUseCases(deps: AmendmentDeps) {
   ): Promise<AmendmentCost> {
     if (!derivation) return { factsChange: false, pairsToRejudge: 0, taskClaimed: false };
     const projectId = project.id;
-    const factsHash = judgedHash(
-      await tx.revisions.formerHashes(projectId, l.model.id),
-      l.model.id,
-      deps.analysis.factsHash(derivation.extracted.facts),
-    );
+    const hash = deps.analysis.factsHash(derivation.extracted.facts);
+    const named = await tx.revisions.namedFacts(projectId, [l.model.id]);
+    const factsHash = judgedHash(named, l.model.id, {
+      hash,
+      contentHash: contentHash(derivation.xml),
+      factsVersion: derivation.extracted.factsVersion,
+    });
     const factsChange = factsHash !== l.head.factsHash;
     const open = await tx.tasks.latest(projectId, l.model.id, ['queued', 'claimed']);
     // Only the cancellation matters here, which never depends on the done task.
@@ -576,7 +578,8 @@ export function amendmentUseCases(deps: AmendmentDeps) {
     };
     // The new head is a landscape version of its own (owner decision 36), its pass computed once:
     // kept, or after this transaction.
-    const version = passVersion(deps, afterFacts, after);
+    const held = new Map(await tx.revisions.heldHashes(projectId)).set(l.model.key, hash);
+    const version = passVersion(deps, afterFacts, held);
     const kept = deps.analysis.cachedCandidatePass(version);
     if (kept !== undefined) return finish(kept);
     const provisional = finish({ ok: false, reason: 'server-busy' });

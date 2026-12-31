@@ -39,10 +39,8 @@ const FILES_AT_ONCE = 4;
 /** How long `readEmptyBoxes` waits before each further try at a file the server had no room for. */
 const RETRY_PAUSES_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 
-const pause = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms).unref();
-  });
+/** Its timer keeps the process alive: the start waits for it, and nothing else may be open. */
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function startStepUseCases(deps: UseCaseDeps & { rulesPrincipal(): Promise<PrincipalId> }) {
   /**

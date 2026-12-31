@@ -162,13 +162,7 @@ async function listedFindings(
   projectId: ProjectId,
   relations: readonly RelationRecord[],
 ): Promise<{ findings: Finding[]; claimBoundUnavailable?: ClaimBoundUnavailable }> {
-  const pass = await headPass(
-    tx,
-    deps,
-    passes,
-    projectId,
-    await tx.revisions.headHashes(projectId),
-  );
+  const pass = await headPass(tx, deps, passes, projectId);
   const projectFacts = await tx.facts.headProjectFacts(projectId);
   const stored = visibleFindings(await tx.findings.list(projectId), relations);
   const models = projectFacts.models.map((m) => m.modelKey).sort(compareStrings);
@@ -363,8 +357,10 @@ export function landscapeUseCases(deps: UseCaseDeps) {
         const linked = { from: new Set<string>(), to: new Set<string>() };
         for (const r of relations) {
           if (r.status === 'rejected') continue;
-          linked.from.add(r.fromRef);
-          linked.to.add(r.toRef);
+          // A manual one says nothing of who sends: it links both ends on either side.
+          const manual = r.type === 'manual' ? [r.fromRef, r.toRef] : [];
+          for (const ref of [r.fromRef, ...manual]) linked.from.add(ref);
+          for (const ref of [r.toRef, ...manual]) linked.to.add(ref);
         }
         /** The pools a task talks to on a side that was asked for and has no link yet. */
         const open = (f: Fact, side: 'from' | 'to'): readonly string[] | undefined =>
