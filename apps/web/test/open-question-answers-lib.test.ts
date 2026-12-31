@@ -153,6 +153,10 @@ describe('where an answer lands', () => {
     expect(repeatedBeforeAgents({ role: 'outside-mark', beforeAgents: true }, question)).toBe(
       'Die Analysen der Agenten berücksichtigen diese Markierung erst, wenn du sie zurücknimmst und neu setzt.',
     );
+    const no = { ...question, kind: 'same-name-process' } as const;
+    expect(repeatedBeforeAgents({ role: 'outside-mark', beforeAgents: true }, no)).toBe(
+      'Die Analysen der Agenten berücksichtigen diese Antwort erst, wenn du sie zurücknimmst und neu setzt.',
+    );
     expect(repeatedBeforeAgents({ role: 'note' }, question)).toBeNull();
     expect(repeatedBeforeAgents(undefined, question)).toBeNull();
     // No wording helps where agents never get it.
@@ -180,6 +184,10 @@ describe('where an answer lands', () => {
       `${again} Stellt sich die Frage noch, steht sie spätestens danach wieder in der Liste.`,
     );
     expect(text('answered')).toBe(`${again} Eine andere Markierung gilt noch.`);
+    // The no to a subprocess's namesakes is an answer, not a mark (M6 §3.12).
+    expect(text('answered', {}, 'same-name-process')).toBe(
+      'Was Agenten mit der Antwort beurteilt haben, beurteilen sie neu, sobald du sie startest. Eine andere Antwort gilt noch.',
+    );
     // „Angabe fehlt“ is on no list but the tab's, under its „Art“: the text leads there, from the
     // tab and from the model view.
     expect(text('open', {}, 'missing-info')).toBe(

@@ -59,6 +59,7 @@ import type { CliIo } from '../io.ts';
 import {
   PERSONAL_DATA_NOTE,
   beforeAgentsLine,
+  markWord,
   describePersonalData,
   parseNoteText,
   parseQuestionId,
@@ -354,7 +355,9 @@ export function formatPlace(
 function markLines(q: OpenQuestion, r: OpenQuestionActionResult): string[] {
   if (r.result === 'applied') {
     return reachesAgents(q)
-      ? ['  agents see the mark: what they judged without it is queued to be judged again']
+      ? [
+          `  agents see the ${markWord(q)}: what they judged without it is queued to be judged again`,
+        ]
       : [];
   }
   const before = r.answer === null ? null : beforeAgentsLine(r.answer, q);
@@ -388,19 +391,19 @@ export function formatOutside(
  */
 export function formatWithdrawal(project: string, r: WithdrawOpenQuestionAnswerResult): string {
   const { answer, question } = r;
-  const what = question.kind === 'same-name-process' ? 'answer' : 'outside mark';
+  const what = markWord(question) === 'answer' ? 'answer' : 'outside mark';
   const head = `${project}: ${what} ${answer.id} on ${question.id}`;
   const agents = answer.beforeAgents !== true && reachesAgents(question);
   const lines = [
     r.result === 'unchanged'
       ? `${head} unchanged: withdrawn before`
       : question.state === 'answered'
-        ? `${head} withdrawn; another outside mark still answers the question`
+        ? `${head} withdrawn; another ${what} still answers the question`
         : `${head} withdrawn${agents ? '' : '; the question is open again'}`,
     questionLine(question),
     ...(r.result === 'withdrawn' && agents
       ? [
-          '  agents no longer see the mark: what they judged with it is queued to be judged again',
+          `  agents no longer see the ${markWord(question)}: what they judged with it is queued to be judged again`,
           ...(question.state === 'open'
             ? [
                 '  if the question still arises, it is on the list again, at the latest once an agent has judged',

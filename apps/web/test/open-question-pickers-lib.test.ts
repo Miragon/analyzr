@@ -431,13 +431,13 @@ describe('what an action writes', () => {
   });
 
   it('says of a no to a subprocess’s question that it is answered (M6 §3.12)', () => {
-    const told = (state: OpenQuestionActionResult['result']) => {
-      const question = openQuestion({
-        id: 'q-00000000000000a2',
-        kind: 'same-name-process',
-        agentsNever: true,
+    const told = (state: OpenQuestionActionResult['result'], beforeAgents?: true) => {
+      const question = openQuestion({ id: 'q-00000000000000a2', kind: 'same-name-process' });
+      const answer = openQuestionAnswer({
+        questionId: question.id,
+        role: 'outside-mark',
+        ...(beforeAgents ? { beforeAgents } : {}),
       });
-      const answer = openQuestionAnswer({ questionId: question.id, role: 'outside-mark' });
       const rest = { relations: [], placements: [], warnings: [] };
       const result = { result: state, question, answer, ...rest };
       return actionToast('outside', result, resolve, 'same-name-process');
@@ -445,9 +445,13 @@ describe('what an action writes', () => {
     expect(told('applied')).toEqual({
       tone: 'success',
       title: 'Mit Nein beantwortet',
-      description: 'Die Frage ist erledigt. „Rückgängig“ nimmt die Antwort zurück.',
+      description:
+        'Die Frage ist erledigt. Agenten berücksichtigen die Antwort, sobald du sie startest. „Rückgängig“ nimmt die Antwort zurück.',
     });
     expect(told('unchanged').title).toBe('Schon beantwortet');
+    expect(told('unchanged', true).description).toBe(
+      'Die Frage ist schon mit Nein beantwortet; nichts geändert. Die Analysen der Agenten berücksichtigen diese Antwort erst, wenn du sie zurücknimmst und neu setzt.',
+    );
   });
 
   it('says a refusal in German where the server gives its reason', () => {

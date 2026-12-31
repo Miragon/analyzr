@@ -6,6 +6,7 @@
 import { normalizeKey } from '@analyzr/bpmn-facts';
 import { quoteDe } from '@analyzr/relations';
 
+import { pairKey } from '../judgements.ts';
 import { directedAnchors, processKey, type LinkKind } from '../partner-links.ts';
 import type { NamedProcess, OpenQuestionIndex } from './model.ts';
 
@@ -30,6 +31,17 @@ export function processesNamedLike(
         anchors.map((a) => processKey(ix, a.ref)),
       );
 }
+
+/**
+ * Of the processes named like an empty subprocess, those nobody decided it
+ * does not stand for: a rejected call between the two is the no to them.
+ */
+export const stillNamedLike = (
+  ix: OpenQuestionIndex,
+  box: string,
+  named: readonly NamedProcess[],
+): NamedProcess[] =>
+  named.filter((p) => !ix.settled.has(pairKey({ type: 'call', from: box, to: p.ref })));
 
 /**
  * „Der Prozess „Kunde“ im Modell „Einkauf“ heißt genauso wie der Pool.“, the

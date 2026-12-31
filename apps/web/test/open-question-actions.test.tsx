@@ -1805,7 +1805,11 @@ describe('„Verknüpfen mit …“ on a collapsed subprocess (M6 S5c-1)', () =>
     expect(collapsedSubprocess('<kein xml', 'Sub_Pay')).toBeNull();
   });
 
-  async function renderLink(elementId: string, role: Project['role'] = 'owner') {
+  async function renderLink(
+    elementId: string,
+    role: Project['role'] = 'owner',
+    more: RevisionFacts['facts'] = [],
+  ) {
     const calls = stubApi({
       [`GET ${PROJECT}/models`]: () => json({ items: models, nextCursor: null }),
       [`POST ${PROJECT}/relations`]: () =>
@@ -1838,7 +1842,7 @@ describe('„Verknüpfen mit …“ on a collapsed subprocess (M6 S5c-1)', () =>
     }
     const resolve = resolverOf(
       buildRefIndex(
-        FACTS.flatMap((f) => f.facts),
+        [...FACTS.flatMap((f) => f.facts), ...more],
         FACTS.flatMap((f) => f.processes),
       ),
     );
@@ -1927,6 +1931,34 @@ describe('„Verknüpfen mit …“ on a collapsed subprocess (M6 S5c-1)', () =>
       reason: 'Rückgängig gemacht',
       expectedCount: 1,
       items: [{ id: 'rel_01SUB', version: 1 }],
+    });
+  });
+
+  it('links the subprocess itself where it has no content, as its question asks (M6 §3.12)', async () => {
+    const empty = fact({
+      modelKey: 'a/order',
+      elementId: 'Sub_Pay',
+      kind: 'subprocess',
+      label: 'Zahlung',
+      processId: 'Process_Order',
+    });
+    const { calls, user } = await renderLink('Sub_Pay', 'owner', [empty]);
+    const card = await screen.findByTestId('subprocess-link');
+    expect(card.textContent).toContain('Verknüpfe ihn mit dem Prozess, den er meint.');
+    await user.click(within(card).getByRole('button', { name: 'Verknüpfen mit …' }));
+    const options = within(card).getAllByTestId('action-option');
+    // Never its own process.
+    expect(options.map((o) => o.dataset['ref'])).not.toContain('a/order#Process_Order');
+    await user.click(options.find((o) => o.dataset['ref'] === 'c/payment#Process_Pay')!);
+    expect(within(card).getByTestId('action-preview').textContent).toBe(
+      'Legt eine angenommene Relation „Zahlung“ → „Zahlungsdienst“ an.',
+    );
+    await user.click(within(card).getByTestId('action-submit'));
+    await toastAction('Verknüpft');
+    expect(posts(calls, `${PROJECT}/relations`)[0]!.body).toMatchObject({
+      type: 'manual',
+      from: 'a/order#Sub_Pay',
+      to: 'c/payment#Process_Pay',
     });
   });
 

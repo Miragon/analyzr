@@ -445,6 +445,9 @@ export function storedNoteWarning(warnings: OpenQuestionActionResult['warnings']
     : `Die Notiz enthält vermutlich ${list}; gespeichert ist sie so. Keine Namen oder anderen personenbezogenen Daten.`;
 }
 
+const sentences = (...parts: (string | null)[]): string =>
+  parts.filter((p) => p !== null).join(' ');
+
 /** The toast after an action, from what it did (M6 §4.8 a). */
 export function actionToast(
   type: OpenQuestionAction['type'],
@@ -463,36 +466,41 @@ export function actionToast(
           ? {
               tone: 'info',
               title: 'Schon beantwortet',
-              description: 'Die Frage ist schon mit Nein beantwortet; nichts geändert.',
+              description: sentences(
+                'Die Frage ist schon mit Nein beantwortet; nichts geändert.',
+                repeatedBeforeAgents(result.answer, result.question),
+              ),
             }
           : {
               tone: 'success',
               title: 'Mit Nein beantwortet',
-              description: 'Die Frage ist erledigt. „Rückgängig“ nimmt die Antwort zurück.',
+              description: sentences(
+                'Die Frage ist erledigt.',
+                result.question && reachesAgents(result.question)
+                  ? 'Agenten berücksichtigen die Antwort, sobald du sie startest.'
+                  : null,
+                '„Rückgängig“ nimmt die Antwort zurück.',
+              ),
             };
       return result.result === 'unchanged'
         ? {
             tone: 'info',
             title: 'Schon als außerhalb markiert',
-            description: [
+            description: sentences(
               'Die Frage ist schon als außerhalb der Landschaft markiert; nichts geändert.',
               repeatedBeforeAgents(result.answer, result.question),
-            ]
-              .filter((part) => part !== null)
-              .join(' '),
+            ),
           }
         : {
             tone: 'success',
             title: 'Als außerhalb der Landschaft markiert',
-            description: [
+            description: sentences(
               'Die Frage ist erledigt.',
               result.question && reachesAgents(result.question)
                 ? 'Agenten berücksichtigen die Markierung, sobald du sie startest.'
                 : null,
               '„Rückgängig“ nimmt die Markierung zurück.',
-            ]
-              .filter((part) => part !== null)
-              .join(' '),
+            ),
           };
     case 'place': {
       const placed = result.placements.map((p) => p.placement);
@@ -557,7 +565,7 @@ export function actionToast(
 
 export { collapsedSubprocess, type CollapsedSubprocess } from './collapsed-subprocess';
 
-/** The rationale of the manual relation from a collapsed subprocess's process (German, from code). */
+/** The rationale of the manual relation from a collapsed subprocess (German, from code). */
 export function subprocessRationale(sub: CollapsedSubprocess, processName: string): string {
   return `Aus der Modellansicht: Der eingeklappte Teilprozess ${quote(sub.name)} in ${quote(processName)} verweist auf diesen Prozess.`;
 }

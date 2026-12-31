@@ -226,7 +226,8 @@ const KEPT_SOURCE: Partial<Record<OpenQuestionKind, OpenQuestionSource>> = {
 /**
  * The cards of outside marks agents judge on whose question is not raised any
  * more: the agent that saw the mark denied its pairs, or did not repeat its
- * gap. Without its card nobody could take the mark back („Rückgängig“ needs
+ * gap; or, of the no to a subprocess's namesakes, another process has the name
+ * now. Without its card nobody could take the mark back („Rückgängig“ needs
  * a listed item), so it stays as the question it answered, `answered` and
  * thus not in „Zu klären“, until it is withdrawn or stops counting.
  *
@@ -239,7 +240,7 @@ function keptMarks(ix: OpenQuestionIndex, listed: ReadonlyMap<string, unknown>):
   const rows = new Map<string, StoredOpenQuestionAnswer>(ix.input.answers.map((a) => [a.id, a]));
   return ix.heard.counting.flatMap((mark): Draft[] => {
     const row = rows.get(mark.id);
-    if (!mark.outside || row === undefined || listed.has(row.questionId)) return [];
+    if (row?.kind !== 'outside-landscape' || listed.has(row.questionId)) return [];
     const kind = mark.questionKind;
     const ref = mark.subject;
     if (PLACEMENT_ONLY.has(kind) && !ix.openProcesses.has(ref)) return [];
@@ -378,7 +379,7 @@ function askedAlready(
     const kind = d.source === 'no-link' ? d.kind : d.gap;
     switch (kind) {
       case 'call-target-unknown':
-        return calls.get(at);
+        return calls.get(at) ?? sameName.get(at);
       case 'external-partner':
         return boxes.get(at);
       case 'unknown-call-target':

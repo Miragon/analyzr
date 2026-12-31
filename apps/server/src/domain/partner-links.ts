@@ -250,7 +250,9 @@ function answersElsewhere(
  * end unless it only catches, along each of the pool's flows), of any type
  * but `call` for a partner question; decided by a human, an owner's rule or
  * the rule tier (an agent's proposal never is accepted without one), with
- * both ends live. An item without an anchor is never resolved this way.
+ * both ends live. A `black-box-partner` item on an empty subprocess also
+ * once a relation tells what it stands for ({@link identified}). An item
+ * without an anchor is never resolved this way otherwise.
  * Read model only: `visibleFindings` and „Befunde“ stay as they are.
  */
 export function resolvedByLink(
@@ -258,8 +260,26 @@ export function resolvedByLink(
   item: { kind: OpenQuestionKind; subject: OpenQuestionSubject },
 ): boolean {
   const anchors = linkAnchors(ix, item.kind, item.subject);
-  return anchors !== null && allLinked(ix, item.kind, anchors);
+  return (
+    anchors !== null &&
+    (allLinked(ix, item.kind, anchors) ||
+      (item.kind === 'black-box-partner' && identified(ix, item.subject.id)))
+  );
 }
+
+/**
+ * Whether an accepted relation tells which process an empty subprocess
+ * stands for (M6 §3.12): it leaves the subprocess itself, for another
+ * process. A pool has none.
+ */
+const identified = (ix: LinkFacts, box: string): boolean =>
+  (ix.relationsAt.get(box) ?? []).some(
+    (r) =>
+      r.fromRef === box &&
+      r.status === 'accepted' &&
+      r.endpointState !== 'missing' &&
+      processKey(ix, r.toRef) !== processKey(ix, r.fromRef),
+  );
 
 /** Whether each anchor, one at least, has an accepted relation that answers the item. */
 const allLinked = (
@@ -281,7 +301,8 @@ const allLinked = (
  * the list, but only by accepted relations, since a proposal decides
  * nothing. {@link resolvedByLink} for the kinds R1 covers and, over the same
  * anchors, for a message without a partner; any accepted relation for an
- * isolated process; the rule of {@link answeredGap} for what an agent found
+ * isolated process; what an empty subprocess stands for, for the no to its
+ * namesakes; the rule of {@link answeredGap} for what an agent found
  * missing (the row does not keep whether that was a partner or, at a call, its
  * target, so there either answers); for a call also a target a head process
  * has. Never for a kind that asks about neither.
@@ -303,6 +324,8 @@ export function partnerThere(
     case 'external-partner':
     case 'black-box-partner':
       return resolvedByLink(ix, { kind, subject });
+    case 'same-name-process':
+      return identified(ix, subject.id);
     case 'message-partner-missing':
     case 'message-without-name':
       return allLinked(ix, kind, directedAnchors(ix, kind, subject));

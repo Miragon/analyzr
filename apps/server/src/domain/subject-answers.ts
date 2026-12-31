@@ -74,8 +74,7 @@ function factsOf(ix: FactsIndex, { type, id }: OpenQuestionSubject): string | nu
   if (ix.factsAt(id).length > 0) return ix.factVersion([id]);
   const flows = ix.isBlackBox(id) ? ix.messageFlowsAt(id) : [];
   if (flows.length > 0) return ix.boxVersion(id, flows);
-  const subprocess = ix.subprocessAt(id);
-  return subprocess === undefined ? null : `${id}=${subprocess.kind}:${subprocess.fingerprint}`;
+  return ix.subprocessAt(id) === undefined ? null : ix.elementVersion(id);
 }
 
 /**
@@ -464,11 +463,12 @@ function heldRow(ix: FactsIndex, row: AnswerRow, links: () => LinkFacts): HeldRo
   if (!canCount(row) || questionKind === null || questionText === null) return null;
   const subject: OpenQuestionSubject = { type: row.subjectType, id: row.subjectId };
   if (subjectVersion(ix, subject) !== row.subjectVersion) return null;
-  const no = row.kind === 'outside-landscape' ? spokenNo(questionKind, row.answerText) : null;
-  const outside = row.kind === 'outside-landscape' && no === null;
+  const mark = row.kind === 'outside-landscape';
+  const no = mark ? spokenNo(questionKind, row.answerText) : null;
+  const outside = mark && no === null;
   // Only a mark that stands: one withdrawn stays the reason to judge again what a claim that
   // showed it led to, whatever is linked by then.
-  const standing = outside && row.withdrawal === null;
+  const standing = mark && row.withdrawal === null;
   if (standing && partnerThere(links(), { kind: questionKind, subject })) return null;
   const own = ix.processes.get(row.subjectId);
   const processes =

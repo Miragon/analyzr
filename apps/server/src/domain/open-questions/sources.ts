@@ -589,11 +589,13 @@ export function noLinkQuestions(ix: OpenQuestionIndex): Draft[] {
       source: 'no-link',
       subject: { type: 'ref', id: subject },
       subjectLabel: name,
-      version: `no-link|${ix.factVersion([subject])}`,
+      version: `no-link|${ix.elementVersion(subject)}`,
       modelKeys: refs.map((r) => ix.modelOf(r)),
       text:
         kind === 'call-target-unknown'
-          ? `Welchen Prozess ruft ${name} auf?`
+          ? ix.subprocessAt(subject) === undefined
+            ? `Welchen Prozess ruft ${name} auf?`
+            : `Für welchen Prozess steht der Teilprozess ${name}?`
           : `Ist der Partner von ${name} extern, oder fehlt sein Modell?`,
       detail: sorted(items.map((n) => n.reason.trim())).join('\n'),
       refs,

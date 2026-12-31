@@ -1611,7 +1611,9 @@ describe('the names of empty pools and subprocesses', () => {
         openQuestions(i).find((q) => q.kind === 'missing-info'),
       );
       expect(named).toMatchObject({ text: 'Was ist mit „Packen“ gemeint?', subjectLabel: after });
-      expect(unread).toMatchObject({ id: named?.id, text, subjectLabel: before });
+      expect(unread).toMatchObject({ text, subjectLabel: before });
+      // With its name it is another question: what was asked about „Sub“ is not about „Packen“.
+      expect(unread?.id).not.toBe(named?.id);
     }
   });
 });

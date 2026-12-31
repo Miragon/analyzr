@@ -507,8 +507,12 @@ export class OpenQuestionIndex extends FactsIndex {
       if (process === undefined) return quoteDe(this.elementName(ref));
       const title = this.poolTitle(process);
       const name = this.elementName(ref);
+      if (this.subprocessAt(ref) !== undefined) return `${this.boxName(ref)} in ${quoteDe(title)}`;
       return name === title ? quoteDe(name) : `${quoteDe(name)} in ${quoteDe(title)}`;
     };
+    // The label of a black box says what it is, and with whom it talks where two have its name.
+    const { id } = q.subject;
+    if (this.isBlackBox(id) && q.subjectLabel.startsWith(this.boxName(id))) return q.subjectLabel;
     switch (q.subject.type) {
       case 'ref':
         return this.isElement(q.subject.id) ? at(q.subject.id) : q.subjectLabel;

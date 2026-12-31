@@ -266,6 +266,18 @@ export class FactsIndex {
   }
 
   /**
+   * {@link factVersion} of the one element a gap or no-link names, which may
+   * be an empty subprocess ({@link subprocessAt}): with its name, so a
+   * question about another name is another question.
+   */
+  elementVersion(ref: string): string {
+    const subprocess = this.factsAt(ref).length > 0 ? undefined : this.subprocessAt(ref);
+    return subprocess === undefined
+      ? this.factVersion([ref])
+      : `${ref}=${subprocess.kind}:${subprocess.fingerprint}`;
+  }
+
+  /**
    * {@link factVersion} of a black box, which has no fact of its own (S5c-1):
    * the facts at its message flows' other ends, the box and its flows' ends
    * and names, in any order.

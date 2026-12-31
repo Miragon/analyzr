@@ -92,7 +92,7 @@ export function gapQuestions(ix: OpenQuestionIndex): Draft[] {
       gap: gap.kind,
       subject: { type: process ? 'process' : 'ref', id: ref },
       subjectLabel: subjectLabel(ix, ref),
-      version: `gap:${gap.kind}|${ix.factVersion([ref])}`,
+      version: `gap:${gap.kind}|${ix.elementVersion(ref)}`,
       modelKeys: [gap.modelKey],
       text: gapQuestion(ix, ref, gap.kind),
       detail: gap.text,
@@ -161,7 +161,7 @@ export function missingInfoQuestions(ix: OpenQuestionIndex): Draft[] {
       source: 'no-link',
       subject: { type: 'ref', id: subject },
       subjectLabel: quoteDe(ix.elementName(subject)),
-      version: `no-link|${ix.factVersion([subject])}`,
+      version: `no-link|${ix.elementVersion(subject)}`,
       modelKeys: refs.map((r) => ix.modelOf(r)),
       text:
         listed.length === 1

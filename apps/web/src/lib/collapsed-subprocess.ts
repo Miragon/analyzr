@@ -1,4 +1,4 @@
-/** A collapsed subprocess selected in the model view (no fact in facts v1, M6 §4.8 a). */
+/** A collapsed subprocess selected in the model view (M6 §4.8 a). */
 export interface CollapsedSubprocess {
   elementId: string;
   /** Its name, else its id. */

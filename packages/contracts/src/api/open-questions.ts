@@ -324,7 +324,8 @@ export type OpenQuestionAnswerWithdrawal = z.infer<typeof OpenQuestionAnswerWith
  * as, who gave it, the event seq, and for an outside mark its withdrawal.
  * `questionId` is the question it answers: the item's own id, or that of one
  * merged into the item that shows it. `beforeAgents` marks an answer from
- * before answers kept their question (M6 S7 step 1): no claim carries it, as
+ * before answers kept their question (M6 S7 step 1), or from before agents
+ * saw what it is about (an empty subprocess, M6 §3.12): no claim carries it, as
  * people were told then, so only a new answer gets into the claims, and an
  * identical one is none.
  */

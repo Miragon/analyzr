@@ -182,14 +182,18 @@ function agentsEffect(question: Pick<OpenQuestion, 'kind' | 'subject'>): string 
   }
 }
 
+/** What an outside mark on an item is called: the no to a `same-name-process` item an answer. */
+export const markWord = (q: Pick<OpenQuestion, 'kind'>): 'mark' | 'answer' =>
+  q.kind === 'same-name-process' ? 'answer' : 'mark';
+
 /** Added where an answer was there already and is from before analyses used answers: none uses it. */
 export function beforeAgentsLine(
   answer: Pick<OpenQuestionAnswer, 'role' | 'beforeAgents'>,
-  question: Pick<OpenQuestion, 'subject' | 'agentsNever'>,
+  question: Pick<OpenQuestion, 'kind' | 'subject' | 'agentsNever'>,
 ): string | null {
   if (answer.beforeAgents !== true || !reachesAgents(question)) return null;
   return answer.role === 'outside-mark'
-    ? 'the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it'
+    ? `the ${markWord(question)} is from before analyses used it, so none does: withdraw it and ${markWord(question)} again to have them use it`
     : 'the note is from before analyses used answers, so none uses it: word it differently to have them use it';
 }
 

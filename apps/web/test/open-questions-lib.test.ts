@@ -372,7 +372,17 @@ describe('a relation’s processes on its card (UX2b review)', () => {
     expect(
       relationProcessesText(hold('„Auftrag“ → „Auftrag“'), named('msg_catch', 'msg_throw')),
     ).toBe('in „Vertrieb“ → „Einkauf“');
-    expect(relationProcessesText(hold('„Auftrag“ → „Auftrag“'), named(null, null))).toBeNull();
+    // Ends the models only hint at (M6 §3.12): a subprocess calls, a task does what the other does not.
+    for (const [a, b, text] of [
+      ['subprocess', 'process', 'in „Einkauf“ → „Vertrieb“'],
+      ['task', 'msg_catch', 'in „Einkauf“ → „Vertrieb“'],
+      ['task', 'msg_throw', 'in „Vertrieb“ → „Einkauf“'],
+      ['task', 'task', null],
+      [null, null, null],
+    ] as const)
+      expect(relationProcessesText(hold('„Auftrag“ → „Auftrag“'), named(a, b)), `${a} ${b}`).toBe(
+        text,
+      );
   });
 
   it('adds nothing for two processes the label names, nor for other subjects', () => {

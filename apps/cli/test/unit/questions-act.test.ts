@@ -318,7 +318,7 @@ describe('analyzr questions outside', () => {
   });
 
   it('calls the mark on a subprocess named like a process a no', async () => {
-    const q = question({ kind: 'same-name-process', agentsNever: true });
+    const q = question({ kind: 'same-name-process' });
     const no = result({
       question: { ...q, state: 'answered', answers: [mark()] },
       answer: mark(),
@@ -326,7 +326,16 @@ describe('analyzr questions outside', () => {
     const t = owner(api([q], () => json(no, 201)).fetch);
     expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], t.io)).toBe(0);
     expect(t.out()).toContain(`p: ${Q1} answered with no (${MARK})\n`);
+    expect(t.out()).toContain('  agents see the answer: what they judged without it is queued');
     expect(t.out()).not.toContain('outside the landscape');
+    expect(t.out()).not.toContain('the mark');
+
+    const withdrawn = mark({ withdrawal: { by: 'owner', seq: 14, at: AT } });
+    const back = { result: 'withdrawn', answer: withdrawn, question: { ...q, state: 'answered' } };
+    const u = owner(fakeApi({ [WITHDRAW]: () => json(back, 201) }).fetch);
+    expect(await runCli(['questions', 'outside', Q1, '-p', 'p', '--undo', MARK], u.io)).toBe(0);
+    expect(u.out()).toContain('withdrawn; another answer still answers the question\n');
+    expect(u.out()).toContain('  agents no longer see the answer: what they judged with it');
   });
 
   it('says unchanged for a marked item, prints the warning and --json the result', async () => {
@@ -347,7 +356,7 @@ describe('analyzr questions outside', () => {
     const o = owner(api([question()], () => json(old)).fetch);
     expect(await runCli(['questions', 'outside', Q1, '-p', 'p'], o.io)).toBe(0);
     expect(o.out()).toContain(
-      '  the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it\n',
+      '  the mark is from before analyses used it, so none does: withdraw it and mark again to have them use it\n',
     );
 
     const warned = result({

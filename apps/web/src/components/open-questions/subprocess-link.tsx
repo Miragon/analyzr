@@ -27,12 +27,13 @@ import { OptionalNote, ProcessLabel } from './action-panels';
 
 /**
  * „Verknüpfen mit …“ on a collapsed subprocess selected in the model view
- * (M6 §4.8 a, S5c-1): facts v1 have no fact for it, and in exports from
- * other tools it often stands for another diagram. The reviewer picks the
- * process it means; analyzr writes an accepted manual relation from the
- * subprocess's process to it through `POST …/relations` (kind `manual`,
- * humans only), without a question, the rationale from code; „Rückgängig“
- * rejects it again. The button stays (expanded while the form is open), and
+ * (M6 §4.8 a, S5c-1): in exports from other tools it often stands for
+ * another diagram. The reviewer picks the process it means; analyzr writes
+ * an accepted manual relation to it through `POST …/relations` (kind
+ * `manual`, humans only), without a question, the rationale from code: from
+ * the subprocess where it has no content, which makes it a fact of its own
+ * (M6 §3.12) and answers what is asked about it, else from its process.
+ * „Rückgängig“ rejects it again. The button stays (expanded while the form is open), and
  * the focus returns to it when the form closes; render it keyed by the
  * selected element, so another element starts closed. Nothing for any other
  * element, for viewers and on the read-only demo.
@@ -57,6 +58,8 @@ export default function SubprocessLink({
   const button = useRef<HTMLButtonElement>(null);
   if (!canReview || !sub) return null;
   const processRef = `${modelKey}#${sub.processId}`;
+  const subRef = `${modelKey}#${elementId}`;
+  const empty = resolve(subRef).kind === 'subprocess';
   function close() {
     setOpen(false);
     requestAnimationFrame(() => {
@@ -75,7 +78,7 @@ export default function SubprocessLink({
             Eingeklappter Teilprozess „{sub.name}“
           </span>
           <span className="text-xs text-muted-foreground">
-            {`Er steht oft für ein anderes Diagramm. Verknüpfe seinen Prozess „${refName(resolve, processRef)}“ mit dem Prozess, den er meint.`}
+            {`Er steht oft für ein anderes Diagramm. Verknüpfe ${empty ? 'ihn' : `seinen Prozess „${refName(resolve, processRef)}“`} mit dem Prozess, den er meint.`}
           </span>
         </div>
       </div>
@@ -96,6 +99,7 @@ export default function SubprocessLink({
           key={elementId}
           id={formId}
           project={project}
+          from={empty ? subRef : processRef}
           processRef={processRef}
           subName={sub.name}
           resolve={resolve}
@@ -110,6 +114,7 @@ export default function SubprocessLink({
 function SubprocessLinkForm({
   id,
   project,
+  from,
   processRef,
   subName,
   resolve,
@@ -118,6 +123,7 @@ function SubprocessLinkForm({
 }: {
   id: string;
   project: string;
+  from: string;
   processRef: string;
   subName: string;
   resolve: RefResolver;
@@ -147,11 +153,11 @@ function SubprocessLinkForm({
     const trimmed = noteOpen ? note.trim() : '';
     try {
       const result = await manual.mutateAsync({
-        from: processRef,
+        from,
         to: picked,
         rationale: trimmed ? `${rationale}\n\n${trimmed}` : rationale,
       });
-      const pair = `„${refName(resolve, processRef)}“ → „${refName(resolve, picked)}“`;
+      const pair = `„${refName(resolve, from)}“ → „${refName(resolve, picked)}“`;
       if (result.result === 'applied' || result.result === 'reopened') {
         const relation = result.relation;
         toast({
@@ -222,7 +228,7 @@ function SubprocessLinkForm({
       />
       {picked ? (
         <p className="text-sm" data-testid="action-preview">
-          {`Legt eine angenommene Relation „${refName(resolve, processRef)}“ → „${refName(resolve, picked)}“ an.`}
+          {`Legt eine angenommene Relation „${refName(resolve, from)}“ → „${refName(resolve, picked)}“ an.`}
         </p>
       ) : null}
       {error ? (

@@ -15683,9 +15683,10 @@ function agentsEffect(question) {
 		default: return question.subject.type === "process" ? `agents see it: every pair of the process an agent judged is queued to be judged again with the note, unless decided, ${place("its placement")}` : `agents see it: what an agent judged at the element is queued to be judged again with the note, unless decided, ${place("the placement of its process")}`;
 	}
 }
+const markWord = (q) => q.kind === "same-name-process" ? "answer" : "mark";
 function beforeAgentsLine(answer, question) {
 	if (answer.beforeAgents !== true || !reachesAgents(question)) return null;
-	return answer.role === "outside-mark" ? "the mark is from before analyses used answers, so none uses it: withdraw it and mark again to have them use it" : "the note is from before analyses used answers, so none uses it: word it differently to have them use it";
+	return answer.role === "outside-mark" ? `the ${markWord(question)} is from before analyses used it, so none does: withdraw it and ${markWord(question)} again to have them use it` : "the note is from before analyses used answers, so none uses it: word it differently to have them use it";
 }
 function answerEffect(question) {
 	const held = question.kind === "held";
@@ -16040,7 +16041,7 @@ function formatPlace(project, q, r, url) {
 	], ...warningLines(r)].join("\n")}\n`;
 }
 function markLines(q, r) {
-	if (r.result === "applied") return reachesAgents(q) ? ["  agents see the mark: what they judged without it is queued to be judged again"] : [];
+	if (r.result === "applied") return reachesAgents(q) ? [`  agents see the ${markWord(q)}: what they judged without it is queued to be judged again`] : [];
 	const before = r.answer === null ? null : beforeAgentsLine(r.answer, q);
 	return before === null ? [] : [`  ${before}`];
 }
@@ -16056,12 +16057,13 @@ function formatOutside(project, q, r) {
 }
 function formatWithdrawal(project, r) {
 	const { answer, question } = r;
-	const head = `${project}: ${question.kind === "same-name-process" ? "answer" : "outside mark"} ${answer.id} on ${question.id}`;
+	const what = markWord(question) === "answer" ? "answer" : "outside mark";
+	const head = `${project}: ${what} ${answer.id} on ${question.id}`;
 	const agents = answer.beforeAgents !== true && reachesAgents(question);
 	return `${[
-		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another outside mark still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,
+		r.result === "unchanged" ? `${head} unchanged: withdrawn before` : question.state === "answered" ? `${head} withdrawn; another ${what} still answers the question` : `${head} withdrawn${agents ? "" : "; the question is open again"}`,
 		questionLine(question),
-		...r.result === "withdrawn" && agents ? ["  agents no longer see the mark: what they judged with it is queued to be judged again", ...question.state === "open" ? ["  if the question still arises, it is on the list again, at the latest once an agent has judged"] : []] : []
+		...r.result === "withdrawn" && agents ? [`  agents no longer see the ${markWord(question)}: what they judged with it is queued to be judged again`, ...question.state === "open" ? ["  if the question still arises, it is on the list again, at the latest once an agent has judged"] : []] : []
 	].join("\n")}\n`;
 }
 function print(io, opts, result, text) {

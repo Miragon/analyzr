@@ -63,7 +63,7 @@ import { basisOf } from '../views.ts';
 import { incomingValue } from './amendment-questions.ts';
 import { missingInfoPairs } from './gap-questions.ts';
 import { openQuestionId, type AmendmentInfo, type OpenQuestionIndex } from './model.ts';
-import { processesNamedLike } from './same-name.ts';
+import { processesNamedLike, stillNamedLike } from './same-name.ts';
 import { openUncoveredPairs, proposedPlacementsOf } from './sources.ts';
 
 const byCodePoint = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -251,10 +251,13 @@ function linkAction(
   const kind = linkKind(ix, item);
   const anchors = directedAnchors(ix, kind, item.subject);
   const { suggested, proposals } = suggestions(ix, kind, anchors, action.pick);
-  const sameName =
+  const named =
     action.pick === 'process' && NAMED_KINDS.has(item.kind)
-      ? processesNamedLike(ix, kind, item.subject.id).map((p) => p.ref as Ref)
+      ? processesNamedLike(ix, kind, item.subject.id)
       : [];
+  const sameName = (
+    item.kind === 'same-name-process' ? stillNamedLike(ix, item.subject.id, named) : named
+  ).map((p) => p.ref as Ref);
   return {
     type: 'link',
     ...action,

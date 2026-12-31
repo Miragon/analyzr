@@ -22,7 +22,7 @@ import { isUnnamedBoundary } from '../facts-index.ts';
 import { isAssigned } from '../judgements.ts';
 import { processKey } from '../partner-links.ts';
 import type { Draft, OpenQuestionIndex } from './model.ts';
-import { processesNamedLike, sameNameText } from './same-name.ts';
+import { processesNamedLike, sameNameText, stillNamedLike } from './same-name.ts';
 
 /** The gap signals of S4, in the order the read model lists them. */
 export const GAP_SIGNALS = [
@@ -295,7 +295,8 @@ const standsFor = (ix: OpenQuestionIndex, box: string, targets: ReadonlySet<stri
  * exactly like a process, as exports draw a link to another diagram. A
  * question, never a relation: the name alone decides nothing. None where
  * its process has an accepted relation to one of them already, where the
- * subprocess has a relation ({@link standsFor}), nor where its
+ * subprocess has a relation ({@link standsFor}), none about a process a
+ * person rejected for it ({@link stillNamedLike}), nor where its
  * `black-box-partner` item offers the process, linked from the other end of
  * its message flow.
  */
@@ -306,12 +307,13 @@ function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
       if (box.kind !== 'subprocess') continue;
       if (ix.isBlackBox(box.ref) && processesNamedLike(ix, 'black-box-partner', box.ref).length > 0)
         continue;
-      const named = processesNamedLike(ix, 'same-name-process', box.ref);
+      const all = processesNamedLike(ix, 'same-name-process', box.ref);
+      const named = stillNamedLike(ix, box.ref, all);
       const [first] = named;
       const place = ix.boxPlace(box.ref);
       if (first === undefined || place === null) continue;
       const own = processKey(ix, formatRef(model.modelKey, box.processId ?? ''));
-      const targets = new Set(named.map((p) => p.ref));
+      const targets = new Set(all.map((p) => p.ref));
       if (ix.linkedTo(own, targets) || standsFor(ix, box.ref, targets)) continue;
       out.push({
         kind: 'same-name-process',
@@ -329,7 +331,7 @@ function sameNameProcesses(ix: OpenQuestionIndex): Draft[] {
         detail:
           'Der Teilprozess hat im Modell keinen Inhalt; oft steht so einer für ein anderes ' +
           `Diagramm. ${sameNameText(ix, named, 'der Teilprozess')}`,
-        refs: [box.ref, ...targets],
+        refs: [box.ref, ...named.map((p) => p.ref)],
         raisedBy: rule(ix, model.modelKey),
         anchors: { refs: [box.ref] },
       });
