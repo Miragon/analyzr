@@ -182,7 +182,7 @@ describe('the relations procedure text', () => {
   it('states the claim’s bound as the server applies it, and what an agent does with the rest', () => {
     const input = section('The claim input');
     expect(input).toContain(
-      `A claim names at most ${n(CLAIM_PAIRS)} pairs to judge, the relations it would assign first, then the candidates of basis \`rule\`, \`key\` and \`lexical\`, and only as many as fit in ${n(CLAIM_PAIR_BYTES)} bytes of the input, each endpoint's best first.`,
+      `A claim names at most ${n(CLAIM_PAIRS)} pairs to judge, the relations it would assign first, then the candidates of basis \`rule\`, \`key\` and \`lexical\`, those of a \`subprocess\` or a \`task\` last, and only as many as fit in ${n(CLAIM_PAIR_BYTES)} bytes of the input, each endpoint's best first.`,
     );
     expect(input).toContain(
       "The pairs beyond are not in `candidates` or `relations`, are no assignment and never count as `uncovered`; `bounds.pairsOmitted` counts them, and the finding `claim-bound` names their endpoints in this model for a human. Do not look for them or judge them: a partner model's claim may name them, and a human decides the rest.",
@@ -474,7 +474,7 @@ describe('the relations procedure text', () => {
       phrase`4. **Always a question and at most ${MAX_HINTED_CONFIDENCE}**; without either the server answers`,
     );
     expect(flat(text)).toMatch(
-      phrase`per endpoint (${DEFAULT_COMPATIBLE_PER_INFERRED} for an end the model only hints at, 8.11)`,
+      phrase`per endpoint (${DEFAULT_COMPATIBLE_PER_INFERRED} for a \`subprocess\` or a \`task\`, 8.11)`,
     );
     // The kinds it names are those the server takes at each side, and no other.
     const table = section('Valid endpoints');
@@ -491,7 +491,22 @@ describe('the relations procedure text', () => {
     const rules = section('Judgement rules');
     expect(rules).toContain('so staying without a link is their normal result.');
     expect(rules).toContain('narrows the search and proves nothing.');
-    expect(rules).toContain('none for an end only because it is empty or its pool has no process');
+    // What is no gap, and what is: a call without a target stays one (8.9), wherever 8.11 is named.
+    expect(rules).toContain('none for a subprocess only because it is empty');
+    expect(rules).toContain('and none for a task only because its pool has no process');
+    expect(rules).toContain('A call without a target: 8.9, item 5.');
+    expect(flat(text)).toContain(
+      'For a `subprocess` or a `task` only what 8.11 names is a gap; for a call without a target see 8.9, item 5.',
+    );
+    expect(rules).toContain('unless only tasks talk to it (8.11, item 5)');
+    // Rules for stated ends that come first give way to it.
+    expect(rules).toContain('For an end the model only hints at, 8.11 decides instead');
+  });
+
+  it('names the tool that finds a process by its name, before anyone calls it missing', () => {
+    expect(section('Tools')).toContain('`list_processes({projectId, cursor?, limit?})`');
+    expect(flat(text)).toContain('look it up once in `list_processes`');
+    expect(section('Judgement rules')).toContain('and `list_processes` shows no such process.');
   });
 
   it('judges models that are not executed by the same bands', () => {

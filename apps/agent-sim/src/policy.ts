@@ -241,16 +241,30 @@ function basisPhrase(
   return `Compatible endpoints with little lexical overlap (score ${s})`;
 }
 
-/** Whether the models only hint at a link of these ends (procedure §8.11). */
-const isHinted = (type: LinkType, from: EndpointInfo, to: EndpointInfo): boolean =>
+/**
+ * Whether the models only hint at a link of these ends (procedure §8.11). A
+ * call's `key` is also missing where it equals the label; then a candidate of
+ * basis `rule` or `key` tells that it has a target.
+ */
+const isHinted = (
+  [type, , , basis]: ClaimCandidate,
+  from: EndpointInfo,
+  to: EndpointInfo,
+): boolean =>
   from.kind === 'subprocess' ||
   from.kind === 'task' ||
   to.kind === 'task' ||
-  (type === 'call' && from.key === null);
+  (type === 'call' && from.key === null && basis !== 'rule' && basis !== 'key');
 
-function questionFor(type: LinkType, score: number, from: EndpointInfo, to: EndpointInfo): string {
+function questionFor(
+  type: LinkType,
+  score: number,
+  from: EndpointInfo,
+  to: EndpointInfo,
+  hinted: boolean,
+): string {
   const s = fmt(score);
-  if (isHinted(type, from, to)) {
+  if (hinted) {
     return type === 'call'
       ? `Does "${from.label}" in ${from.modelKey} stand for the process "${to.processName ?? to.label}" (${to.ref})? The model names no target (score ${s}).`
       : `Do "${from.label}" (${from.modelKey}) and "${to.label}" (${to.modelKey}) hand over the same message? A model shows only a pool on the other side (score ${s}).`;
@@ -317,7 +331,8 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
   const noLinks: Array<NoLink & { score: number }> = [];
   const seen = new Set<string>();
 
-  for (const [type, from, to, basis, score] of input.candidates) {
+  for (const candidate of input.candidates) {
+    const [type, from, to, basis, score] = candidate;
     const key = pairKey(type, from, to);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -333,7 +348,7 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
     const kinds = RELATION_ENDPOINT_KINDS[type];
     const a = endpoint(from, kinds.from);
     const b = endpoint(to, kinds.to);
-    const hinted = isHinted(type, a, b);
+    const hinted = isHinted(candidate, a, b);
     if (verdict === 'propose' && hinted) verdict = 'ask';
     counts[verdict]++;
     judgements.push({ type, from, to, basis, score, verdict });
@@ -368,7 +383,8 @@ export function decide(input: ClaimInput, options: PolicyOptions = DEFAULT_POLIC
       confidence: round2(hinted ? Math.min(score, MAX_HINTED_CONFIDENCE) : score),
       rationale: clip(parts.join(' '), MAX_RATIONALE_CHARS),
       evidence: [from, to],
-      question: verdict === 'ask' ? clip(questionFor(type, score, a, b), MAX_QUESTION_CHARS) : null,
+      question:
+        verdict === 'ask' ? clip(questionFor(type, score, a, b, hinted), MAX_QUESTION_CHARS) : null,
       score,
     });
   }

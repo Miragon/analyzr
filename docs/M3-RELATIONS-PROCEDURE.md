@@ -455,11 +455,16 @@ so. What an agent does differently from `0.3.0`:
 4. **It reads the names of pools without a process** in the facts (`fromPool`, `toPool`) and at its
    partners' events (`partners.pools`), so it opens the XML for their documentation only.
 5. **It reports `unknown-call-target` on a subprocess** only where that says it is described
-   elsewhere and no model has the process; an end that is only empty is no gap, since analyzr asks
-   people about those itself.
+   elsewhere and no model has the process, which it looks up by name with `list_processes` first. A
+   subprocess that is only empty is no gap, since most stand for nothing here, and neither is a task
+   whose pool has no process, since analyzr itself asks people about such pools. A call without a
+   target stays one as in `0.3.0` (§8.9 item 5).
+6. **It sees which pools a task talks to** also where it searches for partners:
+   `find_unlinked_events` lists such a task with `sendsTo` and `receivesFrom`.
 
-Everything about ends the models do state is unchanged, and so are their candidates: the hinted ends
-have a budget of their own (at most 5 of basis `compatible` each, where a stated end gets up to 30).
+Everything about ends the models do state is unchanged, and so are their candidates: a subprocess or
+a task has a budget of its own (at most 5 of basis `compatible`, where a stated end and a call
+without a target get up to 30) and comes last where a claim's bound leaves pairs out.
 
 ## Out of scope
 
