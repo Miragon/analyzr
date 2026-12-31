@@ -1,13 +1,14 @@
 // Endpoint semantics (CONCEPT §2, eval/README.md "Relation types and
 // endpoints") and the landscape index shared by rules, candidates and the
 // baseline.
-import type {
-  EventDef,
-  Fact,
-  ModelFacts,
-  ProjectFacts,
-  Ref,
-  RelationType,
+import {
+  parseRef,
+  type EventDef,
+  type Fact,
+  type ModelFacts,
+  type ProjectFacts,
+  type Ref,
+  type RelationType,
 } from '@analyzr/contracts';
 
 import { compareStrings } from './order.ts';
@@ -106,26 +107,40 @@ export type PoolTalks = ReadonlyMap<Ref, ReadonlyMap<Side, readonly string[]>>;
 
 /** {@link PoolTalks} of a model, or of several, by their message flows. */
 export function poolTalks(facts: Iterable<Fact>): PoolTalks {
-  const out = new Map<Ref, Map<Side, string[]>>();
+  const pools = new Map<Ref, Map<Side, Set<string>>>();
   const add = (ref: Ref | undefined, side: Side, pool: string | undefined): void => {
     if (ref === undefined || pool === undefined) return;
-    const sides = out.get(ref) ?? new Map<Side, string[]>();
-    out.set(ref, sides);
-    const pools = sides.get(side) ?? [];
-    if (!pools.includes(pool)) sides.set(side, [...pools, pool].sort(compareStrings));
+    const sides = pools.get(ref) ?? new Map<Side, Set<string>>();
+    pools.set(ref, sides);
+    const names = sides.get(side) ?? new Set();
+    sides.set(side, names.add(pool));
   };
   for (const { kind, attrs } of facts) {
     if (kind !== 'message_flow') continue;
     add(attrs.sourceRef, 'from', attrs.targetPool);
     add(attrs.targetRef, 'to', attrs.sourcePool);
   }
-  return out;
+  return new Map(
+    [...pools].map(([ref, sides]) => [
+      ref,
+      new Map([...sides].map(([side, names]) => [side, [...names].sort(compareStrings)])),
+    ]),
+  );
 }
 
-/** Whether a pair of these models has an end its model only hints at ({@link inferredRoles}). */
-export function hintedPairs(
-  projectFacts: ProjectFacts,
-): (pair: { type: string; from: string; to: string }) => boolean {
+/** Which ends of a pair their models only hint at ({@link inferredRoles}). */
+export interface HintedPairs {
+  /** Whether one of its ends is such an end. */
+  has(pair: { type: string; from: string; to: string }): boolean;
+  /**
+   * Whether another model than `modelKey` hints at its end while the end in
+   * `modelKey` is stated: that model's claim ranks the pair, for its own end.
+   */
+  others(pair: { type: string; from: string; to: string }, modelKey: string): boolean;
+}
+
+/** {@link HintedPairs} of these models. */
+export function hintedPairs(projectFacts: ProjectFacts): HintedPairs {
   const ends = new Set<string>();
   for (const { facts } of projectFacts.models) {
     const talks = poolTalks(facts);
@@ -135,7 +150,17 @@ export function hintedPairs(
       }
     }
   }
-  return ({ type, from, to }) => ends.has(`${type}|from|${from}`) || ends.has(`${type}|to|${to}`);
+  const at = (type: string, side: Side, ref: string) => ends.has(`${type}|${side}|${ref}`);
+  return {
+    has: ({ type, from, to }) => at(type, 'from', from) || at(type, 'to', to),
+    others({ type, from, to }, modelKey) {
+      const own = (ref: string) => parseRef(ref).modelKey === modelKey;
+      return (
+        (at(type, 'from', from) && !own(from) && !at(type, 'to', to)) ||
+        (at(type, 'to', to) && !own(to) && !at(type, 'from', from))
+      );
+    },
+  };
 }
 
 /** Ref of the process a fact belongs to; `null` for collaboration-level facts. */

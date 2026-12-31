@@ -10,6 +10,7 @@
 // the claim input gives.
 import { parseRef, type Finding, type Ref } from '@analyzr/contracts';
 
+import type { HintedPairs } from './endpoints.ts';
 import { compareStrings } from './order.ts';
 
 /** What one more pair adds to a claim input ({@link claimPairQuota}). */
@@ -119,13 +120,12 @@ export function claimPairItems<T extends TypedEnds>(
  * The order in which a claim's pairs share out its bounds
  * ({@link claimPairQuota}): the relations (blind review 14), then the
  * candidates of ends the models state, then those with an end a model only
- * hints at (`hinted`, `hintedPairs`), which so take no place of a stated
- * end's pair.
+ * hints at (`hintedPairs`), which so take no place of a stated end's pair.
  */
 export const claimPairTier =
-  (hinted: (pair: TypedEnds) => boolean) =>
+  (hinted: Pick<HintedPairs, 'has'>) =>
   (pair: ClaimPair<TypedEnds>): number =>
-    pair.relation ? 0 : hinted(pair) ? 2 : 1;
+    pair.relation ? 0 : hinted.has(pair) ? 2 : 1;
 
 /** The endpoint of `modelKey` whose quota a pair takes: its end in the model, its `from` where both are. */
 export function quotaEndpoint(pair: { from: string; to: string }, modelKey: string): string {
@@ -196,7 +196,9 @@ export function claimPairQuota<T extends { from: string; to: string }>(
   const tiers = new Map<number, Array<{ pair: T; rank: number }>>();
   for (const [rank, pair] of candidates.entries()) {
     const of = tier(pair);
-    tiers.set(of, [...(tiers.get(of) ?? []), { pair, rank }]);
+    const list = tiers.get(of);
+    if (list === undefined) tiers.set(of, [{ pair, rank }]);
+    else list.push({ pair, rank });
   }
   for (const [, pairs] of [...tiers].sort(([a], [b]) => a - b)) if (!full) share(pairs);
   if (kept.size === candidates.length) return { within: [...candidates], beyond: [], bytes };
@@ -216,19 +218,23 @@ function germanCount(n: number): string {
  * ({@link claimPairQuota}; `null` when it leaves none): refs the model's
  * endpoints with pairs beyond the bound ({@link quotaEndpoint}), sorted;
  * the German detail says how many of the model's pairs a claim names, by
- * which bounds, and how many it leaves out.
+ * which bounds, and how many it leaves out. A pair another model hints at
+ * (`hinted`, `hintedPairs`) counts as none left out: that model's claim ranks
+ * it, and says so where it names it neither.
  */
 export function claimBoundFinding(
-  quota: Pick<ClaimPairQuota<{ from: string; to: string }>, 'within' | 'beyond'>,
+  quota: Pick<ClaimPairQuota<ClaimPair<TypedEnds>>, 'within' | 'beyond'>,
   modelKey: string,
   budget: ClaimPairBudget,
+  hinted: Pick<HintedPairs, 'others'>,
 ): Finding | null {
-  if (quota.beyond.length === 0) return null;
-  const refs = [...new Set(quota.beyond.map((p) => quotaEndpoint(p, modelKey)))].sort(
+  const beyond = quota.beyond.filter((p) => p.relation || !hinted.others(p, modelKey));
+  if (beyond.length === 0) return null;
+  const refs = [...new Set(beyond.map((p) => quotaEndpoint(p, modelKey)))].sort(
     compareStrings,
   ) as Ref[];
   const named = quota.within.length;
-  const left = quota.beyond.length;
+  const left = beyond.length;
   return {
     kind: 'claim-bound',
     refs,

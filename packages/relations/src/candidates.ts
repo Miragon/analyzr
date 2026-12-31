@@ -295,6 +295,8 @@ interface Context {
   readonly around?: Map<string, Map<string, Candidate>>;
   /** Per model key, its endpoints with compatible partners left unranked and how many. */
   readonly leftOut: Map<string, { endpoints: number; partners: number }>;
+  /** Per end (`type|side|ref`), the pairs other models' inferred ends have there. */
+  readonly hints: Map<string, Hint[]>;
   readonly lexicalN: number;
   readonly compatibleN: number;
   readonly compatibleInferredN: number;
@@ -628,12 +630,20 @@ function perspectivesOf(ctx: Context, type: LinkType): Endpoint[] {
   return [...from.all, ...to.all, ...inferred.from, ...inferred.to];
 }
 
+/** A `lexical` pair of an inferred end, as {@link hintsAtPartners} ranks it for its partner. */
+interface Hint {
+  self: Endpoint;
+  partner: Endpoint;
+  from: Endpoint;
+  to: Endpoint;
+  sim: Similarity;
+}
+
 /**
  * Ranks the partners of one endpoint and emits its candidates, for its own
- * model's focus. A `lexical` one of an inferred end is also its partner
- * model's: no stated end ranks it (`typePartners`), so a partner uploaded or
- * changed later would have nobody judge it. With `only`, a focus model that
- * is not the endpoint's, just those.
+ * model's focus. The `lexical` ones an inferred end has in another model are
+ * kept for that model as well (`ctx.hints`, {@link hintsAtPartners}); with
+ * `only`, a focus model that is not the endpoint's, just those in it.
  */
 function perspective(
   ctx: Context,
@@ -663,12 +673,38 @@ function perspective(
       emit(ctx, r.from, r.to, fixed.basis, fixed.score, r.sim, owners);
     } else if (lexical < ctx.lexicalN && hasLexicalEvidence(r.sim)) {
       lexical++;
-      if (self.inferred && r.partner.modelKey !== self.modelKey) owners.push(r.partner.modelKey);
-      if (only !== undefined && !owners.includes(only)) continue;
-      emit(ctx, r.from, r.to, 'lexical', r.sim.score, r.sim, owners);
+      const theirs = r.partner.modelKey;
+      if (self.inferred && theirs !== self.modelKey && (only ?? theirs) === theirs) {
+        const at = `${r.partner.type}|${r.partner.side}|${r.partner.ref}`;
+        const hints = ctx.hints.get(at);
+        if (hints === undefined) ctx.hints.set(at, [{ self, ...r }]);
+        else hints.push({ self, ...r });
+      }
+      if (only === undefined) emit(ctx, r.from, r.to, 'lexical', r.sim.score, r.sim, owners);
     } else if (compatible < compatibleN && only === undefined) {
       compatible++;
       emit(ctx, r.from, r.to, 'compatible', r.sim.score, r.sim, owners);
+    }
+  }
+}
+
+/**
+ * Gives each model the pairs other models' inferred ends have in it: no
+ * stated end ranks them (`typePartners`), so a partner uploaded or changed
+ * later would have nobody judge them. As many per end as an end ranks of its
+ * own (`lexicalPerEndpoint`), the best first: many models that hint at one
+ * end would else fill the claim of its model.
+ */
+function hintsAtPartners(ctx: Context): void {
+  for (const hints of ctx.hints.values()) {
+    hints.sort(
+      (a, b) =>
+        b.sim.score - a.sim.score ||
+        b.sim.jaccard - a.sim.jaccard ||
+        compareStrings(a.self.ref, b.self.ref),
+    );
+    for (const { partner, from, to, sim } of hints.slice(0, ctx.lexicalN)) {
+      emit(ctx, from, to, 'lexical', sim.score, sim, [partner.modelKey]);
     }
   }
 }
@@ -701,9 +737,9 @@ function perspective(
  * With `focusModelKey`, the perspectives of that model's endpoints only:
  * its throws, ends and calls towards every other process, and every other
  * process's throws, ends and calls towards its catches, starts and
- * processes; and the lexical matches other models' inferred ends have in it,
- * which no perspective of its own gives. Without it, the union over all
- * endpoints.
+ * processes; and the best lexical matches other models' inferred ends have
+ * in it (`lexicalPerEndpoint` at each of its ends), which no perspective of
+ * its own gives. Without it, the union over all endpoints.
  *
  * Sorted by score descending, then `(type, from, to)`; deterministic.
  *
@@ -765,8 +801,9 @@ export interface CandidatePass extends ProjectCandidates {
  * what each focus model's own call gives of a basis other than `compatible`
  * (the server's summary of the agents' next run, M6 S2b follow-up step 3b):
  * a focus model's candidates are those its own endpoints' perspectives emit
- * (and other models' inferred ends towards it), which the pass computes anyway, so the per-model part costs no call per
- * model. The candidates are those {@link generateCandidates} returns.
+ * (and other models' inferred ends towards it), which the pass computes
+ * anyway, so the per-model part costs no call per model. The candidates are
+ * those {@link generateCandidates} returns.
  *
  * @throws {Error} when `prepared` indexes other facts
  */
@@ -828,6 +865,7 @@ function contextOf(
     ...(focus.byFocus === undefined ? {} : { byFocus: focus.byFocus }),
     ...(focus.around === undefined ? {} : { around: focus.around }),
     leftOut: new Map(),
+    hints: new Map(),
     lexicalN: options?.lexicalPerEndpoint ?? DEFAULT_LEXICAL_PER_ENDPOINT,
     compatibleN: options?.compatiblePerEndpoint ?? DEFAULT_COMPATIBLE_PER_ENDPOINT,
     compatibleInferredN: options?.compatiblePerInferred ?? DEFAULT_COMPATIBLE_PER_INFERRED,
@@ -920,6 +958,8 @@ function run(
       }
     }
   }
+
+  hintsAtPartners(ctx);
 
   return {
     candidates: sortCandidates([...ctx.out.values()]),

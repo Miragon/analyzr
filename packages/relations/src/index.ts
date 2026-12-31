@@ -127,7 +127,14 @@ export {
   poolTalks,
   processRefOf,
 } from './endpoints.ts';
-export type { Endpoint, LandscapeIndex, LinkType, ProcessEntry, Side } from './endpoints.ts';
+export type {
+  Endpoint,
+  HintedPairs,
+  LandscapeIndex,
+  LinkType,
+  ProcessEntry,
+  Side,
+} from './endpoints.ts';
 export {
   JACCARD_WEIGHT,
   LEXICAL_MIN_LEVENSHTEIN,

@@ -93,6 +93,18 @@ describe('poolTalks and inferredRoles', () => {
     for (const id of ['Quiet', 'Joined', 'Open', 'End', 'F1']) expect(roles(id), id).toEqual([]);
   });
 
+  it('read thousands of flows at one task in no time, each pool once and in order', () => {
+    const flows = Array.from({ length: 20_000 }, (_, i) =>
+      flow(`F${i}`, { from: 'Tell', to: `Pool_${i}`, toPool: `Pool ${i % 15_000}` }),
+    );
+    const { facts } = model(SALES, { processes: [{ id: 'P', name: 'Verkauf' }], facts: flows });
+    const began = performance.now();
+    const pools = poolTalks(facts).get(at('Tell'));
+    expect(performance.now() - began).toBeLessThan(2_000);
+    expect(pools?.get('from')).toHaveLength(15_000);
+    expect(pools?.get('from')?.slice(0, 3)).toEqual(['Pool 0', 'Pool 1', 'Pool 10']);
+  });
+
   it('stay apart from the stated ends in the index, which rules read', () => {
     const { endpoints, inferred } = indexLandscape(landscape);
     expect(endpoints.call.from.map((e) => e.ref)).toEqual([at('Open')]);
@@ -192,6 +204,53 @@ describe('the claims of the two models of a pair with an inferred end', () => {
     for (const { modelKey } of landscape.models) {
       expect(generateCandidates(landscape, modelKey), modelKey).toEqual(around.get(modelKey) ?? []);
     }
+  });
+
+  it('name the best few at each of the partner’s ends, however many models hint at it', () => {
+    const HUB = 'zentrale/eingang';
+    const hub = model(HUB, {
+      processes: [{ id: 'P_Eingang', name: 'Eingang' }],
+      facts: [
+        msgCatch('Bill', 'Rechnung eingegangen', { label: 'Rechnung eingegangen' }),
+        task('Post', 'Rechnung melden'),
+        flow('H1', { from: 'Pool', to: 'Post', fromPool: 'Filialen' }),
+      ],
+    });
+    const branches = Array.from({ length: 30 }, (_, i) =>
+      model(`filiale/f${String(i).padStart(2, '0')}`, {
+        processes: [{ id: 'P', name: `Filiale ${i}` }],
+        facts: [
+          task('Tell', i === 29 ? 'Rechnung eingegangen' : 'Rechnung melden'),
+          flow('B1', { from: 'Tell', to: 'Pool', toPool: 'Zentrale' }),
+        ],
+      }),
+    );
+    const all = project(hub, ...branches);
+    const pass = candidatePass(all);
+    const theirs = (pass.around.get(HUB) ?? []).filter((c) => c.basis === 'lexical');
+    const atBill = theirs.filter((c) => c.to === ref(HUB, 'Bill'));
+    expect(atBill).toHaveLength(DEFAULT_LEXICAL_PER_ENDPOINT);
+    expect(atBill[0]?.from).toBe('filiale/f29#Tell');
+    // Each branch still judges its own, and a run for the one model gives the same.
+    for (const { modelKey } of branches) {
+      const own = (pass.around.get(modelKey) ?? []).filter((c) => c.basis === 'lexical');
+      expect(own.map((c) => c.to).sort(), modelKey).toEqual([ref(HUB, 'Bill'), ref(HUB, 'Post')]);
+    }
+    expect(generateCandidates(all, HUB)).toEqual(pass.around.get(HUB));
+  });
+
+  it('are another model’s to rank where it hints at its end of a stated one', () => {
+    const hinted = hintedPairs(landscape);
+    const call = { type: 'call', from: at('Sub'), to: 'finanzen/mahnwesen#P_Mahnwesen' };
+    expect(hinted.has(call)).toBe(true);
+    expect(hinted.others(call, 'finanzen/mahnwesen')).toBe(true);
+    expect(hinted.others(call, SALES)).toBe(false);
+    // Both hint: each ranks it for its own end. Neither does: no question.
+    const both = { type: 'message', from: ref(BILLS, 'Send'), to: at('Hear') };
+    expect(hinted.has(both)).toBe(true);
+    expect([SALES, BILLS].map((key) => hinted.others(both, key))).toEqual([false, false]);
+    const stated = { type: 'message', from: ref(BILLS, 'Out'), to: ref(BILLS, 'Start') };
+    expect([hinted.has(stated), hinted.others(stated, BILLS)]).toEqual([false, false]);
   });
 
   it('share out their bounds over the stated ends first', () => {

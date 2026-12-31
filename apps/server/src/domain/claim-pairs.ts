@@ -115,19 +115,20 @@ export function claimPairs(
       if (own.length === 0 && touching.length === 0) {
         known = NONE;
       } else {
+        hinted ??= hintedPairs(projectFacts);
         const quota = claimPairQuota(
           claimPairItems(own, touching),
           modelKey,
           claimPairCost(indexed(), modelKey),
           budget,
-          claimPairTier((hinted ??= hintedPairs(projectFacts))),
+          claimPairTier(hinted),
         );
         known = {
           within: quota.within.flatMap((p) => (p.candidate === null ? [] : [p.candidate])),
           relations: quota.within.filter((p) => p.relation).map(typed),
           named: quota.within.map(typed),
           beyond: new Set(quota.beyond.map(pairKey)),
-          finding: claimBoundFinding(quota, modelKey, budget),
+          finding: claimBoundFinding(quota, modelKey, budget, hinted),
         };
       }
       memo.set(modelKey, known);
