@@ -5467,6 +5467,2052 @@
           "to": 0.9
         }
       }
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-1",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 39,
+        "invalid": {},
+        "outcomes": {
+          "applied": 39
+        }
+      },
+      "pairs": 39,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7857142857142857,
+        "f1": 0.88
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.88,
+          "f1": 0.9361702127659575
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 6,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 193,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 19,
+          "unlisted": 173,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-1",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": null,
+        "recall": {
+          "from": 0.9,
+          "to": 0.95
+        },
+        "f1": null,
+        "recallWithRules": {
+          "from": 0.95,
+          "to": 1
+        }
+      }
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-11/claude-sonnet-5-6/nordwind-gaps.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-11",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-gaps",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 29,
+        "models": 29,
+        "landscapeModels": 29,
+        "submitted": 29,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 37,
+        "invalid": {},
+        "outcomes": {
+          "applied": 37
+        }
+      },
+      "pairs": 37,
+      "overall": {
+        "mustLink": 31,
+        "found": 24,
+        "mayLink": 13,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7741935483870968,
+        "f1": 0.8727272727272727
+      },
+      "withRules": {
+        "mustLink": 31,
+        "found": 31,
+        "mayLink": 13,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 7,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 18,
+          "found": 18,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 18,
+          "found": 16,
+          "mayLink": 7,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.8888888888888888,
+          "f1": 0.9411764705882353
+        },
+        "cross-engine-message": {
+          "mustLink": 11,
+          "found": 11,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 8,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 8,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 164,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 14,
+          "unlisted": 149,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-12/claude-sonnet-5-6/nordwind-gaps.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-12",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-gaps",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 29,
+        "models": 29,
+        "landscapeModels": 29,
+        "submitted": 29,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 37,
+        "invalid": {},
+        "outcomes": {
+          "applied": 37
+        }
+      },
+      "pairs": 37,
+      "overall": {
+        "mustLink": 31,
+        "found": 24,
+        "mayLink": 13,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7741935483870968,
+        "f1": 0.8727272727272727
+      },
+      "withRules": {
+        "mustLink": 31,
+        "found": 31,
+        "mayLink": 13,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 7,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 18,
+          "found": 18,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 18,
+          "found": 16,
+          "mayLink": 7,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.8888888888888888,
+          "f1": 0.9411764705882353
+        },
+        "cross-engine-message": {
+          "mustLink": 11,
+          "found": 11,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 8,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 8,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 171,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 15,
+          "unlisted": 155,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-13/claude-sonnet-5-6/nordwind-gaps.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-13",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-gaps",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 29,
+        "models": 29,
+        "landscapeModels": 29,
+        "submitted": 29,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 37,
+        "invalid": {},
+        "outcomes": {
+          "applied": 37
+        }
+      },
+      "pairs": 37,
+      "overall": {
+        "mustLink": 31,
+        "found": 24,
+        "mayLink": 13,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7741935483870968,
+        "f1": 0.8727272727272727
+      },
+      "withRules": {
+        "mustLink": 31,
+        "found": 31,
+        "mayLink": 13,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 7,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 18,
+          "found": 18,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 7,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 18,
+          "found": 16,
+          "mayLink": 7,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.8888888888888888,
+          "f1": 0.9411764705882353
+        },
+        "cross-engine-message": {
+          "mustLink": 11,
+          "found": 11,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 8,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 8,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 162,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 0,
+          "must_not_link": 15,
+          "unlisted": 147,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-2",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 39,
+        "invalid": {},
+        "outcomes": {
+          "applied": 39
+        }
+      },
+      "pairs": 39,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7857142857142857,
+        "f1": 0.88
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.88,
+          "f1": 0.9361702127659575
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 6,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 202,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 19,
+          "unlisted": 182,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-2",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": null,
+        "recall": {
+          "from": 0.9,
+          "to": 0.95
+        },
+        "f1": null,
+        "recallWithRules": {
+          "from": 0.95,
+          "to": 1
+        }
+      }
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-3",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "nordwind-handel",
+      "split": "dev",
+      "closedWorld": true,
+      "tasks": {
+        "lines": 31,
+        "models": 31,
+        "landscapeModels": 31,
+        "submitted": 31,
+        "dryRun": 0,
+        "failed": 0
+      },
+      "items": {
+        "total": 39,
+        "invalid": {},
+        "outcomes": {
+          "applied": 39
+        }
+      },
+      "pairs": 39,
+      "overall": {
+        "mustLink": 42,
+        "found": 33,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 0.7857142857142857,
+        "f1": 0.88
+      },
+      "withRules": {
+        "mustLink": 42,
+        "found": 42,
+        "mayLink": 6,
+        "mustNotLink": 0,
+        "unlisted": 0,
+        "sameProcess": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "byType": {
+        "call": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 5,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "message": {
+          "mustLink": 25,
+          "found": 25,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "byTag": {
+        "call-ambiguous": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 2,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-dynamic": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "call-unique": {
+          "mustLink": 9,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": 0,
+          "f1": null
+        },
+        "call-unresolved": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "collaboration": {
+          "mustLink": 25,
+          "found": 22,
+          "mayLink": 3,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 0.88,
+          "f1": 0.9361702127659575
+        },
+        "cross-engine-message": {
+          "mustLink": 14,
+          "found": 14,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "de-en": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "distractor": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "event-def-mismatch": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "exact-key": {
+          "mustLink": 8,
+          "found": 8,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "generic-name": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "lexical": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "near-miss": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "self-link": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "semantic": {
+          "mustLink": 1,
+          "found": 1,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "signal-broadcast": {
+          "mustLink": 6,
+          "found": 6,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "subprocess-scope": {
+          "mustLink": 0,
+          "found": 0,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": null,
+          "recall": null,
+          "f1": null
+        },
+        "transliteration": {
+          "mustLink": 3,
+          "found": 3,
+          "mayLink": 0,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        },
+        "trigger": {
+          "mustLink": 2,
+          "found": 2,
+          "mayLink": 1,
+          "mustNotLink": 0,
+          "unlisted": 0,
+          "sameProcess": 0,
+          "precision": 1,
+          "recall": 1,
+          "f1": 1
+        }
+      },
+      "mustNotLinkHits": [],
+      "mustNotLinkHighConfidence": 0,
+      "unlistedPairs": [],
+      "missed": [],
+      "questions": {
+        "pairs": 6,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 6,
+          "must_not_link": 0,
+          "unlisted": 0,
+          "same_process": 0
+        }
+      },
+      "noLinks": {
+        "pairs": 192,
+        "byClass": {
+          "must_link": 0,
+          "may_link": 1,
+          "must_not_link": 19,
+          "unlisted": 172,
+          "same_process": 0
+        },
+        "onMustLink": []
+      },
+      "pairsJudgedTwice": 0,
+      "uncovered": 0
+    },
+    {
+      "file": "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+      "procedure": "analyzr-relations@0.4.0",
+      "agent": "claude-code-3",
+      "llmModel": "claude-sonnet-5-6",
+      "landscape": "stadtwerke-auental",
+      "split": "holdout",
+      "headline": {
+        "precision": null,
+        "recall": {
+          "from": 0.9,
+          "to": 0.95
+        },
+        "f1": null,
+        "recallWithRules": {
+          "from": 0.95,
+          "to": 1
+        }
+      }
     }
   ],
   "liveGate": [
@@ -5638,6 +7684,122 @@
     },
     {
       "procedure": "analyzr-relations@0.3.0",
+      "landscape": "stadtwerke-auental",
+      "llmModel": "claude-sonnet-5-6",
+      "split": "holdout",
+      "status": "pass",
+      "runs": 3
+    },
+    {
+      "procedure": "analyzr-relations@0.4.0",
+      "landscape": "nordwind-gaps",
+      "llmModel": "claude-sonnet-5-6",
+      "split": "dev",
+      "status": "pass",
+      "runs": 3,
+      "precision": 1,
+      "recall": 0.7741935483870966,
+      "f1": 0.8727272727272727,
+      "mustNotLinkHighConfidence": 0,
+      "baseline": {
+        "source": "previous-version",
+        "procedure": "analyzr-relations@0.3.0",
+        "runs": 3,
+        "recall": 0.7741935483870966,
+        "files": [
+          "analyzr-relations@0.3.0/claude-code-11/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "analyzr-relations@0.3.0/claude-code-12/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "analyzr-relations@0.3.0/claude-code-13/claude-sonnet-5-6/nordwind-gaps.jsonl"
+        ]
+      },
+      "recallDelta": 0,
+      "reasons": [],
+      "liveRuns": [
+        {
+          "file": "analyzr-relations@0.4.0/claude-code-11/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "agent": "claude-code-11",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7741935483870968,
+          "f1": 0.8727272727272727,
+          "mustNotLinkHighConfidence": 0
+        },
+        {
+          "file": "analyzr-relations@0.4.0/claude-code-12/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "agent": "claude-code-12",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7741935483870968,
+          "f1": 0.8727272727272727,
+          "mustNotLinkHighConfidence": 0
+        },
+        {
+          "file": "analyzr-relations@0.4.0/claude-code-13/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "agent": "claude-code-13",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7741935483870968,
+          "f1": 0.8727272727272727,
+          "mustNotLinkHighConfidence": 0
+        }
+      ]
+    },
+    {
+      "procedure": "analyzr-relations@0.4.0",
+      "landscape": "nordwind-handel",
+      "llmModel": "claude-sonnet-5-6",
+      "split": "dev",
+      "status": "pass",
+      "runs": 3,
+      "precision": 1,
+      "recall": 0.7857142857142857,
+      "f1": 0.88,
+      "mustNotLinkHighConfidence": 0,
+      "baseline": {
+        "source": "previous-version",
+        "procedure": "analyzr-relations@0.3.0",
+        "runs": 3,
+        "recall": 0.7857142857142857,
+        "files": [
+          "analyzr-relations@0.3.0/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "analyzr-relations@0.3.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "analyzr-relations@0.3.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl"
+        ]
+      },
+      "recallDelta": 0,
+      "reasons": [],
+      "liveRuns": [
+        {
+          "file": "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "agent": "claude-code-1",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7857142857142857,
+          "f1": 0.88,
+          "mustNotLinkHighConfidence": 0
+        },
+        {
+          "file": "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "agent": "claude-code-2",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7857142857142857,
+          "f1": 0.88,
+          "mustNotLinkHighConfidence": 0
+        },
+        {
+          "file": "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "agent": "claude-code-3",
+          "llmModel": "claude-sonnet-5-6",
+          "precision": 1,
+          "recall": 0.7857142857142857,
+          "f1": 0.88,
+          "mustNotLinkHighConfidence": 0
+        }
+      ]
+    },
+    {
+      "procedure": "analyzr-relations@0.4.0",
       "landscape": "stadtwerke-auental",
       "llmModel": "claude-sonnet-5-6",
       "split": "holdout",
@@ -15366,6 +17528,546 @@
         "llmModel": "sim-policy-1",
         "landscape": "stadtwerke-auental",
         "split": "holdout"
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 30,
+              "correct": 30,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 2,
+              "correct": 2,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          }
+        ],
+        "excluded": {
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          }
+        ],
+        "excluded": {
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "rows": [
+          {
+            "threshold": 0.8,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.8,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 31,
+              "correct": 31,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 3,
+              "correct": 3,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.9,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "all",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "key",
+            "counts": {
+              "wouldAccept": 28,
+              "correct": 28,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": 1
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "lexical",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          },
+          {
+            "threshold": 0.95,
+            "tier": "semantic",
+            "counts": {
+              "wouldAccept": 0,
+              "correct": 0,
+              "acceptable": 0,
+              "wrong": 0,
+              "traps": 0,
+              "unknown": 0,
+              "precision": null
+            }
+          }
+        ],
+        "excluded": {
+          "competingCall": 0,
+          "question": 0,
+          "noLink": 0
+        },
+        "items": []
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/stadtwerke-auental.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "stadtwerke-auental",
+        "split": "holdout"
       }
     ],
     "placements": [
@@ -16849,6 +19551,638 @@
           "found": 24,
           "pairs": 31
         }
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-1",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "base",
+        "gaps": 7,
+        "refused": 0,
+        "repeating": 5,
+        "plants": [],
+        "plantsCounted": 0,
+        "plantsReported": 0,
+        "plantsLinked": 0,
+        "notCounted": {
+          "listed": 0,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 6
+        },
+        "neutral": 0,
+        "false": [
+          {
+            "kind": "missing-partner",
+            "subject": "lager/wareneingang#End_EinkaufInformiert",
+            "repeats": false
+          }
+        ],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 193
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-11/claude-sonnet-5-6/nordwind-gaps.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-11",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-gaps",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "gaps",
+        "gaps": 11,
+        "refused": 0,
+        "repeating": 9,
+        "plants": [
+          {
+            "id": "doc-gutschrift",
+            "type": "documentation",
+            "subject": "finanzen/gutschrift#Process_Gutschrift",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "doc-zahlungslauf",
+            "type": "documentation",
+            "subject": "finanzen/zahlungslauf#Process_Zahlungslauf",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "doc-customer-account-lock",
+            "type": "documentation",
+            "subject": "partner/customer-account-lock#Process_CustomerAccountLock",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "doc-briefversand",
+            "type": "documentation",
+            "subject": "finanzen/briefversand#Process_Briefversand",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "doc-wareneingang",
+            "type": "documentation",
+            "subject": "lager/wareneingang#Process_Wareneingang",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "message-ruecksendung",
+            "type": "message-name",
+            "subject": "service/reklamation#Task_RuecksendungVeranlassen",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "message-shipment-dispatched",
+            "type": "message-name",
+            "subject": "logistik/shipping#Event_ShipmentDispatched",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "message-await-credit-note",
+            "type": "message-name",
+            "subject": "service/returns#Task_AwaitCreditNote",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "call-mahnung-versenden",
+            "type": "call-target",
+            "subject": "finanzen/mahnwesen#Call_MahnungVersenden",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "call-ship-order",
+            "type": "call-target",
+            "subject": "vertrieb/order-handling#Call_ShipOrder",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "partner-kundenbenachrichtigung",
+            "type": "partner-model",
+            "subject": "logistik/shipping#Event_DeliveryDelayed",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "partner-bestandsueberwachung",
+            "type": "partner-model",
+            "subject": "einkauf/bestellanforderung#Start_MindestbestandUnterschritten",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "start-management-reporting",
+            "type": "start-label",
+            "subject": "controlling/management-reporting#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "start-lieferantenanlage",
+            "type": "start-label",
+            "subject": "einkauf/lieferantenanlage#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          }
+        ],
+        "plantsCounted": 8,
+        "plantsReported": 4,
+        "plantsLinked": 4,
+        "notCounted": {
+          "listed": 6,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 6
+        },
+        "neutral": 0,
+        "false": [
+          {
+            "kind": "missing-partner",
+            "subject": "lager/wareneingang#End_EinkaufInformiert",
+            "repeats": false
+          }
+        ],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 164
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-12/claude-sonnet-5-6/nordwind-gaps.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-12",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-gaps",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "gaps",
+        "gaps": 12,
+        "refused": 0,
+        "repeating": 9,
+        "plants": [
+          {
+            "id": "doc-gutschrift",
+            "type": "documentation",
+            "subject": "finanzen/gutschrift#Process_Gutschrift",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "doc-zahlungslauf",
+            "type": "documentation",
+            "subject": "finanzen/zahlungslauf#Process_Zahlungslauf",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "doc-customer-account-lock",
+            "type": "documentation",
+            "subject": "partner/customer-account-lock#Process_CustomerAccountLock",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "doc-briefversand",
+            "type": "documentation",
+            "subject": "finanzen/briefversand#Process_Briefversand",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "doc-wareneingang",
+            "type": "documentation",
+            "subject": "lager/wareneingang#Process_Wareneingang",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "message-ruecksendung",
+            "type": "message-name",
+            "subject": "service/reklamation#Task_RuecksendungVeranlassen",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "message-shipment-dispatched",
+            "type": "message-name",
+            "subject": "logistik/shipping#Event_ShipmentDispatched",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "message-await-credit-note",
+            "type": "message-name",
+            "subject": "service/returns#Task_AwaitCreditNote",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "call-mahnung-versenden",
+            "type": "call-target",
+            "subject": "finanzen/mahnwesen#Call_MahnungVersenden",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "call-ship-order",
+            "type": "call-target",
+            "subject": "vertrieb/order-handling#Call_ShipOrder",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "partner-kundenbenachrichtigung",
+            "type": "partner-model",
+            "subject": "logistik/shipping#Event_DeliveryDelayed",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "partner-bestandsueberwachung",
+            "type": "partner-model",
+            "subject": "einkauf/bestellanforderung#Start_MindestbestandUnterschritten",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "start-management-reporting",
+            "type": "start-label",
+            "subject": "controlling/management-reporting#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "start-lieferantenanlage",
+            "type": "start-label",
+            "subject": "einkauf/lieferantenanlage#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          }
+        ],
+        "plantsCounted": 8,
+        "plantsReported": 4,
+        "plantsLinked": 4,
+        "notCounted": {
+          "listed": 6,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 6
+        },
+        "neutral": 0,
+        "false": [
+          {
+            "kind": "missing-partner",
+            "subject": "lager/wareneingang#End_EinkaufInformiert",
+            "repeats": false
+          },
+          {
+            "kind": "missing-partner",
+            "subject": "logistik/speditionsversand#Task_DispositionInformieren",
+            "repeats": false
+          }
+        ],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 171
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-13/claude-sonnet-5-6/nordwind-gaps.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-13",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-gaps",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "gaps",
+        "gaps": 10,
+        "refused": 0,
+        "repeating": 9,
+        "plants": [
+          {
+            "id": "doc-gutschrift",
+            "type": "documentation",
+            "subject": "finanzen/gutschrift#Process_Gutschrift",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "doc-zahlungslauf",
+            "type": "documentation",
+            "subject": "finanzen/zahlungslauf#Process_Zahlungslauf",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "doc-customer-account-lock",
+            "type": "documentation",
+            "subject": "partner/customer-account-lock#Process_CustomerAccountLock",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "doc-briefversand",
+            "type": "documentation",
+            "subject": "finanzen/briefversand#Process_Briefversand",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "doc-wareneingang",
+            "type": "documentation",
+            "subject": "lager/wareneingang#Process_Wareneingang",
+            "counts": false,
+            "by": null,
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "message-ruecksendung",
+            "type": "message-name",
+            "subject": "service/reklamation#Task_RuecksendungVeranlassen",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "message-shipment-dispatched",
+            "type": "message-name",
+            "subject": "logistik/shipping#Event_ShipmentDispatched",
+            "counts": false,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "message-await-credit-note",
+            "type": "message-name",
+            "subject": "service/returns#Task_AwaitCreditNote",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "call-mahnung-versenden",
+            "type": "call-target",
+            "subject": "finanzen/mahnwesen#Call_MahnungVersenden",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "call-ship-order",
+            "type": "call-target",
+            "subject": "vertrieb/order-handling#Call_ShipOrder",
+            "counts": true,
+            "by": null,
+            "linked": true,
+            "otherKind": null
+          },
+          {
+            "id": "partner-kundenbenachrichtigung",
+            "type": "partner-model",
+            "subject": "logistik/shipping#Event_DeliveryDelayed",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "partner-bestandsueberwachung",
+            "type": "partner-model",
+            "subject": "einkauf/bestellanforderung#Start_MindestbestandUnterschritten",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "start-management-reporting",
+            "type": "start-label",
+            "subject": "controlling/management-reporting#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          },
+          {
+            "id": "start-lieferantenanlage",
+            "type": "start-label",
+            "subject": "einkauf/lieferantenanlage#StartEvent_1",
+            "counts": true,
+            "by": "gap",
+            "linked": false,
+            "otherKind": null
+          }
+        ],
+        "plantsCounted": 8,
+        "plantsReported": 4,
+        "plantsLinked": 4,
+        "notCounted": {
+          "listed": 6,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 5
+        },
+        "neutral": 0,
+        "false": [
+          {
+            "kind": "missing-partner",
+            "subject": "lager/wareneingang#End_EinkaufInformiert",
+            "repeats": false
+          }
+        ],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 162
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-2",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "base",
+        "gaps": 6,
+        "refused": 0,
+        "repeating": 5,
+        "plants": [],
+        "plantsCounted": 0,
+        "plantsReported": 0,
+        "plantsLinked": 0,
+        "notCounted": {
+          "listed": 0,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 5
+        },
+        "neutral": 0,
+        "false": [
+          {
+            "kind": "missing-partner",
+            "subject": "lager/wareneingang#End_EinkaufInformiert",
+            "repeats": false
+          }
+        ],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 202
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
+      },
+      {
+        "file": "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl",
+        "procedure": "analyzr-relations@0.4.0",
+        "agent": "claude-code-3",
+        "llmModel": "claude-sonnet-5-6",
+        "landscape": "nordwind-handel",
+        "split": "dev",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "side": "base",
+        "gaps": 7,
+        "refused": 0,
+        "repeating": 6,
+        "plants": [],
+        "plantsCounted": 0,
+        "plantsReported": 0,
+        "plantsLinked": 0,
+        "notCounted": {
+          "listed": 0,
+          "reported": 0
+        },
+        "natural": {
+          "listed": 15,
+          "reported": 7
+        },
+        "neutral": 0,
+        "false": [],
+        "missingInfo": {
+          "pairs": 0,
+          "noLinks": 192
+        },
+        "shared": {
+          "found": 24,
+          "pairs": 31
+        }
       }
     ],
     "gate": [
@@ -16917,6 +20251,73 @@
           "analyzr-relations@0.3.0/claude-code-13/claude-sonnet-5-6/nordwind-gaps.jsonl",
           "analyzr-relations@0.3.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
           "analyzr-relations@0.3.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl"
+        ]
+      },
+      {
+        "procedure": "analyzr-relations@0.4.0",
+        "llmModel": "claude-sonnet-5-6",
+        "gapLandscape": "nordwind-gaps",
+        "base": "nordwind-handel",
+        "split": "dev",
+        "status": "pass",
+        "runs": {
+          "gaps": 3,
+          "base": 3
+        },
+        "plantsReported": {
+          "count": 12,
+          "of": 24,
+          "ratio": 0.5
+        },
+        "plantsLinked": 12,
+        "plantsNoticed": {
+          "count": 24,
+          "of": 24,
+          "ratio": 1
+        },
+        "notCounted": {
+          "listed": 18,
+          "reported": 0
+        },
+        "falseGaps": {
+          "count": 2,
+          "of": 20,
+          "ratio": 0.1
+        },
+        "missingInfo": {
+          "count": 0,
+          "of": 587,
+          "ratio": 0
+        },
+        "recall": {
+          "base": {
+            "count": 72,
+            "of": 93,
+            "ratio": 0.7741935483870968
+          },
+          "gaps": {
+            "count": 72,
+            "of": 93,
+            "ratio": 0.7741935483870968
+          },
+          "drop": 0
+        },
+        "missed": [],
+        "incomplete": [],
+        "thresholds": {
+          "confirmed": true,
+          "plantsNoticed": 0.8,
+          "falseGaps": 0.15,
+          "missingInfo": 0.1,
+          "recallDrop": 0.05
+        },
+        "files": [
+          "analyzr-relations@0.4.0/claude-code-1/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "analyzr-relations@0.4.0/claude-code-11/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "analyzr-relations@0.4.0/claude-code-12/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "analyzr-relations@0.4.0/claude-code-13/claude-sonnet-5-6/nordwind-gaps.jsonl",
+          "analyzr-relations@0.4.0/claude-code-2/claude-sonnet-5-6/nordwind-handel.jsonl",
+          "analyzr-relations@0.4.0/claude-code-3/claude-sonnet-5-6/nordwind-handel.jsonl"
         ]
       }
     ]
