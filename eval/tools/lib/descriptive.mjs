@@ -522,9 +522,13 @@ function idPrefix(type) {
   return name;
 }
 
-/** The new id of an element: a hash of its old one, so equal ids stay equal and the output deterministic. */
-export function neutralId(type, id) {
-  const digest = createHash('sha256').update(id).digest('hex').slice(0, 14);
+/**
+ * The new id of an element: a hash of its ref, so the output is deterministic
+ * and no two models share one (the corpus gives both ends of some links the
+ * same id).
+ */
+export function neutralId(type, modelKey, id) {
+  const digest = createHash('sha256').update(`${modelKey}#${id}`).digest('hex').slice(0, 14);
   return `${idPrefix(type)}_${BigInt(`0x${digest}`).toString(36).padStart(7, '0').slice(-7)}`;
 }
 
@@ -547,23 +551,24 @@ export function renameInText(text, ids) {
 }
 
 /** Every id of a model with the neutral one that takes its place ({@link neutralId}). */
-export async function neutralIds(xml) {
+export async function neutralIds(modelKey, xml) {
   const { rootElement } = await new BpmnModdle().fromXML(xml);
   return new Map(
     allElements(rootElement)
       .filter((el) => typeof el.id === 'string')
-      .map((el) => [el.id, neutralId(el.$type, el.id)]),
+      .map((el) => [el.id, neutralId(el.$type, modelKey, el.id)]),
   );
 }
 
 /**
  * A model with the ids of `ids` ({@link neutralIds}) in place of its own;
  * references follow, since bpmn-moddle holds the elements themselves. Its
- * documentations name the new ids too, of any model (`all`).
+ * documentations name the new ids too, of any model (`all`), or are left out.
  */
-export async function renameIds(xml, ids, all) {
+export async function renameIds(xml, ids, all, { docs = true } = {}) {
   const moddle = new BpmnModdle();
   const { rootElement } = await moddle.fromXML(xml);
+  if (!docs) stripDocumentation(rootElement);
   for (const el of allElements(rootElement)) {
     if (typeof el.id === 'string') el.id = ids.get(el.id);
     if (el.$type === 'bpmn:Documentation' && typeof el.text === 'string') el.text = renameInText(el.text, all);

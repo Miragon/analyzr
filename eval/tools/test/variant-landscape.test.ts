@@ -34,14 +34,15 @@ before(async () => {
 });
 after(() => rm(dir, { recursive: true, force: true }));
 
-test('the ids are bpmn-js ones, the same for the same id', () => {
-  assert.match(neutralId('bpmn:SubProcess', 'Call_Mahnwesen'), /^Activity_[0-9a-z]{7}$/);
-  assert.match(neutralId('bpmn:StartEvent', 'Start_X'), /^Event_/);
-  assert.match(neutralId('bpmn:ExclusiveGateway', 'X'), /^Gateway_/);
-  assert.match(neutralId('bpmn:MessageFlow', 'X'), /^Flow_/);
-  assert.match(neutralId('bpmn:Process', 'Process_Mahnwesen'), /^Process_/);
-  assert.equal(neutralId('bpmn:Process', 'X'), neutralId('bpmn:Process', 'X'));
-  assert.notEqual(neutralId('bpmn:Process', 'X'), neutralId('bpmn:Process', 'Y'));
+test('the ids are bpmn-js ones, the same for the same ref', () => {
+  assert.match(neutralId('bpmn:SubProcess', 'a/b', 'Call_Mahnwesen'), /^Activity_[0-9a-z]{7}$/);
+  assert.match(neutralId('bpmn:StartEvent', 'a/b', 'Start_X'), /^Event_/);
+  assert.match(neutralId('bpmn:ExclusiveGateway', 'a/b', 'X'), /^Gateway_/);
+  assert.match(neutralId('bpmn:MessageFlow', 'a/b', 'X'), /^Flow_/);
+  assert.match(neutralId('bpmn:Process', 'a/b', 'Process_Mahnwesen'), /^Process_/);
+  assert.equal(neutralId('bpmn:Process', 'a/b', 'X'), neutralId('bpmn:Process', 'a/b', 'X'));
+  assert.notEqual(neutralId('bpmn:Process', 'a/b', 'X'), neutralId('bpmn:Process', 'a/b', 'Y'));
+  assert.notEqual(neutralId('bpmn:Process', 'a/b', 'X'), neutralId('bpmn:Process', 'a/c', 'X'));
 });
 
 test('a documentation names the new ids, as words only', () => {
@@ -70,6 +71,9 @@ test('no model names an element as the corpus does, and nothing else changes', a
     facts.models.map((m) => [m.modelKey, m.facts.map((f) => `${f.kind} ${f.label ?? ''} ${f.fingerprint}`).sort()]);
   assert.deepEqual(shapeOf(run.facts), shapeOf(before.projectFacts));
   assert.equal(run.expected.relations.length, loaded.expected.relations.length);
+  // No id stands in two models: it would tell which elements belong together.
+  const ids = run.facts.models.flatMap((m) => [...new Set(m.facts.map((f) => f.elementId))]);
+  assert.equal(new Set(ids).size, ids.length);
   // Every pair of expected.yaml has its ends in the models.
   const refs = new Set(run.facts.models.flatMap((m) => m.facts.map((f) => f.ref)));
   assert.deepEqual(run.expected.relations.flatMap((r) => [r.from, r.to]).filter((r) => !refs.has(r)), []);
@@ -85,6 +89,16 @@ test('a part leaves out every third model and the pairs that end there, and no n
   const left = new Set(models.map((f) => f.slice('models/'.length, -'.bpmn'.length)));
   assert.ok(relations.length > 0 && relations.length < run.expected.relations.length);
   assert.ok(relations.every((r) => [r.from, r.to].every((ref) => left.has(ref.slice(0, ref.indexOf('#'))))));
+});
+
+test('without documentation nothing else changes', async () => {
+  const bare = await variantLandscape(NORDWIND, 'own-words', { docs: false });
+  assert.equal(bare.name, 'nordwind-handel-own-words-no-docs');
+  assert.equal(bare.files.get('expected.yaml'), files.get('expected.yaml'));
+  const models = [...files.keys()].filter((f) => f.endsWith('.bpmn'));
+  const lines = (text = '') => text.split('\n').filter((l) => !l.includes('<bpmn:documentation>')).length;
+  assert.ok(models.every((f) => !bare.files.get(f)?.includes('bpmn:documentation')));
+  assert.ok(models.some((f) => lines(files.get(f)) === lines(bare.files.get(f)) && files.get(f) !== bare.files.get(f)));
 });
 
 test('no variant names the call targets, and no holdout leaves the corpus', async () => {
