@@ -231,17 +231,32 @@ export interface NewRevision extends Omit<RevisionRecord, 'createdAt'> {
   messageFlows: MessageFlowInfo[];
   /** As {@link Extracted.emptyBoxes}. */
   emptyBoxes: EmptyBox[] | null;
+  /**
+   * The hash of these facts ({@link AnalysisPort.factsHash}). `factsHash` is
+   * the one judgements on them name: the same, unless the model had these
+   * facts under another one ({@link RevisionRepo.formerHashes}). `null`:
+   * stored facts that lack what the boxes say, which nobody has read yet.
+   */
+  boxedFactsHash: string | null;
   /** The extractor's warnings for these bytes, as stored (M6 S2a: messages cut, `[]` for none). */
   extractWarnings: ExtractWarning[];
 }
 
-/** A revision to read for its empty boxes. */
+/** A revision whose facts lack what its empty boxes say. */
 export interface UnreadBoxes {
   projectId: ProjectId;
   modelId: ModelId;
   modelKey: string;
   revisionId: RevisionId;
+  /** Its boxes, where the version that stored it read them; `null`: its bytes say. */
+  boxes: EmptyBox[] | null;
 }
+
+/**
+ * Per model, the `facts_hash` its revisions have for facts that hash to
+ * another value today ({@link RevisionRepo.formerHashes}).
+ */
+export type FormerHashes = ReadonlyMap<ModelId, ReadonlyMap<string, string>>;
 
 /** Facts of one revision, as stored. */
 export interface RevisionFactsRecord {
@@ -849,36 +864,36 @@ export interface RevisionRepo {
     id: RevisionId,
   ): Promise<RevisionFactsRecord | null>;
   /**
-   * The revisions of all projects the server works with that were stored
-   * before it read their empty boxes (M6 §3.12): the heads of live models
-   * and, for an amended head, its uploaded revision. By project and model key.
+   * The revisions of all projects the server works with whose facts lack
+   * what their empty boxes say (M6 §3.12): the heads of live models and, for
+   * an amended head, its uploaded revision. By project and model key.
    */
   unreadBoxes(): Promise<UnreadBoxes[]>;
   /**
-   * Stores the empty boxes read from a revision's bytes, for every revision
-   * of its model with these bytes that has none: a withdrawal of the last
-   * amendment since then has made another head of the uploaded bytes. `false`
-   * where all have some already. With {@link setBoxFacts} the one write to a
-   * stored revision: it adds what the bytes say.
+   * Adds to a stored revision what its bytes say of its empty boxes, the one
+   * write to a stored revision: the boxes, and its facts with them
+   * (`AnalysisPort.withEmptyBoxes`: new `subprocess` facts, and the
+   * attributes of its message flows; any other fact stays as it is), whose
+   * hash is `boxedFactsHash`. Its `facts_hash` stays, and with it everything
+   * that rests on these facts. For every revision of its model with these
+   * bytes and the facts it had: a withdrawal of the last amendment since
+   * then has made another head of the uploaded bytes. `false` where none
+   * lacks them any more.
    */
-  setEmptyBoxes(
+  addBoxes(
     projectId: ProjectId,
     id: RevisionId,
-    emptyBoxes: readonly EmptyBox[],
+    boxes: readonly EmptyBox[],
+    facts: readonly Fact[],
+    boxedFactsHash: string,
   ): Promise<boolean>;
   /**
-   * Stores the facts of a revision with what its boxes add
-   * (`AnalysisPort.withEmptyBoxes`) and their `facts_hash`, for every
-   * revision of its model with these bytes and the facts it had: new
-   * `subprocess` facts, and the attributes of its message flows. Any other
-   * fact stays as it is.
+   * The hashes of facts the project's models (or one) had before the server
+   * added their boxes ({@link addBoxes}): a head with the very facts of such
+   * a revision keeps the revision's `facts_hash`, so a change of the layout
+   * alone, or a withdrawn amendment, is still none of the facts.
    */
-  setBoxFacts(
-    projectId: ProjectId,
-    id: RevisionId,
-    facts: readonly Fact[],
-    factsHash: string,
-  ): Promise<void>;
+  formerHashes(projectId: ProjectId, modelId?: ModelId): Promise<FormerHashes>;
   maxRev(projectId: ProjectId, modelId: ModelId): Promise<number>;
   /**
    * The `content_hash` of every amended revision of the model (`source.kind`

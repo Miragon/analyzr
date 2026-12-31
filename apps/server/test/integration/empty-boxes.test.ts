@@ -10,7 +10,9 @@ import type {
   AgentScope,
   AmendModelResult,
   ClaimInput,
+  DeclaredProcedure,
   EmptyBox,
+  ImportResult,
   Model,
   ModelId,
   OpenQuestion,
@@ -19,9 +21,12 @@ import type {
   OpenQuestionPage,
   ProjectId,
   PutModelResult,
+  RelationPage,
   RevisionFacts,
   RevisionId,
   RevisionPage,
+  SubmitAnalysisInput,
+  ValueChainFindingList,
 } from '@analyzr/contracts';
 import { NO_PROCESS_LABEL } from '@analyzr/contracts';
 import { isDeepStrictEqual } from 'node:util';
@@ -29,13 +34,22 @@ import { isDeepStrictEqual } from 'node:util';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { libraryAnalysis } from '../../src/analysis.ts';
+import { candidateReads, libraryAnalysis } from '../../src/analysis.ts';
 import { createStore } from '../../src/db/store.ts';
+import type { UnlinkedEvent } from '../../src/domain/use-cases/landscape.ts';
 import { startTestApp, type TestApp } from '../support/app.ts';
 import { createTestDatabase, type TestDatabase } from '../support/db.ts';
+import { chain, chainPath } from '../support/value-chain.ts';
 import { mcpCaller } from '../support/mcp.ts';
 import { C7, DEFS } from '../support/open-questions-synthetic.ts';
-import { asAgent, claim, item, submission, submit } from '../support/pipeline.ts';
+import {
+  asAgent,
+  claim,
+  item,
+  RELATIONS_PROCEDURE,
+  submission,
+  submit,
+} from '../support/pipeline.ts';
 
 const SALES = 'vertrieb/verkauf';
 const DUNNING = 'finanzen/mahnwesen';
@@ -95,12 +109,19 @@ const TRIGGER = {
 } as const;
 /** What a claim offers for the subprocess: the process of its name. */
 const STANDS_FOR = ['call', SUB, `${DUNNING}#Process_Mahnwesen`, 'lexical', 1];
+const PAIR_OF_SUB = { type: 'call', from: SUB, to: `${DUNNING}#Process_Mahnwesen` } as const;
 const SCOPES: AgentScope[] = ['analyzr:read', 'analyzr:propose'];
 const NAMELESS = 'Pool in „Vertrieb“';
 const NAMED = 'Pool „Kunde“ in „Vertrieb“';
 
 let database: TestDatabase;
 let t: TestApp;
+/** The server's start after an update, on the same database: it keeps no candidate pass. */
+const restarted = (expectedProcedure?: () => DeclaredProcedure): TestApp =>
+  startTestApp(database, {
+    analysis: { ...libraryAnalysis, ...candidateReads() },
+    ...(expectedProcedure ? { expectedProcedure } : {}),
+  });
 /** Model keys the library refuses, as a file the limits of a later version would. */
 const refused = new Set<string>();
 /** Times the server has no room for a model's file yet, by model key. */
@@ -136,8 +157,9 @@ beforeEach(async () => {
   busy.clear();
   meanwhile.clear();
   // Every test starts with nothing left to read of the ones before.
-  await database.db.execute(sql`UPDATE model_revision SET empty_boxes = '[]'
-    WHERE empty_boxes IS NULL`);
+  await database.db.execute(sql`UPDATE model_revision SET boxed_facts_hash = facts_hash
+    WHERE boxed_facts_hash IS NULL`);
+  await database.db.execute(sql`DELETE FROM pending_start_step`);
 });
 
 afterAll(async () => {
@@ -162,14 +184,18 @@ async function project(key: string): Promise<Model> {
   return put(key, SALES, sales());
 }
 
-/** What the version before left: revisions nobody read for their boxes, whose facts know none. */
-async function asStoredBefore(...keys: string[]): Promise<void> {
-  for (const key of keys) {
+/**
+ * What an older version left: revisions whose facts know no box; the version
+ * before knew the boxes themselves (`boxes`), earlier ones not even those.
+ */
+async function asStoredBefore(keys: string | string[], boxes?: 'boxes'): Promise<void> {
+  for (const key of [keys].flat()) {
     const { rows: revisions } = await database.db.execute<{
       project: ProjectId;
       model: ModelId;
       id: RevisionId;
-    }>(sql`UPDATE model_revision SET empty_boxes = NULL
+    }>(sql`UPDATE model_revision SET boxed_facts_hash = NULL,
+        empty_boxes = CASE WHEN ${boxes === 'boxes'} THEN empty_boxes END
       WHERE project_id = (SELECT id FROM project WHERE key = ${key})
       RETURNING project_id AS project, model_id AS model, id`);
     await database.db.execute(sql`DELETE FROM fact WHERE kind = 'subprocess'
@@ -183,6 +209,8 @@ async function asStoredBefore(...keys: string[]): Promise<void> {
       const hash = libraryAnalysis.factsHash(stored?.facts ?? []);
       await database.db.execute(sql`UPDATE model_revision SET facts_hash = ${hash}
         WHERE project_id = ${project} AND id = ${id}`);
+      await database.db.execute(sql`UPDATE analysis_task SET facts_hash = ${hash}
+        WHERE project_id = ${project} AND revision_id = ${id}`);
     }
   }
 }
@@ -244,7 +272,7 @@ async function rows(): Promise<Record<string, string[]>> {
   const out: Record<string, string[]> = {};
   for (const table of TABLES) {
     const { rows } = await database.db.execute<{ row: string }>(
-      sql.raw(`SELECT (to_jsonb(x) - 'empty_boxes' - 'last_seq')::text AS row FROM "${table}" x
+      sql.raw(`SELECT (to_jsonb(x) - 'empty_boxes' - 'boxed_facts_hash' - 'last_seq')::text AS row FROM "${table}" x
         ORDER BY 1`),
     );
     out[table] = rows.map((r) => r.row);
@@ -283,7 +311,11 @@ describe('an upload', () => {
     };
     const TASK = `${SALES}#Task_Angebot`;
     try {
-      expect(await listed(['msg_throw'])).toMatchObject([{ ref: TASK, kind: 'task' }]);
+      // Its kind does not say what it does, so it names the pool.
+      expect(await listed(['msg_throw'])).toEqual([
+        expect.objectContaining({ ref: TASK, kind: 'task', sendsTo: ['Kunde'] }),
+      ]);
+      expect((await listed(['msg_throw']))[0]).not.toHaveProperty('receivesFrom');
       // It sends: it is no catch, and no signal.
       expect(await listed(['msg_catch', 'sig_throw'])).toMatchObject([
         { ref: `${DUNNING}#Task_Post` },
@@ -298,6 +330,87 @@ describe('an upload', () => {
     } finally {
       await agent.close();
     }
+  });
+
+  it('lists a task that sends and receives until both sides have a link', async () => {
+    await t.createProject('two-sided');
+    const both = sales().replace(
+      '<bpmn:messageFlow',
+      '<bpmn:messageFlow id="Flow_Zusage" sourceRef="Pool_Kunde" targetRef="Task_Angebot" /><bpmn:messageFlow',
+    );
+    await put('two-sided', SALES, both);
+    await put('two-sided', DUNNING, DUNNING_XML);
+    const agent = await mcpCaller(t, (await t.createToken('two-sided', SCOPES)).secret);
+    const task = async (kinds = ['msg_throw', 'msg_catch']) => {
+      const args = { projectId: 'two-sided', kinds };
+      const { data } = await agent.call('find_unlinked_events', args);
+      const { items } = data as unknown as { items: UnlinkedEvent[] };
+      const found = items.find((i) => i.ref === `${SALES}#Task_Angebot`);
+      return found && { sendsTo: found.sendsTo, receivesFrom: found.receivesFrom };
+    };
+    try {
+      expect(await task()).toEqual({ sendsTo: ['Kunde'], receivesFrom: ['Kunde'] });
+      await agent.call('propose_relation', {
+        projectId: 'two-sided',
+        ...item('message', `${SALES}#Task_Angebot`, `${DUNNING}#Task_Post`),
+        confidence: 0.5,
+        question: 'Geht das Angebot an die Post im Mahnwesen?',
+      });
+      expect(await task()).toEqual({ sendsTo: undefined, receivesFrom: ['Kunde'] });
+      expect(await task(['msg_throw'])).toBeUndefined();
+      expect(await task(['msg_catch'])).toEqual({ sendsTo: undefined, receivesFrom: ['Kunde'] });
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it('has a link it only hints at judged by whichever model comes last', async () => {
+    await t.createProject('partner-later');
+    await put('partner-later', SALES, sales());
+    const agent = asAgent(t, (await t.createToken('partner-later', SCOPES)).secret);
+    const analyse = async (modelKey: string, noLinks: SubmitAnalysisInput['noLinks'] = []) => {
+      const [c] = await claim(agent, { projectId: 'partner-later', modelKey });
+      if (!c) throw new Error(`no task of ${modelKey}`);
+      await submit(agent, c.taskId, submission(c, [], { noLinks }));
+      return c.input;
+    };
+    await analyse(SALES);
+    // Its partner is uploaded once the subprocess's model is done: nothing queues that again.
+    await put('partner-later', DUNNING, DUNNING_XML);
+    const no = { ...PAIR_OF_SUB, reason: 'no-evidence: nein.' };
+    const { candidates } = await analyse(DUNNING, [no]);
+    expect(candidates).toContainEqual(STANDS_FOR);
+    expect(await claim(agent, { projectId: 'partner-later' })).toEqual([]);
+    // A partner that changes has the pair judged again, too.
+    await put('partner-later', DUNNING, DUNNING_XML.replace('"Bezahlt"', '"Erledigt"'), 200);
+    expect((await analyse(DUNNING)).candidates).toContainEqual(STANDS_FOR);
+  });
+
+  it('assigns no pair at a task that is no end any more', async () => {
+    const model = await project('no-end');
+    const PAIR = { from: `${SALES}#Task_Angebot`, to: `${DUNNING}#Task_Post` };
+    await json(
+      t.asToken((await t.createToken('no-end', SCOPES)).secret, api('no-end', '/relations'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          ...item('message', PAIR.from, PAIR.to),
+          confidence: 0.5,
+          question: 'Geht das Angebot an die Post im Mahnwesen?',
+        }),
+      }),
+    );
+    const state = async () => {
+      const { items } = await json<RelationPage>(
+        t.asOwner(api('no-end', '/relations?status=proposed&limit=200')),
+      );
+      return items.find((r) => r.from === PAIR.from)?.endpointState;
+    };
+    expect(await state()).toBe('ok');
+    // The flow to the pool goes, the task stays: it states and hints at nothing.
+    await put('no-end', SALES, sales().replace(/<bpmn:messageFlow [^>]*>/, ''), 200);
+    expect(await state()).toBe('missing');
+    expect(model.key).toBe(SALES);
   });
 
   it('takes a name with half a surrogate pair, which a JSON column refuses', async () => {
@@ -349,7 +462,7 @@ describe('an upload', () => {
     };
     const claimed = await shown('shown-new');
     expect(claimed).toEqual(await shown('shown-old'));
-    const [, own] = claimed;
+    const [dunning, own] = claimed;
     expect(JSON.stringify(own?.answers)).toContain('Privatkunden.');
     const drawn = own?.facts.filter((f) => f.ref === SUB || f.kind === 'message_flow');
     expect(drawn).toMatchObject([
@@ -357,7 +470,8 @@ describe('an upload', () => {
       { ref: SUB, kind: 'subprocess', label: 'Mahnwesen' },
     ]);
     expect(drawn?.[0]).not.toHaveProperty('fromPool');
-    expect(own?.candidates).toContainEqual(STANDS_FOR);
+    // The pair goes to the first claim of its two models.
+    expect([...(dunning?.candidates ?? []), ...(own?.candidates ?? [])]).toContainEqual(STANDS_FOR);
   });
 });
 
@@ -439,6 +553,33 @@ describe('a subprocess named like a process', () => {
     expect(await sameName('asked')).toEqual([]);
   });
 
+  it('calls the process it stands for in the value chain’s findings', async () => {
+    await project('chained');
+    const steps = [{ id: 'step-vertrieb', name: 'Vertrieb' }];
+    const write = (path: string, method: string, body: unknown, headers = {}) =>
+      t.asOwner(chainPath('chained', path), {
+        method,
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+    await json(write('/content', 'PUT', chain({ steps }), { 'if-none-match': '*' }), 201);
+    const process = `${SALES}#Process_Verkauf`;
+    const placed = { kind: 'manual', step: 'step-vertrieb', process, rationale: 'Vertrieb.' };
+    await json(write('/placements', 'POST', placed));
+    const [q] = await sameName('chained');
+    if (!q) throw new Error('not asked');
+    await act('chained', q, { type: 'link', targets: [`${DUNNING}#Process_Mahnwesen`] });
+    // The link a person makes is a manual one; an agent's proposal, accepted, is the call.
+    await database.db.execute(sql`UPDATE relation SET type = 'call' WHERE from_ref = ${SUB}
+      AND project_id = (SELECT id FROM project WHERE key = 'chained')`);
+    const { items } = await json<ValueChainFindingList>(
+      t.asOwner(chainPath('chained', '/findings')),
+    );
+    expect(items.find((f) => f.process === `${DUNNING}#Process_Mahnwesen`)).toMatchObject({
+      calledFrom: [{ elementId: 'step-vertrieb', process }],
+    });
+  });
+
   it('is linked to no process of another name', async () => {
     await project('else');
     const [q] = await sameName('else');
@@ -490,9 +631,10 @@ describe('models stored before', () => {
     const model = await project('before');
     await project('other');
     const facts = await factsOf('before', model);
-    const agent = asAgent(t, (await t.createToken('before', SCOPES)).secret);
+    const { secret } = await t.createToken('before', SCOPES);
+    const agent = asAgent(t, secret);
     // Judged as the version before left it, which knew no box.
-    await asStoredBefore('before', 'other');
+    await asStoredBefore(['before', 'other']);
     for (const c of await claim(agent, { projectId: 'before', max: 2 })) {
       await submit(
         agent,
@@ -511,14 +653,14 @@ describe('models stored before', () => {
 
     const after = await rows();
     const moved = TABLES.filter((x) => !isDeepStrictEqual(after[x], stored[x])).sort();
-    expect(moved).toEqual(['analysis_task', 'event', 'fact', 'model_revision']);
+    expect(moved).toEqual(['analysis_task', 'event', 'fact']);
     const kept = new Set(stored.event);
     expect(
       after.event?.filter((row) => !kept.has(row)).map((row) => (JSON.parse(row) as EventRow).type),
     ).toEqual(expect.arrayContaining(['project.empty_boxes_read', 'project.empty_boxes_read']));
     // As an upload stores them today.
     expect(await factsOf('before', model)).toEqual(facts);
-    const again = await claim(agent, { projectId: 'before', max: 2 });
+    const again = await claim(asAgent(restarted(), secret), { projectId: 'before', max: 2 });
     expect(again.map((c) => c.modelKey)).toEqual([SALES]);
     expect(again[0]?.input.candidates).toContainEqual(STANDS_FOR);
     expect(await boxesOf('before', model)).toEqual(BOXES);
@@ -568,6 +710,8 @@ describe('models stored before', () => {
 
   it('reach a head a withdrawal makes of the uploaded bytes while they are read', async () => {
     const uploaded = await project('withdrawn');
+    const facts = await factsOf('withdrawn', uploaded);
+    expect(facts.facts.filter((f) => f.kind === 'subprocess')).toHaveLength(1);
     await amend('withdrawn', uploaded);
     await asStoredBefore('withdrawn');
     let back: Model | undefined;
@@ -578,6 +722,7 @@ describe('models stored before', () => {
     expect(await t.useCases.readEmptyBoxes()).toMatchObject({ projects: 1, failed: [] });
     if (!back) throw new Error('nothing withdrawn');
     expect(await boxesOf('withdrawn', back)).toEqual(BOXES);
+    expect(await factsOf('withdrawn', back)).toEqual(facts);
     expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 0, projects: 0, failed: [] });
   });
 
@@ -631,7 +776,7 @@ describe('models stored before', () => {
   it('of a project whose write fails keep no other project from its turn', async () => {
     const { projectId } = await project('broken');
     await project('next');
-    await asStoredBefore('broken', 'next');
+    await asStoredBefore(['broken', 'next']);
     await database.db.execute(
       sql.raw(`
         CREATE FUNCTION test_break_boxes() RETURNS trigger LANGUAGE plpgsql AS
@@ -649,5 +794,185 @@ describe('models stored before', () => {
     expect((await poolQuestion('broken')).subjectLabel).toBe(NAMELESS);
     expect((await poolQuestion('next')).subjectLabel).toBe(NAMED);
     expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 2, projects: 1, failed: [] });
+  });
+
+  it('of the version before get them from the boxes it stored, without reading a file', async () => {
+    const model = await project('version-before');
+    const facts = await factsOf('version-before', model);
+    await asStoredBefore('version-before', 'boxes');
+    refused.add(SALES).add(DUNNING);
+    // What that version stored without a box waits for its turn as well: it adds nothing.
+    expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 2, projects: 1, failed: [] });
+    expect(await factsOf('version-before', model)).toEqual(facts);
+    expect(await t.useCases.readEmptyBoxes()).toEqual({ revisions: 0, projects: 0, failed: [] });
+  });
+
+  it('keep a head of the same facts what it was: a new layout, and a withdrawn amendment', async () => {
+    const model = await project('same-facts');
+    const hashOf = async () => {
+      const { rows } = await database.db.execute<{ hash: string }>(sql`
+        SELECT r.facts_hash AS hash FROM model m JOIN model_revision r ON r.id = m.head_revision_id
+        WHERE m.id = ${model.id}`);
+      return rows[0]?.hash;
+    };
+    await asStoredBefore('same-facts');
+    const before = await hashOf();
+    await t.useCases.readEmptyBoxes();
+    const again = async (xml: string) => {
+      const form = new FormData();
+      form.append('files', new File([xml], `${SALES}.bpmn`));
+      const { impact } = await json<ImportResult>(
+        t.asOwner(api('same-facts', '/imports?dryRun=true'), {
+          method: 'POST',
+          body: form,
+        }),
+      );
+      return impact?.files.find((m) => m.modelKey === SALES)?.factsChanged;
+    };
+    const laidOut = sales().replace('</bpmn:process>', '\n  </bpmn:process>');
+    expect(await again(laidOut)).toBe(false);
+    expect(await again(sales('Angebot erstellen'))).toBe(true);
+    const moved = await put('same-facts', SALES, laidOut, 200);
+    expect(moved.headRev).toBe(2);
+    expect(await hashOf()).toBe(before);
+
+    await amend('same-facts', moved);
+    expect(await hashOf()).not.toBe(before);
+    await withdraw('same-facts', moved);
+    expect(await hashOf()).toBe(before);
+    // A box of another name is another fact.
+    await put('same-facts', SALES, laidOut.replace('"Mahnwesen"', '"Inkasso"'), 200);
+    expect(await hashOf()).not.toBe(before);
+  });
+});
+
+describe('an update of models judged before', () => {
+  const NEXT: DeclaredProcedure = { ...RELATIONS_PROCEDURE, version: '9.9.9' };
+  const link = () => item(TRIGGER.type, TRIGGER.from, TRIGGER.to);
+
+  /** Judged by one agent under the version before; the release waits for its first start. */
+  async function judgedBefore(key: string) {
+    const model = await project(key);
+    await asStoredBefore(key);
+    const { secret } = await t.createToken(key, SCOPES);
+    const agent = asAgent(t, secret);
+    const [sent] = await claim(agent, { projectId: key, modelKey: SALES });
+    if (!sent) throw new Error('no task of the sales model');
+    await submit(agent, sent.taskId, submission(sent, [link()]));
+    await database.db.execute(sql`INSERT INTO pending_start_step (project_id, step)
+      SELECT id, 'offer-release' FROM project WHERE key = ${key}`);
+    return { model, secret, agent };
+  }
+  const start = async (): Promise<TestApp> => {
+    const server = restarted(() => NEXT);
+    expect(await server.useCases.readEmptyBoxes()).toMatchObject({ projects: 1, failed: [] });
+    expect(await server.useCases.offerRelease()).toEqual({ done: 1, failed: [] });
+    return server;
+  };
+  const relationOf = async (key: string) => {
+    const { items } = await json<RelationPage>(t.asOwner(api(key, '/relations?limit=200')));
+    return items.find((r) => r.from === TRIGGER.from && r.to === TRIGGER.to);
+  };
+  const claimOf = async (server: TestApp, secret: string, projectId: string, modelKey: string) => {
+    const [c] = await claim(asAgent(server, secret), { projectId, modelKey });
+    if (!c) throw new Error(`no task of ${modelKey}`);
+    return c;
+  };
+
+  it('keeps an objection until its pair is judged again', async () => {
+    const { secret } = await judgedBefore('objection');
+    const other = asAgent(t, (await t.createToken('objection', SCOPES)).secret);
+    const [received] = await claim(other, { projectId: 'objection', modelKey: DUNNING });
+    if (!received) throw new Error('no task of the dunning model');
+    const against = { ...TRIGGER, reason: 'near-miss: andere Rechnung.' };
+    await submit(other, received.taskId, submission(received, [], { noLinks: [against] }));
+    const disputed = await relationOf('objection');
+    expect(disputed?.noLinks).toMatchObject([{ origin: DUNNING }]);
+
+    const server = await start();
+    expect(await relationOf('objection')).toMatchObject({
+      status: 'proposed',
+      noLinks: disputed?.noLinks,
+    });
+    // The box's model leaves the pair to the queued dunning model, and so what stands on it.
+    const first = await claimOf(server, secret, 'objection', SALES);
+    const left = await submit(
+      asAgent(server, secret),
+      first.taskId,
+      submission(first, [], { procedure: NEXT }),
+    );
+    expect(left).toMatchObject({ withdrawn: 0, withdrawnNoLinks: 0 });
+    expect((await relationOf('objection'))?.noLinks).toEqual(disputed?.noLinks);
+  });
+
+  it('leaves open what a rule did not accept before', async () => {
+    const { secret } = await judgedBefore('rules');
+    await json(
+      t.asOwner(api('rules', '/auto-accept-rules'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'gleiche Namen',
+          kind: 'relation',
+          tier: 'lexical',
+          minConfidence: 0.5,
+          enabled: true,
+        }),
+      }),
+      201,
+    );
+    const server = await start();
+    const again = await claimOf(server, secret, 'rules', SALES);
+    // The box's own pair is new to the agents, beside the one judged before: the partner has it.
+    expect(again.input.skip).toContainEqual(expect.objectContaining(PAIR_OF_SUB));
+    await submit(
+      asAgent(server, secret),
+      again.taskId,
+      submission(again, [link()], { procedure: NEXT }),
+    );
+    expect((await relationOf('rules'))?.status).toBe('proposed');
+  });
+
+  it('lets an agent that was at work submit, and gives the model one follow-up', async () => {
+    const { secret } = await judgedBefore('at-work');
+    await json(
+      t.asOwner(api('at-work', '/analyses/requeue'), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ modelKeys: [SALES] }),
+      }),
+    );
+    const running = await claimOf(t, secret, 'at-work', SALES);
+    const server = await start();
+    const agent = asAgent(server, secret);
+    await submit(agent, running.taskId, submission(running, [link()]));
+    const next = await claimOf(server, secret, 'at-work', SALES);
+    expect(next.input.skip).toContainEqual(expect.objectContaining(PAIR_OF_SUB));
+  });
+
+  it('keeps a note on a model drawn without an engine', async () => {
+    await t.createProject('noted');
+    const drawn = sales().replace(' isExecutable="true"', '').replace(` ${C7}`, '');
+    await put('noted', SALES, drawn);
+    await asStoredBefore('noted');
+    const asked = async () => {
+      const { items } = await json<OpenQuestionPage>(
+        t.asOwner(api('noted', '/open-questions?limit=200')),
+      );
+      return items.find((q) => q.kind === 'descriptive-model');
+    };
+    const question = await asked();
+    await json(
+      t.asOwner(api('noted', `/open-questions/${question?.id}/answers`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Bleibt eine Zeichnung.' }),
+      }),
+      201,
+    );
+    const answered = await asked();
+    expect(answered?.answers).toHaveLength(1);
+    expect(await t.useCases.readEmptyBoxes()).toMatchObject({ projects: 1, failed: [] });
+    expect(await asked()).toEqual(answered);
   });
 });

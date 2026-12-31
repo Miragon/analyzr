@@ -123,8 +123,8 @@ async function fingerprint(): Promise<string> {
   return JSON.stringify(rows[0]);
 }
 
-/** Starts `main.ts` until it listens, or wrote `until`, and stops it again; returns what it wrote. */
-async function startOnce(env: Record<string, string>, until = 'listening on'): Promise<string> {
+/** Starts `main.ts` until it listens and stops it again; returns what it wrote. */
+async function startOnce(env: Record<string, string>): Promise<string> {
   const inherited = Object.entries(process.env).filter(
     ([k]) => !k.startsWith('ANALYZR_') && k !== 'DATABASE_URL',
   );
@@ -137,7 +137,7 @@ async function startOnce(env: Record<string, string>, until = 'listening on'): P
   const listening = new Promise<void>((resolve) => {
     const read = (chunk: Buffer) => {
       output += chunk.toString('utf8');
-      if (output.includes(until)) resolve();
+      if (output.includes('listening on')) resolve();
     };
     child.stdout.on('data', read);
     child.stderr.on('data', read);
@@ -508,11 +508,13 @@ describe('the server start with work left by an update', () => {
     const unread = async () =>
       (
         await database.pool.query<{ n: number }>(
-          'SELECT count(*)::int AS n FROM model_revision WHERE empty_boxes IS NULL',
+          'SELECT count(*)::int AS n FROM model_revision WHERE boxed_facts_hash IS NULL',
         )
       ).rows[0]?.n;
     const models = (await corpusFiles(PROJECT)).length;
-    await database.pool.query('UPDATE model_revision SET empty_boxes = NULL');
+    await database.pool.query(
+      'UPDATE model_revision SET empty_boxes = NULL, boxed_facts_hash = NULL',
+    );
     const { connectionString } = demoDatabase.pool.options as { connectionString: string };
     const demoStart = await startOnce({
       DATABASE_URL: connectionString,
@@ -529,8 +531,9 @@ describe('the server start with work left by an update', () => {
         ANALYZR_OWNER_KEY_FILE: join(keys, 'owner-key'),
       };
       const said = `read ${models} stored model(s) in 1 project(s) for their empty boxes`;
-      const start = await startOnce(env, said);
-      expect(start).toContain(said);
+      const start = await startOnce(env);
+      // Before it listens, so no agent judges a model without them.
+      expect(start.split('listening on')[0]).toContain(said);
       expect(start).not.toMatch(/could not read/);
       expect(await unread()).toBe(0);
       expect(await startOnce(env)).not.toMatch(/empty boxes/);

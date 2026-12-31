@@ -91,6 +91,7 @@ import {
   amendedSource,
   contentHash,
   derivedCallRulesFor,
+  judgedHash,
   rulesPrincipalOf,
   storeHead,
 } from '../ingest.ts';
@@ -208,7 +209,7 @@ interface Loaded extends LoadedBase {
  */
 async function storedExtracted(
   tx: Tx,
-  analysis: Pick<AnalysisPort, 'factsVersion'>,
+  analysis: Pick<AnalysisPort, 'factsVersion' | 'withEmptyBoxes'>,
   projectId: ProjectId,
   modelId: ModelId,
   revisionId: RevisionId,
@@ -221,7 +222,8 @@ async function storedExtracted(
     factsVersion: stored.factsVersion,
     engine: revision.engine,
     processes: stored.processes,
-    facts: stored.facts,
+    // Boxes a server read, whose facts may still lack what they say (`readEmptyBoxes`).
+    facts: analysis.withEmptyBoxes(stored.modelKey, stored.facts, stored.emptyBoxes ?? []),
     messageFlows: stored.messageFlows,
     emptyBoxes: stored.emptyBoxes,
     warnings: (await tx.revisions.warnings(projectId, modelId, revisionId)) ?? [],
@@ -490,7 +492,11 @@ export function amendmentUseCases(deps: AmendmentDeps) {
   ): Promise<AmendmentCost> {
     if (!derivation) return { factsChange: false, pairsToRejudge: 0, taskClaimed: false };
     const projectId = project.id;
-    const factsHash = deps.analysis.factsHash(derivation.extracted.facts);
+    const factsHash = judgedHash(
+      await tx.revisions.formerHashes(projectId, l.model.id),
+      l.model.id,
+      deps.analysis.factsHash(derivation.extracted.facts),
+    );
     const factsChange = factsHash !== l.head.factsHash;
     const open = await tx.tasks.latest(projectId, l.model.id, ['queued', 'claimed']);
     // Only the cancellation matters here, which never depends on the done task.

@@ -95,6 +95,7 @@ import {
   type ExtractFailure,
   type ExtractOutcome,
   type Extracted,
+  type FormerHashes,
   type ModelOffer,
   type ModelRecord,
   type ModelTaskDetail,
@@ -437,6 +438,17 @@ export interface NewHead {
 }
 
 /**
+ * The `facts_hash` of a head whose facts hash to `hash`: the one the model
+ * had for these very facts before they had what its empty boxes say
+ * (`formerHashes`), so what was judged on them stays judged on them.
+ */
+export const judgedHash = (
+  former: FormerHashes,
+  modelId: ModelId | undefined,
+  hash: string,
+): string => (modelId === undefined ? undefined : former.get(modelId)?.get(hash)) ?? hash;
+
+/**
  * Stores a revision with its facts and its own `model.revised` event and
  * makes it the model's head (a head is always the model's revision with the
  * highest seq). Clears `deleted_seq`: never call it for a deleted model
@@ -451,7 +463,10 @@ export async function storeHead(
 ): Promise<RevisionRecord> {
   const { facts, processes, messageFlows, emptyBoxes, factsVersion, engine } = head.extracted;
   const revisionId = newId('revision');
-  const factsHash = analysis.factsHash(facts);
+  const hash = analysis.factsHash(facts);
+  const factsHash = emptyBoxes?.length
+    ? judgedHash(await tx.revisions.formerHashes(projectId, head.modelId), head.modelId, hash)
+    : hash;
   const seq = await tx.events.append(projectId, {
     type: 'model.revised',
     principalId: actor.principalId,
@@ -476,6 +491,7 @@ export async function storeHead(
     xml: head.bytes,
     contentHash: head.contentHash,
     factsHash,
+    boxedFactsHash: emptyBoxes === null ? null : hash,
     factsVersion,
     engine,
     processes,
@@ -1233,6 +1249,7 @@ export async function previewIngest(
         project.id,
         seen.flatMap((x) => (x.model ? [x.model.id] : [])),
       ),
+      former: await tx.revisions.formerHashes(project.id),
       auto: await derivedCallRulesFor(tx, actor, project),
       chain: await readChain(tx, project.id, deps.expectedPlacementProcedure()),
     };
@@ -1296,7 +1313,7 @@ export async function previewIngest(
     heads.push({
       modelKey: f.key,
       previousFactsHash: s.previous?.factsHash ?? null,
-      factsHash: deps.analysis.factsHash(head.facts),
+      factsHash: judgedHash(read.former, s.model?.id, deps.analysis.factsHash(head.facts)),
       previousProcesses:
         (s.previous &&
           read.head.projectFacts.models.find((m) => m.modelKey === f.key)?.processes) ??

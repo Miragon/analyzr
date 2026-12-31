@@ -1524,8 +1524,10 @@ function repos(db: Conn): Tx {
             modelKey: s.model.key,
             headId: s.modelRevision.id,
             headBoxes: s.modelRevision.emptyBoxes,
+            headHash: s.modelRevision.boxedFactsHash,
             upstreamId: uploadedRevision.id,
             upstreamBoxes: uploadedRevision.emptyBoxes,
+            upstreamHash: uploadedRevision.boxedFactsHash,
           })
           .from(s.model)
           .innerJoin(s.modelRevision, liveHead)
@@ -1541,8 +1543,8 @@ function repos(db: Conn): Tx {
             and(
               isNull(s.model.deletedSeq),
               or(
-                isNull(s.modelRevision.emptyBoxes),
-                and(isNotNull(uploadedRevision.id), isNull(uploadedRevision.emptyBoxes)),
+                isNull(s.modelRevision.boxedFactsHash),
+                and(isNotNull(uploadedRevision.id), isNull(uploadedRevision.boxedFactsHash)),
               ),
             ),
           )
@@ -1554,19 +1556,21 @@ function repos(db: Conn): Tx {
             modelKey: r.modelKey,
           };
           return [
-            ...(r.headBoxes === null ? [{ ...of, revisionId: r.headId as RevisionId }] : []),
-            ...(r.upstreamId !== null && r.upstreamBoxes === null
-              ? [{ ...of, revisionId: r.upstreamId as RevisionId }]
+            ...(r.headHash === null
+              ? [{ ...of, revisionId: r.headId as RevisionId, boxes: r.headBoxes }]
+              : []),
+            ...(r.upstreamId !== null && r.upstreamHash === null
+              ? [{ ...of, revisionId: r.upstreamId as RevisionId, boxes: r.upstreamBoxes }]
               : []),
           ];
         });
       },
-      async setEmptyBoxes(projectId, id, emptyBoxes) {
+      async addBoxes(projectId, id, boxes, facts, boxedFactsHash) {
         const r = s.modelRevision;
         const read = alias(r, 'read');
         const rows = await db
           .update(r)
-          .set({ emptyBoxes: [...emptyBoxes] })
+          .set({ emptyBoxes: [...boxes], boxedFactsHash })
           .from(read)
           .where(
             and(
@@ -1575,33 +1579,14 @@ function repos(db: Conn): Tx {
               eq(r.projectId, read.projectId),
               eq(r.modelId, read.modelId),
               eq(r.contentHash, read.contentHash),
-              isNull(r.emptyBoxes),
+              eq(r.factsHash, read.factsHash),
+              isNull(r.boxedFactsHash),
             ),
           )
           .returning({ id: r.id });
-        return rows.length > 0;
-      },
-      async setBoxFacts(projectId, id, facts, factsHash) {
-        const r = s.modelRevision;
-        const read = alias(r, 'read');
-        const same = await db
-          .select({ id: r.id })
-          .from(r)
-          .innerJoin(
-            read,
-            and(
-              eq(read.projectId, r.projectId),
-              eq(read.modelId, r.modelId),
-              eq(read.contentHash, r.contentHash),
-              eq(read.factsHash, r.factsHash),
-            ),
-          )
-          .where(and(eq(read.projectId, projectId), eq(read.id, id)));
-        const ids = same.map((row) => row.id);
+        if (boxes.length === 0) return rows.length > 0;
         const changed = facts.filter((f) => f.kind === 'subprocess' || f.kind === 'message_flow');
-        const added = ids.flatMap((revisionId) =>
-          changed.map((f) => factRow(projectId, revisionId, f)),
-        );
+        const added = rows.flatMap((row) => changed.map((f) => factRow(projectId, row.id, f)));
         for (const chunk of chunks(added, INSERT_CHUNK)) {
           await db
             .insert(s.fact)
@@ -1611,10 +1596,29 @@ function repos(db: Conn): Tx {
               set: { attrs: sql`excluded.attrs` },
             });
         }
-        await db
-          .update(r)
-          .set({ factsHash })
-          .where(and(eq(r.projectId, projectId), inArray(r.id, ids)));
+        return rows.length > 0;
+      },
+      async formerHashes(projectId, modelId) {
+        const r = s.modelRevision;
+        const rows = await db
+          .select({ modelId: r.modelId, today: r.boxedFactsHash, former: r.factsHash })
+          .from(r)
+          .where(
+            and(
+              eq(r.projectId, projectId),
+              modelId === undefined ? undefined : eq(r.modelId, modelId),
+              ne(r.boxedFactsHash, r.factsHash),
+            ),
+          )
+          .orderBy(asc(r.seq));
+        const out = new Map<ModelId, Map<string, string>>();
+        for (const row of rows) {
+          const id = row.modelId as ModelId;
+          const of = out.get(id) ?? new Map<string, string>();
+          out.set(id, of);
+          of.set(row.today as string, row.former);
+        }
+        return out;
       },
       async maxRev(projectId, modelId) {
         const rows = await db

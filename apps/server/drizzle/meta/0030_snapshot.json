@@ -1,5 +1,5 @@
 {
-  "id": "b39b2dc7-fddf-4087-a685-56b7d7d81aa8",
+  "id": "103eb575-eaa0-4af6-abd1-1e3557fddbb4",
   "prevId": "fefc9b3d-57c3-4a4f-97d9-0e7793fd844e",
   "version": "7",
   "dialect": "postgresql",
@@ -2222,6 +2222,12 @@
         "empty_boxes": {
           "name": "empty_boxes",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "boxed_facts_hash": {
+          "name": "boxed_facts_hash",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
