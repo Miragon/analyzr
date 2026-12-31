@@ -1359,6 +1359,16 @@ from a call target or message name the variants strip:
   another procedure version.
 - **A task's kind stays `task`.** Nothing in a drawing says for certain that a task sends, so no
   fact claims it.
+- **Measured with Claude Sonnet 5.6** ([M3-LIVE-RUNS](M3-LIVE-RUNS.md#results)): on models that
+  state their links nothing changes, and the live gates pass on both dev landscapes and on the
+  holdout. On `own-words`, where the released agent could link nothing a drawing only hints at, four
+  runs found all 42 links and none that is wrong, each with a question; no box that stands for
+  nothing was linked. Without any documentation about one in twenty links is wrong, all of them
+  below 0.5. The corpus's labels and texts make this an upper bound.
+- **Tried as an update** of a server of the version before with four projects, their decisions,
+  answers, amendments and an auto-accept rule: the switch took six seconds, every relation, model
+  and answer was as before, and after everything was judged again no decision had changed and the
+  rule had accepted nothing.
 
 ## 4. Part B: Gap analysis
 

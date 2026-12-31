@@ -1,4 +1,4 @@
-# analyzr – Handoff (status as of 2026-12-29)
+# analyzr – Handoff (status as of 2026-12-31)
 
 This file lets another person or AI agent continue analyzr without the original
 conversation. It records **where we stand, what the owner decided, what is open and what comes
@@ -119,7 +119,9 @@ and code are in English.
   step 3, the variant `own-words` of `eval:descriptive`, drawn in people's own words, is
   [#109 feat(eval): descriptive models in people's own words, with no name copied from what the variants strip (facts v2 step 3)](https://github.com/Miragon/analyzr/pull/109),
   now the head of `main` (`504a6c8`); step 4, `analyzr-relations@0.4.0`, with which agents ask about
-  the links a drawing only hints at, is the pull request that wrote this line.
+  the links a drawing only hints at, is the pull request that wrote this line. Its live runs pass
+  (M3-LIVE-RUNS.md "Results"); its release has every open pair judged once more, so it waits for the
+  owner's OK on these numbers (decision 66 (1)).
 - **Status 2026-12-29 (after the live runs, owner decisions 59 to 62):** `main` was `d3c285d`, the
   squash merge of
   [#93 fix(deps): the open dependency updates, no advisory left, and the focus after a menu action](https://github.com/Miragon/analyzr/pull/93),

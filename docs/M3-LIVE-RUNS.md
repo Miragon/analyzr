@@ -1,8 +1,9 @@
 # analyzr – M3 live runs
 
-Status: **live runs exist for both released generations** (Claude Sonnet 5.6, three runs each): the
-live gates of `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (2026-12-30, M6 S7) and of
-`0.2.1` and `0.1.0` before them (2026-12-29, owner decision 58) **pass** on both landscapes
+Status: **live runs exist for every released version since `0.2.1`** (Claude Sonnet 5.6, three runs
+each): the live gates of `analyzr-relations@0.4.0` (2026-12-31, M6 §3.12), of
+`analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (2026-12-30, M6 S7) and of `0.2.1` and
+`0.1.0` before them (2026-12-29, owner decision 58) **pass** on every landscape
 ([Results](#results)); other clients are open ·
 Branch: `main` (up to date with `origin/main`) ·
 Spec: [CONCEPT.md](CONCEPT.md) §7 · Setups: [examples/agents](../examples/agents/README.md) ·
@@ -57,6 +58,59 @@ of your analyzr checkout (`/path/to/analyzr` below; put in your own) unless a st
 http://127.0.0.1:7400 ([Quickstart](DEVELOPMENT.md#quickstart-docker)).
 
 ## Results
+
+### `analyzr-relations@0.4.0` (M6 §3.12, step 4)
+
+Nine runs on 2026-12-31, with `run-headless.sh --allow-api-billing`, Claude Code 2.1.358 and
+`claude-sonnet-5-6`, on a fresh stack of the release branch at `8e356b8`, each run in a fresh
+project with a token of its own; the recordings are in `eval/recordings`, every number in
+`eval/reports/replay.md`.
+
+| Landscape | Runs | Live gate | Result | A run |
+|---|--:|---|---|---|
+| `nordwind-handel` (dev) | 3 | pass | each: 39 pairs, precision 100 %, recall 78.6 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 10 min, $4.27 |
+| `nordwind-gaps` (dev) | 3 | pass | each: 37 pairs, precision 100 %, recall 77.4 % (∪ rules 100 %), no trap, 0 judged twice, 0 uncovered | 10 min, $4.00 |
+| `stadtwerke-auental` (holdout) | 3 | pass | headline view: recall 90–95 % (∪ rules 95–100 %) in each run | 10 min, $4.14 |
+
+- **Models that state their links lose nothing**: precision, recall and traps are those of `0.3.0`,
+  at about the same price.
+- Nine runs at `a06d40e`, before the text got its last half sentence (which pairs `claim-bound`
+  names, a bound no claim here reaches), gave the same pairs and scores; they are not recorded.
+- **Gaps on `nordwind-gaps`**: of the eight plants that count, the agent now links four and reports
+  four, where `0.3.0` linked two and reported six. The two more are the calls without a target,
+  which it proposes with a question. The gap gate passes: 24 of 24 planted gaps reported or linked,
+  2 of 20 gaps on `nordwind-handel` false, both the question about „Einkauf informiert“ that
+  `0.3.0` asked too, no `missing-info`, the same recall over the shared pairs on both. On
+  `nordwind-gaps`, whose false gaps the gate does not count, the three runs report 1, 2 and 1 where
+  `0.3.0` had none: that same question, and once „Disposition informieren“.
+
+**On models drawn without an engine** ([step 6c](#6c-models-drawn-without-an-engine)), which is what
+`0.4.0` is for, ten more runs, not recorded: four at `a665d24`, six at `a06d40e`, both of the same
+branch.
+
+| `nordwind-handel` as people draw it | Runs | Precision | Recall | Traps | Questions | A run |
+|---|--:|--:|--:|--:|--:|---|
+| `own-words` | 4 | 100 % | 100 % | 0 | 38 | 11 min, $4.00 |
+| `own-words --part` (a third of the models missing) | 2 | 94.7 % | 100 % | 0 | 18 | 8 min, $2.61 |
+| `own-words --no-docs` (nothing documented) | 2 | 95.2 %, 95.5 % | 95.2 %, 100 % | 1 each | 37, 39 | 12 min, $4.22 |
+| `tasks` (names as in the corpus) | 2 | 100 % | 92.9 %, 97.6 % | 0 | 35, 37 | 11 min, $3.68 |
+
+- With `0.3.0`, whose rules forbid it, no agent could name any of the links that a drawing only
+  hints at.
+- **Boxes that stand for nothing stay alone**: no run linked one, neither the 31 subprocesses of
+  `own-words` nor the 23 of `--part` nor a call or a task without a counterpart. Of the 7
+  subprocesses that stand for a process, all 7 were linked right in every run, 6 without any
+  documentation.
+- **Every such link came with a question and at most 0.7**, as the server requires.
+- **What went wrong**, all of it below 0.5 and with a question: „Nachbestellung angestoßen“ →
+  „Freigabe angefordert“ where the models between them were missing, and without documentation
+  „Ship exchange item“ → „Parcel shipping“ (a trap) and „Ersatzware versenden“ →
+  „Speditionsversand“. What was missed: messages to a pool that is only called „Externer Partner“ or
+  „Andere Stelle“, or after another process than the receiver.
+- **These numbers are an upper bound.** The labels are the corpus's, and of the pairs above 8 of 25
+  messages, 4 of 6 signals and both triggers have the same label at both ends (no call has), and the
+  documentation of a process often names who calls it. How well it works on a customer's drawings
+  stays open until one is imported (owner decision 66 (3)).
 
 ### `analyzr-relations@0.3.0` and `analyzr-placements@0.2.0` (M6 S7)
 
@@ -173,9 +227,8 @@ the same); the recordings are in `eval/recordings`, every number in `eval/report
   `claude-desktop-2`, … The name becomes the handle `agent:<name>` and the agent segment of the
   recording.
 - **One client with one model** works every task of the project until nothing is left.
-- **One recording**, `eval/recordings/analyzr-relations@0.4.0/<token
-  name>/<llmModel>/<landscape>.jsonl`, written by `pnpm eval:live` from the submissions the project
-  stored.
+- **One recording**, written by `pnpm eval:live` from the submissions the project stored:
+  `eval/recordings/analyzr-relations@0.4.0/<token name>/<llmModel>/<landscape>.jsonl`.
 
 Never reuse a project across runs:
 

@@ -466,7 +466,8 @@ so. What an agent does differently from `0.3.0`:
 
 Everything about ends the models do state is unchanged, and so are their candidates: a subprocess or
 a task has a budget of its own (at most 5 of basis `compatible`, where a stated end and a call
-without a target get up to 30) and comes last where a claim's bound leaves pairs out.
+without a target get up to 30) and comes last where a claim's bound leaves pairs out. The live runs
+confirm it: [M3-LIVE-RUNS](M3-LIVE-RUNS.md#results).
 
 ## Out of scope
 
