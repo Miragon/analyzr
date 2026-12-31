@@ -100,12 +100,21 @@ and code are in English.
   has begun (decision 43 (2)). The branch `dominikhorn93/deps-bundled-0.1.13` is rebuilt on `6566d17`
   with #52's six bundled packages and plugin 0.1.13 prepared, every gate green (decision 42 (8);
   its DEVELOPMENT.md says what it changed); M6 S6 step 5 rebases it.
-- **Status 2026-12-31 (facts v2 done, owner decision 67):** `main` is `6cd58af`, the squash merge of
-  [#110 feat: agents ask about the links a drawing only hints at (facts v2 step 4,
+- **Status 2026-12-31 (facts v2 done, owner decisions 67 and 68):** `main` was `6cd58af`, the squash
+  merge of [#110 feat: agents ask about the links a drawing only hints at (facts v2 step 4,
   analyzr-relations@0.4.0)](https://github.com/Miragon/analyzr/pull/110). All four steps of
   **„Fachliche Modelle“** (decision 66, M6 §3.12) are released, the last with its live runs
   (M3-LIVE-RUNS.md "Results"); how much they bring on a customer's drawings stays open until one is
-  imported. The pull request that wrote this line carries the dependency updates of decision 67.
+  imported. The dependency updates of decision 67 are merged as `f67fa39`, [#111 fix(deps): js-yaml
+  4.3.3 for a new advisory, @hono/zod-openapi 1.7.1 and @tanstack/react-query
+  5.108.11](https://github.com/Miragon/analyzr/pull/111), now the head of `main`. The open questions
+  of §8 are gone through (decision 68). What it orders is built, each part reviewed by a second
+  agent, in
+  [#113 feat: accept more at once, correct onto the proposal that is there, and a second click a screen reader hears](https://github.com/Miragon/analyzr/pull/113),
+  [#114 feat(server): rules accept again once an agent has judged with the note on a process](https://github.com/Miragon/analyzr/pull/114) and
+  [#115 feat(integrate): plugin 0.1.25 recognises Bizagi and says what to settle before the first interview](https://github.com/Miragon/analyzr/pull/115);
+  the documentation is in the pull request that wrote this line. Next: what the owner brings (§8, a
+  Teams transcript) or picks.
 - **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
@@ -2288,8 +2297,43 @@ and code are in English.
     merged as `6cd58af` once CI was green. (2) **What comes next** („Abhängigkeiten“): js-yaml's new
     advisory and the two updates of Dependabot's [#104 fix(deps): bump the npm-minor-patch group
     across 1 directory with 2 updates](https://github.com/Miragon/analyzr/pull/104)
-    (@hono/zod-openapi 1.7.1, @tanstack/react-query 5.108.11) in one pull request. Every merge needs
-    the owner's OK.
+    (@hono/zod-openapi 1.7.1, @tanstack/react-query 5.108.11) in one pull request, merged as
+    `f67fa39` („Ja, mergen“,
+    [#111 fix(deps): js-yaml 4.3.3 for a new advisory, @hono/zod-openapi 1.7.1 and @tanstack/react-query 5.108.11](https://github.com/Miragon/analyzr/pull/111)).
+    Then („Offene Fragen durchgehen“) decision 68. Every merge needs the owner's OK.
+68. **The open questions of §8, gone through** (2026-12-31, an interview over 29 rows, each checked
+    against the code first). **Built** in #113 to #115: (1) **The bulk accept** („Ja, nur wenn
+    unklar“): a shared message or signal name takes a proposal out of „unauffällige annehmen“ only
+    where several processes send it and several receive it. On `nordwind-handel` that is 28 of 33 at
+    once instead of 11, with every wrong pair still set aside. (2) **„Korrigieren“** („Ja,
+    vorhandenen annehmen“): a correction to a pair that waits as a proposal accepts that proposal
+    instead of adding a second relation. (3) **Rules after an answer** („Ja, nach neuem Urteil“): an
+    answer to „Was leistet X?“ keeps rules away only until an agent has judged with its whole text
+    in view (what a claim shortened does not count as read, migration 0031); what somebody wrote
+    about a single link, or at one of its ends, stays theirs to decide. (4) **Small work** (all four
+    chosen): screen readers hear that a second click is needed; the integrate plugin recognises
+    Bizagi, checked on public sample exports; the plugin is installed once the way a colleague would
+    (done 2026-12-31 from GitHub, nothing found; examples/agents/claude-code/README.md "What was
+    verified"); the interview guide says what to settle with the customer first. **Written down:**
+    (5) **No login in local mode** („Ja, Warnung reicht“): the README warns, a real login comes with
+    server mode. (6) **One installation per customer** („Je Kunde eigene Installation“):
+    DEVELOPMENT.md says how to start one and how to delete it. (7) **An agent's re-upload** of a
+    reconstructed or as-told model („Vor dem ersten Schreibrecht“): before an agent is first given
+    `analyzr:write`, the server keeps the `derived` kind of the model's previous uploaded revision
+    where the upload declares none, also after a deletion. (8) **Claude Desktop** („Nein, Test
+    streichen“): the interview evaluation is not tried there, and its start prompt says so. **From
+    the owner:** (9) **A transcript** („Ja, nur Teams“): one short Teams call with invented names,
+    as VTT and as text; Zoom and Webex wait until somebody uses them. (10) **The name** („Ja, einmal
+    nachsehen“): looked up on 2026-12-31 in the public registers and on npm, the result told to the
+    owner. That is no legal opinion; one is due before a first release. The logo stays. **To leave
+    as it is** („Ja, alle so lassen“), each confirmed: revoking a token withdraws its open proposals
+    and keeps the decisions, a rule's acceptances of them included unless the owner ticks the box;
+    rules take ad-hoc proposals only where they say so, start at 0.5, never confirm again after a
+    change, have unique names, change hands by saving, show their marks to editors only, and say
+    nothing to agents; a human's link to the same target is no competing call; names match whatever
+    their separators; ad-hoc placements count as judged, ad-hoc relations do not; withdrawals over
+    the CLI and the deletion of the chain need no `If-Match`; `bpmiq.yml` waits for somebody who has
+    such a repository.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -4895,39 +4939,23 @@ Git/bpmiq.yml import, MCP App widget.
 
 ## 8. Open questions for the owner
 
-| Topic | Question | Source |
+Decision 68 (2026-12-31) went through this list; what it settled is there. Two things wait for the
+owner:
+
+| Topic | What | Source |
 |---|---|---|
-| Logo and trademark | The web UI shows the Miragon mark next to the analyzr wordmark; the README says the Miragon name and logo are not licensed under MIT. Should analyzr get a logo of its own? A trademark check of the name (and of the npm scope `@analyzr`) before a first release? | Decision 23 |
-| First users | UI upload or Git/bpmiq.yml repos? Decides whether folder/bpmiq.yml import moves earlier. | CONCEPT §12 |
-| Shared-name flag | The bulk dialog flags 20–22 of 33 key-tier pairs (names used by >2 processes), incl. legitimate broadcasts. Keep, or flag only names with several senders? Since UX5 the flagged pairs sit under „Genauer ansehen“ (no checkbox, decided one by one) and the button names the unflagged ones („11 unauffällige annehmen …“), so the flag decides what the bulk leaves out; an auto-accept rule shows the flagged count and is not blocked (Q8, decision 26 (7)); whether it should block is decided after the live runs with the what-if. | M2 web stage |
-| `correct` on a typed pair | Correcting towards a pair that already has a key-tier proposal creates a second, manual relation. Offer "accept the existing proposal instead"? | M2 e2e |
-| Revoking a token | Revoking now withdraws that token's open proposals and no-links (CONCEPT §6) and, since `0.2.0`, queues the models whose pairs it judged again, and, since M4 S2, withdraws its live placement proposals; since M4 S5 the chain's placement task is queued again for the processes it judged. Confirm. | M2 fix, 0.2.0, M4 S2, M4 S5 |
-| Ad-hoc verdicts | Since M4 S5 an agent's ad-hoc placement proposals count as its verdict (the pipeline does not judge those processes again); ad-hoc relation proposals do not. Keep the asymmetry? | M4 S5 |
-| Message-name matching | Names match ignoring separators (`Zahlung_Eingegangen` = `ZahlungEingegangen`). Confirm. | M1 relations |
-| Local session | `POST /api/v1/session` is open to any local process (fine single-user, not on shared machines). Add a one-time login link later? | M1 integrate |
-| Auto-accept: token revocation | Revoking an agent token keeps the auto-acceptances its proposals triggered (they are your decisions); the agents page offers to revoke them in the same step. Keep, or revoke them automatically? | Decision 19 |
-| Auto-accept: ad hoc | Rules accept only pipeline proposals unless „Auch Ad-hoc-Vorschläge“ is set (ad-hoc proposals have no claim basis). Keep the default off? | Decision 19 |
-| Auto-accept: 0.5 floor | No rule may accept below 0.5 confidence (contract and database check). Keep the floor, or raise it (e.g. 0.8)? | Decision 19 |
-| Auto-accept: notes block | Any human note on a pair or process blocks a rule, like a decision or a hold (a note is often an answer to a question). Keep, or let a plain note through? | Decision 19 |
-| Auto-accept: no re-confirm | After an endpoint change an accepted item waits for a human, also when a rule accepted it; a rule never re-confirms. Keep? | Decision 19 |
-| Auto-accept: unique names | Rule names are unique per project ignoring case, so marks and filters are unambiguous. Keep? | Decision 19 |
-| Auto-accept: results | Submission and ad-hoc results report the status before rules ran (an agent's `proposed` may already be accepted; `get_relations` shows the truth). Keeps recordings comparable and agents uninformed. Keep? | Decision 19 |
-| Auto-accept: marks for editors | Editors see which acceptances a rule made (the ledger names rule, revision, agent and confidence, never the criteria); only owners see the rules, apply and revoke. Keep, or show the marks to viewers too? | Decision 19 review |
-| Auto-accept: take-over | A rule whose author lost the owner role matches nothing until an owner saves it; saving it, also unchanged, makes that owner its author (its later acceptances are recorded under them). Since UX9 the rule's „Aktiv“ switch (off for such a rule) and its dialog say so before saving („Du wirst damit die entscheidende Person dieser Regel“), also when another owner wrote it. Keep, or add an explicit „Übernehmen“ action? | Decision 19 review |
-| M6: sample exports | Sandbox instances or anonymized exports of ARIS, Signavio, ADONIS, Bizagi, Visio? | M6 §10.4 |
-| M6: sample transcripts | Being supplied since 2026-12-05. By decision 31 (4) you supply short test conversations: one each from Teams and Zoom (and Webex, if possible), with invented names, each as VTT and as plain text. **Decided 2026-12-07** („Nach dem Merge, mit 0.1.8“): S6 steps 3 and 4 go to `main` without them (PR [#22 fix(integrate): transcript-prep privacy and security review (M6 S6 step 3)](https://github.com/Miragon/analyzr/pull/22), PR [#26 feat(integrate): plugin 0.1.7, interview facts and as-told drafts (M6 S6 step 4)](https://github.com/Miragon/analyzr/pull/26)), and the check comes after their merge together with step 5 and its plugin version (the next free one, decision 34): each sample becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2: speaker tags in Teams VTT and the like) is checked against it; if a sample moves `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with it (M6 §8 "S6 step 4 as delivered", OQ1). What each sample should show is listed in `tools/integrate/test/fixtures/transcript/README.md` ("The owner's samples: what each should show"); until then the synthetic fixtures only stand in for real exports. Real customer transcripts never enter the repository. | Decision 31 (4), M6 §10.4, the S6 plan Q4, M6 §8 "S6 step 3 as delivered" and "S6 step 4 as delivered" |
-| M6: before the first real interview | An owner action, not a decision, and it does not block S6: before a guide of S6 step 2 is used with a customer's employees and a transcript is evaluated with an AI assistant (step 4: the skill interview-facts or its Desktop start prompt, plugin 0.1.7), please make sure that the customer contract names the operator's LLM vendor as a sub-processor, that the account in use runs on commercial terms without training on the content, and that the customer's rules on recording are clear (a works agreement, who records, whether a VTT may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, not these; the guide's consent checklist (decision 31 (3)) asks the interviewee, not the customer. | The S6 plan O-B, decision 31 (3), M6 §7 "Privacy", M6 §8 "S6 step 4 as delivered" |
-| M6: answers re-queue | **Decided 2026-12-29 (decision 60 (2)): yes**, with S5b; since S7's release (`analyzr-relations@0.3.0`) also subject notes and outside marks. | M6 §10.5 |
-| M6: earlier notes over MCP | **Decided 2026-12-30 (decision 63 (2)): keep them.** Any agent token reads „Offene Fragen“ over MCP with every note and mark, as over REST, also those from before S7. No claim carries those, and no judgement uses them. | M6 §8 "S7 step 5 as delivered" |
-| M6: erasure | One database per customer engagement for now, a purge use case with server mode? | M6 §10.6 |
-| M6: Modeler saves of the amendment fixtures | S5c-2's golden fixtures are hand-written in the Camunda Modeler's layout, and the expected files are `applyAmendments`' own output (regression snapshots plus a check of the BPMN XSD's child order, M6 §8 "S5c-2 as delivered"). Could you open `packages/bpmn-facts/test/fixtures/amend/c7-modeler.bpmn` and `c8-modeler.bpmn` once in Camunda Modeler 5.x, make the changes of `test/amend.test.ts`'s two snapshot tests (call targets, names, documentation, the message reference) and save them, so the child order is compared with what the Modeler writes? | M6 §4.8 c, S5c-2 |
-| M6: `If-Match` on withdrawals | S5c-2 makes `If-Match` optional on both withdrawal routes (the web always sends the head its dry run showed; `analyzr amendments withdraw --rev <n>`), so a script withdrawing by id keeps working; amendment writes require it. Keep it optional, or require it as on saves (428 without)? | M6 §4.8 c "Concurrency", S5c-2 as delivered |
-| M6: `competing-call` and manual links | S5c-1 counts a human's accepted or held `manual` relation from a call element as a competing call only when it goes to another target: an agent's `call` proposal to the same target agrees with the human and is no second target, so an owner's rule may still accept it; the „Regeln“ preview counts a human's later manual link to another target as a correction of the call. Keep this reading of decision 19's „a call has one target“, or count every manual relation from the call element (then a rule never accepts the agreeing call either)? | M6 §8 "S5c-1 as delivered", decision 19 |
-| M6: the second click for screen readers | When a button turns into „Trotzdem importieren“ (the „Vorschau“) or „Trotzdem speichern“ (the amend form, the action panel) because an agent's claim would be cancelled, a screen reader hears nothing new: the warning is an alert announced when it appears and the button points to it (`aria-describedby`), but the focused button's new name is not reliably read out. The amend form has worked this way all along, so it is no regression. Add a polite live region that says to click once more, in all three places at once, or keep it as is? | M6 §8 "S2b follow-up step 3 as delivered", §4 "Taken during the M6 S2b follow-up step 3" (g) |
-| M6: the integrate skills, what the live session left open | The session ran on 2026-12-27 on your delegation (§7 "The live session, run"; the text of its 17 checks is in this file's history at `58dd094`). One check needs your own computer: in Claude Desktop with only the connector `analyzr-lesen`, send `examples/agents/claude-desktop/start-prompt-interview-facts.de.md` (`{{PROJEKT}}` filled in) without an attachment: it must ask first; attach the raw synthetic `tools/integrate/test/fixtures/transcript/transcripts/2026-10-27-lager.vtt`: it must not read it and must ask you to delete the chat; in a new chat attach a prepared `interviews/src-…/transcript.md`: it must answer with the facts YAML, which `transcript-prep.mjs scan` and `analyzr-interview.mjs facts` then check in a terminal. Worth a look when you next use them: the skills on macOS, and the plugin installed from the marketplace instead of `--plugin-dir`. | Decision 55, M6 §8 "The live session and plugin 0.1.13" |
-| M6: the identity rows on `analyzr-local`, optional | Step 5 backfilled 0 identity rows on `analyzr-local`: none of its 63 revisions was imported with a manifest, so it has no identity yet. If you like, check one case once there, a bundle imported over models first uploaded without it: drop the golden bundle folder (`tools/integrate/test/fixtures/signavio/bundle`) into „Hochladen“ of `signavio-beispiel`; if its models came from the same bytes without the bundle, the „Vorschau“ says „Danach: Ort im Quellsystem für 6 Modelle aktualisiert“ with „Importieren“, and afterwards „Herkunft“ and `analyzr models external-ids -p signavio-beispiel` show the tool folders (the files also get „Unverändert: …“ hints, and which ones depends on that stack's data: if those revisions were stored before the trust rule and you did not review them as derived, all six say „… ob es die Aufrufe des Modells annimmt oder nur vorschlägt …“ and the three declared `export` also „… die bisherige Angabe, wie die Datei entstanden ist …“; otherwise all six say the latter). You may skip it: a server test covers this case, the CLI e2e and Playwright a moved re-export on scratch stacks. Nothing touches `analyzr`, `analyzr-demo` or `analyzr-eval-engines`. | M6 §8 "S2b follow-up step 5 as delivered", §4 "Taken during the M6 S2b follow-up step 5" (a), (b) |
-| M6: calls from ad-hoc converters, later | No spec yields a `calledElement` in S3c, whatever its derivation: a call is rendered as a collapsed subprocess named after its target, with the loss `link-unresolved`, which the consultant links with „Verknüpfen mit …“ (M6 §3.9). M6 §3.9 meant to revisit this with S2c, which is delivered, so a rendered call would now be a 90 % proposal anyway. Should calls from ad-hoc converters whose target is a model of the same export, resolved by that model's tool id and never by a name, later be written as real calls: only as proposals (tier `key`, 0.9) that you accept in bulk? Recommendation: yes, as a later step once a sandbox AML or Visio export (M6 §10.4) shows how process interfaces and off-page links look; the renderer, not the converter's free text, resolves the target. Decision 30 left it open. | Decision 30 (Q2 of the S3c plan), M6 §3.9 and §10.12 |
-| M6: an agent token's re-upload of a reconstructed model | The decision-30 (2) safeguard reads only the declaration of a model's uploaded revision. A principal with an agent token and `analyzr:write` that uploads changed bytes of a reconstructed or as-told model without a manifest (PUT or import) stores a revision that declares nothing, so from then on your agent rules (say „Nachricht ab 0,9“, a placement rule) may accept that agent's message, signal, trigger and placement proposals on the model again, and your rules may accept calls into it again (an agent's call proposal, or a derived caller's call under a rule for derived calls); only its own calls stay blocked, by `agent-upload` (decision 28 (1), `call` relations only). It is no regression (before the step nothing blocked them) and is pinned in a unit test, so a change is deliberate. A person's re-export with changed bytes and no declaration lifts the safeguard on purpose (a person exported or edited the file). Close the gap for agent tokens? (a) An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision; (b) `agent-upload` blocks your rules (agent rules and rules for derived calls) on every relation and placement with an end in a model whose uploaded revision an agent token uploaded, not only on its calls (an extension of decision 28 (1), which then also covers models an agent token uploaded from the start); (c) keep it as built. Until you decide: (c). | M6 §8 "Decision-30 (2) safeguard as delivered", §10.13; §4 "Taken during the decision-30 (2) safeguard step" (o) |
+| A sample transcript | One short Teams call, two people with invented names, downloaded as VTT and as text. It becomes a fixture with a golden of its own, and every assumption marked "to verify" in `vtt.ts`, `cues.ts`, `text.ts` and `labels.ts` (M6 §5 item 2) is checked against it; if it moves `TRANSCRIPT_PREP_VERSION`, step 4's prepared goldens and `FACTS_OUTPUTS` move with it (M6 §8 "S6 step 4 as delivered", OQ1). What it should show: `tools/integrate/test/fixtures/transcript/README.md`. Real customer transcripts never enter the repository. | Decisions 31 (4) and 68 (9) |
+| Before the first real interview | Not a decision: the customer contract names the operator's LLM vendor as a sub-processor, the account in use runs on commercial terms without training on the content, and the customer's rules on recording are clear (a works agreement, who records, whether a transcript may be downloaded to the consultant's machine). Decision 24 (5) covers the transfer on Miragon's side, the guide's consent checklist (decision 31 (3)) the interviewee. | M6 §7 "Privacy", decision 68 (4) |
+
+These wait for something else, and nobody needs to ask again before it comes:
+
+| Before | Do this | Source |
+|---|---|---|
+| an agent is first given `analyzr:write` | An agent token's upload without a declaration keeps the `derived` kind of the model's previous uploaded revision, also after a deletion; until then such an upload lifts the safeguard of decision 30 (2) (pinned in a unit test). An agent that runs the CLI with the owner key counts as a person and is not covered. | Decision 68 (7), M6 §10.13 |
+| the first release of a package or image | A legal check of the name „analyzr“, and the npm scope. | Decisions 23 (2) and 68 (10) |
+| server mode (more than one user) | A real login; erasing a project; whether viewers see which acceptances a rule made; `If-Match` on withdrawals and on the chain's deletion. | Decision 68 (5), (6) |
+| a customer's AML, bulk or Visio export | What the public samples do not show: ARIS's own format, folders in bulk exports, links between diagrams, and whether calls an ad-hoc converter resolved by the tool's id become proposals at 0.9 rather than questions. | M6 §3.9 and §10.4, decision 66 (3) |
+| somebody has a `bpmiq.yml` repository | Its import. | CONCEPT §12 |
 
 ## 9. Working agreements and pitfalls
 

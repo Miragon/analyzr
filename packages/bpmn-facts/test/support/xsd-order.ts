@@ -39,6 +39,12 @@ function children(doc: XmlDocument, el: XmlElement): XmlElement[] {
   return el.children.map((i) => doc.elements[i]).filter((c): c is XmlElement => c !== undefined);
 }
 
+/** Every element of a file in document order, as its name and id. */
+export const elementOrder = (text: string): string[] =>
+  scanElements(text).elements.map(
+    (el) => `${el.name}#${el.attributes.find((a) => a.name === 'id')?.value ?? ''}`,
+  );
+
 /**
  * The places where the text breaks the XSD's child order, e.g.
  * `definitions: <bpmn:message> after <bpmn:relationship>`; empty when it

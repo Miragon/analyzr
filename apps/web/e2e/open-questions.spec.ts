@@ -1251,7 +1251,7 @@ test('the model view’s „Fragen“ acts in place: the outside mark and its un
     await fromMenu(page, row, 'Verknüpfen mit …');
     const panel = panelOf(row);
     await panel.getByTestId('action-option').first().click();
-    await expect(panel.getByTestId('action-preview')).toContainText('Nachrichtenfluss des Pools');
+    await expect(panel.getByTestId('action-preview')).toContainText('dieser Nachrichtenflüsse');
     const response = actionResponse(page, pool.id);
     await panel.getByTestId('action-submit').click();
     const result = (await (await response).json()) as ActionResult;
@@ -1445,7 +1445,7 @@ test('the model view links a collapsed subprocess selected on the canvas to the 
     .locator('[data-testid=action-option][data-ref="teil/zahlung#Process_Zahlung"]')
     .click();
   await expect(formPanel.getByTestId('action-preview')).toHaveText(
-    'Legt eine angenommene Relation „Bestellung“ → „Zahlung durchführen“ an.',
+    'Legt eine angenommene Relation „Zahlung“ → „Zahlung durchführen“ an.',
   );
   await formPanel.getByTestId('action-submit').click();
   await expect(toast(page, 'Verknüpft')).toBeVisible();
@@ -1457,7 +1457,7 @@ test('the model view links a collapsed subprocess selected on the canvas to the 
     ).relations.filter((r) => r.type === 'manual');
   const [manual] = await relations();
   expect(manual).toMatchObject({
-    from: 'teil/bestellung#Process_Haupt',
+    from: 'teil/bestellung#Sub_Zahlung',
     to: 'teil/zahlung#Process_Zahlung',
     status: 'accepted',
   });

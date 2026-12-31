@@ -56,6 +56,12 @@ docker compose -p analyzr -f docker/compose.yaml exec server analyzr seed   # th
 
 Open http://127.0.0.1:7400. Local mode has no login: the web UI on this machine is the owner.
 
+> **Only on a computer that is yours alone.** Everybody who can log in to this machine, and every
+> program that runs on it, an AI agent with access to your terminal included, can do in analyzr what
+> you can, and the history then shows it as yours. A real login comes with server mode. Keep the
+data > of different customers in [separate >
+installations](docs/DEVELOPMENT.md#one-installation-per-customer).
+
 **Connect an agent.** Create an agent token in the web UI (project → „Einstellungen › Agent verbinden“) or in the
 container, then add the MCP server to Claude Code:
 
