@@ -5274,40 +5274,44 @@ and body is the same, random ids and file dates left out. Dependabot changes onl
 which the override outvotes, so its green run tests the old version: raise both together). Since
 2026-12-07 the `overrides` also lift transitive packages past the advisories `pnpm audit` reported,
 nine packages in ten entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
-@hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.2` (@hey-api/openapi-ts' ref
-parser), `'ip-address@10': 10.7.7`, `'fast-uri@3': 3.1.9` and `'systeminformation@5': 5.33.31`
-(shadcn's CLI), since 2026-12-21, `'semver@6': 6.3.2` (`@babel/core` and its helpers:
-eslint-plugin-react-hooks, shadcn's CLI) and `'semver@7': 7.8.6` (@hey-api/openapi-ts, through
-`@hey-api/shared`) and, since 2026-12-27, `'postcss-selector-parser@7': 7.1.8` (shadcn's CLI), since
-2026-12-29 `'esbuild@0.18': 0.25.12` (`@esbuild-kit/core-utils`, below) and since 2026-12-30
-`'minimatch@11': 11.0.28` (eslint, typescript-eslint, shadcn's CLI). Two entries are gone since
-2026-12-29, as their parents ask for a fixed version now: `'seroval@1'` (@tanstack/react-router
-1.172 takes `^1.8.3`, which the entry's 1.6.12 would have undercut) and `'parse5@8'` (jsdom 31 takes
-`^8.1.1`). Each is the newest patch, at least three days old, of the first release line with the
-fix, keyed by major so a parent's next major is not held back; the advisories and the parents'
-ranges are in the comments of `pnpm-workspace.yaml`. Remove an entry once its parents resolve a
-fixed version on their own. `pnpm audit` reports nothing since 2026-12-30. The last two were
-minimatch 11.0.22 (GHSA-p9q2-3w37-w9wr, superlinear CPU when compiling a crafted pattern, moderate,
-fixed in 11.0.25), which only linting and shadcn's CLI use and with which eslint takes the same
-files with the same rules as before, and @grpc/grpc-js 1.14.5 (GHSA-f596-whhp-79r4, a server's error
-messages reach its client, low, fixed in 1.14.6), which only testcontainers has, through dockerode:
-1.14.7 came with testcontainers 12.2.4, so it needs no entry. Before them, on 2026-12-29, esbuild
-0.18.20, moderate (GHSA-67mh-4wv8-2f99, esbuild's dev server). `@esbuild-kit/core-utils` takes
-`~0.18.20`, but drizzle-kit 0.31.11 only declares `@esbuild-kit/esm-loader` and its code never loads
-it, so the override to drizzle-kit's own esbuild changes nothing that runs. minimatch 9.0.9 and glob
-10.5.0 and their four advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4,
-GHSA-c6wh-w8c3-cv3g) are gone since 2026-12-19: testcontainers 12.2.3 no longer depends on archiver.
-semver's GHSA-rfgr-cjwv-66j6 (ReDoS in range parsing, moderate, fixed in 6.3.2 and 7.8.6), reported
-since 2026-12-15 for semver 6.3.1 (`@babel/core` and its helpers, which take `^6.3.1`) and 7.8.4
-(`@hey-api/shared` pins it exactly), is gone since 2026-12-21 (owner decision 42 (10)): the
-overrides `'semver@6': 6.3.2` and `'semver@7': 7.8.6` above, both published 2026-11-02 and the only
-fixed release of their line. 6.3.2 is inside `^6.3.1`, so for 6.3.1 a lockfile refresh would have
-done as well; the override keeps it from coming back. Neither vulnerable copy (6.3.1, 7.8.4) reached
-a runtime image, the web bundle or a plugin: the images' production install resolves semver only for
-eval-tools' bpmnlint-plugin-camunda-compat, at 7.8.6 already, the web app's `shadcn` dependency is
-its CLI, of which the bundle takes only `shadcn/tailwind.css`, and `plugins/` contains no semver.
-Two advisories are gone since 2026-12-27 (owner decision 52 (3)): parse5's GHSA-wp8c-jm64-5g84 (two
-low surrogates in a row crash the parser, high, fixed in 8.1.1, which takes entities 9) and
+@hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.3` (@hey-api/openapi-ts' ref
+parser; 4.3.2 until 2026-12-31), `'ip-address@10': 10.7.7`, `'fast-uri@3': 3.1.9` and
+`'systeminformation@5': 5.33.31` (shadcn's CLI), since 2026-12-21, `'semver@6': 6.3.2`
+(`@babel/core` and its helpers: eslint-plugin-react-hooks, shadcn's CLI) and `'semver@7': 7.8.6`
+(@hey-api/openapi-ts, through `@hey-api/shared`) and, since 2026-12-27,
+`'postcss-selector-parser@7': 7.1.8` (shadcn's CLI), since 2026-12-29 `'esbuild@0.18': 0.25.12`
+(`@esbuild-kit/core-utils`, below) and since 2026-12-30 `'minimatch@11': 11.0.28` (eslint,
+typescript-eslint, shadcn's CLI). Two entries are gone since 2026-12-29, as their parents ask for a
+fixed version now: `'seroval@1'` (@tanstack/react-router 1.172 takes `^1.8.3`, which the entry's
+1.6.12 would have undercut) and `'parse5@8'` (jsdom 31 takes `^8.1.1`). Each is the newest patch, at
+least three days old, of the first release line with the fix, keyed by major so a parent's next
+major is not held back; the advisories and the parents' ranges are in the comments of
+`pnpm-workspace.yaml`. Remove an entry once its parents resolve a fixed version on their own. `pnpm
+audit` reports nothing since 2026-12-31. The last one was js-yaml 4.3.2 (GHSA-2xrw-5p2q-h55j, memory
+exhausted by aliases repeated in a sequence used as a key, high, fixed in 4.3.3), which only the
+client generator has, and it reads nothing but this repository's own OpenAPI document. Before it, on
+2026-12-30, minimatch 11.0.22 (GHSA-p9q2-3w37-w9wr, superlinear CPU when compiling a crafted
+pattern, moderate, fixed in 11.0.25), which only linting and shadcn's CLI use and with which eslint
+takes the same files with the same rules as before, and @grpc/grpc-js 1.14.5 (GHSA-f596-whhp-79r4, a
+server's error messages reach its client, low, fixed in 1.14.6), which only testcontainers has,
+through dockerode: 1.14.7 came with testcontainers 12.2.4, so it needs no entry. Before them, on
+2026-12-29, esbuild 0.18.20, moderate (GHSA-67mh-4wv8-2f99, esbuild's dev server).
+`@esbuild-kit/core-utils` takes `~0.18.20`, but drizzle-kit 0.31.11 only declares
+`@esbuild-kit/esm-loader` and its code never loads it, so the override to drizzle-kit's own esbuild
+changes nothing that runs. minimatch 9.0.9 and glob 10.5.0 and their four advisories
+(GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g) are gone since
+2026-12-19: testcontainers 12.2.3 no longer depends on archiver. semver's GHSA-rfgr-cjwv-66j6 (ReDoS
+in range parsing, moderate, fixed in 6.3.2 and 7.8.6), reported since 2026-12-15 for semver 6.3.1
+(`@babel/core` and its helpers, which take `^6.3.1`) and 7.8.4 (`@hey-api/shared` pins it exactly),
+is gone since 2026-12-21 (owner decision 42 (10)): the overrides `'semver@6': 6.3.2` and
+`'semver@7': 7.8.6` above, both published 2026-11-02 and the only fixed release of their line. 6.3.2
+is inside `^6.3.1`, so for 6.3.1 a lockfile refresh would have done as well; the override keeps it
+from coming back. Neither vulnerable copy (6.3.1, 7.8.4) reached a runtime image, the web bundle or
+a plugin: the images' production install resolves semver only for eval-tools'
+bpmnlint-plugin-camunda-compat, at 7.8.6 already, the web app's `shadcn` dependency is its CLI, of
+which the bundle takes only `shadcn/tailwind.css`, and `plugins/` contains no semver. Two advisories
+are gone since 2026-12-27 (owner decision 52 (3)): parse5's GHSA-wp8c-jm64-5g84 (two low surrogates
+in a row crash the parser, high, fixed in 8.1.1, which takes entities 9) and
 postcss-selector-parser's GHSA-67xj-gfww-g738 (quadratic CPU on a crafted selector, moderate, fixed
 in 7.1.8, which no longer needs cssesc). Both fixes are inside the parents' ranges (jsdom takes
 `^8.0.1`, shadcn `^7.1.6`), and neither package is in a runtime image, the web bundle or a plugin.
