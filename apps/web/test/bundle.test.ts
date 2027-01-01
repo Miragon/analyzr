@@ -26,7 +26,8 @@ import { build, type Plugin, type UserConfig } from 'vite';
  *    and „Mehr“, the change list), which load with the tab and the model
  *    view's own lazy module; the agent work's words and the second click
  *    they share with the „Vorschau“ (`lib/agent-cost.ts`, S2b follow-up)
- *    are in the entry, `amendments.ts` re-exports them.
+ *    are in the entry, `amendments.ts` re-exports them; nor „Agent verbinden“
+ *    (since 2027-01-01).
  *    Of `@analyzr/contracts`, only the zod-free `paths.ts` (the upload's file
  *    rule, M6 S1), `impact-merge.ts` (the „Vorschau“'s merge of its batches,
  *    shared with the CLI, M6 S2b follow-up), `open-question-labels.ts` (M6
@@ -225,7 +226,10 @@ const ELK_WORKER_CEILING = 480 * 1024;
  * 56): the tab row's rules and signs came in, the line and the toolbar button they replace went.
  * 238.8 KB (244,488 B, +318 B) with the hint on contact data in agents' texts (M6 S7 step 4): the
  * review details, their history and „Kein Zusammenhang laut Agent“ ask for it, the check and its
- * words are a lazy chunk.
+ * words are a lazy chunk. 239.3 KB (245,051 B) on 2026-12-31, 709 B below the ceiling; radix-ui
+ * 1.10.1 alone would have made it 248,782 B (+3.7 KB: its dialog, the layers behind it and their
+ * shared helpers). 235.9 KB (241,531 B) with it on 2027-01-01, since „Agent verbinden“ now loads
+ * with its route.
  */
 const ENTRY_CEILING = 240 * 1024;
 
@@ -521,6 +525,10 @@ describe('web bundle (M4 §5 bundle guard)', { timeout: 120_000 }, () => {
     const contactHint = join(WEB, 'src/components/contact-hint-text.tsx');
     expect(ids).toContain(contactHint);
     expect(mainModules).not.toContain(contactHint);
+    // 2027-01-01: „Agent verbinden“, 27 KB of set-up texts few visits need, loads with its route.
+    const connectAgent = join(WEB, 'src/components/connect-agent.tsx');
+    expect(ids).toContain(connectAgent);
+    expect(mainModules).not.toContain(connectAgent);
     expect(ids.some(isAmendmentsModule)).toBe(true);
     expect(
       chunks.some(
