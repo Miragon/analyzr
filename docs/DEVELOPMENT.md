@@ -5363,7 +5363,10 @@ constrained parameter or a mid-path wildcard, which `test/unit/demo-mode.test.ts
 no `mount()`, `except()` or Lambda adapter, `serveStatic` always has an absolute root, and
 @hono/zod-openapi refuses a Content-Type with several media types with 415, also since 1.7.0
 (2026-12-30), which compares only the media type and so takes any parameters after it
-(`test/integration/ingest.test.ts`); since 2.1.13 a path
+(`test/integration/ingest.test.ts`; 1.7.3 since 2027-01-01 checks a body only against the schema of
+its own media type. Over 9,880 combinations of write route, content type and body it answers as
+1.7.1 does, but for an optional JSON body of a type such as `application/vnd.example.v2+json`; only
+`POST /api/v1/session` declares one, and the server parses that body itself); since 2.1.13 a path
 with a `%2e` dot segment gets a bare 400 from the adapter, without problem+json; **hono 5.0.6 since
 2026-12-30**, owner decision 65 (3): major 4 gets only security fixes, until the end of April 2027.
 Of its breaking changes analyzr meets one: a thrown value that is no `Error` now reaches `onError`,
@@ -5493,7 +5496,10 @@ one copy of each: bpmn-js in the web reads with bpmn-moddle 10.4.0 and moddle-xm
 server's `@hono/zod-openapi` takes zod-to-openapi 9.3.0, and tools/integrate's rolldown 1.5.1 was
 the one the web built with from 2026-12-19 on, until Vite 8.4.6 (2026-12-28) took 1.6.0 for the web
 alone; plugin 0.1.16 follows with 1.6.0, which names two inner constants of `analyzr.mjs` the other
-way round and changes no other script. radix-ui is 1.9.1 since 2026-12-27 (1.8.4 since 2026-12-18):
+way round and changes no other script. radix-ui is 1.10.1 since 2027-01-01: it adds 3.7 KB to
+the web's entry chunk, which had 0.7 KB left under its ceiling, so „Agent verbinden“ became a route
+chunk of its own (`routes/project-agents-page.tsx`; 241,531 B of 245,760 with both). It was 1.9.1
+since 2026-12-27 (1.8.4 since 2026-12-18):
 the Escape flake that kept it at 1.6.7 (with 1.8.1 on 2026-12-06 and 2026-12-07) came from the
 tests: the toast store outlived a test, react-toast 1.3 mounts a later test's stale toasts inside
 `startTransition`, after that test's dialog opened, and the topmost dismissable layer, a toast, took
