@@ -20,7 +20,7 @@ name: analyzr
 
 services:
   db:
-    image: postgres:17.11
+    image: postgres:19.0
     environment:
       POSTGRES_USER: analyzr
       POSTGRES_PASSWORD: analyzr
