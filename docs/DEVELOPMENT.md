@@ -858,6 +858,7 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm seed` | `analyzr seed`: one project per scored eval landscape; `pnpm seed --value-chains` also creates each golden value chain; `pnpm seed <landscape> --project <key> --issue-tokens --token-name <run>` seeds a fresh project for a live run ([below](#the-analyzr-cli)) |
 | `pnpm analyzr <command>` | the `analyzr` CLI from the checkout; relative paths resolve against the directory you run it in |
 | `ANALYZR_LIVE_URL=http://127.0.0.1:7400 pnpm --filter @analyzr/cli test:live` | live check of a running, seeded analyzr: tokens, MCP over HTTP, the stdio bridge as Claude Desktop starts it (see [Tests](#tests)) |
+| `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e:all` | what the CI runs (owner decision 69): every Playwright spec but `demo.spec.ts` and `screenshots.spec.ts` against a fresh agent-owned stack, first the UI load guard, which seeds the `nordwind-handel` the map's specs read; about 8 minutes. A skipped test fails the run (`e2e/no-skips.ts`): the specs skip themselves without a server or their landscape |
 | `pnpm --filter @analyzr/web e2e smoke` | Playwright smoke test against a running analyzr (`ANALYZR_E2E_URL`, default http://127.0.0.1:7400); creates its own project `e2e-<time>` |
 | `pnpm --filter @analyzr/web e2e e2e/upload-folders.spec.ts` | folder names on upload (owner decision 57 (4)) against a running analyzr, with real folders dropped on the zone (`Input.dispatchDragEvent` gives Chromium their paths, so the page reads them through `webkitGetAsEntry`): side by side, one of them again alone, models uploaded without the names before, two files only their folders tell apart, the choice's chunk slow and then gone, bundles side by side, and the choice at 390 px; a project of its own per case |
 | `pnpm --filter @analyzr/web e2e review` | Playwright review flow (M2) against a running analyzr; creates its own project `review-<time>` from `nordwind-handel` and an agent token, proposes over REST, then reviews in the browser |
@@ -5297,20 +5298,19 @@ and 57, web only and from the network answer the page already has.
   laid out and drawn area a median of 26 to 28 ms, the first after the page's load 75 ms; an area
   laid out before 11 to 14 ms.
 
-**Playwright for the map.** No spec runs in CI. They run against an agent-owned stack (compose
-project `analyzr-m5`, seeded with `nordwind-handel` and worked by the simulation agent, M5 §6.5)
-and with Chromium's sandbox: Playwright passes `--no-sandbox` by default, so run them through a
-config of your own that extends `apps/web/playwright.config.ts` with
-`use.launchOptions.chromiumSandbox: true` for the config and every project, and check once with
-a process listing that no browser process carries `--no-sandbox`:
+**Playwright for the map.** Since 2026-12-31 its specs run in the CI with all others ([CI](#ci)); by
+hand they run against an agent-owned stack (compose project `analyzr-m5`, seeded with
+`nordwind-handel` and worked by the simulation agent, M5 §6.5) and with Chromium's sandbox, which
+`apps/web/playwright.config.ts` turns on (`launchOptions.chromiumSandbox`; Playwright's own default
+is `--no-sandbox`):
 
 ```sh
 cd apps/web
-pnpm exec playwright test -c <your-sandbox-config.ts> network-harness   # no server needed
-ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm exec playwright test -c <your-sandbox-config.ts> \
+pnpm exec playwright test network-harness   # no server needed
+ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm exec playwright test \
   network.spec ui-load value-chain.spec
 ANALYZR_E2E_URL=http://127.0.0.1:<demo port> ANALYZR_E2E_DEMO_PROJECTS=nordwind-handel \
-  pnpm exec playwright test -c <your-sandbox-config.ts> demo
+  pnpm exec playwright test demo
 ```
 
 `network-harness.spec.ts` lays the event-253 fixture out in a Vite-served harness
@@ -8573,16 +8573,18 @@ recording reaches the CI log. Job `docker`: builds the image and starts the Comp
 --build --wait`), checks `/health` and `/`, runs `analyzr seed`, `analyzr seed --value-chains` and
 `analyzr status` in the container, checks that the image holds the golden chain files and no
 `expected.yaml`, `expected-placements.yaml`, `*.md`, `*.mjs` or `*.jsonl` under `/app/eval`, then
-the live check (`test:live`) against it. Job `demo` (owner decision 20): builds and starts
-`docker/compose.demo.yaml` (the seed runs in the build, so a broken seed fails here first), checks
-that the runtime image has no `eval/`, CLI or agent and only the seed in `/opt/analyzr-demo`, runs
-`analyzr-demo check`, restarts the container and checks again. Actions are pinned to commit SHAs.
-Its three jobs, "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo
-image", are the required status checks of the ruleset `main` (HANDOFF decision 32 (1); rulesets
-require checks by job name, and a job appears in the ruleset's picker only after it has run once).
-When a large pull request is opened and CI does not start (only CodeQL appears), close the pull
-request and reopen it; a `workflow_dispatch` run does not count as the pull request's required
-check.
+the live check (`test:live`) against it and, since 2026-12-31 (owner decision 69), the browser
+tests: `pnpm --filter @analyzr/web e2e:all` in Chromium on a fresh stack ([Tests](#tests)). They are
+in this job since it is a required check already, so a dependency update that merges by itself has
+to pass them too. Job `demo` (owner decision 20): builds and starts `docker/compose.demo.yaml` (the
+seed runs in the build, so a broken seed fails here first), checks that the runtime image has no
+`eval/`, CLI or agent and only the seed in `/opt/analyzr-demo`, runs `analyzr-demo check`, restarts
+the container and checks again. Actions are pinned to commit SHAs. Its three jobs, "Typecheck, lint,
+test", "Docker image and compose stack" and "Read-only demo image", are the required status checks
+of the ruleset `main` (HANDOFF decision 32 (1); rulesets require checks by job name, and a job
+appears in the ruleset's picker only after it has run once). When a large pull request is opened and
+CI does not start (only CodeQL appears), close the pull request and reopen it; a `workflow_dispatch`
+run does not count as the pull request's required check.
 
 `.github/workflows/demo-deploy.yml` deploys the demo to Fly.io on pushes to `main` that
 touch `apps/`, `packages/`, `eval/corpus/`, `eval/value-chains/`, `docker/`, the root package
@@ -8593,10 +8595,12 @@ action), deploys with `--remote-only --ha=false` and the run as seed id, and run
 check` against the public URL. It does not wait for CI; the build-time seed, the blue-green
 health check and the check gate it. Since `main` is the default branch, a `workflow_run` trigger
 on "CI" could gate it as well; that is optional and not used. Setup, reset and troubleshooting:
-[Demo deployment](#demo-deployment-flyio). The Playwright tests (also the value chain import harness and CSS check, and
-since M6 S3c step 1 the spec render harness) are not in CI; the bundle guard of the web (`apps/web/test/bundle.test.ts`) runs with `pnpm test`. `examples/agents` is outside the workspace:
-CI only runs Prettier over its JSON files; `run-headless.sh` is not shellchecked, and no setup
-runs against a model. `eval:live` needs a live project and is not in CI either.
+[Demo deployment](#demo-deployment-flyio). Of the Playwright tests only `demo.spec.ts` (the demo
+seeds the holdout, whose content must not reach a CI log) and `screenshots.spec.ts` are not in CI;
+the bundle guard of the web (`apps/web/test/bundle.test.ts`) runs with `pnpm test`.
+`examples/agents` is outside the workspace: CI only runs Prettier over its JSON files;
+`run-headless.sh` is not shellchecked, and no setup runs against a model. `eval:live` needs a live
+project and is not in CI either.
 
 ## Verified end to end
 

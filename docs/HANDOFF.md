@@ -107,14 +107,17 @@ and code are in English.
   (M3-LIVE-RUNS.md "Results"); how much they bring on a customer's drawings stays open until one is
   imported. The dependency updates of decision 67 are merged as `f67fa39`, [#111 fix(deps): js-yaml
   4.3.3 for a new advisory, @hono/zod-openapi 1.7.1 and @tanstack/react-query
-  5.108.11](https://github.com/Miragon/analyzr/pull/111), now the head of `main`. The open questions
-  of §8 are gone through (decision 68). What it orders is built, each part reviewed by a second
-  agent, in
+  5.108.11](https://github.com/Miragon/analyzr/pull/111), and the open
+  questions of §8 are gone through (decision 68). What it orders is built, each part reviewed by a
+  second agent, in
   [#113 feat: accept more at once, correct onto the proposal that is there, and a second click a screen reader hears](https://github.com/Miragon/analyzr/pull/113),
   [#114 feat(server): rules accept again once an agent has judged with the note on a process](https://github.com/Miragon/analyzr/pull/114) and
   [#115 feat(integrate): plugin 0.1.25 recognises Bizagi and says what to settle before the first interview](https://github.com/Miragon/analyzr/pull/115);
-  the documentation is in the pull request that wrote this line. Next: what the owner brings (§8, a
-  Teams transcript) or picks.
+  the documentation in
+  [#116 docs: the open questions are answered (owner decision 68), one installation per customer](https://github.com/Miragon/analyzr/pull/116),
+  whose merge `87328b3` is the head of `main`. The pull request that wrote this line brings the
+  browser tests into the CI (decision 69). Next: what the owner brings (§8, a Teams transcript) or
+  picks.
 - **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
@@ -967,7 +970,7 @@ and code are in English.
 |---|---|
 | Repository | `Miragon/analyzr`, **public** (since 2026-11-25 at the latest; decision 32 (3)), default branch `main`, MIT (decision 23). Developed until 2026-10-11 on branch `claude/proa-2` of `Miragon/ProA` (draft PR #2, HEAD `61ee5ea`); commit hashes and CI run ids from before the migration refer to that repository. Since PR [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16) (2026-12-03) `main` holds M6 and the UI simplification as one squash commit, `be31501`; the branch `feat/integration-and-gaps` keeps their history (head `6a71b22`). |
 | Rules on `main` | The ruleset `main` (2026-11-24; decision 32 (1)): pull requests only, squash as the only merge method, linear history, signed commits, no force push or deletion; required checks "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo image" (a branch need not be up to date); repository admins may bypass. The repository allows squash merges only and deletes a merged branch. `.github/CODEOWNERS` names the owner for every file. |
-| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
+| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check and the browser tests; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
 | Dependencies | Dependabot (`.github/dependabot.yml`; decision 32 (2)). Its pull requests that do not merge themselves (majors, and anything beyond manifests, the lockfile, compose files and workflows) wait for the owner's OK. |
 | Brand tokens | `apps/web/src/theme/cd-tokens.generated.css` is a copy from the plugin `miragon-brand` (1.32.0), listed in `.miragon/brand-assets.yaml` with its sha256 in `.miragon/brand-assets.sha256`, which CI checks (PR [#6 chore(brand): track token copy in .miragon/brand-assets.yaml](https://github.com/Miragon/analyzr/pull/6)): never edit either by hand; copy anew with the plugin's `brand-assets.mjs`. |
 | Version | `0.1.0-alpha.0`; every package `private: true`, no tags or releases yet (CONCEPT §9). |
@@ -2334,6 +2337,14 @@ and code are in English.
     their separators; ad-hoc placements count as judged, ad-hoc relations do not; withdrawals over
     the CLI and the deletion of the chain need no `If-Match`; `bpmiq.yml` waits for somebody who has
     such a repository.
+69. **The browser tests in the CI** (2026-12-31): the four pull requests of decision 68 may merge
+    one after another („Ja, alle vier“), then „Browser-Tests in die CI“. Until then nobody ran the
+    Playwright tests but by hand, and two of them still expected what had changed with #107. The
+    required check "Docker image and compose stack" now ends with every spec but the demo's and the
+    screenshots' on a fresh stack (`e2e:all`, 194 tests, about 8 minutes), so the updates that merge
+    by themselves (decision 32 (2)) have to pass them too. A test that skips itself fails that run,
+    and Chromium keeps its sandbox. The demo's walk stays out: the demo seeds the holdout, whose
+    content must not reach a public log.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
