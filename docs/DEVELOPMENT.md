@@ -5379,9 +5379,17 @@ group `npm-by-hand` (`.github/dependabot.yml`), so that it no longer holds back 
 packages the integrate plugin bundles, those `pnpm-workspace.yaml` overrides, the value chain
 packages and elkjs; the last two are the only ones the test does not derive; (3)
 `test/unit/runtime-pins.test.ts` fails while an override names another version than the pins of its
-package; (4) `pnpm test` runs every package's tests even when one fails. The group `npm-by-hand`
-never merges itself, even when it is green (`dependabot-automerge.yml`): it is built by hand as its
-own pull request, as before.
+package; (4) `pnpm test` runs every package's tests even when one fails; (5) `after-self-merge.yml`
+starts CI on `main` and, unless only workflows or `eval/tools` changed, the demo deploy once an
+update has merged itself: GitHub starts no workflow for a push made with the built-in token, so
+after [#118 chore(deps): bump the github-actions-minor-patch group with 2
+updates](https://github.com/Miragon/analyzr/pull/118) none ran. None of the packages in
+`npm-by-hand` merges itself, even when its checks are green or when it comes as a security update
+(`BY_HAND` in `dependabot-automerge.yml`): such an update is built by hand as its own pull request,
+as before. The license check goes by what a package.json declares; where it names no license
+(bpmn-js, cli-table), pnpm guesses from the text, so the accepted text is pinned (`ACCEPTED_TEXTS`).
+Not checked: an override of a package that only other packages use, when one of them comes to need a
+newer version than the override names.
 
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
@@ -8614,7 +8622,8 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 ## CI
 
 `.github/workflows/ci.yml` (workflow "CI") runs on every pull request and every push to `main`,
-without path filters, and by hand (`workflow_dispatch`); a newer run on the same ref cancels the
+without path filters, and by hand (`workflow_dispatch`), which is how `after-self-merge.yml` starts
+it on `main` after a dependency update merged itself; a newer run on the same ref cancels the
 older one. Job `verify`: install with the frozen lockfile,
 format check, typecheck, lint, tests (incl. Testcontainers, the MCP contract test, the plugin
 drift check of `@analyzr/procedures`, the license check of `@analyzr/notices`,

@@ -10,7 +10,7 @@
  * output, so the file is the same on every machine with the same lockfile.
  *
  * The file is not in the repository: the image builds make it (docker/Dockerfile,
- * docker/Dockerfile.demo), so it always matches what they ship.
+ * docker/Dockerfile.demo), so it always matches the lockfile they install.
  *
  * Packages are sorted by license, name and version. Each package contributes
  * the files it ships whose name contains LICENSE, LICENCE or COPYING or starts
@@ -21,6 +21,7 @@
  * is included in full like any other text.
  */
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +61,8 @@ export interface NoticePackage {
   license: string;
   /** The package.json `license` field when pnpm reports `Unknown`. */
   declared?: string;
+  /** pnpm read the license out of a text: the package.json does not name it. */
+  guessed?: boolean;
   author?: string;
   homepage?: string;
   texts: LicenseText[];
@@ -198,12 +201,14 @@ export async function collectPackages(licenses: PnpmLicenses): Promise<NoticePac
       for (const [i, version] of entry.versions.entries()) {
         const dir = entry.paths[i];
         if (dir === undefined) throw new Error(`${entry.name}@${version}: pnpm reported no path`);
-        const declared = license === 'Unknown' ? await declaredLicense(dir) : undefined;
+        const field = await declaredLicense(dir);
+        const declared = license === 'Unknown' ? field : undefined;
         out.push({
           name: entry.name,
           version,
           license,
           ...(declared ? { declared } : {}),
+          ...(field === license ? {} : { guessed: true }),
           ...(entry.author ? { author: entry.author } : {}),
           ...(entry.homepage ? { homepage: entry.homepage } : {}),
           texts: await readLicenseTexts(dir),
@@ -258,23 +263,47 @@ export const KNOWN_LICENSES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Licenses accepted for the named package only: bpmn-js' own one with the
- * bpmn.io watermark (pnpm reports it as `Unknown`), elkjs used unmodified under
+ * Licenses accepted for the named package only: elkjs used unmodified under
  * EPL-2.0 (owner decision 42 (3)), the fonts, and caniuse-lite's data.
  */
 export const LICENSES_BY_PACKAGE: Readonly<Record<string, string>> = {
   '@fontsource-variable/geist': 'OFL-1.1',
   '@fontsource-variable/geist-mono': 'OFL-1.1',
-  'bpmn-js': 'Unknown',
   'caniuse-lite': 'CC-BY-4.0',
   elkjs: 'EPL-2.0 OR GPL-3.0-or-later',
 };
 
+/**
+ * Packages whose package.json names no license. pnpm then looks for a known name
+ * in the license file, which terms of their own may mention too, so the text
+ * itself is what was accepted ({@link textsDigest}): bpmn-js' license with the
+ * bpmn.io watermark, and cli-table's MIT.
+ */
+export const ACCEPTED_TEXTS: Readonly<Record<string, string>> = {
+  'bpmn-js': '0a0a9e85ba6a802fbc6e79c422b36f0e9528926c9022d29036f87e9fe101587b',
+  'cli-table': '32877adc3064e63798fab733a71ba56b046f23ba321f46ffab758f78b7055304',
+};
+
+/** The sha256 of a package's license texts as the notices carry them. */
+export function textsDigest(p: NoticePackage): string {
+  return createHash('sha256')
+    .update(p.texts.map((t) => t.text).join('\n\u0000\n'))
+    .digest('hex');
+}
+
 /** `name@version: license` of every package whose license nobody has accepted yet. */
 export function unknownLicenses(packages: readonly NoticePackage[]): string[] {
   return packages
-    .filter((p) => !KNOWN_LICENSES.has(p.license) && LICENSES_BY_PACKAGE[p.name] !== p.license)
-    .map((p) => `${p.name}@${p.version}: ${p.license}`);
+    .filter((p) =>
+      p.guessed
+        ? ACCEPTED_TEXTS[p.name] !== textsDigest(p)
+        : !KNOWN_LICENSES.has(p.license) && LICENSES_BY_PACKAGE[p.name] !== p.license,
+    )
+    .map((p) =>
+      p.guessed
+        ? `${p.name}@${p.version}: ${p.license}, not named in its package.json, texts sha256 ${textsDigest(p)}`
+        : `${p.name}@${p.version}: ${p.license}`,
+    );
 }
 
 /** The Markdown of THIRD-PARTY-NOTICES.md. */

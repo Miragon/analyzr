@@ -976,7 +976,7 @@ and code are in English.
 |---|---|
 | Repository | `Miragon/analyzr`, **public** (since 2026-11-25 at the latest; decision 32 (3)), default branch `main`, MIT (decision 23). Developed until 2026-10-11 on branch `claude/proa-2` of `Miragon/ProA` (draft PR #2, HEAD `61ee5ea`); commit hashes and CI run ids from before the migration refer to that repository. Since PR [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16) (2026-12-03) `main` holds M6 and the UI simplification as one squash commit, `be31501`; the branch `feat/integration-and-gaps` keeps their history (head `6a71b22`). |
 | Rules on `main` | The ruleset `main` (2026-11-24; decision 32 (1)): pull requests only, squash as the only merge method, linear history, signed commits, no force push or deletion; required checks "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo image" (a branch need not be up to date); repository admins may bypass. The repository allows squash merges only and deletes a merged branch. `.github/CODEOWNERS` names the owner for every file. |
-| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check and the browser tests; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
+| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check and the browser tests; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)), "After a self-merge" (`after-self-merge.yml`, decision 72: starts CI on `main` and the demo deploy, which a self-merged update does not) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
 | Dependencies | Dependabot (`.github/dependabot.yml`; decisions 32 (2) and 72). Patch and minor updates merge themselves once the required checks pass. The others (majors, the group `npm-by-hand`, and anything beyond manifests, the lockfile, compose files and workflows) wait for the owner's OK. |
 | Brand tokens | `apps/web/src/theme/cd-tokens.generated.css` is a copy from the plugin `miragon-brand` (1.32.0), listed in `.miragon/brand-assets.yaml` with its sha256 in `.miragon/brand-assets.sha256`, which CI checks (PR [#6 chore(brand): track token copy in .miragon/brand-assets.yaml](https://github.com/Miragon/analyzr/pull/6)): never edit either by hand; copy anew with the plugin's `brand-assets.mjs`. |
 | Version | `0.1.0-alpha.0`; every package `private: true`, no tags or releases yet (CONCEPT §9). |
@@ -2379,7 +2379,10 @@ and code are in English.
     integrate plugin, overridden ones, the value chain packages, elkjs) is a Dependabot group of its
     own, `npm-by-hand`; and a test catches an update that an override keeps from taking effect.
     Updates in `npm-by-hand` come as before: as a pull request built by hand, merged on the owner's
-    OK.
+    OK. What an independent review added: after an update merged itself, nothing had tested `main`
+    or deployed the demo, since GitHub starts no workflow for such a push; "After a self-merge" does
+    now. And where a package.json names no license (bpmn-js, cli-table), the text itself is what was
+    accepted.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -3390,7 +3393,7 @@ pairs twice). Three LLM dev runs of `0.2.0` (Sonnet 5.5, concurrent claims) kept
 
 ```sh
 pnpm install
-pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm -r test   # server tests use Testcontainers (Docker)
+pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm test   # server tests use Testcontainers (Docker)
 pnpm eval:candidates && pnpm eval:replay && pnpm eval:placements && pnpm eval:descriptive
 pnpm eval:network                                                         # console only (M5 §6.1)
 docker compose -p analyzr -f docker/compose.yaml up -d --build --wait     # analyzr on http://127.0.0.1:7400

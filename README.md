@@ -89,7 +89,7 @@ Node 24 and pnpm 11.1.3 (`packageManager` in `package.json`):
 
 ```sh
 pnpm install
-pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm -r test   # server tests use Testcontainers (Docker)
+pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm test   # server tests use Testcontainers (Docker)
 pnpm eval:candidates && pnpm eval:replay && pnpm eval:placements && pnpm eval:descriptive
 pnpm eval:network                                                         # console only (M5 §6.1)
 pnpm dev   # server on 127.0.0.1:7400, Vite on 127.0.0.1:7401 (PostgreSQL: pnpm db:up)
@@ -119,7 +119,7 @@ at https://analyzr-demo.fly.dev after its first deploy ([docs/DEVELOPMENT.md, "D
 analyzr is licensed under the [MIT License](LICENSE), Copyright (c) 2026 Miragon GmbH. The
 licenses of the production dependencies, and of the build tools whose code the web bundle
 contains, are in `THIRD-PARTY-NOTICES.md`, which each image build makes: in the image under `/app`,
-and from a running analyzr under `/third-party-notices.txt`
+and from a container of it under `/third-party-notices.txt`
 ([the demo's](https://analyzr-demo.fly.dev/third-party-notices.txt)). `pnpm notices` writes it in a
 checkout.
 

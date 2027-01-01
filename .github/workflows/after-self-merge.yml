@@ -1,0 +1,58 @@
+# What a push to main starts, for a dependency update that merged itself. GitHub
+# starts no workflow for a push made with GITHUB_TOKEN, which is what auto-merge
+# does (dependabot-automerge.yml): main stayed untested and the demo on its old
+# version. Starting a workflow as `workflow_dispatch` is the exception.
+#
+# CI holds every required check, so auto-merge follows the run that ends last
+# within seconds. This runs main's copy of the file and checks nothing out.
+name: After a self-merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  start:
+    name: Test main and deploy the demo
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Start CI and the demo deploy once the update has merged itself
+        run: |
+          number=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" --jq '.[0].number // empty')
+          [ -n "$number" ] || { echo "no pull request for $HEAD_SHA"; exit 0; }
+          state=
+          for _ in $(seq 1 "$TRIES"); do
+            line=$(gh pr view "$number" --json state,autoMergeRequest,mergedBy \
+              --jq '[.state, (.autoMergeRequest != null), (.mergedBy.login // "-")] | join(" ")')
+            read -r state auto by <<< "$line"
+            [ "$state" = OPEN ] && [ "$auto" = true ] || break
+            sleep 10
+          done
+          echo "#$number: $state, auto-merge $auto, merged by $by"
+          # Merged by a person: that push started everything itself.
+          case "$state $by" in
+            'MERGED app/github-actions' | 'MERGED github-actions'*) ;;
+            *) exit 0 ;;
+          esac
+          gh workflow run ci.yml --ref main
+          files=$(gh pr diff "$number" --name-only)
+          if grep -Evq '^(\.github/|eval/tools/)' <<< "$files"; then
+            gh workflow run demo-deploy.yml --ref main -f action=deploy
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIES: 60

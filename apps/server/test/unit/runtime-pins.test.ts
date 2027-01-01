@@ -214,10 +214,22 @@ describe('dependency specifiers', () => {
     const others = ['@miragon/value-chain-*', 'elkjs'];
     expect(groups?.['npm-by-hand']?.patterns).toEqual([...pinned, ...others].sort());
     expect(groups?.['npm-minor-patch']?.patterns).toEqual(['*']);
-    // Even a green one never merges itself.
-    expect(read('.github/workflows/dependabot-automerge.yml')).toContain(
-      '[ "$DEPENDENCY_GROUP" != npm-by-hand ] || exit 0',
+    // Even a green one never merges itself, whatever group it came in.
+    const automerge = parse(read('.github/workflows/dependabot-automerge.yml')) as {
+      jobs: Record<string, { steps: { id?: string; env?: Record<string, string> }[] }>;
+    };
+    const decision = automerge.jobs['auto-merge']?.steps.find((step) => step.id === 'decision');
+    expect(decision?.env?.['BY_HAND']?.split('|')).toEqual(
+      groups?.['npm-by-hand']?.patterns.map((pattern) => pattern.replaceAll('*', '.*')),
     );
+  });
+
+  it('a self-merged update is followed up once CI, which holds the required checks, has run', () => {
+    const { name } = parse(read('.github/workflows/ci.yml')) as { name: string };
+    const followUp = parse(read('.github/workflows/after-self-merge.yml')) as {
+      on: { workflow_run: { workflows: string[] } };
+    };
+    expect(followUp.on.workflow_run.workflows).toEqual([name]);
   });
 
   it('pnpm-lock.yaml resolves every package from the registry at its exact pin', () => {

@@ -27,8 +27,9 @@ updates:
       # overrides (the override must move too), the value chain packages (their
       # CHANGELOG is read before the validator accepts a version) and elkjs (the
       # tests pin the geometry it lays out). A package goes to the group that names
-      # it, not to '*'. apps/server/test/unit/runtime-pins.test.ts keeps the list
-      # complete.
+      # it, not to '*'. None of them merges itself, in a security update neither
+      # (BY_HAND in dependabot-automerge.yml). apps/server/test/unit/runtime-pins.test.ts
+      # keeps both lists complete.
       npm-by-hand:
         applies-to: version-updates
         patterns:
