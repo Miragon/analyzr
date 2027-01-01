@@ -115,9 +115,10 @@ and code are in English.
   [#115 feat(integrate): plugin 0.1.25 recognises Bizagi and says what to settle before the first interview](https://github.com/Miragon/analyzr/pull/115);
   the documentation in
   [#116 docs: the open questions are answered (owner decision 68), one installation per customer](https://github.com/Miragon/analyzr/pull/116),
-  whose merge `87328b3` is the head of `main`. The pull request that wrote this line brings the
-  browser tests into the CI (decision 69). Next: what the owner brings (§8, a Teams transcript) or
-  picks.
+  merged as `87328b3`.
+  [#117 ci: the browser tests run on every pull request](https://github.com/Miragon/analyzr/pull/117)
+  brings the browser tests into the CI (decision 69); the pull request that wrote this line updates
+  the dependencies (decision 70). Next: what the owner brings (§8, a Teams transcript) or picks.
 - **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
@@ -2345,6 +2346,13 @@ and code are in English.
     by themselves (decision 32 (2)) have to pass them too. A test that skips itself fails that run,
     and Chromium keeps its sandbox. The demo's walk stays out: the demo seeds the holdout, whose
     content must not reach a public log.
+70. **#117 merged, and the dependencies next** (2027-01-01): (1) **#117** („Ja, mergen“).
+    (2) **What comes next** („Abhängigkeiten“): radix-ui 1.10.1, the update Dependabot's
+    [#112 fix(deps): bump radix-ui from 1.9.1 to 1.10.0 in the npm-minor-patch group across 1
+    directory](https://github.com/Miragon/analyzr/pull/112) could not bring by itself, and
+    @hono/zod-openapi 1.7.3. radix-ui alone would have taken the web's entry chunk past the owner's
+    240 KB; the ceiling stays, and „Agent verbinden“ loads with its route instead (DEVELOPMENT.md
+    "Dependencies"). Every merge needs the owner's OK.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
