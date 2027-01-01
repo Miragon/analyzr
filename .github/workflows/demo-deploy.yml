@@ -12,6 +12,7 @@ on:
     paths:
       - 'apps/**'
       - 'packages/**'
+      - 'tools/notices/**'
       - 'eval/corpus/**'
       - 'eval/value-chains/**'
       - 'docker/**'

@@ -18,8 +18,10 @@
 **/.env
 **/.env.*
 
-# Documentation (LICENSE and THIRD-PARTY-NOTICES.md stay: the image ships both)
+# Documentation (LICENSE stays: the image ships it), and a local copy of the
+# notices, which the build makes itself
 docs
+THIRD-PARTY-NOTICES.md
 
 # Eval answers, results and agent setups: the image needs the corpus models
 # (`analyzr seed`) and the golden value chains (`analyzr seed --value-chains`) only,

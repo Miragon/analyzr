@@ -46,6 +46,11 @@ COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --offline --frozen-lockfile
 RUN pnpm --filter @analyzr/web build
+# The licenses of everything both images ship (tools/notices), made here so that
+# they always match the lockfile: /app/THIRD-PARTY-NOTICES.md and, for whoever
+# gets the web UI, /third-party-notices.txt.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm notices && cp THIRD-PARTY-NOTICES.md apps/web/dist/third-party-notices.txt
 
 # What the seed runs: the server, the CLI, the simulation agent and the demo
 # supervisor, with the corpus models and the golden chain files. The eval
@@ -99,7 +104,8 @@ ARG ANALYZR_DEMO_SEED=local
 RUN node /app/apps/demo/src/main.ts seed --out /opt/analyzr-demo --id "${ANALYZR_DEMO_SEED}"
 
 FROM pgnode AS runtime
-COPY --from=prod-run /app/package.json /app/LICENSE /app/THIRD-PARTY-NOTICES.md ./
+COPY --from=prod-run /app/package.json /app/LICENSE ./
+COPY --from=build /app/THIRD-PARTY-NOTICES.md ./
 COPY --from=prod-run /app/node_modules ./node_modules
 COPY --from=prod-run /app/packages ./packages
 COPY --from=prod-run /app/apps/server ./apps/server

@@ -799,7 +799,7 @@ eval/gaps/        gap landscapes (M6 §4.7): nordwind-gaps, nordwind-handel with
 eval/value-chains/  golden value chains + expected placements (M4); validate-value-chains.mjs (deps from eval/tools)
 docker/           compose.yaml (project analyzr), Dockerfile; the read-only demo: Dockerfile.demo (+ .dockerignore),
                   compose.demo.yaml (project analyzr-demo), fly.demo.toml
-tools/notices/    @analyzr/notices: writes THIRD-PARTY-NOTICES.md from `pnpm licenses list --prod --json` + bundled build tools (pnpm notices)
+tools/notices/    @analyzr/notices: writes THIRD-PARTY-NOTICES.md from `pnpm licenses list --prod --json` + bundled build tools (pnpm notices, run by both image builds)
 tools/integrate/  @analyzr/integrate (M6 S3b): sources and tests of the integrate plugin's scripts (src/cli/{inspect,normalize-bpmn,analyzr-read}.ts;
                   analyzr-read since M6 S2b follow-up step 4), scripts/generate.ts bundles them into plugins/analyzr-integrate/scripts;
                   since M6 S3c step 1 src/spec/ and src/cli/analyzr-spec.ts (analyzr-spec/1 and its renderer);
@@ -859,7 +859,7 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm test` | vitest in every package (server integration and CLI e2e tests need Docker; `@analyzr/procedures` checks that `plugins/analyzr` is generated from the current procedure), `node --test` in eval/tools |
 | `pnpm format` / `pnpm format:check` | Prettier over the workspace (`.prettierignore` keeps eval, Markdown, snapshots and generated files out) |
 | `pnpm build` | builds the web UI (`apps/web/dist`) |
-| `pnpm notices` | regenerates `THIRD-PARTY-NOTICES.md` from `pnpm licenses list --prod --json` (`tools/notices`): every production dependency with its license text, plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS` in `tools/notices/src/notices.ts`: rolldown, tailwindcss and vite, devDependencies of `@analyzr/web`, from `pnpm licenses list --json --filter @analyzr/web`; add a tool there when another one injects code into `apps/web/dist`); run it after every dependency change, since a test in `pnpm test` fails while the file is stale |
+| `pnpm notices` | writes `THIRD-PARTY-NOTICES.md` (ignored by Git; both image builds run it, so what they ship always matches the lockfile) from `pnpm licenses list --prod --json` (`tools/notices`): every production dependency with its license text, plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS` in `tools/notices/src/notices.ts`: rolldown, tailwindcss and vite, devDependencies of `@analyzr/web`, from `pnpm licenses list --json --filter @analyzr/web`; add a tool there when another one injects code into `apps/web/dist`). A test in `pnpm test` fails on a license nobody has accepted yet (`KNOWN_LICENSES`, `LICENSES_BY_PACKAGE` in the same file) |
 | `pnpm eval:candidates` | the LLM-free eval gate; writes `eval/reports/candidates.{md,json}`, exit 1 if a gate fails |
 | `pnpm eval:replay` | scores the recordings in `eval/recordings` against `expected.yaml` and evaluates the live gate; writes `eval/reports/replay.{md,json}`, exit 1 only for an unreadable recording, whatever the gate says, 2 on a usage error (an unknown option, a named `--recordings` directory that does not exist) ([below](#simulation-agent-and-evalreplay-m2)) |
 | `pnpm eval:live --project <key> [--landscape <name>] [--url] [--token] [--agent] [--out] [--corpus] [--gaps] [--no-write] [--json]` | records a live run from the project's stored submissions in `eval/recordings/<procedure>@<version>/<token name>/<llmModel>/<landscape>.jsonl`, scores it and checks the live gate; token: the run's agent token or the owner key (`ANALYZR_TOKEN`); exit 1 when a gate fails or on a runtime error, 2 on a usage error ([below](#live-runs-evallive-and-the-live-gate-m3)) |
@@ -5366,6 +5366,31 @@ requires:
 
 TypeScript is 6.0.3: TypeScript 7 is published, but typescript-eslint 8.77 supports `<6.1`.
 
+<a id="dependency-updates"></a>**Dependency updates.** Dependabot's patch and minor updates merge
+themselves once the required checks pass (owner decision 32 (2)). Until 2027-01-01 no npm update
+ever did: of the 13 pull requests since 2026-12-08 whose checks failed, ten stopped at a stale
+`THIRD-PARTY-NOTICES.md` and three at a new lint rule, and since `pnpm -r test` ends at the first
+package that fails, nobody saw what else was wrong. Five of them run again with the notices renewed:
+two passed everything, one of the two only seemingly, since its `@hono/node-server` stayed at the
+version the override names; one had a web bundle over its ceiling; two changed packages the
+integrate plugin bundles. So since owner decision 72: (1) the image builds make the notices, and a
+license no package had before fails a test instead; (2) Dependabot puts what needs a person into the
+group `npm-by-hand` (`.github/dependabot.yml`), so that it no longer holds back the rest: the
+packages the integrate plugin bundles, those `pnpm-workspace.yaml` overrides, the value chain
+packages and elkjs; the last two are the only ones the test does not derive; (3)
+`test/unit/runtime-pins.test.ts` fails while an override names another version than the pins of its
+package; (4) `pnpm test` runs every package's tests even when one fails; (5) `after-self-merge.yml`
+starts CI on `main` and, unless only workflows or `eval/tools` changed, the demo deploy once an
+update has merged itself: GitHub starts no workflow for a push made with the built-in token, so
+after [#118 chore(deps): bump the github-actions-minor-patch group with 2
+updates](https://github.com/Miragon/analyzr/pull/118) none ran. None of the packages in
+`npm-by-hand` merges itself, even when its checks are green or when it comes as a security update
+(`BY_HAND` in `dependabot-automerge.yml`): such an update is built by hand as its own pull request,
+as before. The license check goes by what a package.json declares; where it names no license
+(bpmn-js, cli-table), pnpm guesses from the text, so the accepted text is pinned (`ACCEPTED_TEXTS`).
+Not checked: an override of a package that only other packages use, when one of them comes to need a
+newer version than the override names.
+
 **Dependencies.** Exact versions only; `pnpm add` saves exact versions (`saveExact` in
 `pnpm-workspace.yaml`, which is where pnpm 11 reads its settings). pnpm 11 refuses releases younger
 than a day, runs no install scripts unless listed under `allowBuilds`, and pins one `vite` (8.4.6
@@ -5397,7 +5422,7 @@ by sending the same 9,000 requests over a socket to hono 4.13.28 and 5.0.6: ever
 what lies beside them, in local mode and in the demo, with every method, with odd paths, queries,
 bodies and content types, as owner, agent, stranger and from a foreign origin; every status, header
 and body is the same, random ids and file dates left out. Dependabot changes only the server's pin,
-which the override outvotes, so its green run tests the old version: raise both together). Since
+which the override outvotes: raise both together, a test fails until they agree). Since
 2026-12-07 the `overrides` also lift transitive packages past the advisories `pnpm audit` reported,
 nine packages in ten entries: `'cross-spawn@7': 7.1.2` (eslint, the MCP client, shadcn's CLI,
 @hey-api/openapi-ts; testcontainers until 12.2.3), `'js-yaml@4': 4.3.3` (@hey-api/openapi-ts' ref
@@ -5541,7 +5566,7 @@ test requires one locked version each of the `@miragon/value-chain-*` packages, 
 bump those pins in `apps/server`, `apps/web` and `eval/tools` together, and add the new schema-model
 version to the validator's `VERIFIED_SCHEMA_MODEL` after reading its CHANGELOG. elkjs 0.12.2 (M5 S2)
 is a production dependency of `eval/tools` alone until M5 S4 adds it to `apps/web`; its licence
-„EPL-2.0 OR GPL-3.0-or-later“ is the first of either in `THIRD-PARTY-NOTICES.md` (used unmodified
+„EPL-2.0 OR GPL-3.0-or-later“ is accepted for it alone (`LICENSES_BY_PACKAGE`; used unmodified
 under EPL-2.0, owner decision 42 (3)), and it has no install script, so no `allowBuilds` entry. An
 elkjs update moves the web's layout cache key by itself (M5 §2.8); re-pin the event-253 fixture's
 geometry in `eval/tools/test/network.test.ts` with it.
@@ -8597,10 +8622,11 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
 ## CI
 
 `.github/workflows/ci.yml` (workflow "CI") runs on every pull request and every push to `main`,
-without path filters, and by hand (`workflow_dispatch`); a newer run on the same ref cancels the
+without path filters, and by hand (`workflow_dispatch`), which is how `after-self-merge.yml` starts
+it on `main` after a dependency update merged itself; a newer run on the same ref cancels the
 older one. Job `verify`: install with the frozen lockfile,
 format check, typecheck, lint, tests (incl. Testcontainers, the MCP contract test, the plugin
-drift check of `@analyzr/procedures`, the `THIRD-PARTY-NOTICES.md` check of `@analyzr/notices`,
+drift check of `@analyzr/procedures`, the license check of `@analyzr/notices`,
 and since M4 S0 the dependency specifier guard and the golden
 value chain validator), client drift check, `eval/tools` check and validate,
 `eval:candidates` (fails on a gate; `eval/reports` must be up to date), `eval:replay`

@@ -81,6 +81,24 @@ describe('docker/Dockerfile.demo', () => {
     expect(demo).not.toMatch(/ANALYZR_ALLOW_NON_LOOPBACK|ANALYZR_OWNER_KEY_FILE=\//);
   });
 
+  it('makes the third-party notices in the build, as the product image does', () => {
+    for (const [name, file] of Object.entries({ product, demo })) {
+      const build = stage(file, 'build');
+      expect(build, name).toContain(
+        'pnpm notices && cp THIRD-PARTY-NOTICES.md apps/web/dist/third-party-notices.txt',
+      );
+      // After the web build, which empties its dist.
+      expect(build.indexOf('pnpm notices'), name).toBeGreaterThan(
+        build.indexOf('pnpm --filter @analyzr/web build'),
+      );
+      expect(stage(file, 'runtime'), name).toContain(
+        'COPY --from=build /app/THIRD-PARTY-NOTICES.md ./',
+      );
+    }
+    // A copy someone made with `pnpm notices` never gets into an image.
+    expect(patterns('docker/Dockerfile.dockerignore')).toContain('THIRD-PARTY-NOTICES.md');
+  });
+
   it('has a .dockerignore next to it that keeps every exclusion of the product’s', () => {
     const product = patterns('docker/Dockerfile.dockerignore');
     const ignore = patterns('docker/Dockerfile.demo.dockerignore');

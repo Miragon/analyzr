@@ -119,9 +119,11 @@ and code are in English.
   [#117 ci: the browser tests run on every pull request](https://github.com/Miragon/analyzr/pull/117)
   brings the browser tests into the CI (decision 69), and
   [#119 fix(deps): radix-ui 1.10.1 and @hono/zod-openapi 1.7.3](https://github.com/Miragon/analyzr/pull/119)
-  updates the dependencies (decision 70). The pull request that wrote this line renews the pictures
-  in `docs/screenshots` (decision 71). Next: what the owner brings (§8, a Teams transcript) or
-  picks.
+  updates the dependencies (decision 70).
+  [#120 docs: every picture taken again, and the dialog titles they showed cut off](https://github.com/Miragon/analyzr/pull/120)
+  renews the pictures in `docs/screenshots` (decision 71), merged as `db3ed58`. The pull request
+  that wrote this line lets small dependency updates merge themselves (decision 72). Next: what the
+  owner brings (§8, a Teams transcript) or picks.
 - **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
@@ -974,8 +976,8 @@ and code are in English.
 |---|---|
 | Repository | `Miragon/analyzr`, **public** (since 2026-11-25 at the latest; decision 32 (3)), default branch `main`, MIT (decision 23). Developed until 2026-10-11 on branch `claude/proa-2` of `Miragon/ProA` (draft PR #2, HEAD `61ee5ea`); commit hashes and CI run ids from before the migration refer to that repository. Since PR [#16 feat: M6 integration and gaps and the UI simplification](https://github.com/Miragon/analyzr/pull/16) (2026-12-03) `main` holds M6 and the UI simplification as one squash commit, `be31501`; the branch `feat/integration-and-gaps` keeps their history (head `6a71b22`). |
 | Rules on `main` | The ruleset `main` (2026-11-24; decision 32 (1)): pull requests only, squash as the only merge method, linear history, signed commits, no force push or deletion; required checks "Typecheck, lint, test", "Docker image and compose stack" and "Read-only demo image" (a branch need not be up to date); repository admins may bypass. The repository allows squash merges only and deletes a merged branch. `.github/CODEOWNERS` names the owner for every file. |
-| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check and the browser tests; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
-| Dependencies | Dependabot (`.github/dependabot.yml`; decision 32 (2)). Its pull requests that do not merge themselves (majors, and anything beyond manifests, the lockfile, compose files and workflows) wait for the owner's OK. |
+| CI | `.github/workflows/ci.yml` (workflow "CI": the brand checksum, typecheck, lint, tests, eval gates, client drift, build; the product image with a compose live check and the browser tests; the demo image) on every pull request and push to `main`, no path filters; its three jobs are the required checks. "Pin check" (`pin-check.yml`, `Miragon/pin-npm-dependencies`: exact versions) on pull requests that change a `package.json` or the lockfile, and on `main`. CodeQL's default setup (JavaScript/TypeScript and Actions, default query suite) on pull requests, `main` and weekly. "Dependabot auto-merge" (`dependabot-automerge.yml`, decision 32 (2)), "After a self-merge" (`after-self-merge.yml`, decision 72: starts CI on `main` and the demo deploy, which a self-merged update does not) and "Deploy the read-only demo" (`demo-deploy.yml`). **Quirk:** when a large pull request is opened, CI sometimes does not start (only CodeQL appears): close the pull request and reopen it; a `workflow_dispatch` run does not count as the pull request's required check. |
+| Dependencies | Dependabot (`.github/dependabot.yml`; decisions 32 (2) and 72). Patch and minor updates merge themselves once the required checks pass. The others (majors, the group `npm-by-hand`, and anything beyond manifests, the lockfile, compose files and workflows) wait for the owner's OK. |
 | Brand tokens | `apps/web/src/theme/cd-tokens.generated.css` is a copy from the plugin `miragon-brand` (1.32.0), listed in `.miragon/brand-assets.yaml` with its sha256 in `.miragon/brand-assets.sha256`, which CI checks (PR [#6 chore(brand): track token copy in .miragon/brand-assets.yaml](https://github.com/Miragon/analyzr/pull/6)): never edit either by hand; copy anew with the plugin's `brand-assets.mjs`. |
 | Version | `0.1.0-alpha.0`; every package `private: true`, no tags or releases yet (CONCEPT §9). |
 
@@ -2365,6 +2367,22 @@ and code are in English.
     title ran under a dialog's close button, or out of the dialog where a rule's name has no space;
     that button was „Close“ to a screen reader; and „Alle Ansprechpartner“ was cut off in the filter
     of „Offene Fragen“. Every merge needs the owner's OK.
+72. **Updates that merge themselves** (2027-01-01): (1) „Ja, mergen“ for
+    [#120 docs: every picture taken again, and the dialog titles they showed cut off](https://github.com/Miragon/analyzr/pull/120),
+    merged as `db3ed58`. (2) **What comes next** („Updates ohne Handarbeit“): decision 32 (2) let
+    patch and minor updates merge themselves, but no npm update ever did. The reasons are measured
+    in DEVELOPMENT.md "Dependency updates". (3) **How** („Liste beim Bauen erzeugen“, rather than a
+    workflow that writes `THIRD-PARTY-NOTICES.md` into Dependabot's pull requests, which needs a
+    GitHub App or token of its own, or leaving it): the image builds make the notices, which are no
+    longer in the repository but served under `/third-party-notices.txt`; a license no package had
+    before fails a test, and the owner decides on it; what always needs a person (packages in the
+    integrate plugin, overridden ones, the value chain packages, elkjs) is a Dependabot group of its
+    own, `npm-by-hand`; and a test catches an update that an override keeps from taking effect.
+    Updates in `npm-by-hand` come as before: as a pull request built by hand, merged on the owner's
+    OK. What an independent review added: after an update merged itself, nothing had tested `main`
+    or deployed the demo, since GitHub starts no workflow for such a push; "After a self-merge" does
+    now. And where a package.json names no license (bpmn-js, cli-table), the text itself is what was
+    accepted.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -3341,8 +3359,8 @@ recorded decisions: none.
 | `eval/recordings`, `eval/reports` | recorded submissions (the sim agent and the live runs, under `analyzr-relations@0.2.1`, `0.3.0` and `0.4.0` and `analyzr-placements@0.1.0` and `0.2.0`; the sim agent's placements only under `0.2.0`) and generated reports incl. both live gates, pairs judged twice and uncovered pairs (the holdout as its headline view only, decision 33) |
 | `eval/value-chains` | golden value chains + expected placements for both landscapes (M4); `validate-value-chains.mjs` checks them with `@miragon/value-chain-schema-model` 0.3.0 from npm (pinned in `eval/tools`) and its built-in cross-check, run by `pnpm test` |
 | `docker/` | `compose.yaml` (project `analyzr`: PostgreSQL 17 on 127.0.0.1:55432, analyzr on 127.0.0.1:7400) and `Dockerfile`; the read-only demo (owner decision 20): `Dockerfile.demo` with its `.dockerignore`, `compose.demo.yaml` (project `analyzr-demo`, 127.0.0.1:7480), `fly.demo.toml` |
-| `tools/notices` | `@analyzr/notices`: `pnpm notices` writes `THIRD-PARTY-NOTICES.md` from `pnpm licenses list --prod --json` plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS`: rolldown, tailwindcss, vite); its test (in `pnpm test`) fails while the file is stale |
-| `LICENSE`, `THIRD-PARTY-NOTICES.md`, `README.md` | MIT („Copyright (c) 2026 Miragon GmbH“), the licenses of the production dependencies and of the bundled build tools (both copied into the runtime images), the project overview |
+| `tools/notices` | `@analyzr/notices`: `pnpm notices` writes `THIRD-PARTY-NOTICES.md` from `pnpm licenses list --prod --json` plus the build tools whose code the web bundle contains (`BUNDLED_BUILD_TOOLS`: rolldown, tailwindcss, vite); both image builds run it, the file is not in the repository (decision 72); its test (in `pnpm test`) fails on a license nobody has accepted |
+| `LICENSE`, `README.md` | MIT („Copyright (c) 2026 Miragon GmbH“; copied into the runtime images), the project overview |
 | `.github/workflows/ci.yml` | CI (workflow "CI"): jobs `verify`, `docker` and `demo` on every pull request and push to `main`, no path filters; the eval steps print `git diff --stat` only |
 | `.github/workflows/demo-deploy.yml` | deploys the read-only demo to Fly.io on pushes to `main` (path-filtered) and by hand (`deploy` or `restart`); skips until the secret `FLY_API_TOKEN` exists |
 
@@ -3375,7 +3393,7 @@ pairs twice). Three LLM dev runs of `0.2.0` (Sonnet 5.5, concurrent claims) kept
 
 ```sh
 pnpm install
-pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm -r test   # server tests use Testcontainers (Docker)
+pnpm format:check && pnpm -r typecheck && pnpm -r lint && pnpm test   # server tests use Testcontainers (Docker)
 pnpm eval:candidates && pnpm eval:replay && pnpm eval:placements && pnpm eval:descriptive
 pnpm eval:network                                                         # console only (M5 §6.1)
 docker compose -p analyzr -f docker/compose.yaml up -d --build --wait     # analyzr on http://127.0.0.1:7400
@@ -5001,7 +5019,7 @@ These wait for something else, and nobody needs to ask again before it comes:
   verify only with compose projects and image tags `analyzr-<x>` they create themselves, on free
   ports (`ANALYZR_HOST_PORT`, `ANALYZR_DB_PORT`, `ANALYZR_IMAGE`), and remove them afterwards.
 - **Exact dependency versions** everywhere (no `^`/`~`; pnpm 11 with `saveExact`, see
-  DEVELOPMENT.md). After a dependency change run `pnpm notices`.
+  DEVELOPMENT.md).
 - **Domain purity:** `apps/server/src/domain` imports nothing from db/http/mcp/auth
   (dependency-cruiser, part of lint). Contracts first for every route. Authorization via
   `policy.require(actor, permission, projectId)` in every use case; foreign ids → 404.

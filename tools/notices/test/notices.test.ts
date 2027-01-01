@@ -1,22 +1,20 @@
-// THIRD-PARTY-NOTICES.md is generated (`pnpm notices`) and must match a fresh
-// render of the installed production dependencies and the build tools whose
-// code the web bundle contains; plus the rules the renderer follows
-// (src/notices.ts).
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-
+// The notices the images ship (`pnpm notices`) as they come out of the installed
+// production dependencies and the build tools whose code the web bundle
+// contains: every license accepted by a person, bpmn-js' own one in full, no
+// install path; plus the rules the renderer follows (src/notices.ts).
 import { describe, expect, it } from 'vitest';
 
 import {
+  ACCEPTED_TEXTS,
   BUNDLED_BUILD_TOOLS,
-  NOTICES_FILE,
+  LICENSES_BY_PACKAGE,
   REPO_ROOT,
   collectPackages,
-  generateNotices,
   isLicenseFile,
   normalizeText,
   pnpmLicenses,
   renderNotices,
+  unknownLicenses,
   withBuildTools,
   type NoticePackage,
   type PnpmLicenseEntry,
@@ -31,11 +29,18 @@ const pkg = (over: Partial<NoticePackage>): NoticePackage => ({
 });
 
 describe('THIRD-PARTY-NOTICES.md', () => {
-  it('matches a fresh render (run pnpm notices after a dependency change)', async () => {
-    const committed = await readFile(path.join(REPO_ROOT, NOTICES_FILE), 'utf8').catch(() => '');
-    const fresh = await generateNotices();
-    // No diff: the file is long; the message says what to do.
-    expect(committed === fresh, `${NOTICES_FILE} is stale: run pnpm notices`).toBe(true);
+  it('names only licenses a person has accepted', async () => {
+    const packages = await collectPackages(await pnpmLicenses());
+    expect(packages.length).toBeGreaterThan(100);
+    expect(
+      unknownLicenses(packages),
+      'read the license, then accept it in tools/notices/src/notices.ts',
+    ).toEqual([]);
+    // An exception goes with its package.
+    const names = new Set(packages.map((p) => p.name));
+    const exceptions = [...Object.keys(LICENSES_BY_PACKAGE), ...Object.keys(ACCEPTED_TEXTS)];
+    expect(exceptions.filter((name) => !names.has(name))).toEqual([]);
+    expect(packages.filter((p) => p.guessed).map((p) => p.name)).toEqual(['cli-table', 'bpmn-js']);
   }, 60_000);
 
   it('includes the bpmn-js license with its watermark clause and never an install path', async () => {
@@ -63,6 +68,34 @@ describe('THIRD-PARTY-NOTICES.md', () => {
     // Tailwind's text, as its banner in the built CSS names it.
     expect(packages.find((p) => p.name === 'tailwindcss')?.texts[0]?.text).toContain('MIT License');
   }, 60_000);
+});
+
+describe('unknownLicenses', () => {
+  it('reports a license nobody accepted, and an accepted exception on another package', () => {
+    expect(
+      unknownLicenses([
+        pkg({ name: 'a' }),
+        pkg({ name: 'b', license: 'GPL-3.0-only' }),
+        pkg({ name: 'c', license: 'Unknown' }),
+        pkg({ name: 'elkjs', license: 'EPL-2.0 OR GPL-3.0-or-later' }),
+        pkg({ name: 'elkjs', version: '2.0.0', license: 'GPL-3.0-only' }),
+      ]),
+    ).toEqual(['b@1.0.0: GPL-3.0-only', 'c@1.0.0: Unknown', 'elkjs@2.0.0: GPL-3.0-only']);
+  });
+
+  it('takes the text where pnpm only guessed the license', () => {
+    // „SEE LICENSE IN LICENSE“ with terms that mention MIT: pnpm reports MIT.
+    const terms = pkg({ texts: [{ file: 'LICENSE', text: 'Own terms, MIT after 2030' }] });
+    expect(unknownLicenses([terms])).toEqual([]);
+    expect(unknownLicenses([{ ...terms, guessed: true }])).toEqual([
+      expect.stringMatching(
+        /^a@1\.0\.0: MIT, not named in its package\.json, texts sha256 [0-9a-f]{64}$/,
+      ),
+    ]);
+    // An accepted text is accepted for its package, and only as it was read.
+    const bpmnJs = { ...terms, name: 'bpmn-js', license: 'Unknown', guessed: true };
+    expect(unknownLicenses([bpmnJs])).toHaveLength(1);
+  });
 });
 
 describe('withBuildTools', () => {

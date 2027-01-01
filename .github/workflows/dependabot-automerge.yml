@@ -20,6 +20,9 @@ jobs:
       - name: Decide whether this update may auto-merge
         id: decision
         run: |
+          # These need more than Dependabot changes, green or not: the packages of the
+          # group npm-by-hand (.github/dependabot.yml), also in a security update.
+          if tr ',' '\n' <<< "$DEPENDENCY_NAMES" | tr -d ' ' | grep -Eqx "$BY_HAND"; then exit 0; fi
           case "$UPDATE_TYPE" in
             version-update:semver-patch) allowed_paths=$PATCH_AUTOMERGE_PATHS ;;
             version-update:semver-minor) allowed_paths=$MINOR_AUTOMERGE_PATHS ;;
@@ -35,6 +38,8 @@ jobs:
           echo "eligible=true" >> "$GITHUB_OUTPUT"
         env:
           UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPENDENCY_NAMES: ${{ steps.meta.outputs.dependency-names }}
+          BY_HAND: '@asteasolutions/zod-to-openapi|@hey-api/openapi-ts|@hono/node-server|@miragon/value-chain-.*|bpmn-moddle|camunda-bpmn-moddle|commander|elkjs|hono|rolldown|vite|yaml|zeebe-bpmn-moddle|zod'
           PATCH_AUTOMERGE_PATHS: '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|(apps|packages|tools)/[^/]+/package\.json|eval/tools/package\.json|docker/compose\.yaml|\.github/workflows/[^/]+\.yml)$'
           MINOR_AUTOMERGE_PATHS: '^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|(apps|packages|tools)/[^/]+/package\.json|eval/tools/package\.json|docker/compose\.yaml|\.github/workflows/[^/]+\.yml)$'
           MAJOR_AUTOMERGE_PATHS: ''
