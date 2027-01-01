@@ -10,6 +10,7 @@ const LINKS = {
   imprintUrl: 'https://example.org/impressum',
   privacyUrl: 'https://example.org/datenschutz/',
 };
+const NOTICES = '# Third-party notices\n\n### `bpmn-js@18.33.1`\n';
 const writeRoutes = Object.entries(apiRoutes).filter(
   ([name, r]) =>
     r.method !== 'get' && !(DEMO_WRITE_EXEMPT_OPERATIONS as readonly string[]).includes(name),
@@ -28,6 +29,8 @@ function demo(
     role?: string;
     /** The legal links `/health` reports (default: {@link LINKS}). */
     links?: Record<string, unknown>;
+    /** What `/third-party-notices.txt` answers (default: {@link NOTICES}). */
+    notices?: FakeRoute;
   } = {},
 ) {
   return (method: string, url: string, init: RequestInit): FakeRoute | undefined => {
@@ -44,6 +47,7 @@ function demo(
         },
       };
     }
+    if (path === '/third-party-notices.txt') return broken.notices ?? { text: NOTICES };
     if (path === '/api/v1/session' && method === 'POST') {
       return {
         body: { handle: broken.handle ?? 'visitor' },
@@ -131,6 +135,15 @@ describe('analyzr-demo check', () => {
         'stadtwerke-auental: no agent no-link',
       ]),
     );
+  });
+
+  it('names missing third-party notices, also where the web UI answers in their place', async () => {
+    const check = async (notices: FakeRoute) =>
+      (await checkDemo({ url: URL_, fetch: fakeFetch(demo({ notices })).fetch })).failures;
+    expect(await check({ text: '<!doctype html><title>analyzr</title>' })).toEqual([
+      'GET /third-party-notices.txt: 200, not the notices',
+    ]);
+    expect(await check({ status: 404 })).toEqual(['GET /third-party-notices.txt: 404, no text']);
   });
 
   it('names a missing or malformed legal link, and still walks the rest', async () => {

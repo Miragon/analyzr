@@ -26,6 +26,11 @@ COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --offline --frozen-lockfile
 RUN pnpm --filter @analyzr/web build
+# The licenses of everything both images ship (tools/notices), made here so that
+# they always match the lockfile: /app/THIRD-PARTY-NOTICES.md and, for whoever
+# gets the web UI, /third-party-notices.txt.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm notices && cp THIRD-PARTY-NOTICES.md apps/web/dist/third-party-notices.txt
 
 # Production dependencies of the server and the CLI (incl. workspace
 # packages). Starts from `base`: `pnpm fetch` fills node_modules/.pnpm with
@@ -50,7 +55,8 @@ ENV NODE_ENV=production \
     ANALYZR_WEB_DIST=/app/apps/web/dist \
     ANALYZR_OWNER_KEY_FILE=/var/lib/analyzr/owner-key
 WORKDIR /app
-COPY --from=prod /app/package.json /app/LICENSE /app/THIRD-PARTY-NOTICES.md ./
+COPY --from=prod /app/package.json /app/LICENSE ./
+COPY --from=build /app/THIRD-PARTY-NOTICES.md ./
 COPY --from=prod /app/node_modules ./node_modules
 COPY --from=prod /app/packages ./packages
 COPY --from=prod /app/apps/server ./apps/server

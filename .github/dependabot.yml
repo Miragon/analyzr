@@ -21,6 +21,32 @@ updates:
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
     groups:
+      # Updates that need more than Dependabot changes, apart from the others so that
+      # they do not hold them back: packages plugins/analyzr-integrate bundles (a new
+      # version of one needs a new plugin version), packages pnpm-workspace.yaml
+      # overrides (the override must move too), the value chain packages (their
+      # CHANGELOG is read before the validator accepts a version) and elkjs (the
+      # tests pin the geometry it lays out). A package goes to the group that names
+      # it, not to '*'. apps/server/test/unit/runtime-pins.test.ts keeps the list
+      # complete.
+      npm-by-hand:
+        applies-to: version-updates
+        patterns:
+          - '@asteasolutions/zod-to-openapi'
+          - '@hey-api/openapi-ts'
+          - '@hono/node-server'
+          - '@miragon/value-chain-*'
+          - 'bpmn-moddle'
+          - 'camunda-bpmn-moddle'
+          - 'commander'
+          - 'elkjs'
+          - 'hono'
+          - 'rolldown'
+          - 'vite'
+          - 'yaml'
+          - 'zeebe-bpmn-moddle'
+          - 'zod'
+        update-types: ['minor', 'patch']
       npm-minor-patch:
         applies-to: version-updates
         patterns: ['*']

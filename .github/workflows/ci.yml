@@ -141,10 +141,15 @@ jobs:
       - name: Build and start
         run: docker compose -p analyzr -f docker/compose.yaml up -d --build --wait
 
-      - name: Smoke test (health, web UI, seed and status in the container)
+      # The notices are made in the image build; a path without a file would answer
+      # the web UI, also with 200.
+      - name: Smoke test (health, web UI, notices, seed and status in the container)
         run: |
           curl -fsS http://127.0.0.1:7400/health
           curl -fsS -o /dev/null http://127.0.0.1:7400/
+          curl -fsS -o "$RUNNER_TEMP/notices.txt" http://127.0.0.1:7400/third-party-notices.txt
+          grep -q '`bpmn-js@' "$RUNNER_TEMP/notices.txt"
+          docker compose -p analyzr -f docker/compose.yaml exec -T server cat /app/THIRD-PARTY-NOTICES.md | cmp - "$RUNNER_TEMP/notices.txt"
           docker compose -p analyzr -f docker/compose.yaml exec -T server analyzr seed
           docker compose -p analyzr -f docker/compose.yaml exec -T server analyzr seed --value-chains
           docker compose -p analyzr -f docker/compose.yaml exec -T server analyzr status

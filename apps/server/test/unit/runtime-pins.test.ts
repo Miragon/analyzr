@@ -5,7 +5,9 @@
 // pnpm-lock.yaml (M4 §5); workspace: stays for the workspace's own packages.
 // The value chain packages, diagram-js and zod v4 are locked in one version
 // each (and in one snapshot: their peers resolve one way), and every pin of a
-// value chain package names it.
+// value chain package names it. An override outvotes the pins of its package, so
+// both must name the same version, or an update changes the pin and nothing else.
+// What Dependabot cannot update on its own has a group of its own.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
@@ -160,6 +162,62 @@ describe('dependency specifiers', () => {
       if (!EXACT.test(spec)) problems.push(`pnpm-workspace.yaml overrides.${name}: "${spec}"`);
     }
     expect(problems).toEqual([]);
+  });
+
+  /** An override key's package and, for `zod@4`, the major it is limited to. */
+  const overrides = Object.entries(workspace.overrides ?? {}).map(([key, version]) => {
+    const match = /^((?:@[^/@]+\/)?[^/@]+)(?:@(.+))?$/.exec(key);
+    return { key, name: match?.[1] ?? key, range: match?.[2], version };
+  });
+  /** Every pin of a package from outside the workspace, per manifest field. */
+  const pins = [...manifests].flatMap(([dir, manifest]) =>
+    DEPENDENCY_FIELDS.flatMap((field) =>
+      Object.entries(manifest[field] ?? {})
+        .filter(([name]) => !internal.has(name))
+        .map(([name, version]) => ({ name, version, where: `${dir}/package.json ${field}` })),
+    ),
+  );
+
+  it('an override names the version the workspace pins, so that an update takes effect', () => {
+    // pnpm installs the override's version whatever a package.json says. Dependabot raises
+    // only the pin: without this its update would pass every check and change nothing.
+    const problems: string[] = [];
+    for (const { key, name, range, version } of overrides) {
+      for (const pin of pins.filter((p) => p.name === name)) {
+        if (range !== undefined && !`${pin.version}.`.startsWith(`${range}.`)) continue;
+        if (pin.version !== version) {
+          problems.push(
+            `${pin.where}.${name}: "${pin.version}", but pnpm-workspace.yaml overrides.${key} installs "${version}"`,
+          );
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    expect(overrides.map((o) => o.name)).toEqual(expect.arrayContaining(['hono', 'vite', 'zod']));
+  });
+
+  it('Dependabot groups apart what it cannot update on its own', () => {
+    const { updates } = parse(read('.github/dependabot.yml')) as {
+      updates: { 'package-ecosystem': string; groups: Record<string, { patterns: string[] }> }[];
+    };
+    const groups = updates.find((u) => u['package-ecosystem'] === 'npm')?.groups;
+    // The integrate plugin's own notices list what its scripts bundle.
+    const bundled = [
+      ...read('plugins/analyzr-integrate/THIRD-PARTY-NOTICES.md').matchAll(
+        /^\| (\S+) \| \d+\.\d+\.\d+\S* \|/gm,
+      ),
+    ].map((m) => m[1]);
+    expect(bundled).toContain('bpmn-moddle');
+    const byHand = new Set([...bundled, ...overrides.map((o) => o.name)]);
+    const pinned = new Set(pins.map((p) => p.name).filter((name) => byHand.has(name)));
+    // Not derived from a file: DEVELOPMENT.md "Dependencies" says what each needs.
+    const others = ['@miragon/value-chain-*', 'elkjs'];
+    expect(groups?.['npm-by-hand']?.patterns).toEqual([...pinned, ...others].sort());
+    expect(groups?.['npm-minor-patch']?.patterns).toEqual(['*']);
+    // Even a green one never merges itself.
+    expect(read('.github/workflows/dependabot-automerge.yml')).toContain(
+      '[ "$DEPENDENCY_GROUP" != npm-by-hand ] || exit 0',
+    );
   });
 
   it('pnpm-lock.yaml resolves every package from the registry at its exact pin', () => {

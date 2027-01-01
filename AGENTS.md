@@ -18,8 +18,8 @@ Rules that always apply:
   or the image tags `analyzr:local` and `analyzr-demo:local` (so no `pnpm docker:up`, `db:up`,
   `db:down` or `engines:up`), nor any other container: the owner runs others on this machine,
   including the stacks of the earlier repository (`docs/HANDOFF.md` §6 "Machine state").
-- Exact dependency versions only (pnpm 11, Node 24). After a dependency change run `pnpm notices`
-  (`THIRD-PARTY-NOTICES.md`).
+- Exact dependency versions only (pnpm 11, Node 24). A license no package had before fails the test
+  of `tools/notices`: show it to the owner, who decides whether it is added there.
 - Follow the conventions in `docs/DEVELOPMENT.md`: contracts first for every route (then
   regenerate the client with `pnpm --filter @analyzr/client generate`), a pure domain layer
   enforced by dependency-cruiser, `policy.require` in every use case.

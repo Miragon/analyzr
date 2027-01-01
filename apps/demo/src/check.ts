@@ -5,6 +5,7 @@
  * - health says `demo: "readonly"` and reports the operator's legal links
  *   (`imprintUrl`, `privacyUrl`: absolute https URLs, which the banner shows
  *   as „Impressum“ and „Datenschutz“);
+ * - `/third-party-notices.txt` has the licenses of what the demo hands out;
  * - the session is a viewer; both landscapes are listed with role viewer;
  *   each has models, agent proposals with questions, agent no-links (the
  *   inbox tab „Kein Zusammenhang“), a value chain with placement proposals,
@@ -141,6 +142,14 @@ export async function checkDemo(options: CheckOptions): Promise<CheckResult> {
       `GET /health: no ${what} link (${field}=${value === undefined ? 'absent' : JSON.stringify(value)})`,
     );
   }
+
+  // The image build makes the file; a path without a file answers the web UI, also with 200.
+  const notices = await request('/third-party-notices.txt');
+  const text = notices.ok ? await notices.text() : '';
+  expect(
+    text.startsWith('# Third-party notices') && text.includes('`bpmn-js@'),
+    `GET /third-party-notices.txt: ${notices.status}, ${text === '' ? 'no text' : 'not the notices'}`,
+  );
 
   const session = await request('/api/v1/session', {
     method: 'POST',

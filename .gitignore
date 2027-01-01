@@ -5,6 +5,8 @@ coverage/
 .vite/
 .turbo/
 *.tsbuildinfo
+# `pnpm notices`; the images make their own
+/THIRD-PARTY-NOTICES.md
 
 # test output
 test-results/

@@ -97,6 +97,8 @@ export async function fakeInitdb(call: SpawnCall): Promise<void> {
 export interface FakeRoute {
   status?: number;
   body?: unknown;
+  /** A plain text answer instead of a JSON `body`. */
+  text?: string;
   headers?: Record<string, string>;
 }
 
@@ -119,9 +121,12 @@ export function fakeFetch(
       body: { code: 'not-found' },
     };
     return Promise.resolve(
-      new Response(route.body === undefined ? null : JSON.stringify(route.body), {
+      new Response(route.text ?? (route.body === undefined ? null : JSON.stringify(route.body)), {
         status: route.status ?? 200,
-        headers: { 'content-type': 'application/json', ...route.headers },
+        headers: {
+          'content-type': route.text === undefined ? 'application/json' : 'text/plain',
+          ...route.headers,
+        },
       }),
     );
   }) as typeof globalThis.fetch;

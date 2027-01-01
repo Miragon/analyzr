@@ -118,8 +118,10 @@ at https://analyzr-demo.fly.dev after its first deploy ([docs/DEVELOPMENT.md, "D
 
 analyzr is licensed under the [MIT License](LICENSE), Copyright (c) 2026 Miragon GmbH. The
 licenses of the production dependencies, and of the build tools whose code the web bundle
-contains, are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); `pnpm notices` regenerates it,
-and a test fails while it is stale.
+contains, are in `THIRD-PARTY-NOTICES.md`, which each image build makes: in the image under `/app`,
+and from a running analyzr under `/third-party-notices.txt`
+([the demo's](https://analyzr-demo.fly.dev/third-party-notices.txt)). `pnpm notices` writes it in a
+checkout.
 
 **bpmn.io watermark.** The web UI uses [bpmn-js](https://github.com/bpmn-io/bpmn-js), which is
 licensed under the bpmn.io license: its watermark must not be removed or changed and must stay
