@@ -14,6 +14,8 @@ import { DEMO_SKIP, probeServer } from './server-mode';
  *
  * The connect page creates an agent token named "Screenshot"; its secret is
  * blanked in the page before each screenshot, and the token is revoked after.
+ * Its configurations show the default address (port 7400), whatever port the
+ * stack in use has. Take `01-projects` before other specs add their projects.
  */
 
 const DIR = process.env['ANALYZR_SCREENSHOTS_DIR'];
@@ -41,12 +43,17 @@ async function shot(page: Page, name: string, fullPage = false): Promise<void> {
   });
 }
 
-/** Never put a live secret into an image: blank every full secret (prefixes may stay). */
+/**
+ * Never put a live secret into an image: blank every full secret (prefixes may stay). The server's
+ * address becomes the default one, which a reader's own stack has.
+ */
 async function blankSecrets(page: Page): Promise<void> {
   await page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      n.textContent = (n.textContent ?? '').replace(/analyzr_at_[A-Za-z0-9]{20,}/g, 'analyzr_at_…');
+      n.textContent = (n.textContent ?? '')
+        .replace(/analyzr_at_[A-Za-z0-9]{20,}/g, 'analyzr_at_…')
+        .replaceAll(location.origin, 'http://127.0.0.1:7400');
     }
   });
   await expect(page.locator('body')).not.toContainText(/analyzr_at_[A-Za-z0-9]{20,}/);
@@ -114,7 +121,17 @@ test('model view with a highlighted relation', async ({ page }) => {
 test('findings', async ({ page }) => {
   await page.goto(`/projects/${PROJECT}/findings`);
   await expect(page.getByTestId('finding').first()).toBeVisible();
+  // The elements' names load per model; until then a row shows the element's id.
+  await expect(page.getByText('Run fraud check')).toBeVisible();
+  await expect(page.getByTestId('finding').getByText(/^(Call|Event|Task)_\w+$/)).toHaveCount(0);
   await shot(page, '05-findings');
+});
+
+test('open questions: what the landscape lacks, each with its action', async ({ page }) => {
+  await page.goto(`/projects/${PROJECT}/open-questions`);
+  await expect(page.getByTestId('open-question').first()).toBeVisible();
+  await expect(page.getByTestId('open-questions-count')).toContainText('zu klären');
+  await shot(page, '08-open-questions');
 });
 
 test('connect an agent: token and client configurations', async ({ page }) => {
