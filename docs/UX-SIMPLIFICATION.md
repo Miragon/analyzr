@@ -2568,8 +2568,8 @@ Measured with the UI load guard: „Übersicht“ of `nordwind-handel` 45 contro
 right before (the tab takes the place of M5 S4's button; 44 and 379 before that), of
 `signavio-beispiel`, which has no chain, 19 and 111 (21 and 118 right before, 20 and 117 before M5
 S4), „Als Nächstes“ there 16 words and 3 controls (22 and 4 before); the last tab of five lies
-inside the row on a phone. No budget changed. Not verified: a real phone, a screen reader. Not done:
-the pictures in `docs/screenshots` that show the tab row are not retaken and still show the old one.
+inside the row on a phone. No budget changed. Not verified: a real phone, a screen reader. The
+pictures in `docs/screenshots` show this tab row since 2027-01-01 (HANDOFF decision 71).
 
 **The filter „Bereich“ as delivered** (owner decisions 56 (2) and 57, 2026-12-28, on the branch
 `dominikhorn93/network-areas`; M5 §4.5 and §9 "Bereich as delivered"). In „Prozessnetz“ only.

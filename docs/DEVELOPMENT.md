@@ -208,36 +208,56 @@ and the policy: [Simulation agent](#simulation-agent-and-evalreplay-m2).
 | Health | http://127.0.0.1:7400/health |
 | PostgreSQL | `postgres://analyzr:analyzr@127.0.0.1:55432/analyzr` |
 
-Screenshots with the seeded landscapes (`apps/web/e2e/screenshots.spec.ts`):
+Screenshots with the seeded landscape `nordwind-handel`, of 2027-01-01
+([retaking them](#retaking-the-pictures); `apps/web/e2e/screenshots.spec.ts`):
 [projects](screenshots/01-projects.png), [„Übersicht“](screenshots/02-models.png),
 [relations](screenshots/03-relations.png), [model view](screenshots/04-model-view.png),
 [findings](screenshots/05-findings.png), [connect an agent](screenshots/06-connect-agent.png),
-[Claude Desktop entry](screenshots/07-connect-claude-desktop.png). The review (M2,
-`apps/web/e2e/review.spec.ts`, a project of its own with agent proposals made over REST):
-[inbox](screenshots/m2-01-inbox.png), [review screen](screenshots/m2-02-review.png),
-[bulk accept](screenshots/m2-03-bulk.png), [held list](screenshots/m2-04-held.png),
-[correction](screenshots/m2-05-correct.png), [timeline](screenshots/m2-06-timeline.png),
-[version conflict](screenshots/m2-07-conflict.png). The pipeline end to end (M2,
-`apps/web/e2e/pipeline.spec.ts`, a project worked by the simulation agent):
-[stages after the agent run](screenshots/m2-08-pipeline-stages.png), [an agent proposal with
-its question and provenance](screenshots/m2-09-agent-proposal.png), [bulk accept with agent
-questions and an ambiguous call target flagged](screenshots/m2-10-bulk-flags.png), [a rejection
-whose endpoint changed after a re-upload](screenshots/m2-11-endpoint-changed.png), [the same
-relation reopened by the agent's second run](screenshots/m2-12-reopened.png). The value chain (M4
-S3, `apps/web/e2e/value-chain.spec.ts`, the golden `nordwind-handel` chain in a project of its
-own): [the chain with badges and findings](screenshots/m4-01-chain-view.png), [a step with the
-rule tier's and an agent's placement](screenshots/m4-02-step-panel.png), [the modeler with the
-link editor](screenshots/m4-03-edit-link.png), [the dry run before a rename](screenshots/m4-04-save-impact.png),
-[a save conflict](screenshots/m4-05-conflict.png), [the step view](screenshots/m4-06-step-view.png),
-[a project without a chain](screenshots/m4-07-empty.png), [the bulk re-confirm](screenshots/m4-08-reconfirm.png).
-The placement pipeline and Import (M4 S5, `e2e/value-chain-draft.spec.ts` and
-`e2e/value-chain-agent.spec.ts`): [an invented draft imported into a new chain, unsaved](screenshots/m4-12-import.png),
-[the impact dialog of an import that replaces the golden chain](screenshots/m4-13-import-impact.png),
-[the panel after the simulation agent's placement task: „Platzierungen prüfen“, „Zu prüfen“ and its doubts in „Ohne Schritt“](screenshots/m4-14-agent-unsure.png).
+[Claude Desktop entry](screenshots/07-connect-claude-desktop.png),
+[open questions](screenshots/08-open-questions.png). The process network map (M5,
+`apps/web/e2e/network.spec.ts` and `network-areas.spec.ts`, after the simulation agent's run):
+[the whole map](screenshots/m5-01-overview-1440.png), [one process with its
+neighbours](screenshots/m5-04-focus-1440.png), [what a change
+affects](screenshots/m5-s5-01-impact-1440.png), [the processes of a
+step](screenshots/m5-s6-02-step-1440.png), [one area](screenshots/areas-1440-nordwind.png). The
+review (M2, `apps/web/e2e/review.spec.ts`, a project of its own with agent proposals made over
+REST): [inbox](screenshots/m2-01-inbox.png), [review screen](screenshots/m2-02-review.png), [bulk
+accept](screenshots/m2-03-bulk.png), [held list](screenshots/m2-04-held.png),
+[correction](screenshots/m2-05-correct.png), [timeline](screenshots/m2-06-timeline.png), [version
+conflict](screenshots/m2-07-conflict.png). The pipeline end to end (M2,
+`apps/web/e2e/pipeline.spec.ts`, a project worked by the simulation agent): [stages after the agent
+run](screenshots/m2-08-pipeline-stages.png), [an agent proposal with its question and
+provenance](screenshots/m2-09-agent-proposal.png), [bulk accept with agent questions and an
+ambiguous call target flagged](screenshots/m2-10-bulk-flags.png), [a rejection whose endpoint
+changed after a re-upload](screenshots/m2-11-endpoint-changed.png), [the same relation reopened by
+the agent's second run](screenshots/m2-12-reopened.png). The value chain (M4 S3,
+`apps/web/e2e/value-chain.spec.ts`, the golden `nordwind-handel` chain in a project of its own):
+[the chain with badges and findings](screenshots/m4-01-chain-view.png), [a step with the rule tier's
+and an agent's placement](screenshots/m4-02-step-panel.png), [the modeler with the link
+editor](screenshots/m4-03-edit-link.png), [the dry run before a
+rename](screenshots/m4-04-save-impact.png), [a save conflict](screenshots/m4-05-conflict.png), [the
+step view](screenshots/m4-06-step-view.png), [a project without a
+chain](screenshots/m4-07-empty.png), [the bulk re-confirm](screenshots/m4-08-reconfirm.png). The
+placement pipeline and Import (M4 S5, `e2e/value-chain-draft.spec.ts` and
+`e2e/value-chain-agent.spec.ts`): [an invented draft imported into a new chain,
+unsaved](screenshots/m4-12-import.png), [the impact dialog of an import that replaces the golden
+chain](screenshots/m4-13-import-impact.png), [the panel after the simulation agent's placement task:
+„Platzierungen prüfen“, „Zu prüfen“ and its doubts in „Ohne
+Schritt“](screenshots/m4-14-agent-unsure.png).
 
 ![Relations of nordwind-handel: rule acceptances and key-tier proposals](screenshots/03-relations.png)
 
 ![Model view: the endpoint of an accepted call highlighted in bpmn-js](screenshots/04-model-view.png)
+
+![Process network map: every process of nordwind-handel and how they are connected, the panel with
+the search, the areas, the steps, the most connected processes and the open
+ends](screenshots/m5-01-overview-1440.png)
+
+![Process network map: what a change of „Kreditprüfung“ affects, by distance, on the drawing and in
+the panel](screenshots/m5-s5-01-impact-1440.png)
+
+![Open questions: what the landscape lacks, each with why, whom to ask and the action that settles
+it](screenshots/08-open-questions.png)
 
 ![Review screen: both endpoint models side by side, the agent's rationale, evidence, question and provenance, the decision with keyboard shortcuts](screenshots/m2-02-review.png)
 
@@ -871,7 +891,7 @@ brings `@miragon/modeler-api` 2.1.0 and, since 0.13.0, `@miragon/modeler-diagram
 | `pnpm --filter @analyzr/web e2e network-harness` | M5 S4: the map's canvas in Chromium on a Vite-served harness page (no analyzr server): the event-253 fixture's overview and its 32 focus views at 1440 × 900 and 400 × 860, the DOM's boxes and lines equal to the layout module's, G2 to G4 on the DOM; prints the layout times and the fit on the map's canvas ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
 | `ANALYZR_E2E_URL=http://127.0.0.1:<port> pnpm --filter @analyzr/web e2e network.spec` | M5 S4: the process network map against an agent-owned stack with `nordwind-handel` at event 253, read only; prints the time from the request to the drawn overview; from M5 S5 the impact and paths too, with the time from the request to the panel; from M5 S6 the step filter „Schritt“, with the time from choosing a step to the restyled drawing; `ANALYZR_SCREENSHOTS_DIR` saves `m5-*.png`, `m5-s5-*.png` and `m5-s6-*.png` ([Web UI](#process-network-map-in-the-web-ui-m5-s4): run it with Chromium's sandbox) |
 | `pnpm --filter @analyzr/web e2e spec-render-import` | M6 S3c step 1: what `analyzr-spec` renders, imported into bpmn-js's `NavigatedViewer` in Chromium on a Vite-served harness page (no analyzr server): every golden of `tools/integrate/test/fixtures/spec/` and 50 seeded random renders without a warning or an error, every drawable element drawn (counts only; no option for other folders) |
-| `ANALYZR_SCREENSHOTS_DIR=$PWD/docs/screenshots pnpm --filter @analyzr/web e2e screenshots` | retakes the M1 screenshots from a running, seeded analyzr; with `… e2e review` the `m2-*.png`, with `… e2e value-chain.spec` the `m4-01` … `m4-08`, with `… e2e value-chain-draft value-chain-agent` the `m4-12` … `m4-14` |
+| `ANALYZR_SCREENSHOTS_DIR=<dir> pnpm --filter @analyzr/web e2e screenshots` | takes the pictures `01` … `08` from a running, seeded analyzr; which spec takes which others, and how to retake them all: [Retaking the pictures](#retaking-the-pictures) |
 | `docker compose -p analyzr-demo -f docker/compose.demo.yaml up -d --build --wait` | the read-only demo image with its seed on http://127.0.0.1:7480 ([Demo deployment](#demo-deployment-flyio)) |
 | `pnpm --filter @analyzr/demo check --url <demo> [--wait <s>] [--json]` | checks a running demo from outside: health, both landscapes as a viewer with agent proposals, questions, no-links and placements, every write route 403 `demo-readonly`, MCP 404, credentials 401; exit 1 on a failure. Writes nothing to a server that is not a read-only demo (only `GET /health`, then the failure „not a read-only demo“) |
 | `ANALYZR_E2E_URL=http://127.0.0.1:7480 pnpm --filter @analyzr/web e2e demo` | Playwright walk through the demo's read views, the process network map on `nordwind-handel` included; fails on any write request, API error or write action shown (skips on a non-demo server); `ANALYZR_E2E_DEMO_PROJECTS=<key,…>` names the landscapes of a demo that does not hold both |
@@ -7103,10 +7123,28 @@ agent's recordings ([Recordings](#simulation-agent-and-evalreplay-m2)).
   listed as revoked). Without
   `ANALYZR_LIVE_URL` it is skipped, so `pnpm test` never touches a running stack.
 - `apps/web/e2e/screenshots.spec.ts` retakes `docs/screenshots/0*.png` from a running,
-  seeded analyzr (`ANALYZR_SCREENSHOTS_DIR`, see Commands). It creates a token named "Screenshot",
-  blanks every full secret in the page before each screenshot, and revokes the token afterwards.
-  `review.spec.ts` writes `m2-01` … `m2-07`, `pipeline.spec.ts` `m2-08` … `m2-12` into the same
-  directory when `ANALYZR_SCREENSHOTS_DIR` is set.
+  seeded analyzr (`ANALYZR_SCREENSHOTS_DIR`). It creates a token named "Screenshot",
+  blanks every full secret in the page before each screenshot, shows the default address in place of
+  the stack's and revokes the token afterwards.
+  <a id="retaking-the-pictures"></a>**Retaking the pictures.** With `ANALYZR_SCREENSHOTS_DIR=<dir>`
+  the specs save what they see; take them into a directory of your own and copy from there what
+  `docs/screenshots` holds (the map's specs save some sixty more). The variable also turns
+  Chromium's font hinting off, so text looks as on a high-resolution screen. Two own compose
+  projects ([AGENTS.md](../AGENTS.md)), each with `nordwind-handel` only, never the holdout:
+  1. `analyzr seed nordwind-handel --value-chains`, then `screenshots` (`01` … `08`; first, while
+     the project list holds nothing else);
+  2. a token and [the simulation agent](#simulation-agent-and-evalreplay-m2), then `network.spec`
+     and `network-areas` (`m5-*`, `areas-*`), `review.spec` (`m2-01` … `m2-07`), `pipeline.spec`
+     (`m2-08` … `m2-12`), `auto-accept.spec` (`d19-*`), `value-chain.spec` (`m4-01` … `m4-08`),
+     `value-chain-draft` and `value-chain-agent` (`m4-12` … `m4-14`), which make their own projects;
+  3. the second stack seeded and worked the same way, put into the demo's mode as
+     [the map's section](#process-network-map-in-the-web-ui-m5-s4) says (with the two legal links,
+     `ANALYZR_OWNER_KEY_FILE` empty, `ANALYZR_ORIGIN_PORTS` and `ANALYZR_ALLOW_NON_LOOPBACK` unset,
+     or the server refuses to start), then `demo` with `ANALYZR_E2E_DEMO_PROJECTS=nordwind-handel`
+     (`demo-*`).
+
+  Look at each picture before committing it: one taken while a name or a drawing still loads shows
+  an id or an empty canvas, and then its spec needs to wait for it.
 - M4 S0 (value chain packages, no Docker): `apps/server/test/unit/value-chain-schema-model.test.ts`
   parses both golden chains in `eval/value-chains` with `@miragon/value-chain-schema-model`
   (`loadDocument`, `parseDocumentJSON`, `validateDocument`) and requires `serializeDocument` to
