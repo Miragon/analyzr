@@ -1188,7 +1188,7 @@ test('notes from the filled-in CSV; a sheet with S5a’s „Antwortart“ still 
   );
   await dialog.getByRole('button', { name: '3 Antworten speichern' }).click();
   await expect(toast(page, '3 Antworten gespeichert')).toBeVisible();
-  await dialog.getByRole('button', { name: 'Schließen' }).click();
+  await dialog.getByTestId('answer-sheet-close').click();
   await expect(dialog).toBeHidden();
 
   const after = await api();

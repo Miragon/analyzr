@@ -1645,7 +1645,7 @@ describe('„Antworten aus CSV übernehmen“ (M6 S5a, S5c-1)', () => {
     ]);
     expect(within(box).queryByTestId('answer-sheet-confirm')).toBeNull();
     expect(within(box).queryByTestId('answer-sheet-personal-data')).toBeNull();
-    await user.click(within(box).getByRole('button', { name: 'Schließen' }));
+    await user.click(within(box).getByTestId('answer-sheet-close'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // the note leaves the held relation open; the old sheet's outside mark marks the call,
     // which leaves the cards for „Erledigte zeigen“

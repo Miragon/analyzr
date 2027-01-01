@@ -14,6 +14,9 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const all = process.env['ANALYZR_E2E_ALL'] === '1';
 const FIRST = '**/ui-load.spec.ts';
+// Pictures for the docs: glyphs at their own widths, as on a high-resolution screen; with Linux's
+// hinting Chromium rounds them to whole pixels. Only then, since it moves text by a few pixels.
+const pictures = process.env['ANALYZR_SCREENSHOTS_DIR'] ? ['--font-render-hinting=none'] : [];
 const chrome = { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } };
 
 export default defineConfig({
@@ -29,7 +32,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     locale: 'de-DE',
     // Playwright's default is `--no-sandbox`.
-    launchOptions: { chromiumSandbox: true },
+    launchOptions: { chromiumSandbox: true, args: pictures },
   },
   projects: all
     ? [

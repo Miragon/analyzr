@@ -574,7 +574,8 @@ const outside = (root: Locator) =>
         node.parentElement && getComputedStyle(node.parentElement).overflowX !== 'visible';
       const rects =
         node instanceof Element ? node.getClientRects() : cut ? [] : range.getClientRects();
-      if ([...rects].some((r) => r.width > 1 && (r.left < left - 0.5 || r.right > right + 0.5)))
+      // 1.5 px: without font hinting a line broken inside a ligature („tt“) ends 1.3 px past its box
+      if ([...rects].some((r) => r.width > 1 && (r.left < left - 0.5 || r.right > right + 1.5)))
         out.push(text);
       if (
         node instanceof Element &&

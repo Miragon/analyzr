@@ -61,7 +61,7 @@ function DialogContent({
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button variant="ghost" className="absolute top-2 right-2" size="icon-sm">
               <XIcon />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">Schließen</span>
             </Button>
           </DialogPrimitive.Close>
         )}
@@ -96,7 +96,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">Schließen</Button>
         </DialogPrimitive.Close>
       )}
     </div>
@@ -107,7 +107,11 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('font-heading text-base leading-none font-medium', className)}
+      // The right padding keeps a long title clear of the close button in the corner.
+      className={cn(
+        'pr-7 font-heading text-base leading-tight font-medium wrap-anywhere',
+        className,
+      )}
       {...props}
     />
   );

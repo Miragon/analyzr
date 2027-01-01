@@ -117,8 +117,11 @@ and code are in English.
   [#116 docs: the open questions are answered (owner decision 68), one installation per customer](https://github.com/Miragon/analyzr/pull/116),
   merged as `87328b3`.
   [#117 ci: the browser tests run on every pull request](https://github.com/Miragon/analyzr/pull/117)
-  brings the browser tests into the CI (decision 69); the pull request that wrote this line updates
-  the dependencies (decision 70). Next: what the owner brings (§8, a Teams transcript) or picks.
+  brings the browser tests into the CI (decision 69), and
+  [#119 fix(deps): radix-ui 1.10.1 and @hono/zod-openapi 1.7.3](https://github.com/Miragon/analyzr/pull/119)
+  updates the dependencies (decision 70). The pull request that wrote this line renews the pictures
+  in `docs/screenshots` (decision 71). Next: what the owner brings (§8, a Teams transcript) or
+  picks.
 - **Status 2026-12-30 (M6 S7 released, owner decisions 63 to 66):** `main` was `fa1757c`, the squash
   merge of [#106 fix(deps): hono 5.0.6](https://github.com/Miragon/analyzr/pull/106), after
   `0daa090`, [#105 perf(server): an answer reads the project once, and a revoked token queues its
@@ -2353,6 +2356,15 @@ and code are in English.
     @hono/zod-openapi 1.7.3. radix-ui alone would have taken the web's entry chunk past the owner's
     240 KB; the ceiling stays, and „Agent verbinden“ loads with its route instead (DEVELOPMENT.md
     "Dependencies"). Every merge needs the owner's OK.
+71. **The dependencies merged, and the pictures next** (2027-01-01): (1)
+    [#119 fix(deps): radix-ui 1.10.1 and @hono/zod-openapi 1.7.3](https://github.com/Miragon/analyzr/pull/119)
+    („Ja, mergen“), merged as `9027037`. (2) **What comes next** („Bilder in der Doku“): all 46
+    pictures in `docs/screenshots`, which were of 2026-12-03 or older, are taken again, and six are
+    new: „Offene Fragen“ and five of „Prozessnetz“. They show `nordwind-handel` only, the demo's too
+    (DEVELOPMENT.md "Retaking the pictures"). What they brought to light is fixed with them: a long
+    title ran under a dialog's close button, or out of the dialog where a rule's name has no space;
+    that button was „Close“ to a screen reader; and „Alle Ansprechpartner“ was cut off in the filter
+    of „Offene Fragen“. Every merge needs the owner's OK.
 
 **Taken during decision 60 (2) by the implementing agent (the owner may overrule; details in M6 §8
 "S5b as delivered"):** a no-link a note outdated stays visible as an objection until the pair is
@@ -4918,8 +4930,7 @@ Wertschöpfungskette löschen…“ on the chain page for owners (decision 57 (4
 chain"); the server still lets editors delete over REST. `DELETE …/value-chains/main` takes no
 `If-Match`, so the web reads the chain again right before it and a revision saved within that one
 request goes unnamed; an optional `If-Match` would close it and belongs in the next plugin release,
-since `analyzr.mjs` bundles the contracts' routes. The pictures in `docs/screenshots` that show the
-tab row still show the old one, those of the chain page no „Mehr“.
+since `analyzr.mjs` bundles the contracts' routes.
 
 ### Later (R1 and beyond)
 

@@ -286,7 +286,7 @@ export function OpenQuestionsPage() {
             id="oq-model"
             size="sm"
             aria-label="Modell oder Ordner"
-            className="w-full sm:w-44"
+            className="w-full sm:w-40"
             value={filters.model ?? ALL}
             onChange={(e) => set({ model: e.target.value === ALL ? undefined : e.target.value })}
           >
@@ -314,7 +314,7 @@ export function OpenQuestionsPage() {
             id="oq-ask-who"
             size="sm"
             aria-label="Ansprechpartner"
-            className="w-full sm:w-44"
+            className="w-full sm:w-48"
             value={filters.askWho ?? ALL}
             onChange={(e) => set({ askWho: e.target.value === ALL ? undefined : e.target.value })}
           >

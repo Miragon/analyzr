@@ -216,6 +216,7 @@ test('after the agent: no stage line, the agent’s doubts in „Ohne Schritt“
   await expect(reason).toContainText(first?.reason ?? '');
   await expect(item.locator('details')).toContainText(AGENT);
   await item.scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('vc-canvas')).toHaveAttribute('data-imported', 'true');
   await shot(page, 'm4-14-agent-unsure');
 
   await item.getByRole('button', { name: 'Platzieren' }).click();
