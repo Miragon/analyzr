@@ -221,6 +221,14 @@ test('„Einstellungen › Annahmeregeln“: system rule, empty state, a rule wi
     '2 offene Vorschläge erfüllen die Regel.',
   );
   await expect(apply.getByTestId('apply-item')).toHaveCount(2);
+  // The title names the rule, so it can be long: it wraps before the close button.
+  const title = await apply.locator('[data-slot=dialog-title]').evaluate((el) => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return Math.max(...[...text.getClientRects()].map((r) => r.right));
+  });
+  const close = await apply.getByRole('button', { name: 'Schließen' }).boundingBox();
+  expect(title).toBeLessThanOrEqual(close!.x);
   await shot(page, 'd19-03-apply');
   await apply.getByRole('button', { name: '2 Vorschläge annehmen' }).click();
   await expect(apply).toBeHidden();

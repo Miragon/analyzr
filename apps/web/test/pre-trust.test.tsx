@@ -238,7 +238,7 @@ describe('the dialog „Vor der Vertrauensregel angenommen“', () => {
       within(dialog)
         .getAllByRole('button')
         .map((b) => b.textContent),
-    ).toEqual(['Behalten', 'Zurück in die Prüfung', 'Close']);
+    ).toEqual(['Behalten', 'Zurück in die Prüfung', 'Schließen']);
 
     const user = userEvent.setup();
     await user.click(within(dialog).getByRole('checkbox', { name: /lager\/einlagerung/ }));
